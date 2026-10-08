@@ -1,0 +1,278 @@
+/**
+ * The card as a channel message (slice 6), pure: the projection's bytes, the
+ * 64-byte check on every button value, the mapping from a button back to the
+ * card's own answer, and the three shapes (buttons, display, link).
+ *
+ * The cards come from the real template expander, so a template change that
+ * would change what a channel shows fails here.
+ */
+
+import { describe, expect, it } from "vitest";
+import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
+import { expandTemplate } from "../templates/index.js";
+import type { CardSpec } from "../types.js";
+import {
+  CARD_BUTTON_LABEL_MAX_CHARS,
+  CARD_MARKS,
+  CARD_SETTLE_RESERVE_CHARS,
+  type CardProjectionInput,
+  cardAnswerLabel,
+  cardPressAt,
+  projectCard,
+  settledCardText,
+} from "./projection.js";
+import { CARD_CHOICE_VALUE_MAX_BYTES, cardChoiceValue, parseCardChoiceValue } from "./values.js";
+
+const UI_ID = "ui_abcdefghijklmnopqrst";
+
+function fromTemplate(
+  name: string,
+  data: Record<string, unknown>,
+  extra: Partial<CardProjectionInput> = {},
+): CardProjectionInput {
+  const result = expandTemplate(name, data, { limits: LIMITS });
+  if (!result.ok) {
+    throw new Error(JSON.stringify(result.errors));
+  }
+  // The card as `ui_show` stores it: normalised by the canon (a Button's
+  // label shorthand becomes a Text child, and so on).
+  const stored = validateCardStructure({ ...result.spec, data: result.data });
+  if (!stored.ok) {
+    throw new Error(JSON.stringify(stored.errors));
+  }
+  return {
+    uiId: UI_ID,
+    title: result.title ?? name,
+    spec: stored.card as CardSpec,
+    data: result.data,
+    finalActions: result.finalActions,
+    wait: result.wait,
+    revision: 1,
+    ...extra,
+  };
+}
+
+describe("the crd value", () => {
+  it("names the card, the revision and the button, in ASCII within 64 bytes", () => {
+    expect(cardChoiceValue(UI_ID, 1, 0)).toBe("crd:ui_abcdefghijklmnopqrst:1:0");
+    // The longest value the format allows still fits Telegram's callback_data.
+    const longest = cardChoiceValue(UI_ID, 999_999_999, 99);
+    expect(longest).toBe("crd:ui_abcdefghijklmnopqrst:999999999:99");
+    expect(Buffer.byteLength(longest ?? "", "utf8")).toBeLessThanOrEqual(CARD_CHOICE_VALUE_MAX_BYTES);
+    expect(longest).toMatch(/^[\x20-\x7e]+$/);
+  });
+
+  it("refuses to make a value it could not answer", () => {
+    expect(cardChoiceValue("ui_SHOUTING", 1, 0)).toBeNull();
+    expect(cardChoiceValue(UI_ID, 0, 0)).toBeNull();
+    expect(cardChoiceValue(UI_ID, 1_000_000_000, 0)).toBeNull();
+    expect(cardChoiceValue(UI_ID, 1, 100)).toBeNull();
+    expect(cardChoiceValue(UI_ID, 1.5, 0)).toBeNull();
+  });
+
+  it("reads back exactly what it wrote, and nothing else", () => {
+    expect(parseCardChoiceValue(" crd:ui_abcdefghijklmnopqrst:7:2 ")).toEqual({ uiId: UI_ID, revision: 7, index: 2 });
+    for (const other of [
+      "crd:ui_abcdefghijklmnopqrst:7:Yes please",
+      "crd:ui_abcdefghijklmnopqrst:0:1",
+      "crd:ui_abcdefghijklmnopqrst:07:1",
+      "crd:ui_abcdefghijklmnopqrst:7:123",
+      "opr:op_abc_123:0",
+      "crd:ui_abcdefghijklmnopqrstu:7:2",
+      "crd:ui_abcdéfghijklmnopqrs:7:2",
+      `crd:${UI_ID}:7:2${" ".repeat(70)}x`,
+      undefined,
+    ]) {
+      expect(parseCardChoiceValue(other), String(other)).toBeNull();
+    }
+  });
+});
+
+describe("a confirm", () => {
+  it("is its title and body as text, and Cancel and Confirm as buttons", () => {
+    const card = fromTemplate("confirm", { title: "Delete the draft?", body: "It has **3** unsent replies." });
+    expect(projectCard(card)).toEqual({
+      kind: "buttons",
+      text: "**Delete the draft?**\n\nIt has **3** unsent replies.",
+      buttons: [
+        { label: "Cancel", value: "crd:ui_abcdefghijklmnopqrst:1:0" },
+        { label: "Confirm", value: "crd:ui_abcdefghijklmnopqrst:1:1", style: "primary" },
+      ],
+      presses: [
+        { action: "cancel", values: {}, label: "Cancel" },
+        { action: "confirm", values: {}, label: "Confirm" },
+      ],
+    });
+  });
+
+  it("shows a message preview and answers with it as it was written", () => {
+    const card = fromTemplate("confirm", {
+      title: "Send this reply?",
+      message: "Thanks, see you Tuesday.",
+      confirmLabel: "Send",
+    });
+    const projection = projectCard(card);
+    expect(projection.kind).toBe("buttons");
+    expect(projection.text).toBe("**Send this reply?**\n\nMessage:\nThanks, see you Tuesday.");
+    expect(cardPressAt(card, 1)).toEqual({
+      action: "confirm",
+      values: { message: "Thanks, see you Tuesday." },
+      label: "Send",
+    });
+  });
+
+  it("goes to the web card when the message to send is left empty", () => {
+    const card = fromTemplate("confirm", { title: "Send a reply?", message: "" });
+    expect(projectCard(card)).toMatchObject({ kind: "link", reason: "form" });
+  });
+});
+
+describe("a choice", () => {
+  const options = [
+    { value: "harbour", title: "Harbour view" },
+    { value: "garden", title: "Garden room" },
+    { value: "loft", title: "The loft" },
+    { value: "suite", title: "Suite" },
+  ];
+
+  it("is one button per option, answering with the card's own action and that option's value", () => {
+    const card = fromTemplate("choice-cards", { title: "Which room?", prompt: "Two nights.", options });
+    const projection = projectCard(card);
+    expect(projection).toMatchObject({ kind: "buttons", text: "**Which room?**\n\nTwo nights." });
+    if (projection.kind !== "buttons") {
+      throw new Error("not buttons");
+    }
+    expect(projection.buttons.map((button) => [button.label, button.value])).toEqual([
+      ["Harbour view", "crd:ui_abcdefghijklmnopqrst:1:0"],
+      ["Garden room", "crd:ui_abcdefghijklmnopqrst:1:1"],
+      ["The loft", "crd:ui_abcdefghijklmnopqrst:1:2"],
+      ["Suite", "crd:ui_abcdefghijklmnopqrst:1:3"],
+    ]);
+    expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["loft"] }, label: "The loft" });
+    expect(cardPressAt(card, 4)).toBeNull();
+  });
+
+  it("lists the options in the text only when they say more than their title", () => {
+    const card = fromTemplate("choice-cards", {
+      title: "Plan",
+      options: [
+        { value: "basic", title: "Basic", price: "€5" },
+        { value: "pro", title: "Pro", description: "For teams", price: "€20" },
+      ],
+    });
+    expect(projectCard(card).text).toBe("**Plan**\n\n1. Basic · €5\n2. Pro · For teams · €20");
+  });
+
+  it("carries the revision the presser saw", () => {
+    const card = fromTemplate("choice-cards", { title: "Which room?", options }, { revision: 4 });
+    const projection = projectCard(card);
+    expect(projection.kind === "buttons" && projection.buttons[0]?.value).toBe("crd:ui_abcdefghijklmnopqrst:4:0");
+  });
+
+  it("goes to the web card when several may be picked", () => {
+    const card = fromTemplate("choice-cards", { title: "Which rooms?", options, multiple: true });
+    const projection = projectCard(card, { link: "https://easy.example/chat/agent/main/main" });
+    expect(projection).toEqual({
+      kind: "link",
+      reason: "form",
+      text: "**Which rooms?**\n\n• Harbour view\n• Garden room\n• The loft\n• Suite\n\n✍️ → https://easy.example/chat/agent/main/main",
+    });
+  });
+
+  it("bounds a long option title on its button", () => {
+    const long = "A room with a very long name that goes on and on past any button";
+    const card = fromTemplate("choice-cards", {
+      title: "Which room?",
+      options: [{ value: "a", title: long }, options[1]],
+    });
+    const projection = projectCard(card);
+    const label = projection.kind === "buttons" ? projection.buttons[0]?.label : "";
+    expect(label?.length).toBe(CARD_BUTTON_LABEL_MAX_CHARS);
+    expect(label?.endsWith("…")).toBe(true);
+  });
+});
+
+describe("what a channel cannot answer", () => {
+  it("never puts a secret on the channel: a pointer to the web card, no buttons", () => {
+    const card: CardProjectionInput = {
+      uiId: UI_ID,
+      title: "Connect Stripe",
+      spec: {
+        components: [
+          { id: "root", component: "Column", children: ["intro", "key", "go"] },
+          { id: "intro", component: "Text", text: "Paste the secret key." },
+          { id: "key", component: "VaultField", label: "Secret key", value: { path: "/__vault/stripe" } },
+          { id: "go", component: "Button", label: "Save", action: { event: { name: "save" } } },
+        ],
+      },
+      data: {},
+      finalActions: ["save"],
+      wait: true,
+      revision: 1,
+    };
+    expect(projectCard(card)).toEqual({
+      kind: "link",
+      reason: "secret",
+      text: "**Connect Stripe**\n\nPaste the secret key.\n\n🔐 → Easy",
+    });
+    expect(cardPressAt(card, 0)).toBeNull();
+  });
+
+  it("sends a form to the web card", () => {
+    const card = fromTemplate("user-prompt", {
+      title: "Your details",
+      fields: [
+        { type: "text", id: "name", label: "Name" },
+        { type: "text", id: "city", label: "City" },
+      ],
+    });
+    expect(projectCard(card)).toMatchObject({ kind: "link", reason: "form" });
+  });
+});
+
+describe("a display card", () => {
+  it("is its text alone, lists and all, with no buttons", () => {
+    const card = fromTemplate("status", {
+      title: "Import",
+      state: { label: "Running", busy: true },
+      stats: [
+        { name: "Rows", value: 1200 },
+        { name: "Errors", value: 2 },
+      ],
+      note: "About a minute left.",
+    });
+    expect(projectCard(card)).toEqual({
+      kind: "display",
+      text: "**Import**\n\nRunning\n• Rows · **1,200**\n• Errors · **2**\nAbout a minute left.",
+    });
+  });
+
+  it("is bounded to the channel's message with room left for the settled mark", () => {
+    const card = fromTemplate("status", {
+      title: "Log",
+      state: { label: "Done" },
+      note: "x".repeat(LIMITS.maxTextChars),
+    });
+    const text = projectCard(card, { limit: 1000 }).text;
+    expect(text.length).toBe(1000 - CARD_SETTLE_RESERVE_CHARS);
+    expect(text.endsWith("…")).toBe(true);
+  });
+});
+
+describe("the answer's words on a settled message", () => {
+  it("names the option or the button that gives the answer, wherever it was made", () => {
+    const choice = fromTemplate("choice-cards", {
+      title: "Which room?",
+      options: [
+        { value: "harbour", title: "Harbour view" },
+        { value: "garden", title: "Garden room" },
+      ],
+    });
+    expect(cardAnswerLabel(choice, { action: "choose", values: { selection: ["garden"] } })).toBe("Garden room");
+    const confirm = fromTemplate("confirm", { title: "Go?", confirmLabel: "Go" });
+    expect(cardAnswerLabel(confirm, { action: "confirm", values: {} })).toBe("Go");
+    expect(cardAnswerLabel(confirm, { action: "cancel", values: {} })).toBe("Cancel");
+    expect(settledCardText("**Go?**", CARD_MARKS.answered, "Go")).toBe("**Go?**\n\n✅ Go");
+    expect(settledCardText("**Go?**", CARD_MARKS.closed)).toBe("**Go?**\n\n⌛");
+  });
+});

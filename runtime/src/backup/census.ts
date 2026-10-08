@@ -626,6 +626,12 @@ export const CENSUS: readonly CensusEntry[] = [
   ),
   table(
     "easy.db",
+    "ui_card_deliveries",
+    { owner: "leave" },
+    "Where cards were projected to channel chats, for settling those messages; a restored card answers in its web card.",
+  ),
+  table(
+    "easy.db",
     "ui_templates",
     { owner: "instance", filter: UI_TEMPLATES_CARRIED },
     "Card templates and views saved in the instance; the built-ins come with the target's own build.",

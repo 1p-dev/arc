@@ -10,6 +10,7 @@ import { migration as agentSkillReferences } from "./2026-09-30-agent-skill-refe
 import { migration as memoryLegacyInboxAdmission } from "./2026-09-30-memory-legacy-inbox-admission.js";
 import { migration as memorySpaceWorkspaceGapResume } from "./2026-09-30-memory-space-workspace-gap-resume.js";
 import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
+import { migration as uiCardDeliveries } from "./2026-10-08-ui-card-deliveries.js";
 import { migration as uiTemplatesRegistry } from "./2026-10-08-ui-templates-registry.js";
 import type { EasyMigration } from "./types.js";
 
@@ -37,4 +38,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   memoryLegacyInboxAdmission,
   uiInstances,
   uiTemplatesRegistry,
+  uiCardDeliveries,
 ];

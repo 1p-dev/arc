@@ -1,0 +1,526 @@
+import { VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
+import { truncateUtf16Safe } from "../../utils.js";
+import { readDataPath } from "../spec-fields.js";
+import type { A2UIComponent, CardRecord } from "../types.js";
+import { CARD_MARKS, cardChoiceValue } from "./values.js";
+
+export { CARD_MARKS };
+
+/**
+ * A card as a channel message (slice 6, planning/ui-cards/CHANNELS.md): pure,
+ * so the projection, the press that maps a button back to the card, and the
+ * edit that settles the message all read the same card the same way.
+ *
+ * Three shapes:
+ *
+ * - `buttons`: a card that waits, with final actions, and nothing to type.
+ *   A single-select choice becomes one button per option (the press answers
+ *   with the card's own action and that option's value, as the web card's
+ *   press does); a confirm becomes one button per final action, carrying any
+ *   pre-filled text field as it was written. Each button's value is
+ *   `crd:<uiId>:<revision>:<index>` (`values.ts`); never option text.
+ * - `display`: a card that does not wait. Its readable text, no buttons.
+ * - `link`: anything a channel cannot answer reliably: a secret (never on a
+ *   channel; DECISIONS 40), a form, a multiple choice, a field left empty.
+ *   The readable text and a pointer to the web card, no buttons.
+ *
+ * The text is Markdown in the channel skills' safe subset (bold, links,
+ * plain lines; no headings, no tables), which the channel's own outbound
+ * renders (Telegram's to HTML). Bounded to the channel's message limit with
+ * room kept for the mark a settled message gains.
+ */
+
+export type CardButtonStyle = "primary" | "danger" | "success";
+
+export type CardProjectionButton = { label: string; value: string; style?: CardButtonStyle };
+
+/** What one projected button answers with, mapped back from its index. */
+export type CardPress = { action: string; values: Record<string, unknown>; label: string };
+
+export type CardProjection =
+  | { kind: "buttons"; text: string; buttons: CardProjectionButton[]; presses: CardPress[] }
+  | { kind: "display"; text: string }
+  | { kind: "link"; text: string; reason: "secret" | "form" };
+
+export type CardProjectionInput = Pick<
+  CardRecord,
+  "uiId" | "title" | "summary" | "spec" | "data" | "finalActions" | "wait" | "revision"
+>;
+
+/** A button label's longest, as the operator channel's choices are bounded. */
+export const CARD_BUTTON_LABEL_MAX_CHARS = 60;
+
+/** More buttons than this and the card is a link: a wall of buttons is not a choice. */
+export const CARD_MAX_BUTTONS = 12;
+
+/** A channel that declares no message limit gets this one. */
+export const CARD_DEFAULT_TEXT_LIMIT = 4000;
+
+/** Kept free in the projected text for the mark and the answer a settled message gains. */
+export const CARD_SETTLE_RESERVE_CHARS = 200;
+
+const MAX_LIST_ITEMS = 20;
+const MAX_DEPTH = 12;
+
+/** The props an input writes its value through. */
+const INPUT_PROPS = ["value", "selections", "selected"] as const;
+
+/** Components that draw nothing a channel can show as text. */
+const SILENT_COMPONENTS = new Set([
+  "Button",
+  "Image",
+  "Icon",
+  "Video",
+  "AudioPlayer",
+  "Stepper",
+  "Divider",
+  "VaultField",
+  "Slider",
+  "CheckBox",
+  "DateTimeInput",
+]);
+
+const CHOICE_COMPONENTS = new Set(["ChoiceCards", "ChoicePicker"]);
+
+type Scope = Record<string, unknown> | undefined;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** A value binding's path (`{ path }`), never a template child (`{ componentId, path }`). */
+function boundPath(value: unknown): string | undefined {
+  if (!isPlainObject(value) || typeof value.componentId === "string") {
+    return undefined;
+  }
+  return typeof value.path === "string" ? value.path : undefined;
+}
+
+function readBound(path: string, data: Record<string, unknown>, scope: Scope): unknown {
+  if (path.startsWith("/")) {
+    return readDataPath(data, path);
+  }
+  return scope ? readDataPath(scope, `/${path}`) : undefined;
+}
+
+/** A string prop as the card shows it: literal, or read through its binding. */
+function resolveText(value: unknown, data: Record<string, unknown>, scope: Scope): string | undefined {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  const path = boundPath(value);
+  if (path === undefined) {
+    return undefined;
+  }
+  const read = readBound(path, data, scope);
+  return typeof read === "string" ? read : typeof read === "number" ? String(read) : undefined;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** At most `limit` UTF-16 units, as the channels count a message, never splitting a character; a cut says so. */
+function bounded(text: string, limit: number): string {
+  return text.length <= limit ? text : `${truncateUtf16Safe(text, Math.max(1, limit - 1)).trimEnd()}…`;
+}
+
+function actionNameOf(component: A2UIComponent): string | undefined {
+  const action = component.action;
+  if (!isPlainObject(action)) {
+    return undefined;
+  }
+  const event = isPlainObject(action.event) ? action.event : action;
+  return typeof event.name === "string" && event.name.trim() ? event.name.trim() : undefined;
+}
+
+type Option = { value: string; label: string; detail?: string };
+
+function optionsOf(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): Option[] {
+  const raw = component.options ?? component.items;
+  const path = boundPath(raw);
+  const list = path !== undefined ? readBound(path, data, scope) : raw;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const options: Option[] = [];
+  for (const item of list) {
+    if (typeof item === "string") {
+      options.push({ value: item, label: item });
+      continue;
+    }
+    if (!isPlainObject(item)) {
+      continue;
+    }
+    const value = typeof item.value === "string" ? item.value : typeof item.id === "string" ? item.id : undefined;
+    if (value === undefined) {
+      continue;
+    }
+    const label =
+      [item.title, item.label, item.value].find(
+        (candidate): candidate is string => typeof candidate === "string" && candidate.trim() !== "",
+      ) ?? value;
+    const detail = [item.description, item.price, item.meta]
+      .filter((part): part is string => typeof part === "string" && part.trim() !== "")
+      .map(oneLine)
+      .join(" · ");
+    options.push({ value, label: oneLine(label), ...(detail ? { detail } : {}) });
+  }
+  return options;
+}
+
+function buttonStyle(variant: unknown): CardButtonStyle | undefined {
+  if (variant === "primary") {
+    return "primary";
+  }
+  if (variant === "danger" || variant === "destructive") {
+    return "danger";
+  }
+  return undefined;
+}
+
+type Walk = {
+  byId: Map<string, A2UIComponent>;
+  data: Record<string, unknown>;
+  /** The choice whose options are the buttons: its options are listed only when they carry more than a title. */
+  buttonChoiceId?: string;
+};
+
+function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope: Scope, depth: number): string[] {
+  if (!component || depth > MAX_DEPTH) {
+    return [];
+  }
+  const { data } = walk;
+  const kind = component.component;
+  if (SILENT_COMPONENTS.has(kind)) {
+    return [];
+  }
+  if (kind === "Text") {
+    const text = resolveText(component.text, data, scope)?.trim();
+    if (!text) {
+      return [];
+    }
+    return [
+      typeof component.variant === "string" && /^h[1-4]$/.test(component.variant) ? `**${oneLine(text)}**` : text,
+    ];
+  }
+  if (kind === "Link") {
+    const href = resolveText(component.href, data, scope)?.trim();
+    const label = oneLine(resolveText(component.label, data, scope) ?? href ?? "");
+    if (!label) {
+      return [];
+    }
+    return [href && /^https:\/\//i.test(href) ? `[${label}](${href})` : label];
+  }
+  if (kind === "Badge") {
+    const label = resolveText(component.label, data, scope)?.trim();
+    return label ? [oneLine(label)] : [];
+  }
+  if (kind === "TextField") {
+    const value = resolveText(component.value, data, scope)?.trim();
+    if (!value) {
+      return [];
+    }
+    const label = resolveText(component.label, data, scope)?.trim();
+    return label ? [`${oneLine(label)}:`, value] : [value];
+  }
+  if (CHOICE_COMPONENTS.has(kind)) {
+    const options = optionsOf(component, data, scope);
+    if (component.id === walk.buttonChoiceId) {
+      // The buttons carry the titles; the text lists the options only when
+      // they say more than their title.
+      return options.some((option) => option.detail)
+        ? options.map((option, index) => `${index + 1}. ${option.label}${option.detail ? ` · ${option.detail}` : ""}`)
+        : [];
+    }
+    return options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`);
+  }
+  const children = component.children;
+  if (Array.isArray(children)) {
+    const parts = children.flatMap((id) =>
+      typeof id === "string" ? renderComponent(walk, walk.byId.get(id), scope, depth + 1) : [],
+    );
+    return kind === "Row" && parts.length > 1 ? [parts.map(oneLine).join(" · ")] : parts;
+  }
+  if (isPlainObject(children) && typeof children.componentId === "string" && typeof children.path === "string") {
+    const items = readBound(children.path, data, scope);
+    if (!Array.isArray(items)) {
+      return [];
+    }
+    const template = walk.byId.get(children.componentId);
+    const lines: string[] = [];
+    for (const item of items.slice(0, MAX_LIST_ITEMS)) {
+      const parts = renderComponent(walk, template, isPlainObject(item) ? item : undefined, depth + 1);
+      if (parts.length > 0) {
+        lines.push(`• ${parts.map(oneLine).join(" · ")}`);
+      }
+    }
+    if (items.length > MAX_LIST_ITEMS) {
+      lines.push("…");
+    }
+    return lines;
+  }
+  return [];
+}
+
+/** The card's readable text: its title, its summary, then what its components show, bounded. */
+function readableText(card: CardProjectionInput, limit: number, buttonChoiceId?: string): string {
+  const components = card.spec.components ?? [];
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const root = byId.get("root") ?? components[0];
+  const title = oneLine(card.title);
+  const lines = [`**${title}**`];
+  if (card.summary?.trim()) {
+    lines.push(card.summary.trim());
+  }
+  const body = renderComponent({ byId, data: card.data, buttonChoiceId }, root, undefined, 0).filter(
+    // The heading the template binds to the title is the title said again.
+    (line) => line !== `**${title}**` && line !== title,
+  );
+  if (body.length > 0) {
+    lines.push("", ...body);
+  }
+  return bounded(lines.join("\n"), limit);
+}
+
+type Input = { component: A2UIComponent; key: string };
+
+function readInputs(card: CardProjectionInput): { inputs: Input[]; secret: boolean; form: boolean } {
+  const inputs: Input[] = [];
+  let secret = false;
+  let form = false;
+  for (const component of card.spec.components ?? []) {
+    if (component.component === "VaultField") {
+      secret = true;
+    }
+    if (component.component === "FormFlow") {
+      form = true;
+    }
+    for (const value of Object.values(component)) {
+      const path = boundPath(value);
+      if (path !== undefined && VAULT_PATH_PATTERN.test(path)) {
+        secret = true;
+      }
+    }
+    for (const prop of INPUT_PROPS) {
+      const path = boundPath(component[prop]);
+      if (path !== undefined && path.startsWith("/") && !VAULT_PATH_PATTERN.test(path) && path.length > 1) {
+        inputs.push({ component, key: path.slice(1) });
+      }
+    }
+  }
+  return { inputs, secret, form };
+}
+
+/** The words a component draws, for a button's label: a Text, or the Texts of a row of them. */
+function plainTextOf(
+  component: A2UIComponent | undefined,
+  byId: Map<string, A2UIComponent>,
+  data: Record<string, unknown>,
+  depth = 0,
+): string | undefined {
+  if (!component || depth > 3) {
+    return undefined;
+  }
+  if (component.component === "Text") {
+    const text = resolveText(component.text, data, undefined);
+    return text?.trim() ? oneLine(text) : undefined;
+  }
+  if (Array.isArray(component.children)) {
+    const parts = component.children
+      .map((id) => (typeof id === "string" ? plainTextOf(byId.get(id), byId, data, depth + 1) : undefined))
+      .filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join(" ") : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * A button's label as the card draws it. Stored, a Button names its content
+ * by `child` (the canon compiles the `label` shorthand into a Text child);
+ * the shorthand is read too, and an icon-only button's accessibility label.
+ */
+function buttonLabel(
+  component: A2UIComponent,
+  byId: Map<string, A2UIComponent>,
+  data: Record<string, unknown>,
+): string | undefined {
+  const shorthand = resolveText(component.label, data, undefined);
+  if (shorthand?.trim()) {
+    return oneLine(shorthand);
+  }
+  const fromChild =
+    typeof component.child === "string" ? plainTextOf(byId.get(component.child), byId, data) : undefined;
+  if (fromChild) {
+    return fromChild;
+  }
+  const accessibility = component.accessibility;
+  const spoken =
+    isPlainObject(accessibility) && typeof accessibility.label === "string" ? accessibility.label.trim() : "";
+  return spoken ? oneLine(spoken) : undefined;
+}
+
+/** The final-action buttons the card draws, in the order it lists its components. */
+function finalButtons(
+  card: CardProjectionInput,
+  except?: string,
+): Array<{ action: string; label: string; style?: CardButtonStyle }> {
+  const out: Array<{ action: string; label: string; style?: CardButtonStyle }> = [];
+  const seen = new Set<string>();
+  const byId = new Map((card.spec.components ?? []).map((component) => [component.id, component]));
+  for (const component of card.spec.components ?? []) {
+    if (component.component !== "Button") {
+      continue;
+    }
+    const action = actionNameOf(component);
+    if (!action || action === except || seen.has(action) || !card.finalActions.includes(action)) {
+      continue;
+    }
+    seen.add(action);
+    const label = buttonLabel(component, byId, card.data) ?? action;
+    const style = buttonStyle(component.variant);
+    out.push({ action, label, ...(style ? { style } : {}) });
+  }
+  return out;
+}
+
+/**
+ * The presses the card can be answered with from a channel, or the reason it
+ * cannot. Recomputed from the stored card at press time, which is what maps a
+ * button's index back to an answer.
+ */
+function readPresses(
+  card: CardProjectionInput,
+): { presses: Array<CardPress & { style?: CardButtonStyle }>; choiceId?: string } | { reason: "secret" | "form" } {
+  const { inputs, secret, form } = readInputs(card);
+  if (secret) {
+    return { reason: "secret" };
+  }
+  if (form) {
+    return { reason: "form" };
+  }
+  const single = inputs.length === 1 ? inputs[0] : undefined;
+  if (single && CHOICE_COMPONENTS.has(single.component.component) && single.component.variant !== "multipleSelection") {
+    const own = actionNameOf(single.component);
+    const action =
+      own && card.finalActions.includes(own) ? own : card.finalActions.length === 1 ? card.finalActions[0] : undefined;
+    const options = optionsOf(single.component, card.data, undefined);
+    if (!action || options.length === 0) {
+      return { reason: "form" };
+    }
+    const presses: Array<CardPress & { style?: CardButtonStyle }> = options.map((option) => ({
+      action,
+      // A choice answers with the list of what was picked, as the web card's press does.
+      values: { [single.key]: [option.value] },
+      label: option.label,
+    }));
+    for (const button of finalButtons(card, action)) {
+      presses.push({
+        action: button.action,
+        values: {},
+        label: button.label,
+        ...(button.style ? { style: button.style } : {}),
+      });
+    }
+    return { presses, choiceId: single.component.id };
+  }
+  // Anything to type, pick several of, or tick is the web card's, unless the
+  // agent filled it in: a confirm's message is answered as it was written.
+  const seeded: Record<string, unknown> = {};
+  for (const input of inputs) {
+    const value = readDataPath(card.data, `/${input.key}`);
+    if (input.component.component !== "TextField" || typeof value !== "string" || !value.trim()) {
+      return { reason: "form" };
+    }
+    seeded[input.key] = value;
+  }
+  const presses = finalButtons(card).map((button) => ({
+    action: button.action,
+    values: { ...seeded },
+    label: button.label,
+    ...(button.style ? { style: button.style } : {}),
+  }));
+  return presses.length > 0 ? { presses } : { reason: "form" };
+}
+
+/** The card as one channel message. `limit` is the channel's message length; `link` the web card's address, when known. */
+export function projectCard(card: CardProjectionInput, opts: { limit?: number; link?: string } = {}): CardProjection {
+  const limit = Math.max(200, (opts.limit ?? CARD_DEFAULT_TEXT_LIMIT) - CARD_SETTLE_RESERVE_CHARS);
+  if (!card.wait || card.finalActions.length === 0) {
+    const read = readInputs(card);
+    if (!read.secret) {
+      return { kind: "display", text: readableText(card, limit) };
+    }
+  }
+  const read = readPresses(card);
+  if ("reason" in read || read.presses.length > CARD_MAX_BUTTONS) {
+    const reason = "reason" in read ? read.reason : "form";
+    const pointer = `${CARD_MARKS[reason]} → ${opts.link ?? "Easy"}`;
+    const text = readableText(card, Math.max(100, limit - pointer.length - 2));
+    return { kind: "link", text: `${text}\n\n${pointer}`, reason };
+  }
+  const buttons: CardProjectionButton[] = [];
+  for (const [index, press] of read.presses.entries()) {
+    const value = cardChoiceValue(card.uiId, card.revision, index);
+    if (!value) {
+      return {
+        kind: "link",
+        text: `${readableText(card, limit)}\n\n${CARD_MARKS.form} → ${opts.link ?? "Easy"}`,
+        reason: "form",
+      };
+    }
+    buttons.push({
+      label: bounded(press.label, CARD_BUTTON_LABEL_MAX_CHARS),
+      value,
+      ...(press.style ? { style: press.style } : {}),
+    });
+  }
+  return {
+    kind: "buttons",
+    text: readableText(card, limit, read.choiceId),
+    buttons,
+    presses: read.presses.map(({ action, values, label }) => ({ action, values, label })),
+  };
+}
+
+/** What the button at `index` answers with, read from the card as it is now; null when there is no such button. */
+export function cardPressAt(card: CardProjectionInput, index: number): CardPress | null {
+  const projection = projectCard(card);
+  return projection.kind === "buttons" ? (projection.presses[index] ?? null) : null;
+}
+
+function sameValues(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length && keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]))
+  );
+}
+
+/**
+ * The words an answer reads as on the settled message: the label of the
+ * button that gives this answer, wherever it was made (a press here, or the
+ * web card), else the label of the button that raises the action, else none.
+ */
+export function cardAnswerLabel(
+  card: CardProjectionInput,
+  answer: { action: string; values: Record<string, unknown> },
+): string | undefined {
+  const read = readPresses(card);
+  if (!("reason" in read)) {
+    const match = read.presses.find(
+      (press) => press.action === answer.action && sameValues(press.values, answer.values),
+    );
+    if (match) {
+      return bounded(match.label, CARD_BUTTON_LABEL_MAX_CHARS);
+    }
+  }
+  return finalButtons(card).find((button) => button.action === answer.action)?.label;
+}
+
+/** A projected message once its card is answered or closed: the text, then the mark. */
+export function settledCardText(text: string, mark: string, label?: string): string {
+  return `${text}\n\n${mark}${label ? ` ${label}` : ""}`;
+}
