@@ -614,7 +614,7 @@
   padding: 0 12px;
   width: 100%;
   color: var(--uc-fg);
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.4;
   outline: 0;
 }
@@ -1264,13 +1264,15 @@
   background: var(--uc-brand);
 }
 .ui-card .uc-vault-badge {
+  --uc-backing: var(--uc-brand-soft);
+  --uc-backing-inset: 2px;
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 20px;
   padding: 0 7px;
   border-radius: 6px;
-  background: var(--uc-brand-soft);
+  background: var(--uc-backing);
   color: var(--uc-brand);
   font-weight: 600;
   font-size: 11px;

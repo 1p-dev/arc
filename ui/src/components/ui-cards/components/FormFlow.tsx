@@ -177,7 +177,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         <div className="uc-form-foot">
           <div className="uc-foot">
             <span className="uc-foot-text">
-              {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" label="Back" readOnly={current === 0 || locked || busy} action={{ event: { name: "back" } }} onAction={() => go(current - 1)} /> : null}
+              {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" label="Back" icon="chevron-left" readOnly={current === 0 || locked || busy} action={{ event: { name: "back" } }} onAction={() => go(current - 1)} /> : null}
             </span>
             <span className="uc-foot-actions">
               {allowSkip ? <Button {...childHost(props, "skip")} variant="borderless" label={skipLabel ?? "Skip"} readOnly={locked || busy} action={{ event: { name: "skip" } }} onAction={doSkip} /> : null}
@@ -185,6 +185,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
                 {...childHost(props, "submit")}
                 variant="primary"
                 label={last ? (submitLabel ?? "Submit") : "Continue"}
+                iconEnd="arrow-right"
                 busy={busy}
                 done={answeredHere}
                 readOnly={last ? !canSubmit : locked || busy}

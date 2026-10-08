@@ -35,21 +35,22 @@
   --uc-hair: rgb(0 0 0 / 0.05);
   --uc-hair-strong: rgb(0 0 0 / 0.1);
 
-  /* Tones: the hue, its text colour and its soft fill */
+  /* Tones: the hue, its text colour and its soft fill. The fill is opaque (the hue mixed into the surface), so the
+     square backing under a pill's text is the same colour as the pill rather than a second, darker tint */
   --uc-brand: hsl(var(--brand-icon));
-  --uc-brand-soft: hsl(var(--brand-icon) / 0.13);
+  --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 13%, var(--uc-surface));
   --uc-success: hsl(var(--status-done));
   --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, black);
-  --uc-success-soft: hsl(var(--status-done) / 0.12);
+  --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 12%, var(--uc-surface));
   --uc-warning: hsl(var(--status-warn));
   --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 68%, black);
-  --uc-warning-soft: hsl(var(--status-warn) / 0.14);
+  --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 14%, var(--uc-surface));
   --uc-info: hsl(var(--status-running));
   --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 70%, black);
-  --uc-info-soft: hsl(var(--status-running) / 0.12);
+  --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 12%, var(--uc-surface));
   --uc-danger: hsl(var(--destructive));
   --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 72%, black);
-  --uc-danger-soft: hsl(var(--destructive) / 0.12);
+  --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 12%, var(--uc-surface));
 
   /* The fullscreen scrim and what sits on it: always dark, in both themes */
   --uc-scrim: rgb(9 10 20 / 0.55);
@@ -94,15 +95,15 @@
   --uc-surface: hsl(var(--card));
   --uc-hair: rgb(255 255 255 / 0.07);
   --uc-hair-strong: rgb(255 255 255 / 0.14);
-  --uc-brand-soft: hsl(var(--brand-icon) / 0.2);
+  --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 20%, var(--uc-surface));
   --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, white);
-  --uc-success-soft: hsl(var(--status-done) / 0.16);
+  --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
   --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 80%, white);
-  --uc-warning-soft: hsl(var(--status-warn) / 0.16);
+  --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 16%, var(--uc-surface));
   --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 76%, white);
-  --uc-info-soft: hsl(var(--status-running) / 0.18);
+  --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 18%, var(--uc-surface));
   --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 78%, white);
-  --uc-danger-soft: hsl(var(--destructive) / 0.16);
+  --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 16%, var(--uc-surface));
   --uc-scrim: rgb(0 0 0 / 0.66);
   --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / 0.06);
   --uc-sh-chip: 0 0 0 1px rgb(255 255 255 / 0.08);

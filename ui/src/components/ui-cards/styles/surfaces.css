@@ -76,11 +76,11 @@
 }
 
 /* ── The inset square backing: a square layer the colour of the pill under its text keeps ClearType ── */
-.ui-card :is(.uc-badge, .uc-chip) {
+.ui-card :is(.uc-badge, .uc-chip, .uc-vault-badge, .uc-response-chip) {
   position: relative;
   isolation: isolate;
 }
-.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb)::after {
+.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb, .uc-vault-badge, .uc-response-chip)::after {
   content: "";
   position: absolute;
   inset: 0 var(--uc-backing-inset, 9px);

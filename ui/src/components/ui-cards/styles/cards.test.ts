@@ -318,6 +318,21 @@ describe("the faults from the live run on mai", () => {
     expect(mount).not.toMatch(/data-ui-cards="footer"[\s\S]*LazyAnsweredTag[\s\S]*<\/CardEntrance>/);
   });
 
+  it("puts the square backing under every tinted pill's text, the vault badge and the bubble's chip included, on an opaque fill", () => {
+    const backing = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes("::after") && rule.selector.includes(".uc-badge"));
+    for (const pill of [".uc-badge", ".uc-chip", ".uc-vault-badge", ".uc-response-chip"]) expect(backing?.selector, pill).toContain(pill);
+    expect(block(stripped["components.css"], ".ui-card .uc-vault-badge {")).toMatch(/--uc-backing:\s*var\(--uc-brand-soft\)[\s\S]*background:\s*var\(--uc-backing\)/);
+    expect(block(stripped["chat.css"], ".ui-card .uc-response-chip {")).toMatch(/--uc-backing:\s*var\(--uc-success-soft\)[\s\S]*background:\s*var\(--uc-backing\)/);
+    // A translucent fill under a square of the same fill reads as two tints; the soft tones are the hue mixed into the surface.
+    const softs = stripped["tokens.css"].match(/--uc-[a-z]+-soft:[^;]*;/g) ?? [];
+    expect(softs).toHaveLength(10);
+    for (const soft of softs) expect(soft).toMatch(/color-mix\(in srgb, hsl\(var\(--[a-z-]+\)\) \d+%, var\(--uc-surface\)\)/);
+  });
+
+  it("types into inputs at 14 px, as the demo", () => {
+    expect(block(stripped["components.css"], ".ui-card .uc-input {")).toMatch(/font-size:\s*14px/);
+  });
+
   it("sits the chat on the page tone, so a card reads as a white surface lifted off the page", () => {
     expect(appLight).toMatch(/--page:\s*220 14% 96%/);
     expect(appDark).toMatch(/--page:\s*220 20% 7%/);

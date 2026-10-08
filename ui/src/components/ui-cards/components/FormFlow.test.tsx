@@ -147,6 +147,17 @@ describe("FormFlow", () => {
     await waitFor(() => expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true } } }));
   });
 
+  it("draws Back with a chevron and Continue with an arrow, as the demo", () => {
+    render(
+      <FormFlow {...host("f")} action={submit}>
+        <KeyValueField {...host("env")} label="Settings" keys={["HOST"]} />
+        <KeyValueField {...host("env2")} label="More" keys={["PORT"]} />
+      </FormFlow>,
+    );
+    expect(screen.getByRole("button", { name: "Back" }).querySelector("svg.lucide-chevron-left")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" }).querySelector(".uc-btn-end svg.lucide-arrow-right")).not.toBeNull();
+  });
+
   it("answered locks the form: fields disabled, Back and Skip gone, the primary Done, no submit", () => {
     const h = host("f", { answered: "submit" });
     render(

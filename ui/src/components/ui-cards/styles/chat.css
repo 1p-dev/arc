@@ -53,6 +53,8 @@
 }
 /* The chip: a success pill, muted once a later answer has changed it */
 .ui-card .uc-response-chip {
+  --uc-backing: var(--uc-success-soft);
+  --uc-backing-inset: 6px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -61,13 +63,13 @@
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 12px;
-  background: var(--uc-success-soft);
+  background: var(--uc-backing);
   color: var(--uc-success-fg);
 }
 .ui-card.uc-response[data-superseded="true"] {
   color: var(--uc-muted-fg);
 }
 .ui-card.uc-response[data-superseded="true"] .uc-response-chip {
-  background: var(--uc-muted);
+  --uc-backing: var(--uc-muted);
   color: var(--uc-muted-fg);
 }
