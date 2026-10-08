@@ -20,6 +20,7 @@ import { cardMessages, type CardRecord } from "./host/cardRecord";
 import { isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
+import "./styles/cards.css";
 
 export type UiSurfaceProps = {
   card: CardRecord;
@@ -97,7 +98,7 @@ export default function UiSurface({
   const surface = current.engine.surface(card.uiId);
 
   return (
-    <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="min-w-0">
+    <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
       <HostProvider value={{ onAction: dispatch, readOnly, density, live, captureSecret, openLink: guardedOpenLink }}>
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
