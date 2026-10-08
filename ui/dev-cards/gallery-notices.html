@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Notices gallery</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Gallery chrome only; every notice wears the app's own stylesheet (src/index.css). The app's index.css locks
+         html and body (height 100%, overflow hidden) because the shell owns its own scroll; the gallery is a plain
+         scrolling page. */
+      html,
+      body {
+        height: auto !important;
+        overflow: visible !important;
+      }
+      body {
+        margin: 0;
+        padding: 0 16px 64px;
+      }
+      .g-wrap {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+      .g-top {
+        padding: 14px 0;
+      }
+      .g-top h1 {
+        font: 600 15px/1.3 Inter, system-ui, sans-serif;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      .g-group {
+        font: 600 13px/1.4 Inter, system-ui, sans-serif;
+        margin: 40px 0 0;
+      }
+      /* One case: a padded box, so a shot carries the notice's shadow and a little of the page around it */
+      .g-case {
+        padding: 14px 16px 18px;
+        margin: 8px -16px 0;
+      }
+      .g-label {
+        font: 600 11px/1.4 Inter, system-ui, sans-serif;
+        letter-spacing: 0.04em;
+        margin: 0 0 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        align-items: baseline;
+        color: hsl(var(--muted-foreground));
+      }
+      .g-label small {
+        font-weight: 400;
+        letter-spacing: 0;
+      }
+      /* The chat column: an agent message's width and its reply text, so the 12 px rhythm around a notice shows */
+      .g-chat {
+        max-width: 720px;
+      }
+      .g-line {
+        font: 400 16px/1.625 Inter, system-ui, sans-serif;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./gallery-notices.tsx"></script>
+  </body>
+</html>
