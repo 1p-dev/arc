@@ -297,7 +297,7 @@ describe("reserved icons and actions", () => {
     attack(card(column("root", ["row"]), { id: "row", component: "Row", children: ["i", "t"] }, { id: "i", component: "Icon", name: "shield-check" }, text("t", "Stored safely in your vault")), "vault badge imitation");
   });
 
-  it.each(["ui_response", "dismiss", "__x", "__", "__proto__", "ui_response "])("refuses the action name %j on every component that takes an action", (name) => {
+  it.each(["ui_response", "dismiss", "reopen", "__x", "__", "__proto__", "ui_response "])("refuses the action name %j on every component that takes an action", (name) => {
     attack(card(button("root", { action: { event: { name } } })), name);
     attack(card(column("root", ["f"]), { id: "f", component: "FormFlow", children: [], action: { event: { name } } }), name);
     attack(card({ id: "root", component: "ChoiceCards", options: [{ value: "a", title: "A" }], action: { event: { name } } }), name);

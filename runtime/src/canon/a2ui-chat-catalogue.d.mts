@@ -36,8 +36,12 @@ export const FUNCTIONS: readonly string[];
 
 export const ID_PATTERN: RegExp;
 export const ACTION_NAME_PATTERN: RegExp;
-/** `ui_response`, `dismiss`, and `__*` for any name starting with two underscores. */
-export const RESERVED_ACTIONS: readonly ["ui_response", "dismiss", "__*"];
+/** The close-without-answer every card already has. */
+export const DISMISS_ACTION: "dismiss";
+/** The operator's change of mind on an answered card: it opens again for a new round. */
+export const REOPEN_ACTION: "reopen";
+/** `ui_response`, `dismiss`, `reopen`, and `__*` for any name starting with two underscores. */
+export const RESERVED_ACTIONS: readonly ["ui_response", "dismiss", "reopen", "__*"];
 export const VAULT_PATH_PATTERN: RegExp;
 /** The `<name>` part of VAULT_PATH_PATTERN on its own, for `VaultField.persist.name`. */
 export const VAULT_NAME_PATTERN: RegExp;

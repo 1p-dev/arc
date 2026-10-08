@@ -228,12 +228,19 @@ export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 /** An action name: a lowercase letter, then letters, digits, underscore or hyphen, at most 40 characters. */
 export const ACTION_NAME_PATTERN = /^[a-z][A-Za-z0-9_-]{0,39}$/;
 
+/** The close-without-answer every card already has. */
+export const DISMISS_ACTION = "dismiss";
+
+/** The operator's change of mind on an answered card: it opens again for a new round. */
+export const REOPEN_ACTION = "reopen";
+
 /**
  * Action names a card may not declare: `ui_response` is the marker the answer
  * path writes, `dismiss` is the close-without-answer every card already has,
- * and `__*` (any name starting with two underscores) is kept for the platform.
+ * `reopen` is the change of mind every answered card already has, and `__*`
+ * (any name starting with two underscores) is kept for the platform.
  */
-export const RESERVED_ACTIONS = Object.freeze(["ui_response", "dismiss", "__*"]);
+export const RESERVED_ACTIONS = Object.freeze(["ui_response", DISMISS_ACTION, REOPEN_ACTION, "__*"]);
 
 /**
  * Where a VaultField's value must bind: `/__vault/<name>`, where `<name>` is a
@@ -770,7 +777,7 @@ function iconHint(name) {
 }
 
 function isReservedActionName(name) {
-  return name === "ui_response" || name === "dismiss" || name.startsWith("__");
+  return name === "ui_response" || name === DISMISS_ACTION || name === REOPEN_ACTION || name.startsWith("__");
 }
 
 /** Does `value` parse as a URL whose protocol is one of `protocols`? Whitespace and case tricks are refused by the parser itself. */

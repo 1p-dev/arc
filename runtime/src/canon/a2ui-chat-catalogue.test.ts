@@ -13,12 +13,14 @@ import {
   COMPONENT_NAMES,
   COMPONENTS,
   countRenderedNodes,
+  DISMISS_ACTION,
   FUNCTIONS,
   ICONS,
   ID_PATTERN,
   isAllowedLinkHref,
   isAllowedMediaUrl,
   LIMITS,
+  REOPEN_ACTION,
   RESERVED_ACTIONS,
   RESERVED_ICONS,
   TONES,
@@ -139,7 +141,9 @@ describe("the exports seam S1 names", () => {
       }
     }
     expect(TONES).toEqual(["neutral", "brand", "success", "warning", "danger", "info"]);
-    expect(RESERVED_ACTIONS).toEqual(["ui_response", "dismiss", "__*"]);
+    expect(RESERVED_ACTIONS).toEqual(["ui_response", "dismiss", "reopen", "__*"]);
+    expect(RESERVED_ACTIONS).toContain(DISMISS_ACTION);
+    expect(RESERVED_ACTIONS).toContain(REOPEN_ACTION);
   });
 
   it("publishes the patterns a caller matches against", () => {
@@ -534,7 +538,7 @@ describe("rule: action names", () => {
     expect(errors[0].path).toBe("/components/0/action/event/name");
   });
 
-  it.each(["ui_response", "dismiss", "__internal", "__"])("refuses the reserved action name %j", (name) => {
+  it.each(["ui_response", "dismiss", "reopen", "__internal", "__"])("refuses the reserved action name %j", (name) => {
     const errors = refused(card(button("root", { action: { event: { name } } })));
     expect(errors[0]).toMatchObject({ path: "/components/0/action/event/name", message: `"${name}" is reserved` });
   });
