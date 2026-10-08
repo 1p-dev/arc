@@ -3,13 +3,15 @@
 //   node ui/src/components/ui-cards/host/gates/measure-chunk.mjs [ui/dist] [limitKB]
 //
 // Gate 1: the lazy chunk holding the engine adapter, the binding, the registry
-// and the views is at most 55 KB gzip with the five placeholders (75 KB once
-// every view is in; pass the limit as the second argument). The chunk is the
-// one Vite names after the dynamic import boundary (`cards-chunk-<hash>.js`,
-// from host/cards-chunk.ts); a chunk that only this chunk imports is counted
-// with it, since it exists for the cards alone. Sizes are gzip level 9 and
-// brotli quality 11, the same settings the build's compression plugin uses,
-// and the `.gz`/`.br` siblings the build wrote are reported beside them.
+// and the views is at most 75 KB gzip with every view in (it was 55 KB with
+// the renderer's five placeholders; pass another limit as the second
+// argument). The chunk is the one Vite names after the dynamic import
+// boundary (`cards-chunk-<hash>.js`, from host/cards-chunk.ts); a chunk that
+// only this chunk imports is counted with it, since it exists for the cards
+// alone. Sizes are gzip level 9 and brotli quality 11, the same settings the
+// build's compression plugin uses, and the `.gz`/`.br` siblings the build
+// wrote are reported beside them. The module-by-module composition comes
+// from chunk-breakdown.mjs, which runs the build itself.
 //
 // Gate 2: no Lit and no unsafe code in the chunk. The chunk text is searched
 // for Lit's version-registry globals (bundling erases package names, these
@@ -22,7 +24,7 @@ import { createRequire } from "node:module";
 import zlib from "node:zlib";
 
 const dist = path.resolve(process.argv[2] ?? "ui/dist");
-const limitKB = Number(process.argv[3] ?? 55);
+const limitKB = Number(process.argv[3] ?? 75);
 const assets = path.join(dist, "assets");
 const files = fs.readdirSync(assets).filter((f) => f.endsWith(".js"));
 
