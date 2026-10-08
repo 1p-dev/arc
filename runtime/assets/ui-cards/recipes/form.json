@@ -1,7 +1,7 @@
 {
   "name": "form",
   "when": "Ask for several answers or a secret (connect an account, set something up): a form in steps, secrets straight into the vault.",
-  "vary": "One FormFlow child per step (a Column of fields); TextField, Segmented, ChoicePicker, CheckBox, DateTimeInput and VaultField; answers bind under /answers, a secret binds /__vault/<name> and is never seeded; persist offers to keep it; submitLabel names the action (Send report, Connect), never Continue; a day or a time is a DateTimeInput, not a TextField.",
+  "vary": "A FormFlow child per step (a Column of fields): TextField, Segmented, ChoicePicker, CheckBox, DateTimeInput for a day or time, VaultField; answers bind under /answers, a secret under /__vault/<name>; submitLabel names the action.",
   "title": "Connect Stripe",
   "components": [
     {
