@@ -23,7 +23,11 @@
  * Every panel stays mounted and the ones out of view are hidden, so what was
  * typed in another tab stays put and a field in it stays registered with its
  * form: a required field in the second tab holds the submit back, and the
- * held-back submit brings its tab forward (form-context-b, `RevealScope`). An
+ * held-back submit brings its tab forward (form-context-b, `RevealScope`).
+ * The panels share one grid cell under the track (styles/components.css), so
+ * the tabs hold the height of the tallest and a switch moves nothing around
+ * the card; a hidden panel keeps its place, draws nothing, and is inert and
+ * out of the accessibility tree. An
  * answered or read-only card keeps its tabs for reading: they still switch and
  * stay one tab stop, while the fields in the panels are locked by their form.
  *
@@ -106,7 +110,16 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
       {specs.map((tab, i) => {
         const panel = tab.child != null && typeof tab.child !== "string" ? tab.child : panels[i];
         return (
-          <TabsPrimitive.Content key={i} value={String(i)} forceMount hidden={i !== index} tabIndex={stops[i] === false ? -1 : 0} className="uc-tabpanel">
+          <TabsPrimitive.Content
+            key={i}
+            value={String(i)}
+            forceMount
+            hidden={i !== index}
+            aria-hidden={i !== index ? true : undefined}
+            {...(i !== index ? { inert: "" } : {})}
+            tabIndex={stops[i] === false ? -1 : 0}
+            className="uc-tabpanel"
+          >
             <div
               ref={(body) => {
                 bodies.current[i] = body;

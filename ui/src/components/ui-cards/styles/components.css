@@ -927,14 +927,28 @@
 
 /* ── Tabs: the segmented track (surfaces.css) over a flat panel ──────── */
 .ui-card .uc-tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  row-gap: 14px;
   min-width: 0;
 }
 .ui-card .uc-tabpanel {
   min-width: 0;
   border-radius: var(--uc-radius-sm);
+}
+/* Every panel in the one cell under the track: the cell is as tall as the tallest panel, so a switch moves nothing
+   above or below the card, and a shorter panel sits at the top of it. The browser measures, at every width and as
+   pictures load. A panel out of view keeps its place and draws nothing (opacity too, since a deck's cards set their
+   own visibility); Tabs.tsx makes it inert and hides it from the accessibility tree. */
+.ui-card .uc-tabs > .uc-tabpanel {
+  grid-row: 2;
+  grid-column: 1;
+}
+.ui-card .uc-tabs > .uc-tabpanel[hidden] {
+  display: block;
+  visibility: hidden;
+  opacity: 0;
 }
 
 /* ── Disclosure: a label that reveals a child; the body's height is measured ── */
