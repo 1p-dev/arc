@@ -1247,40 +1247,53 @@
   letter-spacing: 0;
   text-align: right;
 }
-/* An item's strip of further pictures (DECISIONS 53; a Row holding pictures only, `<prefix>-images`): small squares
-   under the row's text, up to four shown, every one in the lightbox with the rest; the row never widens for it.
-   On a deck face the strip folds into a count on the picture's corner; the opened card shows it at a larger size. */
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
+/* An item's strip of further pictures (DECISIONS 53; a Row of small pictures only, `<prefix>-images`): small squares
+   under the row's text, up to four shown, every one in the lightbox with the rest; the row never widens for it. The
+   strip is keyed on its pictures. In a list row or a choice it is a Row of icons or avatars only, or of four or more
+   small pictures (thumbnails among them); a Row with a medium, large or header picture, or of up to three thumbnails,
+   keeps the size the agent asked (the headphones card in live-check-3 drew its main pictures as 40 px squares). On a
+   deck face a Row of small pictures, any number, folds into a count on the picture's corner; the opened card shows it
+   at a larger size. The count is written with sibling combinators and the count's :has comes first, the forms jsdom's
+   selector engine reads (components/Row.strip.test.tsx). */
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))),
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))),
+.ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
   flex-wrap: nowrap;
   gap: 6px;
   margin-top: 4px;
   overflow: hidden;
   counter-reset: uc-pictures 1;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))) > .uc-figure,
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure,
+.ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 40px;
   counter-increment: uc-pictures;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure:nth-child(n + 5) {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure,
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure,
+.ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure {
   display: none;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) .uc-img-box {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))) .uc-img-box,
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box,
+.ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box {
   border-radius: 8px;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
+.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
   position: absolute;
   top: 16px;
   right: 16px;
   margin: 0;
   gap: 0;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
+.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   display: block;
   width: 0;
   height: 0;
   overflow: hidden;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure)))::after {
+.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
   content: "1 / " counter(uc-pictures);
   display: inline-flex;
   align-items: center;
@@ -1293,7 +1306,7 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
+.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 64px;
 }
 /* A pill at the start of a row card is its number (a step's): a 22px circle, so every row's text starts at one edge */

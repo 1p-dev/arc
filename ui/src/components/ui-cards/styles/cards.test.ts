@@ -505,13 +505,34 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
 });
 
 describe("the picture strip (DECISIONS 53)", () => {
+  /** A Row of small pictures only: no medium, large or header picture among its children. */
+  const SMALL = ':not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))';
+  /** A Row of icons or avatars only. */
+  const TINY = ':not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"]))))';
+  /** Four pictures or more. */
+  const FOUR = ":has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure)";
+
   it("is one rule set in the list rows: small squares under a row's text, four shown, a count on a deck face", () => {
-    const strip = rules().filter((rule) => rule.file === "components.css" && rule.selector.includes(".uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure)))"));
+    const strip = rules().filter((rule) => rule.file === "components.css" && (rule.selector.includes(SMALL) || rule.selector.includes(TINY)));
     expect(strip.length).toBeGreaterThanOrEqual(5);
     const squares = strip.find((rule) => rule.selector.endsWith("> .uc-figure") && rule.selector.includes('.uc-card[data-tier="row"]'));
     expect(squares?.body).toMatch(/width:\s*40px/);
-    expect(strip.some((rule) => rule.selector.includes(":nth-child(n + 5)") && /display:\s*none/.test(rule.body))).toBe(true);
+    expect(strip.some((rule) => rule.selector.endsWith("> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure") && /display:\s*none/.test(rule.body))).toBe(true);
     expect(strip.some((rule) => rule.selector.includes("::after") && /counter\(uc-pictures\)/.test(rule.body))).toBe(true);
+  });
+
+  it("is keyed on its pictures: icons or avatars, or four or more small ones; never a Row with a medium or large picture (fixes-4)", () => {
+    const squares = rules().find((rule) => rule.file === "components.css" && /width:\s*40px;\s*counter-increment:\s*uc-pictures/.test(rule.body));
+    const selectors = squares?.selector.split(/,(?![^(]*\))/).map((part) => part.trim()) ?? [];
+    expect(selectors).toHaveLength(3);
+    for (const selector of selectors) {
+      // Every strip is a Row of small pictures: medium, large and header pictures keep the size asked...
+      expect(selector.includes(SMALL) || selector.includes(TINY), selector).toBe(true);
+      // ...and in a list row or a choice, thumbnails make a strip only four or more at a time; a deck face folds any number.
+      if (!selector.includes(".uc-rcard-face")) expect(selector.includes(TINY) || selector.includes(FOUR), selector).toBe(true);
+    }
+    // The old key, any Row of pictures only, is gone.
+    expect(css).not.toMatch(/:not\(:has\(> :not\(\.uc-figure\)\)\) > \.uc-figure \{[^}]*width:\s*40px/);
   });
 });
 
