@@ -173,8 +173,10 @@
   outline: 2px solid var(--uc-focus);
   outline-offset: 1px;
 }
-/* The track's ring sits just inside its edge, in the 3 px gutter clear of the thumb, so no box that clips can cut it */
-.ui-card .uc-track:has(.uc-track-item:focus-visible) {
+/* The track's ring sits just inside its edge, in the 3 px gutter clear of the thumb, so no box that clips can cut it;
+   a tab panel's does so only inside a box that clips (a form's measured body, a disclosure's body) */
+.ui-card .uc-track:has(.uc-track-item:focus-visible),
+.ui-card :is(.uc-measured, .uc-disc-body) .uc-tabpanel:focus-visible {
   outline-offset: -2px;
 }
 .ui-card .uc-track-item:focus-visible {

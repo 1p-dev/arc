@@ -22,7 +22,9 @@
  * Every panel stays mounted and the ones out of view are hidden, so what was
  * typed in another tab stays put and a field in it stays registered with its
  * form: a required field in the second tab holds the submit back, and the
- * held-back submit brings its tab forward (form-context-b, `RevealScope`).
+ * held-back submit brings its tab forward (form-context-b, `RevealScope`). An
+ * answered or read-only card keeps its tabs for reading: they still switch and
+ * stay one tab stop, while the fields in the panels are locked by their form.
  *
  * The host renders each tab's `child` and puts the result there (the engine
  * resolves the reference, host/binding.tsx); a gallery or a test may instead
@@ -35,6 +37,9 @@ import { RevealScope } from "./form-context-b";
 import { EASE, useReduce } from "./motion";
 import { useTrack } from "./track";
 import { weightStyle, type ComponentProps } from "./types";
+
+/** What takes focus inside a panel: an enabled control, a link, or a roving group's current item. */
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export interface TabSpec {
   title: string;
@@ -61,6 +66,16 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
   const keys = useMemo(() => Array.from({ length: count }, (_, i) => String(i)), [count]);
   const track = useTrack(keys, String(index));
   const bodies = useRef<(HTMLDivElement | null)[]>([]);
+  // A panel is a tab stop only while nothing in it takes focus (the APG tabs pattern): a live form's panel hands Tab
+  // straight to its field, an answered one, whose fields are locked, still takes focus so it can be read.
+  const [stops, setStops] = useState<boolean[]>([]);
+  // Read after every render, since a panel's content (and its form's lock) can change without the tab list changing;
+  // the state only moves when a panel's answer does, so this settles in one pass.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const next = bodies.current.slice(0, count).map((body) => !body?.querySelector(FOCUSABLE));
+    setStops((last) => (last.length === next.length && last.every((stop, i) => stop === next[i]) ? last : next));
+  });
   const shown = useRef(index);
   const still = useRef(reduce);
   still.current = reduce;
@@ -90,7 +105,7 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
       {specs.map((tab, i) => {
         const panel = tab.child != null && typeof tab.child !== "string" ? tab.child : panels[i];
         return (
-          <TabsPrimitive.Content key={i} value={String(i)} forceMount hidden={i !== index} className="uc-tabpanel">
+          <TabsPrimitive.Content key={i} value={String(i)} forceMount hidden={i !== index} tabIndex={stops[i] === false ? -1 : 0} className="uc-tabpanel">
             <div
               ref={(body) => {
                 bodies.current[i] = body;

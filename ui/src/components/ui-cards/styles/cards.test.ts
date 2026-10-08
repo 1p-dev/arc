@@ -426,9 +426,11 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
     const focus = surfaces.find((rule) => /outline:\s*2px solid var\(--uc-focus\)/.test(rule.body));
     expect(focus?.selector).toContain(".ui-card .uc-track:has(.uc-track-item:focus-visible)");
     expect(body(".ui-card .uc-track-item:focus-visible")).toMatch(/outline:\s*0/);
-    // Drawn just inside the track's edge, so a form's measured body, which clips its overflow, never cuts it;
-    // the same selector as in the shared rule, later, so its offset wins.
-    expect(body(".ui-card .uc-track:has(.uc-track-item:focus-visible)")).toMatch(/outline-offset:\s*-2px/);
+    // Drawn just inside the track's edge, so a form's measured body, which clips its overflow, never cuts it.
+    expect(body('.ui-card .uc-track:has(.uc-track-item:focus-visible), .ui-card :is(.uc-measured, .uc-disc-body) .uc-tabpanel:focus-visible')).toMatch(/outline-offset:\s*-2px/);
+    // and it wins over the shared rule's offset: a later rule of at least the same specificity.
+    const order = surfaces.map((rule) => rule.selector);
+    expect(order.findIndex((selector) => selector.includes(":is(.uc-measured, .uc-disc-body) .uc-tabpanel"))).toBeGreaterThan(order.findIndex((selector) => selector.includes(".ui-card .uc-tabpanel:focus-visible,")));
     // Nothing draws a ring on plain :focus, which a click also sets.
     expect(css).not.toMatch(/uc-track[^{]*:focus(?!-visible|-within)/);
   });
@@ -447,6 +449,12 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
     const panel = rules().find((rule) => rule.selector === ".ui-card .uc-tabpanel");
     expect(panel?.body).not.toMatch(/background|box-shadow|padding/);
     expect(css).not.toMatch(/\.uc-tabpanel[^{]*\{[^}]*background/);
+  });
+
+  it("takes the required mark off a locked field, so an answered card asks for nothing", () => {
+    const locked = rules().find((rule) => rule.selector.includes(".uc-field-req") && rule.selector.includes(":has("));
+    expect(locked?.selector).toMatch(/:disabled/);
+    expect(locked?.body).toMatch(/display:\s*none/);
   });
 });
 

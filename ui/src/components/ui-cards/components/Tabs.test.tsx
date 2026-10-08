@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Tabs from "./Tabs";
+import TextField from "./TextField";
+import { FormFlowContext, type FormFlowApi } from "./form-context-b";
 import { host } from "./test-host";
 
 const TABS = [{ title: "This week" }, { title: "Next week" }, { title: "Week after" }];
@@ -89,5 +91,60 @@ describe("Tabs", () => {
     await waitFor(() => expect(tabs[2]).toHaveFocus());
     expect(tabs[2]).toHaveAttribute("aria-selected", "true");
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, -1, 0]);
+  });
+
+  it("keeps a read-only card's tabs for reading: they still switch and stay one tab stop", async () => {
+    render(
+      <Tabs {...host({ readOnly: true })} tabs={TABS}>
+        <p>Plan one</p>
+        <p>Plan two</p>
+        <p>Plan three</p>
+      </Tabs>,
+    );
+    const tabs = screen.getAllByRole("tab");
+    for (const tab of tabs) {
+      expect(tab).not.toBeDisabled();
+      expect(tab).not.toHaveAttribute("aria-disabled", "true");
+    }
+    expect(tabs[0].tabIndex).toBe(0);
+    fireEvent.mouseDown(tabs[1], { button: 0 });
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByRole("tabpanel")).toHaveTextContent("Plan two"));
+    tabs[1].focus();
+    fireEvent.keyDown(tabs[1], { key: "ArrowRight" });
+    await waitFor(() => expect(tabs[2]).toHaveAttribute("aria-selected", "true"));
+  });
+
+  it("in an answered form, switches tabs to read each answer while every field stays locked", async () => {
+    const form: FormFlowApi = { locked: true, register: () => () => {}, changed: vi.fn() };
+    const { container } = render(
+      <FormFlowContext.Provider value={form}>
+        <Tabs {...host()} tabs={[{ title: "1. Your name" }, { title: "2. Favourite city" }]}>
+          <TextField {...host({ id: "name" })} label="Your name" required value="Frank" />
+          <TextField {...host({ id: "city" })} label="Favourite city" required value="Lisbon" />
+        </Tabs>
+      </FormFlowContext.Provider>,
+    );
+    const fields = container.querySelectorAll("input");
+    expect([...fields].map((field) => field.disabled)).toEqual([true, true]);
+    expect([...fields].map((field) => field.value)).toEqual(["Frank", "Lisbon"]);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "2. Favourite city" }), { button: 0 });
+    await waitFor(() => expect(screen.getByRole("tabpanel")).toHaveTextContent("Favourite city"));
+    await waitFor(() => expect(screen.getByLabelText(/Favourite city/, { selector: "input" })).toBeVisible());
+    expect(screen.getByLabelText(/Favourite city/, { selector: "input" })).toBeDisabled();
+    expect(form.changed).not.toHaveBeenCalled();
+    // Its panels hold nothing that takes focus any more, so each is a tab stop to read from.
+    expect(screen.getByRole("tabpanel").tabIndex).toBe(0);
+  });
+
+  it("makes a panel a tab stop only while nothing in it takes focus: Tab goes from a live form's tab to its field", () => {
+    const { container } = render(
+      <Tabs {...host()} tabs={[{ title: "1. Your name" }, { title: "Notes" }]}>
+        <TextField {...host({ id: "name" })} label="Your name" value="" />
+        <p>Nothing to fill in here.</p>
+      </Tabs>,
+    );
+    const panels = container.querySelectorAll('[role="tabpanel"]');
+    expect([...panels].map((panel) => (panel as HTMLElement).tabIndex)).toEqual([-1, 0]);
   });
 });

@@ -561,6 +561,10 @@
   margin-left: 3px;
   font-weight: 600;
 }
+/* A locked field asks for nothing: the required mark leaves with the rest of the editing affordances */
+.ui-card .uc-field:has(:is(:disabled, [aria-disabled="true"])) .uc-field-req {
+  display: none;
+}
 .ui-card .uc-field-desc {
   font-size: 12px;
   color: var(--uc-muted-fg);
