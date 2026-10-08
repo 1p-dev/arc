@@ -20,7 +20,6 @@ import type { CardBuildDeps } from "./build.js";
 import { CARD_DELIVERY_RETENTION_MS, type CardChannels, createCardChannels } from "./channels/channels.js";
 import { createUiCardDeliveriesStore } from "./channels/deliveries.js";
 import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
-import { readSessionPictures } from "./pictures.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
@@ -198,11 +197,6 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       now,
       locateTranscript: locateSessionTranscript,
       channels,
-      // The picture guard at ui_show reads the chat's own transcript, never the network.
-      sessionPictures: (sessionKey) => {
-        const transcriptPath = locateSessionTranscript(sessionKey);
-        return transcriptPath ? readSessionPictures(transcriptPath) : null;
-      },
     }),
     rebuild,
     dispose: () => {

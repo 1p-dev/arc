@@ -462,26 +462,14 @@ function writePointer(data: Record<string, unknown>, pointer: string, value: unk
   }
 }
 
-/** One component as the renderer reaches it: its place in the spec, and the item scope its relative bindings read against. */
-export type CardVisit = {
-  component: Record<string, unknown>;
-  /** The component's type name (`Image`, `Link`). */
-  name: string;
-  /** Its index in `spec.components`, for a located error. */
-  index: number;
-  /** The data pointer a relative binding is read against: "" at the top, `/items/2` inside a list's third item. */
-  scope: string;
-};
-
 /**
- * Every component a card draws, visited the way the renderer reaches them:
- * from `root` down through the children the canon's component table names
- * (and Tabs' panels), each template's component once per item of its bound
- * list with that item as its scope. Bounded by the canon's depth, node and
- * list caps. The media check and the picture guard at `ui_show`
- * (`pictures.ts`) both read a card through this one walk.
+ * Every place a card can draw a picture or a sound, found the way the
+ * renderer reaches them: from `root` down through the children the canon's
+ * component table names (and Tabs' panels), each template's component once
+ * per item of its bound list, a relative binding read against that item.
+ * Bounded by the canon's depth, node and list caps.
  */
-export function walkCard(spec: CardSpec, data: Record<string, unknown>, onVisit: (visit: CardVisit) => void): void {
+function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): MediaSlot[] {
   const components = Array.isArray(spec.components) ? spec.components : [];
   const byId = new Map<string, { component: Record<string, unknown>; index: number }>();
   components.forEach((component, index) => {
@@ -489,6 +477,15 @@ export function walkCard(spec: CardSpec, data: Record<string, unknown>, onVisit:
       byId.set(component.id, { component, index });
     }
   });
+  const slots: MediaSlot[] = [];
+  const seen = new Set<string>();
+  const addData = (pointer: string, kind: MediaKind, option?: string) => {
+    // Once per place and kind: a value bound to a picture and a sound is both.
+    if (!seen.has(`${kind}:${pointer}`)) {
+      seen.add(`${kind}:${pointer}`);
+      slots.push(option ? { in: "data", pointer, kind, option } : { in: "data", pointer, kind });
+    }
+  };
   let visits = 0;
 
   const visit = (id: string, scope: string, depth: number, trail: ReadonlySet<string>): void => {
@@ -500,7 +497,41 @@ export function walkCard(spec: CardSpec, data: Record<string, unknown>, onVisit:
     const { component, index } = entry;
     const name = typeof component.component === "string" ? component.component : "";
     const next = new Set(trail).add(id);
-    onVisit({ component, name, index, scope });
+
+    if (name === "Image" || name === "AudioPlayer") {
+      const kind: MediaKind = name === "Image" ? "image" : "audio";
+      const bound = bindingPath(component.url);
+      if (bound) {
+        addData(absolute(bound, scope), kind);
+      } else if (typeof component.url === "string") {
+        slots.push({ in: "spec", at: `/components/${index}/url`, kind, value: component.url });
+      }
+    } else if (name === "ChoiceCards") {
+      const bound = bindingPath(component.options);
+      if (bound) {
+        const listPointer = absolute(bound, scope);
+        const list = readPointer(data, listPointer);
+        if (Array.isArray(list)) {
+          list.slice(0, LIMITS.maxListItems).forEach((item, i) => {
+            if (isPlainObject(item) && item.image !== undefined) {
+              addData(`${listPointer}/${i}/image`, "image", `${listPointer}/${i}`);
+            }
+          });
+        }
+      } else if (Array.isArray(component.options)) {
+        component.options.forEach((item, i) => {
+          if (!isPlainObject(item)) {
+            return;
+          }
+          const imageBound = bindingPath(item.image);
+          if (imageBound) {
+            addData(absolute(imageBound, scope), "image");
+          } else if (typeof item.image === "string") {
+            slots.push({ in: "spec", at: `/components/${index}/options/${i}/image`, kind: "image", value: item.image });
+          }
+        });
+      }
+    }
 
     const props = (COMPONENTS as Readonly<Record<string, ComponentSpec | undefined>>)[name]?.props ?? {};
     for (const [prop, propSpec] of Object.entries(props)) {
@@ -537,78 +568,7 @@ export function walkCard(spec: CardSpec, data: Record<string, unknown>, onVisit:
   };
 
   visit("root", "", 1, new Set());
-}
-
-/** What a prop shows inside a visit: a literal as it is, a binding read from the data against the visit's scope. */
-export function readCardProp(value: unknown, scope: string, data: Record<string, unknown>): unknown {
-  const bound = bindingPath(value);
-  return bound ? readPointer(data, absolute(bound, scope)) : value;
-}
-
-/**
- * Every place a card can draw a picture or a sound, found through `walkCard`:
- * an Image's or an AudioPlayer's `url`, and a choice card's option `image`,
- * a relative binding read against the item it is drawn for.
- */
-function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): MediaSlot[] {
-  const slots: MediaSlot[] = [];
-  const seen = new Set<string>();
-  const addData = (pointer: string, kind: MediaKind, option?: string) => {
-    // Once per place and kind: a value bound to a picture and a sound is both.
-    if (!seen.has(`${kind}:${pointer}`)) {
-      seen.add(`${kind}:${pointer}`);
-      slots.push(option ? { in: "data", pointer, kind, option } : { in: "data", pointer, kind });
-    }
-  };
-
-  walkCard(spec, data, ({ component, name, index, scope }) => {
-    if (name === "Image" || name === "AudioPlayer") {
-      const kind: MediaKind = name === "Image" ? "image" : "audio";
-      const bound = bindingPath(component.url);
-      if (bound) {
-        addData(absolute(bound, scope), kind);
-      } else if (typeof component.url === "string") {
-        slots.push({ in: "spec", at: `/components/${index}/url`, kind, value: component.url });
-      }
-    } else if (name === "ChoiceCards") {
-      const bound = bindingPath(component.options);
-      if (bound) {
-        const listPointer = absolute(bound, scope);
-        const list = readPointer(data, listPointer);
-        if (Array.isArray(list)) {
-          list.slice(0, LIMITS.maxListItems).forEach((item, i) => {
-            if (isPlainObject(item) && item.image !== undefined) {
-              addData(`${listPointer}/${i}/image`, "image", `${listPointer}/${i}`);
-            }
-          });
-        }
-      } else if (Array.isArray(component.options)) {
-        component.options.forEach((item, i) => {
-          if (!isPlainObject(item)) {
-            return;
-          }
-          const imageBound = bindingPath(item.image);
-          if (imageBound) {
-            addData(absolute(imageBound, scope), "image");
-          } else if (typeof item.image === "string") {
-            slots.push({ in: "spec", at: `/components/${index}/options/${i}/image`, kind: "image", value: item.image });
-          }
-        });
-      }
-    }
-  });
   return slots;
-}
-
-/**
- * Whether a card draws at least one picture: an Image (or a choice card's
- * option picture) anywhere it is drawn, bound lists included, with a value to
- * show. An Image bound to items that carry no picture draws none.
- */
-export function cardDrawsPicture(spec: CardSpec, data: Record<string, unknown>): boolean {
-  return collectMediaSlots(spec, data).some(
-    (slot) => slot.kind === "image" && !isAbsent(slot.in === "data" ? readPointer(data, slot.pointer) : slot.value),
-  );
 }
 
 function isAbsent(value: unknown): boolean {
