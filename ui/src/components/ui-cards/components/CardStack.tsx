@@ -67,7 +67,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string | null>(null);
   const chosen = controlled ? (props.value ?? null) : inner;
-  const locked = readOnly || Boolean(answered);
+  const locked = readOnly || answered !== undefined;
 
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"fan" | "grid">("fan");

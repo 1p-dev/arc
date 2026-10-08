@@ -75,18 +75,19 @@ describe("ChoiceCards", () => {
     expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { card: "plans", value: ["starter", "business"] } });
   });
 
-  it("answered leaves the tab order, keeps the selection and offers Change answer", () => {
-    const h = host("plans");
-    render(<ChoiceCards {...h} label="Hosting plan" options={PLANS} value="pro" action={action} answered="Chosen" />);
+  it("answered leaves the tab order, keeps the selection and turns its action into Done; the tag is the frame's", () => {
+    const h = host("plans", { answered: "choose" });
+    render(<ChoiceCards {...h} label="Hosting plan" options={PLANS} value="pro" action={action} />);
     const radios = screen.getAllByRole("radio");
     expect(radios.map((r) => r.tabIndex)).toEqual([-1, -1, -1]);
     expect(radios.every((r) => r.getAttribute("aria-disabled") === "true")).toBe(true);
     expect(radios[1]).toHaveAttribute("aria-checked", "true");
     fireEvent.click(radios[0]);
     expect(radios[0]).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText("Chosen")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Change answer" }));
-    expect(h.onAction).toHaveBeenCalledWith({ name: "reopen" });
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.getByText("Selected: Pro")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
+    expect(h.onAction).not.toHaveBeenCalled();
   });
 
   it("readOnly locks the group without the answered tag", () => {

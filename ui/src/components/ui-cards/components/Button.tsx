@@ -9,6 +9,13 @@
  * The plain button (`PlainButton`) is a separate component with no motion:
  * the demo's shared `.btn` rules broke the plain ones twice (DEMO-LOG), so
  * the measured grid lives only on the measured one.
+ *
+ * When the card locks (the host's `answered`), the button whose action
+ * answered it turns into Done (the tick, the word, the success fill) and
+ * every other button leaves with a short fade, as the demo's primary did
+ * (planning/ui-cards/MOTION-AND-SURFACES.md, locking). An answer the
+ * transcript cannot name (`answered: true`) leaves no button behind; the
+ * answered tag says it.
  */
 import { AnimatePresence, motion } from "framer-motion";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
@@ -118,52 +125,62 @@ export default function Button({
   onAction,
   readOnly,
   live,
+  answered,
 }: ComponentProps<ButtonProps>) {
   const reduce = useReduce();
   const failing = failingChecks(checks);
-  const isBusy = busy === true && live;
-  const isDone = done === true && !isBusy;
+  const event = action?.event;
+  // The card is locked: the button that answered it stays as Done, every other one leaves.
+  const answeredHere = answered !== undefined && (done === true || (typeof answered === "string" && event?.name === answered));
+  const leaves = answered !== undefined && !answeredHere;
+  const isBusy = busy === true && live && !answeredHere;
+  const isDone = (done === true || answeredHere) && !isBusy;
   const state = isBusy ? "busy" : isDone ? "done" : "idle";
   const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true;
   const hasShorthand = label !== undefined || icon !== undefined || iconEnd !== undefined;
-  const content = child ?? children ?? (label !== undefined ? <span>{label}</span> : null);
-  const name = accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined);
+  const content = isDone ? <span>Done</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
+  const name = isDone ? undefined : (accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined));
   const press = () => {
     if (disabled) return;
-    const event = action?.event;
     if (!event || typeof event.name !== "string") return;
     onAction(event);
   };
   const enter = reduce ? { opacity: 0 } : { opacity: 0, y: 3 };
   const exit = reduce ? { opacity: 0 } : { opacity: 0, y: -3 };
   return (
-    <motion.button
-      type="button"
-      className="uc-btn uc-btn-measured" data-view="Button"
-      data-variant={variantOf(variant)}
-      data-tone={toneOf(tone)}
-      data-size={size === "sm" ? "sm" : undefined}
-      data-done={isDone ? "true" : undefined}
-      aria-busy={isBusy ? "true" : undefined}
-      aria-label={name}
-      title={failing[0]?.message ?? accessibility?.description}
-      disabled={disabled}
-      onClick={press}
-      style={{ ...weightStyle(weight), borderRadius: 999 }}
-      layout
-      transition={reduce ? { duration: 0 } : { layout: { type: "spring", visualDuration: 0.28, bounce: 0 } }}
-    >
-      <AnimatePresence mode="sync" initial={false}>
-        <motion.span key={state} className="uc-btn-inner" layout="position" initial={enter} animate={{ opacity: 1, y: 0 }} exit={exit} transition={{ duration: 0.16, ease: EASE }}>
-          {isBusy ? <Spinner /> : isDone ? <SuccessTick reduce={reduce} /> : <Glyph name={icon} />}
-          {content}
-          {iconEnd && state === "idle" ? (
-            <span className="uc-btn-end">
-              <Glyph name={iconEnd} />
-            </span>
-          ) : null}
-        </motion.span>
-      </AnimatePresence>
-    </motion.button>
+    <AnimatePresence initial={false}>
+      {leaves ? null : (
+        <motion.button
+          key="button"
+          type="button"
+          className="uc-btn uc-btn-measured" data-view="Button"
+          data-variant={variantOf(variant)}
+          data-tone={toneOf(tone)}
+          data-size={size === "sm" ? "sm" : undefined}
+          data-done={isDone ? "true" : undefined}
+          aria-busy={isBusy ? "true" : undefined}
+          aria-label={name}
+          title={failing[0]?.message ?? accessibility?.description}
+          disabled={disabled}
+          onClick={press}
+          style={{ ...weightStyle(weight), borderRadius: 999 }}
+          layout
+          exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15, ease: EASE } }}
+          transition={reduce ? { duration: 0 } : { layout: { type: "spring", visualDuration: 0.28, bounce: 0 } }}
+        >
+          <AnimatePresence mode="sync" initial={false}>
+            <motion.span key={state} className="uc-btn-inner" layout="position" initial={enter} animate={{ opacity: 1, y: 0 }} exit={exit} transition={{ duration: 0.16, ease: EASE }}>
+              {isBusy ? <Spinner /> : isDone ? <SuccessTick reduce={reduce} /> : <Glyph name={icon} />}
+              {content}
+              {iconEnd && state === "idle" ? (
+                <span className="uc-btn-end">
+                  <Glyph name={iconEnd} />
+                </span>
+              ) : null}
+            </motion.span>
+          </AnimatePresence>
+        </motion.button>
+      )}
+    </AnimatePresence>
   );
 }

@@ -361,8 +361,16 @@ describe("the chat mount", () => {
     });
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-state", "answered");
+    // The row names the action: its button turns into Done, the other affordances leave.
+    // The confirm button turns into Done in place (its label crossfades, so it is found by its state);
+    // the other buttons fade out, which components/Button.test.tsx pins (jsdom never finishes an exit inside the mount).
+    const done = document.querySelector('[data-ui-cards="mount"] button[data-done="true"]');
+    expect(done).toBeDisabled();
+    expect(done).toHaveTextContent("Done");
+    expect(document.querySelectorAll('[data-ui-cards="mount"] button[data-done="true"]')).toHaveLength(1);
+    // The tag sits in the card's head: a child of the frame, outside the surface and the footer.
+    expect(screen.getByText("Answered").closest(".uc-answered")?.parentElement).toBe(document.querySelector('[data-ui-cards="mount"]'));
   });
 
   it("reads the record once: rows about other cards, a turn ending and 200 streamed tokens change nothing and remount nothing", async () => {
@@ -423,7 +431,9 @@ describe("the chat mount", () => {
     gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
     mount(gateway);
     expect(await screen.findByText("Answered")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    // No row in the thread names the answer: no button stays behind, the tag says it.
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     await act(async () => {
       screen.getByRole("button", { name: "Change answer" }).click();
     });

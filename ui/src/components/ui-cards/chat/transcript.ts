@@ -5,13 +5,15 @@
  * keep the text; the marker is a protocol string, so a row that names the card
  * is found without reading anyone's words.
  */
+import { parseUiResponseEntry } from "./uiResponseEntry";
+
 export const UI_RESPONSE_MARKER = "<!-- ui_response:";
 
 type ThreadPart = { type?: string; text?: string };
 export type ThreadRow = {
   role?: string;
   content?: string | readonly ThreadPart[];
-  metadata?: { custom?: { uiResponse?: { uiId?: unknown } } };
+  metadata?: { custom?: { uiResponse?: { uiId?: unknown; action?: unknown } } };
 };
 
 function textOf(row: ThreadRow): string {
@@ -38,4 +40,20 @@ export function countCardRows(rows: readonly ThreadRow[] | undefined, uiId: stri
   let count = 0;
   for (const row of rows) if (rowMentionsCard(row, uiId)) count += 1;
   return count;
+}
+
+/**
+ * The action of the latest row that answered this card (a reopen is not an
+ * answer), or null when no row in the thread says: the button that answered
+ * shows Done while the card is locked.
+ */
+export function lastCardAction(rows: readonly ThreadRow[] | undefined, uiId: string | null): string | null {
+  if (!uiId || !rows) return null;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (!rowMentionsCard(row, uiId)) continue;
+    const entry = parseUiResponseEntry(textOf(row), row.metadata?.custom as Record<string, unknown> | undefined);
+    if (entry && entry.uiId === uiId && entry.action !== "reopen") return entry.action;
+  }
+  return null;
 }

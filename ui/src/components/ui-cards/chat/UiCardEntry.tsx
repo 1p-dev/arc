@@ -11,7 +11,9 @@
  * re-render never remounts or re-reads the card. Only the chat whose session
  * owns the card may answer; everywhere else the card is read-only. A card
  * new to the person enters with one short move; one already in the
- * transcript at load is drawn at rest.
+ * transcript at load is drawn at rest. A locked card carries the answered
+ * tag in its head, top right, and the button whose action answered it shows
+ * Done (planning/ui-cards/MOTION-AND-SURFACES.md, locking).
  */
 import { Suspense, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
@@ -27,7 +29,7 @@ import { CardEntrance } from "./CardEntrance";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
-import { countCardRows } from "./transcript";
+import { countCardRows, lastCardAction } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -96,6 +98,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   // The transcript drives the record: the rows about this card are a count,
   // so a streaming reply or a new entry elsewhere changes nothing here.
   const cardRows = useAuiState((s) => countCardRows(s.thread.messages as never, uiId));
+  // Which action answered the card, from the same rows: its button shows Done once the card locks.
+  const answeredBy = useAuiState((s) => lastCardAction(s.thread.messages as never, uiId));
   useEffect(() => {
     if (uiId) ensureCardRecord(gateway, uiId, sessionKey, cardRows);
   }, [gateway, uiId, sessionKey, cardRows]);
@@ -194,6 +198,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   const sending = activePress !== null && !activePress.refusal;
   const readOnly = !record || !owner || settled || record.state === "pending" || sending;
   const density = squeezed ? "compact" : "comfortable";
+  // A closed card was dismissed: nothing shows Done, every affordance leaves.
+  const answered = record?.state === "answered" ? (answeredBy ?? true) : record?.state === "closed" ? true : undefined;
 
   return (
     <div data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
@@ -215,9 +221,10 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
                 captureSecret={vault.captureSecret /* secret-scan-ok */}
                 readOnly={readOnly}
                 density={density}
+                answered={answered}
                 live
               />
-              {/* One line of fixed height under the surface: the card locks, refuses or answers in place, with no reflow below it. */}
+              {/* One line of fixed height under the surface: the card refuses or sends in place, with no reflow below it. */}
               <div data-ui-cards="footer" className="mt-2 min-h-6 text-xs">
                 {activePress?.refusal ? (
                   <p role="status" data-ui-cards="refusal" className="m-0 truncate text-destructive">
@@ -227,19 +234,21 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
                   <p role="status" data-ui-cards="sending" className="m-0 truncate text-muted-foreground">
                     {activePress!.preview.split("\n")[0]}
                   </p>
-                ) : settled ? (
-                  <LazyAnsweredTag
-                    id="answered"
-                    text={record.state === "closed" ? "Closed" : "Answered"}
-                    reopenable={record.state === "answered"}
-                    onAction={(event) => send({ ...event, values: {} })}
-                    readOnly={!owner}
-                    density={density}
-                    live
-                  />
                 ) : null}
               </div>
             </CardEntrance>
+            {/* The answered tag sits in the card's head, top right (styles/chat.css), outside the entrance so its place never moves. */}
+            {settled ? (
+              <LazyAnsweredTag
+                id="answered"
+                text={record.state === "closed" ? "Closed" : "Answered"}
+                reopenable={record.state === "answered"}
+                onAction={(event) => send({ ...event, values: {} })}
+                readOnly={!owner}
+                density={density}
+                live
+              />
+            ) : null}
           </Suspense>
         </ErrorBoundary>
       ) : (

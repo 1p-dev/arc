@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Button, { PlainButton } from "./Button";
 import { host } from "./test-host";
 
@@ -86,6 +86,36 @@ describe("Button", () => {
     expect(button).toHaveAttribute("data-tone", "success");
     expect(button).toHaveAttribute("data-done", "true");
     expect(button).toBeDisabled();
+  });
+
+  it("turns into Done when its action answered the card, and leaves when another one did", () => {
+    const { rerender } = render(<Button {...host({ answered: "approve" })} label="Approve" action={approve} variant="primary" />);
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done).toHaveAttribute("data-done", "true");
+    expect(done).toBeDisabled();
+    expect(screen.queryByText("Approve")).toBeNull();
+    rerender(<Button {...host({ answered: "revise" })} label="Approve" action={approve} variant="primary" />);
+    return waitFor(() => expect(screen.queryByRole("button")).toBeNull());
+  });
+
+  it("in a row of two, the answering one turns into Done and the other fades out", async () => {
+    const revise = { event: { name: "revise" } };
+    const pair = (answered?: string) => (
+      <div>
+        <Button {...host({ answered })} label="Suggest changes" action={revise} />
+        <Button {...host({ answered })} label="Approve" action={approve} variant="primary" />
+      </div>
+    );
+    const { rerender } = render(pair());
+    expect(screen.getAllByRole("button")).toHaveLength(2);
+    rerender(pair("approve"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Suggest changes" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeDisabled());
+  });
+
+  it("leaves no button behind when the answer cannot be named, and draws none on a card already answered at load", () => {
+    render(<Button {...host({ answered: true })} label="Approve" action={approve} variant="primary" />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("falls back to the default variant for a value outside the enum", () => {

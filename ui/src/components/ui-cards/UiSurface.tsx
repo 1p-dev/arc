@@ -34,6 +34,8 @@ export type UiSurfaceProps = {
   readOnly?: boolean;
   density?: Density;
   live?: boolean;
+  /** The action that settled the card, or `true` when the transcript does not say; absent while it is open. */
+  answered?: string | true;
   /** The views to draw with: the merged registry unless a test says otherwise. */
   views?: View[];
 };
@@ -78,6 +80,7 @@ export default function UiSurface({
   readOnly = true,
   density = "comfortable",
   live = false,
+  answered,
   views = VIEWS,
 }: UiSurfaceProps) {
   // The latest handler, so a press on a long-lived engine reaches the current host.
@@ -112,7 +115,7 @@ export default function UiSurface({
 
   return (
     <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
-      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, captureSecret, openLink: guardedOpenLink }}>
+      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, answered, captureSecret, openLink: guardedOpenLink }}>
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
       {diagnostics.length > 0 ? (

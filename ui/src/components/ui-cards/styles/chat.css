@@ -2,9 +2,10 @@
  * Chat chrome: what the chat draws around a card and after it, outside the surface.
  *
  * Owns the mount's frame (chat/UiCardEntry.tsx), which is the card's surface in
- * the chat, since a card's root is a Column or a FormFlow and never a Card, and
- * the answer bubble a press leaves (chat/UiResponseCard.tsx): the card's title,
- * one line per value and a chip naming what was pressed. Their tiers are in
+ * the chat, since a card's root is a Column or a FormFlow and never a Card, with
+ * the answered tag's place in the card's head, and the answer bubble a press
+ * leaves (chat/UiResponseCard.tsx): the card's title, one line per value and a
+ * chip naming what was pressed. Their tiers are in
  * surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because both
  * are on screen before the card chunk has loaded, and a bubble may be on screen
  * with no card above it at all.
@@ -12,8 +13,24 @@
 
 /* The frame: holds the card's place while its record and the chunk load, then carries the surface and the footer */
 .ui-card.uc-frame {
+  position: relative;
   margin: 8px 0;
   padding: 18px;
+}
+
+/* The answered tag: in the card's head, top right, on the title's line (MOTION-AND-SURFACES, locking) */
+.ui-card.uc-frame > .uc-answered {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+}
+/* The head keeps room for it, so a long title wraps before the tag */
+.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
+  padding-inline-end: 112px;
+}
+/* A card with no heading gives the tag a line of its own */
+.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head)) {
+  padding-top: 48px;
 }
 
 /* The bubble: an inline box, so not a size container (the root's container would size it as if it were empty) */

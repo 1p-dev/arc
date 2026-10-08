@@ -83,24 +83,25 @@ const HOTELS = [
 ];
 const MANY = Array.from({ length: 12 }, (_, i) => ({ value: `t${i}`, title: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"][i] + ` ${8 + i}:00`, icon: i % 3 === 0 ? "clock" : undefined }));
 
+/** The tag the chat frame draws in a locked card's head (chat/UiCardEntry.tsx); the gallery's card draws it in the same place. */
+function Tag({ answered, reopen }: { answered: string | true | undefined; reopen?: () => void }) {
+  return answered === undefined ? null : <AnsweredTag {...host("tag", reopen ? { onAction: reopen } : { readOnly: true })} />;
+}
+
 function ChoiceScene() {
-  const [answered, setAnswered] = useState<string | false>(false);
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   return (
     <Turn id="choice" label="Question" slug="ChoiceCards" agent="Which plan should I put it on?">
-      <Card title="Pick a hosting plan" sub="Monthly, cancel any time.">
+      <Card title="Pick a hosting plan" sub="Monthly, cancel any time." right={<Tag answered={answered} reopen={() => setAnswered(undefined)} />}>
         <ChoiceCards
           {...host("plans", {
             onAction: (e) => {
               log.push(e);
-              if (e.name === "reopen") {
-                setAnswered(false);
-                return;
-              }
               setBusy(true);
               setTimeout(() => {
                 setBusy(false);
-                setAnswered("Chosen");
+                setAnswered(e.name);
               }, 700);
             },
           })}
@@ -115,8 +116,8 @@ function ChoiceScene() {
       <Card title="Three nights in Munich" sub="Fri 17 to Mon 20 Oct · 1 room · pictures, two-up">
         <ChoiceCards {...host("hotels")} label="Hotel" options={HOTELS} columns={2} action={{ event: { name: "book" } }} chooseLabel="Book" />
       </Card>
-      <Card title="Answered, with Change answer" sub="Items leave the tab order; the footer carries the tag">
-        <ChoiceCards {...host("plans-answered")} label="Hosting plan" options={PLANS} value="pro" action={{ event: { name: "choose_plan" } }} chooseLabel="Choose plan" answered="Chosen" />
+      <Card title="Answered, with Change answer" sub="Items leave the tab order; the primary is Done, the tag in the head" right={<Tag answered="choose_plan" reopen={() => undefined} />}>
+        <ChoiceCards {...host("plans-answered", { answered: "choose_plan" })} label="Hosting plan" options={PLANS} value="pro" action={{ event: { name: "choose_plan" } }} chooseLabel="Choose plan" />
       </Card>
       <Card title="Several, with min 2 and max 3" sub="multipleSelection">
         <ChoiceCards {...host("slots")} label="Delivery slots" variant="multipleSelection" min={2} max={3} options={MANY.slice(0, 6)} action={{ event: { name: "slots" } }} chooseLabel="Confirm slots" />
@@ -129,7 +130,7 @@ function ChoiceScene() {
 }
 
 function FormScene() {
-  const [answered, setAnswered] = useState<string | false>(false);
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const captured: string[] = [];
   const captureSecret = async (input: { name: string; value: string }) => {
@@ -138,7 +139,7 @@ function FormScene() {
   };
   return (
     <Turn id="form" label="Secure form" slug="FormFlow · ConfirmField · KeyValueField · VaultField" agent="I need the account details and two keys. The keys go straight into Easy Vault.">
-      <Card title="Connect Stripe" sub="Three steps; only the body animates, the buttons never move">
+      <Card title="Connect Stripe" sub="Three steps; only the body animates, the buttons never move" right={<Tag answered={answered} />}>
         <FormFlow
           {...host("stripe", {
             onAction: (e) => {
@@ -148,7 +149,7 @@ function FormScene() {
               setBusy(true);
               setTimeout(() => {
                 setBusy(false);
-                setAnswered("Connected");
+                setAnswered(e.name);
               }, 900);
             },
           })}
@@ -184,8 +185,8 @@ function FormScene() {
           </div>
         </FormFlow>
       </Card>
-      <Card title="Answered" sub="Locked, with the answered tag">
-        <FormFlow {...host("done")} action={{ event: { name: "send" } }} submitLabel="Send" answered>
+      <Card title="Answered" sub="Locked: the primary is Done, the tag in the head" right={<Tag answered="send" />}>
+        <FormFlow {...host("done", { answered: "send" })} action={{ event: { name: "send" } }} submitLabel="Send">
           <div>
             <ConfirmField {...host("ok2")} label="Send the invoice now?" value={true} confirmLabel="Send it" denyLabel="Hold it" />
           </div>
@@ -236,7 +237,7 @@ const POSTS = [
 ];
 
 function SortableScene() {
-  const [answered, setAnswered] = useState(false);
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const post = (p: (typeof POSTS)[number]) => (
     <div key={p.id} id={p.id}>
@@ -246,7 +247,7 @@ function SortableScene() {
   );
   return (
     <Turn id="sortable" label="Reorder" slug="SortableList" agent="Drag to reorder, or use Alt and the arrow keys. Send when it's right.">
-      <Card title="Posting order" sub="Next week's four posts">
+      <Card title="Posting order" sub="Next week's four posts" right={<Tag answered={answered} />}>
         <FormFlow
           {...host("order-form", {
             onAction: (e) => {
@@ -254,7 +255,7 @@ function SortableScene() {
               setBusy(true);
               setTimeout(() => {
                 setBusy(false);
-                setAnswered(true);
+                setAnswered(e.name);
               }, 700);
             },
           })}

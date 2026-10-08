@@ -147,16 +147,19 @@ describe("FormFlow", () => {
     await waitFor(() => expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true } } }));
   });
 
-  it("answered locks the form: fields disabled, the tag shown, no submit", () => {
-    const h = host("f");
+  it("answered locks the form: fields disabled, Back and Skip gone, the primary Done, no submit", () => {
+    const h = host("f", { answered: "submit" });
     render(
-      <FormFlow {...h} action={submit} answered="Connected">
+      <FormFlow {...h} action={submit} allowSkip>
         <KeyValueField {...host("env")} label="Settings" keys={["HOST"]} />
+        <KeyValueField {...host("env2")} label="More" keys={["PORT"]} />
       </FormFlow>,
     );
     expect(screen.getByRole("textbox", { name: "HOST" })).toBeDisabled();
-    expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Enter" });
     expect(h.onAction).not.toHaveBeenCalled();
   });

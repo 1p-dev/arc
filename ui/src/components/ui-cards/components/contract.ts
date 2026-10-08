@@ -40,6 +40,13 @@ export type ComponentProps<P> = P & {
   density: Density;
   /** The surface may still change under the person (a live chat), as opposed to a replay or an export. */
   live: boolean;
+  /**
+   * Set by the host once the card is answered or closed: the action that
+   * settled it, or `true` when the transcript does not say which. Every
+   * affordance leaves and that action's button shows Done
+   * (planning/ui-cards/MOTION-AND-SURFACES.md, locking). Never an agent prop.
+   */
+  answered?: string | true;
   /** Host services, passed to every component and used by the few that need them (VaultField, Link). */
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;

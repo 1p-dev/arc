@@ -1,7 +1,6 @@
 import { Children, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
-import AnsweredTag from "./AnsweredTag";
 import Button from "./Button";
 import { type FormField, FormFlowContext, type FormFlowApi } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
@@ -30,7 +29,9 @@ const INTERACTIVE = new Set(["BUTTON", "A", "TEXTAREA", "SELECT"]);
  * Submit flushes staged vault captures, then emits every registered field's
  * value. Keyboard parity with UserPromptCard: Enter moves to the next step or
  * submits, Escape skips when skipping is allowed, Left and Right page outside
- * a text input.
+ * a text input. Once the host says the card is answered, Back and Skip leave
+ * and the primary turns into Done when the form's own action answered it;
+ * the answered tag is the frame's (chat/UiCardEntry.tsx).
  */
 export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, busy, readOnly, children } = props;
@@ -42,7 +43,9 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const [blockedIds, setBlockedIds] = useState<ReadonlySet<string>>(() => new Set());
   const current = Math.min(page, n - 1);
   const last = current === n - 1;
-  const locked = readOnly || Boolean(answered);
+  const locked = readOnly || answered !== undefined;
+  // The form's own action answered the card (a skip sends the same action): its primary shows Done.
+  const answeredHere = answered !== undefined && answered === action.event.name;
 
   const fields = useRef(new Map<string, FormField>());
   const submitRef = useRef<() => void>(() => {});
@@ -137,7 +140,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     <FormFlowContext.Provider value={api}>
       <div className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
         <div className="uc-form-head-row">
-          {title || sub || description || answered ? (
+          {title || sub || description ? (
           <div className="uc-form-head">
             <div>
               {title ? (
@@ -148,7 +151,6 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
               {sub ? <p className="uc-form-sub">{sub}</p> : null}
               {description ? <p className="uc-form-sub">{description}</p> : null}
             </div>
-            {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
           </div>
           ) : null}
           {n > 1 ? (
@@ -182,6 +184,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
                 variant="primary"
                 label={last ? (submitLabel ?? "Submit") : "Continue"}
                 busy={busy}
+                done={answeredHere}
                 readOnly={last ? !canSubmit : locked || busy}
                 action={{ event: { name: last ? "submit" : "next" } }}
                 onAction={advance}

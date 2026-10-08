@@ -18,13 +18,11 @@ export type ActionRef = ActionProp;
 export type HostProps = ComponentProps<object>;
 
 /**
- * State the host passes from the card record, beside the catalogue props:
- * `answered` once the transcript holds the answer (`true`, or the word the
- * answered tag shows), `busy` while a press is in flight. Never stored in a
- * card spec; the validator never sees them.
+ * State a parent or a gallery passes beside the catalogue props: `busy` while
+ * a press is in flight. The answered state is the host's (`answered` in
+ * contract.ts). Never stored in a card spec; the validator never sees it.
  */
 export type CardState = {
-  answered?: boolean | string;
   busy?: boolean;
 };
 
@@ -42,6 +40,7 @@ export function childHost(props: HostProps, suffix: string): HostProps {
     readOnly: props.readOnly,
     density: props.density,
     live: props.live,
+    answered: props.answered,
     captureSecret: props.captureSecret, // secret-scan-ok: the host service, not a value
     openLink: props.openLink,
   };

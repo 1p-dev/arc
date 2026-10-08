@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import AnsweredTag from "./AnsweredTag";
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
 import Image from "./Image";
@@ -69,7 +68,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
     blocking: () => (multiple ? sel.length > 0 && !valid : false),
     instant: !multiple,
   });
-  const locked = Boolean(readOnly) || Boolean(answered) || formLocked;
+  const locked = Boolean(readOnly) || answered !== undefined || formLocked;
 
   const emit = (next: string[]) => {
     if (!controlled) setInner(next);
@@ -154,7 +153,6 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
       {action ? (
         <div className="uc-foot">
           <span className="uc-foot-text">
-            {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
             <span>{words}</span>
           </span>
           <span className="uc-foot-actions">

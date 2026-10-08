@@ -58,6 +58,8 @@ export type HostBindings = {
   readOnly: boolean;
   density: Density;
   live: boolean;
+  /** The action that settled the card, or `true` when unknown; absent while it is open (contract.ts). */
+  answered?: string | true;
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;
 };
@@ -211,6 +213,7 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
       readOnly={host.readOnly}
       density={host.density}
       live={host.live}
+      answered={host.answered}
       captureSecret={host.captureSecret /* secret-scan-ok */}
       openLink={host.openLink}
     >

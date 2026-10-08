@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UI_RESPONSE_MARKER, countCardRows, rowMentionsCard } from "./transcript";
+import { UI_RESPONSE_MARKER, countCardRows, lastCardAction, rowMentionsCard } from "./transcript";
 
 const ID = "ui_abcdefghijklmnopqrst";
 const marker = (uiId: string) => `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm","round":1,"revision":1}-->`;
@@ -24,5 +24,22 @@ describe("finding the rows about a card", () => {
     expect(countCardRows(rows, ID)).toBe(2);
     expect(countCardRows(rows, null)).toBe(0);
     expect(countCardRows(undefined, ID)).toBe(0);
+  });
+});
+
+describe("naming the action that answered a card", () => {
+  const row = (action: string, uiId = ID) => ({ role: "user", content: `Card: ${action}\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"${action}","round":1,"revision":1} -->` });
+
+  it("takes the latest answer, passing over a reopen and other cards' rows", () => {
+    expect(lastCardAction([row("cancel"), row("reopen"), row("confirm"), row("choose", "ui_other0000000000000")], ID)).toBe("confirm");
+    expect(lastCardAction([row("confirm"), row("reopen")], ID)).toBe("confirm");
+  });
+
+  it("reads the converter's metadata first, and says nothing without an answer row", () => {
+    expect(lastCardAction([{ role: "user", content: "Picked.", metadata: { custom: { uiResponse: { uiId: ID, action: "choose" } } } }], ID)).toBe("choose");
+    expect(lastCardAction([{ role: "assistant", content: "ok" }], ID)).toBeNull();
+    expect(lastCardAction([row("reopen")], ID)).toBeNull();
+    expect(lastCardAction(undefined, ID)).toBeNull();
+    expect(lastCardAction([row("confirm")], null)).toBeNull();
   });
 });

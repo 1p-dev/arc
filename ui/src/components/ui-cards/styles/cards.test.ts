@@ -305,6 +305,19 @@ describe("the faults from the live run on mai", () => {
     expect(block(stripped["chat.css"], ".ui-card.uc-frame {")).toMatch(/padding:\s*18px/);
   });
 
+  it("puts the answered tag in the card's head, top right in the frame, and keeps the head's room for it", () => {
+    expect(block(stripped["chat.css"], ".ui-card.uc-frame {")).toMatch(/position:\s*relative/);
+    const tag = block(stripped["chat.css"], ".ui-card.uc-frame > .uc-answered {");
+    expect(tag).toMatch(/position:\s*absolute/);
+    expect(tag).toMatch(/top:\s*18px/);
+    expect(tag).toMatch(/right:\s*18px/);
+    const room = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(".uc-form-head") && !rule.selector.includes(":not("));
+    expect(room?.selector).toMatch(/\[data-state="answered"\], \[data-state="closed"\]/);
+    expect(room?.body).toMatch(/padding-inline-end:/);
+    const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
+    expect(mount).not.toMatch(/data-ui-cards="footer"[\s\S]*LazyAnsweredTag[\s\S]*<\/CardEntrance>/);
+  });
+
   it("sits the chat on the page tone, so a card reads as a white surface lifted off the page", () => {
     expect(appLight).toMatch(/--page:\s*220 14% 96%/);
     expect(appDark).toMatch(/--page:\s*220 20% 7%/);
