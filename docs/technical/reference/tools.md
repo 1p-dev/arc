@@ -226,7 +226,6 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `tools_load` | Attach tool schemas for the rest of this session. | deferred | - | coordinator, main, worker | - |
 | `tools_manage` | Persist a change to your tool visibility config (survives sessions and restarts). | deferred | - | coordinator, main, worker | - |
 | `tools_search` | Search the live tool catalogue for tools you can load. | deferred | - | coordinator, main, worker | - |
-| `user_prompt` | Present an interactive form to the user with text fields, choices, confirmations, secure secrets, or key-value inputs. | deferred | `teammates` | coordinator, main, sandbox, support, worker | floor |
 | `voice_setup` | Link securely captured voice credentials, list provider voices, inspect a voice or the ElevenLabs account, and set per-agent voice defaults, including the narration model audio_say uses for expressive delivery. | deferred | `voice` | main, worker | - |
 | `web_fetch` | Fetch and extract readable content from a URL | core | `web` | coordinator, main, worker | - |
 | `web_search` | Search the web (Brave API) | core | `web` | coordinator, main, worker | - |
@@ -335,7 +334,7 @@ The rest of an agent's allowed surface is deferred: it is found with `tools_sear
 | `main` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer` |
 | `passthrough` | none |
 | `support` | `skills_load`, `tools_load`, `save_memory`, `todo`, `read`, `timer` |
-| `support`, sandboxed | `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `user_prompt`, `operator_notify`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
+| `support`, sandboxed | `read`, `summarise_file`, `timer`, `todo`, `oc_context_usage`, `ui_show`, `operator_notify`, `onboarding_complete`, `suggestion_record`, `team_chat_display` |
 | `worker` | `teammate`, `context_search`, `skills_load`, `tools_search`, `tools_load`, `oc_vault`, `save_memory`, `todo`, `read`, `edit`, `exec`, `timer` |
 
 ## Core sections
