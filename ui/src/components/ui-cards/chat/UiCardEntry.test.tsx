@@ -792,6 +792,52 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     expect(gateway.calls("agent")[0].uiResponse).toMatchObject({ round: 2, revision: 2, action: "confirm" });
   });
 
+  it("brings an agent's patch to an open page: only the revision moves, and the new data draws in the same mount", async () => {
+    const queued = fixture("status.minimal.json");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Site audit", spec: queued.spec, data: queued.data, finalActions: [], wait: false });
+    mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    expect(await screen.findByText("Queued")).toBeInTheDocument();
+    const mountNode = document.querySelector('[data-ui-cards="mount"]');
+    const surfaceNode = document.querySelector('[data-ui-cards="surface"]');
+
+    // `ui_update { patches: [{ op: "merge", path: "/state", value: { label: "Done", tone: "success" } }] }`:
+    // the state and the round stay, the revision moves, and that alone is a move to read.
+    gateway.card = record({ title: "Site audit", spec: queued.spec, data: { state: { label: "Done", tone: "success", busy: false } }, finalActions: [], wait: false, revision: 2 });
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "open", round: 1, revision: 2 }));
+    });
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(screen.queryByText("Queued")).toBeNull();
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBe(mountNode);
+    expect(document.querySelector('[data-ui-cards="surface"]')).toBe(surfaceNode);
+  });
+
+  it("draws a template card filled again by the agent's patch: the new layout replaces the old in the same mount", async () => {
+    // The operator's report (2026-10-08): an items card shown without pictures, then patched with them.
+    // The runtime fills the template again, so the revision brings a new spec as well as new data.
+    const rows = fixture("items.minimal.json");
+    const pictured = fixture("items.deck.json");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Cars", spec: rows.spec, data: rows.data, finalActions: [], wait: false });
+    mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    expect(await screen.findByText("Fiido X")).toBeInTheDocument();
+    const mountNode = document.querySelector('[data-ui-cards="mount"]');
+    expect(mountNode?.querySelectorAll("img")).toHaveLength(0);
+
+    gateway.card = record({ title: "Cars", spec: pictured.spec, data: pictured.data, finalActions: [], wait: false, revision: 2 });
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "open", round: 1, revision: 2 }));
+    });
+    expect(await screen.findByText("mobile.de")).toBeInTheDocument();
+    expect(screen.queryByText("Fiido X")).toBeNull();
+    expect(mountNode?.querySelectorAll("img").length).toBeGreaterThan(0);
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBe(mountNode);
+    expect(document.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
+  });
+
   it("reads nothing for the numbers already drawn, another card, or a payload that is not a card move", async () => {
     const gateway = new FakeGateway();
     mount(gateway);
