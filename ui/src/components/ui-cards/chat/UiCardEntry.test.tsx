@@ -535,8 +535,10 @@ describe("the chat mount", () => {
     const choices = document.querySelector(".uc-choices");
     expect(choices).not.toBeNull();
 
+    const cross = screen.getByRole("button", { name: "Change answer" });
+    cross.focus();
     await act(async () => {
-      screen.getByRole("button", { name: "Change answer" }).click();
+      cross.click();
     });
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
@@ -552,6 +554,8 @@ describe("the chat mount", () => {
     expect(screen.queryByText("Answered")).toBeNull();
     expect(screen.getAllByRole("radio")[1]).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("Selected: Option 1")).toBeInTheDocument();
+    // Focus was on the cross, which left with the tag: the unlocked card takes it, on its chosen option.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("radio")[1]));
     // In place: the frame, the surface and the group are the same nodes, nothing was torn down and drawn again.
     expect(document.querySelector('[data-ui-cards="surface"]')).toBe(surface);
     expect(document.querySelector(".uc-choices")).toBe(choices);
@@ -571,6 +575,30 @@ describe("the chat mount", () => {
     expect(answer.uiResponse).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose", values: { selection: "opt-0" }, idempotencyKey: expect.any(String) });
   });
 
+  it("leaves focus where it is when the person has moved on before the reopen lands", async () => {
+    const cards = fixture("choice-cards.minimal.json");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
+    const { container } = mount(gateway);
+    const elsewhere = document.createElement("textarea");
+    container.appendChild(elsewhere);
+    const cross = await screen.findByRole("button", { name: "Change answer" });
+    await act(async () => {
+      cross.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    elsewhere.focus();
+    gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "open", round: 2, revision: 2 });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 2, revision: 2 });
+    });
+    await screen.findByRole("button", { name: "Choose" });
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("treats a refused reopen like a refused answer: the door's sentence on the card, the card read again", async () => {
     const gateway = new FakeGateway();
     gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
@@ -584,8 +612,11 @@ describe("the chat mount", () => {
       cross.click();
     });
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
-    // While the reopen is out the cross is gone, so it cannot be pressed twice; the card stays locked.
-    expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
+    // While the reopen is out the cross stays where focus is, and a second press sends nothing; the card stays locked.
+    await act(async () => {
+      screen.getByRole("button", { name: "Change answer" }).click();
+    });
+    expect(gateway.calls("agent")).toHaveLength(1);
     expect(screen.getByText("Answered")).toBeInTheDocument();
 
     gateway.card = record({ state: "open", round: 2, revision: 2 });

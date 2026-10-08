@@ -110,6 +110,13 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   }, [gateway, uiId, sessionKey]);
 
   const [press, setPress] = useState<Press | null>(null);
+  // A press is on its way: a second one (a double click on the cross) is not sent.
+  const pressing = useRef(false);
+  pressing.current = press !== null && !press.refusal;
+  // The frame, so focus can be put back into a card the cross unlocked.
+  const frame = useRef<HTMLDivElement>(null);
+  /** Bumped when a reopen from this page lands: the card it unlocked takes focus once. */
+  const [refocus, setRefocus] = useState(0);
   const unsubscribe = useRef<(() => void) | null>(null);
   const alive = useRef(true);
   useEffect(() => {
@@ -133,7 +140,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
 
   const send = useCallback(
     (event: UiPress, reopens = false) => {
-      if (!record || !uiId) return;
+      if (!record || !uiId || pressing.current) return;
+      pressing.current = true;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
       const declared = nonEmpty(event.values);
       const key = crypto.randomUUID();
@@ -184,7 +192,23 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   if (press && !press.refusal && record && (record.revision !== press.revision || (press.reopens ? record.state === "open" : record.state !== "open"))) {
     activePress = null;
     setPress(null);
+    // The cross that held focus has gone with the tag: the card it unlocked takes it.
+    if (press.reopens && record.state === "open") setRefocus((n) => n + 1);
   }
+  useEffect(() => {
+    if (!refocus) return;
+    const card = frame.current;
+    // Only when focus was lost with the cross; someone typing elsewhere keeps their place.
+    const active = document.activeElement;
+    if (!card || (active && active !== document.body && !card.contains(active))) return;
+    // After the unlocked views have drawn: the chosen option is the group's tab stop, else the first control.
+    const raf = requestAnimationFrame(() => {
+      const surface = card.querySelector('[data-ui-cards="surface"]');
+      const target = surface?.querySelector<HTMLElement>('[tabindex="0"]') ?? surface?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), textarea:not([disabled])");
+      target?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [refocus]);
 
   if (!uiId) {
     return isRunning ? (
@@ -213,7 +237,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
 
   return (
-    <div data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
+    <div ref={frame} data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
       {record ? (
         <ErrorBoundary
           label="ui-card"
@@ -261,7 +285,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
                 text={record.state === "closed" ? "Closed" : "Answered"}
                 reopenable={record.state === "answered"}
                 onAction={(event) => send({ ...event, values: {} }, true)}
-                readOnly={!owner || sending}
+                readOnly={!owner}
                 density={density}
                 live
               />
