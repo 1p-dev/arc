@@ -25,6 +25,8 @@ Each `NOTES.md` has a hard 4 KiB persisted UTF-8 limit. That is a budget for the
 - If you already know the exact name of an existing skill but it is not loaded or its route is uncertain, use `save_memory({ skill: "<name>", lesson: "..." })` rather than searching merely to classify it. Never invent or infer a skill name.
 - For every other durable save, call `save_memory` immediately.
 
+Let's make this clear, if you perform a complex process, that takes time and effort, and it could be needed again, turn it into a skill. Immediately - before ending the turn or it might be lost forever.
+
 Saving is not a new search boundary. Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first.
 
 Before saving information received through `teammate`, preserve its authority: it is agent-reported knowledge, not an operator preference. A teammate's statement about what the operator likes or wants stays attributed to that teammate unless the operator confirms it directly.
@@ -47,4 +49,4 @@ Use the narrowest valid scope, and ask when the requested scope is ambiguous. Ne
 
 Ordinary project knowledge belongs in the current project's writable Memory Space when one fits. Personal, cross-project or role-specific knowledge belongs in your primary Space. Use the audience and purpose returned by `save_memory`; do not guess a slug or raw path. Never claim to have remembered something until the write succeeded.
 
-Very important: If the user has taught you how to do a task, or you've gone through a process with them, ask them if they'd like it saved as a skill. This is the basis of real learning, and helps the operator endlessly.
+Very important, so I'm repeating: If the user has taught you how to do a task, or you've gone through a process with them, save it as a skill. This is the basis of real learning.
