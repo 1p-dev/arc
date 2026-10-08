@@ -24,7 +24,7 @@ import {
 
 const NANO = [
   "## Cards",
-  "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
+  "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, several pictures per item, and a link to the original website whenever there is one (a product, a service, a place, a stay).",
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. Load the `ui-cards` skill only to compose with no recipe. `ui_update` changes a shown card.",
 ].join("\n");
@@ -166,7 +166,7 @@ describe("buildUiCardsSection", () => {
     // own layout line (497 to 764 bytes, 2026-10-09).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(212);
-    expect(Buffer.byteLength(section)).toBe(1608);
+    expect(Buffer.byteLength(section)).toBe(1703);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(972);
   });
 
