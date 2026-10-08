@@ -5,6 +5,7 @@ import { useFormField } from "./form-context-b";
 import Image from "./Image";
 import { type ActionRef, type CardState, childHost, type ComponentProps, type Tone } from "./props-b";
 import Icon from "./Icon";
+import { ChromeIcon } from "./icons";
 import { useRovingGroup } from "./roving";
 import { weightStyle } from "./types";
 
@@ -63,7 +64,9 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * locks the group. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
  * end; every row keeps the thumbnail's box when any option has a picture, so
- * the rows line up. As cards, an option opens with its meta line and its badge on one
+ * the rows line up; when several may be picked, each row starts with a tick
+ * circle, filled when the row is picked (a checklist: the demo's status
+ * rows). As cards, an option opens with its meta line and its badge on one
  * top line (the demo's "Most picked" and Recommended, an idea's time and its
  * kind), then the title, the price and the description; the badge never sits
  * over the title.
@@ -160,6 +163,11 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
             >
               {rows ? (
                 <>
+                  {multiple ? (
+                    <span className="uc-choice-tick uc-round" aria-hidden="true">
+                      {selected ? <ChromeIcon name="check" size="sm" /> : null}
+                    </span>
+                  ) : null}
                   {pictured ? <Image {...childHost(props, `${o.value}-image`)} url={o.image ?? ""} description={o.alt ?? ""} variant="smallFeature" /> : null}
                   <span className="uc-choice-main">
                     <span className="uc-choice-head">

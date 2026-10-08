@@ -46,7 +46,7 @@
         },
         {
           "id": "steps",
-          "component": "ChoicePicker",
+          "component": "ChoiceCards",
           "options": {
             "path": "/steps"
           },
@@ -54,7 +54,7 @@
             "path": "/done"
           },
           "variant": "multipleSelection",
-          "displayStyle": "checkbox"
+          "columns": 1
         },
         {
           "id": "submit",
@@ -73,17 +73,22 @@
       "title": "Before the movers come",
       "steps": [
         {
-          "label": "Defrost the freezer",
           "value": "1",
-          "description": "Leave the door open on towels. · Overnight"
+          "title": "Defrost the freezer",
+          "description": "Leave the door open on towels.",
+          "meta": "Overnight"
         },
         {
-          "label": "Photograph the meter readings",
-          "value": "2"
+          "value": "2",
+          "title": "Photograph the meter readings",
+          "image": {
+            "workspace": "move/meters.jpg"
+          },
+          "alt": "Photograph the meter readings"
         },
         {
-          "label": "Pack a box of first-night things.",
-          "value": "3"
+          "value": "3",
+          "title": "Pack a box of first-night things."
         }
       ],
       "done": []

@@ -44,7 +44,12 @@ const INPUTS: ReadonlySet<string> = new Set([
 const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
 export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
-type Component = { id?: unknown; component?: unknown; columns?: unknown };
+type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown };
+
+/** ChoiceCards drawn as rows with no action of its own: a checklist, an input of the card's own submit. */
+function checklist(component: Component): boolean {
+  return component.component === "ChoiceCards" && component.columns === 1 && component.action === undefined;
+}
 
 export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template">): CardFrame {
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
@@ -55,7 +60,7 @@ export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "temp
   const waits = Array.isArray(card.finalActions) && card.finalActions.length > 0;
   if (!waits) return "bare";
   const types = components.map((component) => component.component);
-  const hasInput = types.some((type) => typeof type === "string" && INPUTS.has(type));
+  const hasInput = types.some((type) => typeof type === "string" && INPUTS.has(type)) || components.some(checklist);
   if (template) return hasInput ? "frame" : "bare";
   const choiceQuestion = components.some((component) => component.component === "ChoiceCards" && component.columns !== 1);
   const collection = types.some((type) => typeof type === "string" && COLLECTIONS.has(type));

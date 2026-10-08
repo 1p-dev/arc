@@ -45,14 +45,7 @@
           "text": {
             "path": "label"
           },
-          "variant": "h5"
-        },
-        {
-          "id": "step-text",
-          "component": "Text",
-          "text": {
-            "path": "text"
-          }
+          "variant": "h4"
         },
         {
           "id": "step-meta",
@@ -61,6 +54,13 @@
             "path": "meta"
           },
           "variant": "caption"
+        },
+        {
+          "id": "step-text",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
         },
         {
           "id": "step-image",
@@ -75,29 +75,35 @@
         },
         {
           "id": "step-number",
-          "component": "Text",
-          "text": {
+          "component": "Badge",
+          "label": {
             "path": "number"
-          },
-          "variant": "h5"
+          }
         },
         {
           "id": "step-main",
           "component": "Column",
           "children": [
             "step-name",
-            "step-text",
             "step-meta",
+            "step-text",
             "step-image"
-          ]
+          ],
+          "weight": 1
         },
         {
-          "id": "step",
+          "id": "step-row",
           "component": "Row",
           "children": [
             "step-number",
             "step-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "step",
+          "component": "Card",
+          "child": "step-row"
         },
         {
           "id": "steps",

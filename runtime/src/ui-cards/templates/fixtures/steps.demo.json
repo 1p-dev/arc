@@ -1,0 +1,112 @@
+{
+  "input": {
+    "name": "steps",
+    "data": {
+      "title": "Site move",
+      "description": "Tick each phase off as it lands",
+      "steps": [
+        {
+          "name": "Read the old site"
+        },
+        {
+          "name": "Copy 1,240 product photos",
+          "text": "From the old media library to the new store."
+        },
+        {
+          "name": "Rebuild the menu pages"
+        },
+        {
+          "name": "Check every link",
+          "duration": "About 10 min"
+        }
+      ],
+      "checklist": true,
+      "submit": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "steps",
+            "submit"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "steps",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/steps"
+          },
+          "value": {
+            "path": "/done"
+          },
+          "variant": "multipleSelection",
+          "columns": 1
+        },
+        {
+          "id": "submit",
+          "component": "Button",
+          "label": "Done",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "title": "Site move",
+      "description": "Tick each phase off as it lands",
+      "steps": [
+        {
+          "value": "1",
+          "title": "Read the old site"
+        },
+        {
+          "value": "2",
+          "title": "Copy 1,240 product photos",
+          "description": "From the old media library to the new store."
+        },
+        {
+          "value": "3",
+          "title": "Rebuild the menu pages"
+        },
+        {
+          "value": "4",
+          "title": "Check every link",
+          "meta": "About 10 min"
+        }
+      ],
+      "done": []
+    },
+    "finalActions": [
+      "submit"
+    ],
+    "wait": true,
+    "title": "Site move"
+  }
+}

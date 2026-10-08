@@ -68,7 +68,10 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "f", component: "TextField" }, { id: "b", component: "Button" }]), finalActions: ["send"] })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards" }]), finalActions: ["choose"] })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "b", component: "Button" }]), finalActions: ["confirm"] })).toBe("frame");
-    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }]), finalActions: ["choose"] })).toBe("bare");
+    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1, action: { event: { name: "choose" } } }]), finalActions: ["choose"] })).toBe("bare");
+    // Rows with no action of their own are a checklist, an input of the card's own submit: framed, template or not.
+    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"] })).toBe("frame");
+    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"], template: { name: "steps", version: 1, args: {} } } as never)).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "l", component: "List" }, { id: "b", component: "Button" }]), finalActions: ["refresh"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }]), finalActions: [] })).toBe("bare");
   });
