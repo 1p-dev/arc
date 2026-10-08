@@ -364,10 +364,19 @@
     padding: 12px 14px;
     overflow-wrap: anywhere;
   }
-  /* Every part sits in the words' column; the icon and the end slot in their own */
+  /* Every part sits in the words' column and runs to the right edge; the icon and
+     the end slot sit in their own columns on the first line, which is the only
+     line that shares its row with the end slot (so a dismiss or a timestamp
+     never narrows the lines under it) */
   .notice > * {
-    grid-column: 2;
+    grid-column: 2 / -1;
     min-width: 0;
+  }
+  .notice > :first-child:not(svg, .notice-icon, .notice-end),
+  .notice > :is(svg, .notice-icon):first-child + :not(.notice-end),
+  .notice > :is(svg, .notice-icon):first-child + .notice-end + * {
+    grid-column: 2;
+    grid-row: 1;
   }
   .notice > svg:first-child,
   .notice > .notice-icon {

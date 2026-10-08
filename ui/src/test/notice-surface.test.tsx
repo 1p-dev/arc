@@ -89,6 +89,15 @@ describe("the notice stylesheet", () => {
     expect(rule(".notice > svg:first-child,")).toMatch(/color:\s*hsl\(var\(--notice-icon\)\)/);
   });
 
+  it("lets only the first line share its row with the end slot, so the lines under it run to the edge", () => {
+    expect(rule(".notice > * {")).toMatch(/grid-column:\s*2 \/ -1/);
+    const first = rule(".notice > :first-child:not(svg, .notice-icon, .notice-end),");
+    expect(first).toMatch(/grid-column:\s*2;/);
+    expect(first).toMatch(/grid-row:\s*1/);
+    expect(css).toContain(".notice > :is(svg, .notice-icon):first-child + .notice-end + *");
+    expect(rule(".notice > .notice-end {")).toMatch(/grid-column:\s*3/);
+  });
+
   it("takes the floating tier for a toast and the cards' 12 px rhythm in the thread", () => {
     expect(rule(".notice-floating {")).toMatch(/--notice-shadow:\s*var\(--shadow-floating\)/);
     expect(rule(".notice-thread {")).toMatch(/margin-block:\s*12px/);
