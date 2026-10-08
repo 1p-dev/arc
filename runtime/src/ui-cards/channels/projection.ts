@@ -1,4 +1,4 @@
-import { VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
+import { CHOICE_COMPONENT_NAMES, VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
 import type { A2UIComponent, CardRecord } from "../types.js";
@@ -80,7 +80,7 @@ const SILENT_COMPONENTS = new Set([
   "DateTimeInput",
 ]);
 
-const CHOICE_COMPONENTS = new Set(["ChoiceCards", "ChoicePicker"]);
+const CHOICE_COMPONENTS = new Set<string>(CHOICE_COMPONENT_NAMES);
 
 type Scope = Record<string, unknown> | undefined;
 

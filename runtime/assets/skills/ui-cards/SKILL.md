@@ -20,7 +20,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
 - `status: "shown"`: carry on.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
-- `ui_unsupported_channel`: this channel cannot show cards (the web chat and Telegram can); ask in words or with `user_prompt`. On Telegram a choice or a confirm arrives with buttons, a display card as text, and a form or a secret as a pointer to the web card; the answer comes back the same way.
+- `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
 
 `ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the data model, in order, never under `/__vault`. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
@@ -108,7 +108,7 @@ These are what cards fail on.
 - **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
 - **Links**: only `Link`, with an `https:` or `mailto:` href.
 - **Pictures and sounds**: `https:` only, never SVG. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
-- **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 4 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
+- **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
 
 ## Examples
 

@@ -654,6 +654,9 @@ export const COMPONENTS = Object.freeze({
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
 
+/** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
+export const CHOICE_COMPONENT_NAMES = Object.freeze(["ChoiceCards", "ChoicePicker"]);
+
 // ── Small helpers ──────────────────────────────────────────────────────────
 
 function isPlainObject(value) {

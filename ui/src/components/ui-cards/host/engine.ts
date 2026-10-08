@@ -189,7 +189,7 @@ export type EngineOptions = {
 // The v0.9 message shapes, as the engine's own v0.9 schema states them
 // (`v0_9/schema/server-to-client.js`, reachable only through the Lit-bearing
 // `./v0_9` subpath): checked for every message before any is applied.
-const v09 = z.enum(["v0.9", "v0.9.1"]);
+const v09 = z.enum(["v0.9", A2UI_VERSION]);
 const surfaceId = z.string();
 const messageSchema = z.union([
   z.object({ version: v09, createSurface: z.object({ surfaceId, catalogId: z.string(), theme: z.any().optional(), sendDataModel: z.boolean().optional() }).strict() }).strict(),
