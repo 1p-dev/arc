@@ -238,6 +238,10 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     }
     return options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`);
   }
+  // A single-child surface (a Card, a tile in a grid) is its child's text.
+  if (typeof component.child === "string") {
+    return renderComponent(walk, walk.byId.get(component.child), scope, depth + 1);
+  }
   const children = component.children;
   if (Array.isArray(children)) {
     const parts = children.flatMap((id) =>

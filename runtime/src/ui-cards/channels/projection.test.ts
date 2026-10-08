@@ -243,7 +243,8 @@ describe("a display card", () => {
     });
     expect(projectCard(card)).toEqual({
       kind: "display",
-      text: "**Import**\n\nRunning\n• Rows · **1,200**\n• Errors · **2**\nAbout a minute left.",
+      // The state badge sits in the heading row; each figure is a tile (a Card in a Grid) and reads as a line.
+      text: "**Import** · Running\n• Rows · **1,200**\n• Errors · **2**\nAbout a minute left.",
     });
   });
 
