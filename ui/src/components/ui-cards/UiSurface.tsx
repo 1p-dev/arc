@@ -143,7 +143,19 @@ export default function UiSurface({
 
   return (
     <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
-      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, answered, sending, captureSecret, openLink: guardedOpenLink }}>
+      <HostProvider
+        value={{
+          onAction: (event) => dispatch(current.press(event)),
+          readOnly,
+          density,
+          live,
+          answered,
+          sending,
+          captureSecret,
+          // No opener from the chat means the anchor navigates itself; a guarded no-op here would swallow the click.
+          openLink: openLink ? guardedOpenLink : undefined,
+        }}
+      >
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
       {diagnostics.length > 0 ? (

@@ -26,6 +26,12 @@ describe("Link", () => {
     },
   );
 
+  it("lets the anchor navigate itself when the host gives no opener", () => {
+    render(<Link {...host()} href="https://example.com/x" label="Go" openLink={undefined} />);
+    const event = fireEvent.click(screen.getByRole("link", { name: "Go" }));
+    expect(event).toBe(true);
+  });
+
   it("hands the navigation to the host's opener when it provides one", () => {
     const openLink = vi.fn();
     render(<Link {...host()} href="https://example.com/x" label="Go" openLink={openLink} />);

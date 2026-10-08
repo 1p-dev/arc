@@ -288,6 +288,23 @@ describe("UiSurface over the templates lane's fixtures", () => {
     expect(openLink).toHaveBeenCalledWith("https://example.com/page");
   });
 
+  it("gives a Link no opener when the chat provides none, so the anchor navigates itself", () => {
+    const Link = ({ openLink }: ComponentProps<{ href?: string }>) => (
+      <span data-view="Link" data-opener={openLink ? "host" : "none"}>
+        link
+      </span>
+    );
+    const views = buildViews(COMPONENTS, { ...VIEW_COMPONENTS, Link });
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["l"] },
+        { id: "l", component: "Link", href: "https://example.com/page" },
+      ],
+    };
+    const { container } = render(<UiSurface card={card(spec, {})} onAction={() => {}} views={views} />);
+    expect(container.querySelector('[data-view="Link"]')).toHaveAttribute("data-opener", "none");
+  });
+
   it("uses the merged registry by default", () => {
     expect(VIEWS.filter((view) => view.view).map((view) => view.name).sort()).toEqual(Object.keys(VIEW_COMPONENTS).sort());
   });
