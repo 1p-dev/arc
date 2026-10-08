@@ -2312,8 +2312,8 @@ describe("cards: the nano layer and the session's quick list", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "Show choices, results, items, forms or progress as a card with `ui_show`, not as text; `ui_update` changes a shown card in place.",
-    "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`. Build your own (the `ui-cards` skill) only when none fits.",
+    "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it. With a lot to show (pictures, prices, ratings, links, details), load the `ui-cards` skill and compose it from components.",
+    "For a quick, simple ask (a confirm, a choice, a form, a short list) use a template: `ui_show` with only `template` teaches its fields. Fill every field you have, several pictures per item; `ui_update` changes a shown card.",
   ].join("\n");
   const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;

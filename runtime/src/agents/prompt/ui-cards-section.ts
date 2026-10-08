@@ -1,7 +1,7 @@
 /**
  * What an agent that holds `ui_show` is told about cards on every turn: two
- * lines and the names of the templates it can fill, about a hundred tokens
- * (planning/ui-cards DECISIONS 49). Nothing else about cards rides every
+ * lines and the names of the templates it can fill, about 650 bytes
+ * (planning/ui-cards DECISIONS 49, 53 and 55). Nothing else about cards rides every
  * turn. A template is taught when the agent reaches for it: `ui_show` with a
  * template and no data, or `ui_templates get <name>`, returns its fields,
  * what to show for its kind of data and an example
@@ -129,11 +129,17 @@ export function resetQuickListTemplateSourceForTests(): void {
   sourceState.source = undefined;
 }
 
-/** The nano layer: every agent that holds `ui_show` carries exactly these bytes, then the template names. */
+/**
+ * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
+ * then the template names. Components first when there is a lot to show, in
+ * the words that got the operator the best card ("invent a nice ui for me to
+ * see these hotels using a2ui"); a template is the quick path for a simple
+ * shape; every field filled and several pictures per item (DECISIONS 53, 55).
+ */
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Show choices, results, items, forms or progress as a card with \`${UI_SHOW_TOOL}\`, not as text; \`${UI_UPDATE_TOOL}\` changes a shown card in place.`,
-  `Fill a template: first call \`${UI_SHOW_TOOL}\` with only \`template\` to learn its fields, then with \`data\`. Build your own (the \`${UI_CARDS_SKILL}\` skill) only when none fits.`,
+  `Show what you found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it. With a lot to show (pictures, prices, ratings, links, details), load the \`${UI_CARDS_SKILL}\` skill and compose it from components.`,
+  `For a quick, simple ask (a confirm, a choice, a form, a short list) use a template: \`${UI_SHOW_TOOL}\` with only \`template\` teaches its fields. Fill every field you have, several pictures per item; \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**

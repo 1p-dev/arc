@@ -96,7 +96,7 @@ describe("installUiCardsAtBoot", () => {
       // The control: with no source registered, the section carries no template.
       resetQuickListTemplateSourceForTests();
       const before = await build("agent:main:aa:before");
-      expect(before).not.toContain("confirm");
+      expect(before).not.toContain("choice-cards");
 
       runtime = installUiCardsAtBoot();
       const after = await build("agent:main:aa:after");
@@ -106,7 +106,7 @@ describe("installUiCardsAtBoot", () => {
       // Disposing detaches the source again, as a test's teardown needs.
       runtime.dispose();
       runtime = null;
-      expect(await build("agent:main:aa:gone")).not.toContain("confirm");
+      expect(await build("agent:main:aa:gone")).not.toContain("choice-cards");
     } finally {
       closeSessionsDb();
       setSessionsDbPathForTests(null);

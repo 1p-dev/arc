@@ -1,6 +1,6 @@
 ---
 name: ui-cards
-description: "Build a chat card of your own from A2UI components when no template fits, and change a shown card with ui_update. Load for a custom layout, or when ui_show refused a card you built as ui_invalid. Templates are taught by ui_show itself: call it with only the template."
+description: "Invent a nice UI for what you found: compose a rich chat card from A2UI components to fit the data (sections, pictures, facts, links, a verdict), and change a shown card with ui_update. Load whenever you have a lot to show, or when ui_show refused a card you built as ui_invalid. Templates are quick shapes for simple asks, taught by ui_show itself."
 tier: deferred
 tags: [cards, card, a2ui, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Cards from components
 
-Fill a template whenever one fits: `ui_show` with only the `template` returns its fields, what to show and an example, and so does `ui_templates get <name>`. Build from components when the layout is your own. Cards are A2UI {{a2ui.version}} drawn from Easy's own catalogue: write exactly the shapes below.
+Invent a nice UI for the person to see what you found: design the card from components to fit the data you have, with sections, pictures (several per item when you have them), the facts that matter, links to go on with and a verdict. Every field you know belongs on it; a plain list of names is the wrong answer when you know more. Templates are shortcuts for quick, simple asks (a confirm, a choice, a form, a short list): `ui_show` with only the `template` returns its fields, what to show and an example, and so does `ui_templates get <name>`. Cards are A2UI {{a2ui.version}} drawn from Easy's own catalogue: write exactly the shapes below.
 
 ## The tools
 

@@ -51,8 +51,8 @@ export const UI_SHOW_GUIDE_MESSAGE =
 
 export const UI_SHOW_LABEL = "Show Card";
 export const UI_SHOW_DESCRIPTION =
-  "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
-  "Fill a template: called with only the template, it returns the template's fields, what to show and an example; then call it with data. Components you build are for when no template fits. " +
+  "Show the operator a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
+  "With a lot to show, compose it from components to fit the data (the ui-cards skill), every field you have and several pictures per item. For a simple shape use a template: called with only the template, it returns its fields, what to show and an example; then call it with data. " +
   "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
   "A display card returns at once and you carry on.";
 
