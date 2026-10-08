@@ -366,7 +366,7 @@ describe("the faults from the live run on mai", () => {
     expect(appLight).toMatch(/--page:\s*220 14% 96%/);
     expect(appDark).toMatch(/--page:\s*220 20% 7%/);
     expect(readFileSync(path.resolve(uiCardsDir, "../../../tailwind.config.ts"), "utf8")).toContain('page: "hsl(var(--page))"');
-    expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-page"/);
+    expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-background"/);
   });
 });
 
