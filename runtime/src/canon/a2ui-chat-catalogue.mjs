@@ -657,6 +657,22 @@ export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
 export const CHOICE_COMPONENT_NAMES = Object.freeze(["ChoiceCards", "ChoicePicker"]);
 
+/** The components a person fills in; a card with a submit that holds one is a form the chat frames. */
+export const INPUT_COMPONENT_NAMES = Object.freeze([
+  "TextField",
+  "CheckBox",
+  "ChoicePicker",
+  "Slider",
+  "DateTimeInput",
+  "SortableList",
+  "KeyValueField",
+  "VaultField",
+  "ConfirmField",
+]);
+
+/** The components that make a card a set of things to read or pick from; the chat draws them bare in the reply. */
+export const COLLECTION_COMPONENT_NAMES = Object.freeze(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
+
 // ── Small helpers ──────────────────────────────────────────────────────────
 
 function isPlainObject(value) {

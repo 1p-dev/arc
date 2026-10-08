@@ -148,6 +148,8 @@ export interface RecordFieldSpec {
 export const RECORD_FIELDS: Readonly<Record<string, Readonly<Record<string, RecordFieldSpec>>>>;
 export const COMPONENT_NAMES: readonly ComponentName[];
 export const CHOICE_COMPONENT_NAMES: readonly ComponentName[];
+export const INPUT_COMPONENT_NAMES: readonly ComponentName[];
+export const COLLECTION_COMPONENT_NAMES: readonly ComponentName[];
 
 /** A `{ path }` binding into the data model. */
 export interface DataBinding {

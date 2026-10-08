@@ -8,8 +8,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { COLLECTION_COMPONENT_NAMES, INPUT_COMPONENT_NAMES } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
-import { cardFrame } from "./frame";
+import { cardFrame, FRAME_COMPONENT_LISTS } from "./frame";
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
 type Expanded = Pick<CardRecord, "spec" | "finalActions" | "template">;
@@ -70,6 +71,11 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }]), finalActions: ["choose"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "l", component: "List" }, { id: "b", component: "Button" }]), finalActions: ["refresh"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }]), finalActions: [] })).toBe("bare");
+  });
+
+  it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
+    expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
+    expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());
   });
 
   it("reads a malformed spec as a display card", () => {

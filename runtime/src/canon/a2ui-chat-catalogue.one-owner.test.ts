@@ -68,6 +68,14 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
  */
 type KnownRestatement = { root: "runtime" | "ui"; file: string; rule: string; owner: string };
 const KNOWN_RESTATEMENTS: readonly KnownRestatement[] = [
+  {
+    root: "ui",
+    file: "components/ui-cards/chat/frame.ts",
+    rule: "the component list restated (two catalogue names as adjacent string literals, one of them Easy's own)",
+    // The frame rule is in the chat page's eager graph, which carries no catalogue (`host/eager-graph.test.ts`);
+    // `chat/frame.test.ts` pins its two lists equal to `INPUT_COMPONENT_NAMES` and `COLLECTION_COMPONENT_NAMES`.
+    owner: "ui-cards (chat)",
+  },
   // `ui/src/components/ui-cards/host/engine.ts` was pinned here for its
   // `A2UI_VERSION` literal and imports the canon now (2026-10-08); so was
   // `runtime/src/ui-cards/validate.ts`, whose ajv envelope read the version

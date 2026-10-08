@@ -23,6 +23,11 @@ export type CardFrame = "frame" | "bare";
 
 /** The templates that are one object with a footer or a submit: the question, the confirm and the form. */
 const FRAMED_TEMPLATES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form"]);
+/**
+ * The canon owns these two lists (`INPUT_COMPONENT_NAMES`, `COLLECTION_COMPONENT_NAMES`). This module is in the
+ * chat page's eager graph, which carries no catalogue (`host/eager-graph.test.ts`), so it restates them and
+ * `frame.test.ts` pins the copies equal to the canon's.
+ */
 /** Components a person fills in, which a card with a submit asks for. */
 const INPUTS: ReadonlySet<string> = new Set([
   "TextField",
@@ -37,6 +42,7 @@ const INPUTS: ReadonlySet<string> = new Set([
 ]);
 /** Components that make a card a set of things to read or pick from. */
 const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
+export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
 type Component = { id?: unknown; component?: unknown; columns?: unknown };
 
