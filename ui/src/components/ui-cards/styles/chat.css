@@ -1,0 +1,56 @@
+/*
+ * Chat chrome: what the chat draws around a card and after it, outside the surface.
+ *
+ * Owns the mount's frame (chat/UiCardEntry.tsx), which is the card's surface in
+ * the chat, since a card's root is a Column or a FormFlow and never a Card, and
+ * the answer bubble a press leaves (chat/UiResponseCard.tsx): the card's title,
+ * one line per value and a chip naming what was pressed. Their tiers are in
+ * surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because both
+ * are on screen before the card chunk has loaded, and a bubble may be on screen
+ * with no card above it at all.
+ */
+
+/* The frame: holds the card's place while its record and the chunk load, then carries the surface and the footer */
+.ui-card.uc-frame {
+  margin: 8px 0;
+  padding: 12px;
+}
+
+/* The bubble: an inline box, so not a size container (the root's container would size it as if it were empty) */
+.ui-card.uc-response {
+  container-type: normal;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(95vw, 32rem);
+  padding: 10px 14px;
+  line-height: 1.45;
+}
+.ui-card .uc-response-title {
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-response-line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+/* The chip: a success pill, muted once a later answer has changed it */
+.ui-card .uc-response-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--uc-success-soft);
+  color: var(--uc-success-fg);
+}
+.ui-card.uc-response[data-superseded="true"] {
+  color: var(--uc-muted-fg);
+}
+.ui-card.uc-response[data-superseded="true"] .uc-response-chip {
+  background: var(--uc-muted);
+  color: var(--uc-muted-fg);
+}

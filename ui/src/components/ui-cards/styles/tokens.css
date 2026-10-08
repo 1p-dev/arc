@@ -1,0 +1,128 @@
+/*
+ * Card tokens: the one place a card colour, shadow, radius, easing or font is defined.
+ *
+ * Owns the `--uc-*` custom properties (BUILD.md, seam S8 and its amendment of
+ * 2026-10-08) in one block per theme, and the `.ui-card` root that carries them.
+ * The demo's names (--primary, --muted, --card, --ring, --radius) are the app's HSL
+ * triplets for Tailwind, so every card token is prefixed and no card rule outside
+ * this file reads an un-prefixed app token (styles/cards.test.ts pins it).
+ *
+ * Every colour derives from the app's semantic layer (`hsl(var(--card))`, a
+ * `color-mix` on a status hue), so a tenant's accent and the dark theme flow
+ * through with no second palette. Dark values follow the app's theme class
+ * (`.dark` on <html>, which next-themes sets, "system" included) and the demo's
+ * `data-theme` attribute. Surfaces are the Family recipe
+ * (planning/ui-cards/MOTION-AND-SURFACES.md): a contact shadow plus a soft glow,
+ * no rings; in the dark theme one step of lightness plus a faint white hairline.
+ *
+ * Loaded eagerly, with surfaces.css and chat.css: the chat's frame and answer
+ * bubble wear these tokens before the card chunk has loaded (index.ts says which
+ * file loads when).
+ */
+
+.ui-card {
+  /* Colours */
+  --uc-bg: hsl(var(--card));
+  --uc-surface: hsl(var(--background));
+  --uc-fg: hsl(var(--foreground));
+  --uc-muted: hsl(var(--muted));
+  --uc-muted-fg: hsl(var(--muted-foreground));
+  --uc-primary: hsl(var(--primary));
+  --uc-primary-fg: hsl(var(--primary-foreground));
+  --uc-ring: hsl(var(--ring));
+  --uc-focus: hsl(var(--ring) / 0.3);
+  --uc-on-tone: hsl(var(--base-white));
+  --uc-hair: rgb(0 0 0 / 0.05);
+  --uc-hair-strong: rgb(0 0 0 / 0.1);
+
+  /* Tones: the hue, its text colour and its soft fill */
+  --uc-brand: hsl(var(--brand-icon));
+  --uc-brand-soft: hsl(var(--brand-icon) / 0.13);
+  --uc-success: hsl(var(--status-done));
+  --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, black);
+  --uc-success-soft: hsl(var(--status-done) / 0.12);
+  --uc-warning: hsl(var(--status-warn));
+  --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 68%, black);
+  --uc-warning-soft: hsl(var(--status-warn) / 0.14);
+  --uc-info: hsl(var(--status-running));
+  --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 70%, black);
+  --uc-info-soft: hsl(var(--status-running) / 0.12);
+  --uc-danger: hsl(var(--destructive));
+  --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 72%, black);
+  --uc-danger-soft: hsl(var(--destructive) / 0.12);
+
+  /* The fullscreen scrim and what sits on it: always dark, in both themes */
+  --uc-scrim: rgb(9 10 20 / 0.55);
+  --uc-scrim-fg: hsl(var(--base-white));
+  --uc-scrim-fg-muted: hsl(var(--base-white) / 0.75);
+  --uc-scrim-fill: hsl(var(--base-white) / 0.14);
+  --uc-scrim-fill-hover: hsl(var(--base-white) / 0.24);
+  --uc-scrim-thumb: hsl(var(--base-white));
+  --uc-scrim-thumb-fg: hsl(var(--gray-950));
+
+  /* Surfaces: three tiers plus the inner, chip and input variants, the selection ring and the segmented thumb */
+  --uc-sh-surface: 0 1px 6px rgb(0 0 0 / 0.04), 0 0 24px rgb(0 0 0 / 0.05);
+  --uc-sh-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
+  --uc-sh-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
+  --uc-sh-inner: 0 1px 4px rgb(0 0 0 / 0.04), 0 0 16px rgb(0 0 0 / 0.04);
+  --uc-sh-chip: 0 0 0 1px rgb(0 0 0 / 0.04);
+  --uc-sh-input: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  --uc-sel-ring: 0 0 0 1.5px hsl(var(--ring) / 0.38);
+  --uc-thumb: var(--uc-surface);
+  --uc-sh-thumb: 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 6px rgb(0 0 0 / 0.06);
+
+  /* Shape, motion, type */
+  --uc-radius: 17px;
+  --uc-radius-sm: 12px;
+  --uc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --uc-font: var(--rider-font, "Inter"), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --uc-display: "Newsreader", Georgia, "Times New Roman", serif;
+
+  font-family: var(--uc-font);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--uc-fg);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: uic;
+}
+
+.dark .ui-card,
+.ui-card.dark,
+[data-theme="dark"] .ui-card {
+  --uc-bg: hsl(var(--background));
+  --uc-surface: hsl(var(--card));
+  --uc-hair: rgb(255 255 255 / 0.07);
+  --uc-hair-strong: rgb(255 255 255 / 0.14);
+  --uc-brand-soft: hsl(var(--brand-icon) / 0.2);
+  --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, white);
+  --uc-success-soft: hsl(var(--status-done) / 0.16);
+  --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 80%, white);
+  --uc-warning-soft: hsl(var(--status-warn) / 0.16);
+  --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 76%, white);
+  --uc-info-soft: hsl(var(--status-running) / 0.18);
+  --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 78%, white);
+  --uc-danger-soft: hsl(var(--destructive) / 0.16);
+  --uc-scrim: rgb(0 0 0 / 0.66);
+  --uc-sh-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
+  --uc-sh-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
+  --uc-sh-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
+  --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / 0.06);
+  --uc-sh-chip: 0 0 0 1px rgb(255 255 255 / 0.08);
+  --uc-sh-input: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  --uc-thumb: color-mix(in srgb, hsl(var(--muted)) 82%, white);
+  --uc-sh-thumb: 0 1px 2px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+/* The root's base: borders inside the box, and controls in the card's own type */
+.ui-card *,
+.ui-card *::before,
+.ui-card *::after {
+  box-sizing: border-box;
+}
+.ui-card button,
+.ui-card input,
+.ui-card textarea {
+  font: inherit;
+  color: inherit;
+}

@@ -1,47 +1,70 @@
 /**
- * The S8 token namespace (BUILD.md, S8 amendment of 2026-10-08): the card
- * tokens live under `.ui-card` with the `--uc-` prefix, with dark values, and
- * no rule reads an un-prefixed app token. Plus the rules the lane file names
- * as the ones that bite: nothing uses `transition: all`, no `will-change` is
- * left on a settled element, text is never dimmed through opacity, and the
- * only loops are the live badge's pulse and the busy spinner.
+ * The card stylesheet family (planning/ui-cards/lanes/css-tidy.md, BUILD.md S8
+ * and its amendment): one token block per theme, every rule scoped under
+ * `.ui-card`, the shared rules written once, no class a component does not draw,
+ * and the motion rules that bite (no `transition: all`, no `will-change`, no
+ * opacity dimming, two loops only and both stopped under reduced motion).
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const raw = readFileSync(path.join(__dirname, "cards.css"), "utf8");
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+const FAMILY = ["tokens.css", "surfaces.css", "chat.css", "components.css", "motion.css"];
+const uiCardsDir = path.resolve(__dirname, "..");
 
-function block(selector: string): string {
-  const start = css.indexOf(selector);
+const raw = Object.fromEntries(FAMILY.map((name) => [name, readFileSync(path.join(__dirname, name), "utf8")]));
+const stripped = Object.fromEntries(FAMILY.map((name) => [name, raw[name].replace(/\/\*[\s\S]*?\*\//g, "")]));
+const css = FAMILY.map((name) => stripped[name]).join("\n");
+
+/** The body of the first block whose selector starts at `selector`. */
+function block(text: string, selector: string): string {
+  const start = text.indexOf(selector);
   expect(start, selector).toBeGreaterThanOrEqual(0);
-  const open = css.indexOf("{", start);
-  const close = css.indexOf("}", open);
-  return css.slice(open, close);
+  const open = text.indexOf("{", start);
+  const close = text.indexOf("}", open);
+  return text.slice(open, close);
 }
 
-/** The stylesheet with every `@keyframes` block removed (an animation may fade a decorative ring). */
-function withoutKeyframes(text: string): string {
-  let out = "";
-  let index = 0;
-  for (;;) {
-    const at = text.indexOf("@keyframes", index);
-    if (at < 0) return out + text.slice(index);
-    out += text.slice(index, at);
-    let depth = 0;
-    let cursor = text.indexOf("{", at);
-    for (; cursor < text.length; cursor += 1) {
-      if (text[cursor] === "{") depth += 1;
-      if (text[cursor] === "}") {
-        depth -= 1;
-        if (depth === 0) break;
+type Rule = { file: string; context: string; selector: string; body: string };
+
+/** Every style rule, with the at-rule it sits in; `@keyframes` bodies are left out. */
+function rules(): Rule[] {
+  const out: Rule[] = [];
+  const walk = (file: string, text: string, context: string) => {
+    let index = 0;
+    for (;;) {
+      const open = text.indexOf("{", index);
+      if (open < 0) return;
+      const head = text.slice(index, open).trim().replace(/\s+/g, " ");
+      let depth = 1;
+      let cursor = open + 1;
+      for (; depth > 0; cursor += 1) {
+        if (text[cursor] === "{") depth += 1;
+        if (text[cursor] === "}") depth -= 1;
       }
+      const body = text.slice(open + 1, cursor - 1);
+      if (/^@(media|container|supports)/.test(head)) walk(file, body, head);
+      else if (!head.startsWith("@keyframes")) out.push({ file, context, selector: head, body });
+      index = cursor;
     }
-    index = cursor + 1;
-  }
+  };
+  for (const name of FAMILY) walk(name, stripped[name], "");
+  return out;
 }
 
-/** The names the S8 amendment lists. */
+/** The ui-cards source files a class can be drawn from: components, chat, host and the surface, tests left out. */
+function sourceText(): string {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+  return walk(uiCardsDir)
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
+}
+
+/** The names the S8 amendment lists, plus the tone, hairline and scrim tokens the family gained when the components-b names went. */
 const SEAM = [
   "--uc-bg",
   "--uc-fg",
@@ -62,63 +85,206 @@ const SEAM = [
   "--uc-radius",
   "--uc-radius-sm",
 ];
-const DARK_ONLY = ["--uc-sh-surface", "--uc-sh-raised", "--uc-sh-floating", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-hair", "--uc-hair-strong", "--uc-bg", "--uc-surface"];
+const TONES = ["brand", "success", "warning", "info", "danger"];
+const GAINED = [
+  "--uc-hair",
+  "--uc-hair-strong",
+  ...TONES.flatMap((tone) => (tone === "brand" ? ["--uc-brand", "--uc-brand-soft"] : [`--uc-${tone}`, `--uc-${tone}-fg`, `--uc-${tone}-soft`])),
+  "--uc-scrim",
+  "--uc-scrim-fg",
+  "--uc-scrim-fg-muted",
+  "--uc-scrim-fill",
+  "--uc-scrim-fill-hover",
+  "--uc-scrim-thumb",
+  "--uc-scrim-thumb-fg",
+];
+const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-surface", "--uc-sh-raised", "--uc-sh-floating", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
+/** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim. */
+const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb"];
 
-describe("cards.css tokens", () => {
-  const light = block("\n.ui-card {");
-  const dark = block(".dark .ui-card,");
+describe("the stylesheet family", () => {
+  it("is five files, each opening with a header that says what it owns", () => {
+    const present = readdirSync(__dirname).filter((name) => name.endsWith(".css"));
+    expect(present.sort()).toEqual([...FAMILY].sort());
+    for (const name of FAMILY) {
+      expect(raw[name].trimStart().startsWith("/*"), name).toBe(true);
+      expect(raw[name].slice(0, raw[name].indexOf("*/")), name).toMatch(/Owns /);
+    }
+  });
 
-  it("defines every seam token under the .ui-card root", () => {
-    for (const token of SEAM) expect(light, token).toContain(`${token}:`);
+  it("is loaded in cascade order by index.ts, and the chat loads its eager three itself", () => {
+    const index = readFileSync(path.join(__dirname, "index.ts"), "utf8");
+    const order = [...index.matchAll(/import "\.\/([a-z]+\.css)";/g)].map((match) => match[1]);
+    expect(order).toEqual(["tokens.css", "surfaces.css", "chat.css", "components.css", "motion.css"]);
+    for (const file of ["UiResponseCard.tsx", "UiCardEntry.tsx"]) {
+      const text = readFileSync(path.join(uiCardsDir, "chat", file), "utf8");
+      const eager = [...text.matchAll(/import "\.\.\/styles\/([a-z]+\.css)";/g)].map((match) => match[1]);
+      expect(eager, file).toEqual(["tokens.css", "surfaces.css", "chat.css"]);
+    }
+  });
+
+  it("keeps components.css and motion.css out of the chat page: nothing under chat/ imports them or the index", () => {
+    // The eager-graph check (host/eager-graph.test.ts) cannot see CSS, so the chat's stylesheet imports are pinned here.
+    for (const file of readdirSync(path.join(uiCardsDir, "chat")).filter((name) => /\.tsx?$/.test(name))) {
+      const text = readFileSync(path.join(uiCardsDir, "chat", file), "utf8");
+      const styles = [...text.matchAll(/import "\.\.\/styles([^"]*)";/g)].map((match) => match[1]);
+      for (const sheet of styles) expect(["/tokens.css", "/surfaces.css", "/chat.css"], `${file} imports styles${sheet}`).toContain(sheet);
+    }
+  });
+});
+
+describe("tokens", () => {
+  const light = block(stripped["tokens.css"], ".ui-card {");
+  const dark = block(stripped["tokens.css"], ".dark .ui-card,");
+
+  it("defines every seam token, and the tone, hairline and scrim tokens, once, under the .ui-card root", () => {
+    for (const token of [...SEAM, ...GAINED]) expect(light, token).toMatch(new RegExp(`${token}:`));
     expect(light).toMatch(/--uc-radius:\s*17px/);
     expect(light).toMatch(/--uc-radius-sm:\s*12px/);
   });
 
-  it("gives the surfaces, hairlines and tones dark values under the app's theme class and the demo's attribute", () => {
-    expect(css).toContain('[data-theme="dark"] .ui-card');
-    for (const token of DARK_ONLY) expect(dark, token).toContain(`${token}:`);
+  it("gives the surfaces, hairlines, tones and scrim dark values under the app's theme class and the demo's attribute", () => {
+    expect(stripped["tokens.css"]).toContain('[data-theme="dark"] .ui-card');
+    for (const token of DARK) expect(dark, token).toContain(`${token}:`);
+  });
+
+  it("is one token block per theme: no other rule defines a card token", () => {
+    const outside = rules().filter((rule) => !(rule.file === "tokens.css" && rule.context === ""));
+    const defined = outside.flatMap((rule) => [...rule.body.matchAll(/(--uc-[a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+    expect([...new Set(defined)].filter((name) => !LOCAL.includes(name))).toEqual([]);
+    expect(css).not.toMatch(/--ucb-/);
   });
 
   it("derives every colour from the app's semantic variables, never a raw hue", () => {
-    const declarations = css.match(/^\s*--uc-(bg|surface|fg|muted|muted-fg|primary|primary-fg|ring|brand|success|warning|info|danger)(-fg|-soft)?\s*:[^;]*;/gm) ?? [];
-    expect(declarations.length).toBeGreaterThan(10);
+    const declarations = stripped["tokens.css"].match(/^\s*--uc-(bg|surface|fg|muted|muted-fg|primary|primary-fg|ring|brand|success|warning|info|danger)(-fg|-soft)?\s*:[^;]*;/gm) ?? [];
+    expect(declarations.length).toBeGreaterThan(20);
     for (const line of declarations) expect(line).toMatch(/hsl\(var\(--|color-mix\(/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it("reads an un-prefixed app token only where the --uc- tokens are defined", () => {
+  it("reads an un-prefixed app token only in the two token blocks", () => {
     const outside = css.replace(light, "{}").replace(dark, "{}");
-    const reads = outside.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? [];
-    expect(reads).toEqual([]);
-    const inside = light.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? [];
-    expect(inside.length).toBeGreaterThan(5);
+    expect(outside.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).toEqual([]);
+    expect((light.match(/var\(--(?!uc-)[a-z0-9-]+/g) ?? []).length).toBeGreaterThan(5);
+  });
+});
+
+describe("rules", () => {
+  it("scopes every rule under .ui-card, but the scroll lock the fan sets on the page", () => {
+    const all = rules();
+    expect(all.length).toBeGreaterThan(200);
+    for (const rule of all) {
+      if (rule.selector === 'html[data-uc-lock="true"]') continue;
+      for (const part of rule.selector.split(/,(?![^(]*\))/)) expect(part.trim(), rule.selector).toMatch(/\.ui-card/);
+    }
   });
 
-  it("scopes every top-level rule under .ui-card", () => {
-    const selectors = css.match(/^[^@\s{}][^{}]*\{/gm) ?? [];
-    expect(selectors.length).toBeGreaterThan(50);
-    for (const selector of selectors) {
-      expect(selector.trim(), selector).toMatch(/\.ui-card/);
+  it("names every class uc-, and states each selector once in its file", () => {
+    expect(css).not.toMatch(/\.uicb-|\.uic-/);
+    const seen = new Map<string, number>();
+    for (const rule of rules()) {
+      const key = `${rule.file} ${rule.context} ${rule.selector}`;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
     }
+    expect([...seen].filter(([, count]) => count > 1).map(([key]) => key)).toEqual([]);
+  });
+
+  it("draws every class it styles from a component, with no class built from a template string", () => {
+    const source = sourceText();
+    const classes = [...new Set([...css.matchAll(/\.(uc-[a-z0-9-]+)/g)].map((match) => match[1]))];
+    expect(classes.length).toBeGreaterThan(100);
+    const dead = classes.filter((name) => !new RegExp(`["'\` ]${name}["'\` ]`).test(source));
+    expect(dead).toEqual([]);
+    expect(source).not.toMatch(/["'`]uc-[a-z-]*\$\{/);
+    expect(source).not.toMatch(/uicb-|"uic-/);
+  });
+
+  it("writes each shared rule once: the selection ring, the focus ring, the backing, the one-cell grid, the round corners", () => {
+    const bodies = rules().map((rule) => rule.body);
+    const count = (pattern: RegExp) => bodies.filter((body) => pattern.test(body)).length;
+    expect(count(/var\(--uc-sel-ring\)/)).toBe(1);
+    expect(count(/outline:\s*2px solid var\(--uc-focus\)/)).toBe(1);
+    expect(count(/inset:\s*0 var\(--uc-backing-inset/)).toBe(1);
+    expect(count(/grid-area:\s*1 \/ 1/)).toBe(1);
+    expect(count(/corner-shape:\s*round/)).toBe(1);
+    expect(count(/clip:\s*rect\(0 0 0 0\)/)).toBe(1);
+    expect(count(/background:\s*var\(--uc-thumb\)/)).toBe(1);
+  });
+
+  it("states no block of five or more declarations twice", () => {
+    const blocks = new Map<string, string[]>();
+    for (const rule of rules()) {
+      const declarations = rule.body
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .sort();
+      if (declarations.length < 5) continue;
+      const key = declarations.join(";");
+      blocks.set(key, [...(blocks.get(key) ?? []), `${rule.file}: ${rule.selector}`]);
+    }
+    expect([...blocks.values()].filter((selectors) => selectors.length > 1)).toEqual([]);
   });
 
   it("never uses transition: all, will-change or opacity to dim text", () => {
     expect(css).not.toMatch(/transition:\s*all/);
     expect(css).not.toMatch(/will-change/);
-    const dims = withoutKeyframes(css).match(/^\s*opacity:\s*0?\.\d+;/gm) ?? [];
-    expect(dims).toEqual([]);
+    const outsideKeyframes = rules()
+      .map((rule) => rule.body)
+      .join("\n");
+    expect(outsideKeyframes.match(/^\s*opacity:\s*0?\.\d+;/gm) ?? []).toEqual([]);
   });
 
-  it("loops only on the live badge's pulse and the busy spinner, and stops under reduced motion", () => {
-    const loops = css.match(/animation:[^;]*infinite/g) ?? [];
-    expect(loops).toHaveLength(2);
-    expect(css).toMatch(/\[data-pulse="true"\][^{]*\{[^}]*animation:[^;]*uc-pulse/);
-    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+  it("loops only on the live badge's pulse and the busy spinner, both in motion.css, and stops them under reduced motion", () => {
+    expect(css.match(/animation:[^;]*infinite/g) ?? []).toHaveLength(2);
+    expect(stripped["motion.css"].match(/animation:[^;]*infinite/g) ?? []).toHaveLength(2);
+    expect(stripped["motion.css"]).toMatch(/\[data-pulse="true"\][^{]*\{[^}]*animation:[^;]*uc-pulse/);
+    const reduced = stripped["motion.css"].slice(stripped["motion.css"].indexOf("@media (prefers-reduced-motion: reduce)"));
     expect(reduced).toContain("animation: none");
+    expect(reduced).toContain("animation-duration: 1.6s");
+  });
+
+  it("keeps every transition in motion.css", () => {
+    for (const name of FAMILY.filter((file) => file !== "motion.css")) expect(stripped[name], name).not.toMatch(/transition/);
   });
 
   it("keeps the squircle global and rounds only what must stay a circle", () => {
     expect(css).not.toMatch(/corner-shape:\s*squircle/);
-    expect(css).toMatch(/\.uc-round[^{]*\{[^}]*corner-shape: round/);
+    expect(stripped["surfaces.css"]).toMatch(/\.uc-round[^{]*\{[^}]*corner-shape: round/);
+  });
+});
+
+describe("the faults from the live run on mai", () => {
+  it("does not make the answer bubble a size container, which drew it 28 px wide in the right-aligned user column", () => {
+    // Every .ui-card root is a size container (tokens.css); the bubble is an inline box, so its own rule switches that off.
+    expect(block(stripped["tokens.css"], ".ui-card {")).toMatch(/container-type:\s*inline-size/);
+    const bubble = rules().find((rule) => rule.file === "chat.css" && rule.selector === ".ui-card.uc-response");
+    expect(bubble?.body).toMatch(/container-type:\s*normal/);
+    expect(bubble?.body).toMatch(/display:\s*inline-flex/);
+    // Its own rule wins over the root's: two classes against one.
+    expect(".ui-card.uc-response".match(/\./g)).toHaveLength(2);
+  });
+
+  it("keeps the selection ring on hover: no hover rule can reach a selected choice or tab", () => {
+    const selected = rules().find((rule) => /\.uc-sel:is\(\[aria-checked="true"\], \[aria-selected="true"\]\)/.test(rule.selector));
+    expect(selected?.body).toMatch(/var\(--uc-sh-raised\),\s*var\(--uc-sel-ring\)/);
+    const hovers = rules().filter((rule) => /\.uc-(choice|tab)\b[^,]*:hover/.test(rule.selector));
+    expect(hovers.length).toBeGreaterThan(0);
+    for (const hover of hovers) expect(hover.selector, hover.selector).toMatch(/:not\([^)]*\[aria-(checked|selected)="true"\]/);
+  });
+
+  it("keeps an answered option's edge, so in the dark theme it never melts into the card", () => {
+    const dimmed = rules().find((rule) => rule.selector.includes('.uc-choice[aria-disabled="true"]:not([aria-checked="true"])'));
+    expect(dimmed?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
+    expect(dimmed?.body).not.toMatch(/box-shadow/);
+    expect(dimmed?.body).not.toMatch(/background/);
+  });
+
+  it("puts the chat's frame on the card tier, whose dark value carries the faint white hairline", () => {
+    const tier = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes(".ui-card.uc-frame"));
+    expect(tier?.body).toMatch(/box-shadow:\s*var\(--uc-sh-surface\)/);
+    expect(block(stripped["tokens.css"], ".dark .ui-card,")).toMatch(/--uc-sh-surface:\s*0 0 0 1px rgb\(255 255 255 \/ 0\.0\d\)/);
+    const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
+    expect(mount).toMatch(/const FRAME_CLASS = "ui-card uc-frame";/);
   });
 });

@@ -1,0 +1,80 @@
+/*
+ * Card motion in CSS: every transition, the two loops and the reduced-motion switch.
+ *
+ * Owns the timings of the simple state changes (hover, press, pick, a tier
+ * change), the transforms that ease into a state (the button's end icon, the
+ * disclosure chevron, the form's progress), the two loops a live card may run
+ * (the busy badge's pulse and the button's spinner, both unmounted when they
+ * stop), and what reduced motion turns off. Moves with momentum (the segmented
+ * thumb, steps, the fan, reordering, measured heights) are Motion springs in the
+ * components, not CSS. Rules from dev-skills ui-motion and ui-performance:
+ * transform and opacity for anything that moves, never `transition: all`, never
+ * `will-change`, nothing loops at idle.
+ */
+
+/* ── State changes: hover, press, pick and a tier change, 150 ms ease-out ── */
+.ui-card :is(.uc-btn, .uc-chip, .uc-checkbox, .uc-radio, .uc-sel, .uc-seg-item, .uc-link, .uc-disc-btn, .uc-answered-change, .uc-audio-play),
+.ui-card .uc-slider [role="slider"],
+.ui-card .uc-chip::after {
+  transition-property: color, background-color, box-shadow, text-decoration-color;
+  transition-duration: 0.15s;
+  transition-timing-function: var(--uc-ease);
+}
+
+/* ── Eased transforms into a state ───────────────────────────────────── */
+.ui-card :is(.uc-btn-end, .uc-disc-chev) {
+  transition: transform 0.2s var(--uc-ease);
+}
+.ui-card .uc-step-node {
+  transition:
+    background-color 0.25s,
+    color 0.25s,
+    box-shadow 0.25s;
+}
+.ui-card .uc-form-progress-bar i {
+  transition: transform 0.4s var(--uc-ease);
+}
+
+/* ── Loops: only on the live element, and only while it is live ──────── */
+.ui-card .uc-badge[data-pulse="true"] .uc-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  animation: uc-pulse 1.6s var(--uc-ease) infinite;
+}
+@keyframes uc-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.ui-card .uc-spin svg {
+  animation: uc-spin 0.8s linear infinite;
+}
+@keyframes uc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Reduced motion: every move is instant, nothing pulses, the spinner slows ── */
+@media (prefers-reduced-motion: reduce) {
+  .ui-card .uc-badge[data-pulse="true"] .uc-dot::after {
+    animation: none;
+  }
+  .ui-card .uc-spin svg {
+    animation-duration: 1.6s;
+  }
+  .ui-card .uc-btn:active:not(:disabled) {
+    filter: none;
+  }
+  .ui-card :is(.uc-btn-end, .uc-disc-chev, .uc-form-progress-bar i) {
+    transition: none;
+  }
+}

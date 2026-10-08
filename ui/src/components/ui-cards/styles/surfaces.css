@@ -1,0 +1,102 @@
+/*
+ * Card surfaces: the rules several components share, each written once.
+ *
+ * Loaded eagerly with tokens.css and chat.css: the chat's frame and answer
+ * bubble wear these tiers before the card chunk has loaded.
+ *
+ * Owns the elevation tiers (which element sits on which tier), the selection
+ * ring, the keyboard focus ring, the inset square backing that keeps text sharp
+ * on a tinted pill, the one-cell grid that lets states crossfade without a
+ * re-layout, and the circles that must stay circles. A component's own size,
+ * spacing and type live in components.css; its timings in motion.css. The rules
+ * come from dev-skills ui-surfaces and ui-performance and the operator's
+ * reviews in planning/ui-cards/MOTION-AND-SURFACES.md.
+ *
+ * Every rule is at least two classes deep under `.ui-card`, so it beats the
+ * Tailwind utilities the shadcn primitives carry.
+ */
+
+/* ── Tiers: shadows rather than borders ───────────────────────────────── */
+
+/* Surface: a card, and in the chat the mount's frame, which is the card's surface there (chat.css) */
+.ui-card .uc-card,
+.ui-card.uc-frame {
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-surface);
+  border-radius: var(--uc-radius);
+}
+
+/* Inner: a surface inside a card */
+.ui-card .uc-card[data-tier="inner"] {
+  box-shadow: var(--uc-sh-inner);
+  border-radius: var(--uc-radius-sm);
+}
+.ui-card :is(.uc-choice, .uc-tab, .uc-vault, .uc-sort-item, .uc-audio) {
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-inner);
+  border-radius: var(--uc-radius-sm);
+}
+
+/* Raised: the answer bubble in the chat (chat.css) */
+.ui-card.uc-response {
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-raised);
+  border-radius: var(--uc-radius);
+}
+
+/* Chip: pills, a hairline ring; a button adds a whisper of contact shadow */
+.ui-card .uc-chip {
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-chip);
+}
+.ui-card .uc-btn {
+  background: var(--uc-surface);
+  box-shadow:
+    var(--uc-sh-chip),
+    0 1px 2px rgb(0 0 0 / 0.04);
+}
+
+/* Input: an inset hairline marks where to type; focus swaps it for the ring */
+.ui-card :is(.uc-input, .uc-checkbox, .uc-radio) {
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-input);
+}
+
+/* ── Selection: a lift and a soft ring, drawn on the item so it never sits behind a neighbour ── */
+.ui-card .uc-sel:is([aria-checked="true"], [aria-selected="true"]) {
+  background: var(--uc-surface);
+  color: var(--uc-fg);
+  box-shadow: var(--uc-sh-raised), var(--uc-sel-ring);
+}
+
+/* ── Focus: the site's soft ring as an outline, kept apart from the selection ring ── */
+.ui-card :is(.uc-checkbox, .uc-radio, .uc-tab, .uc-tabpanel, .uc-seg-item, .uc-slider [role="slider"]):focus-visible {
+  outline: 2px solid var(--uc-focus);
+  outline-offset: 1px;
+}
+
+/* ── The inset square backing: a square layer the colour of the pill under its text keeps ClearType ── */
+.ui-card :is(.uc-badge, .uc-chip) {
+  position: relative;
+  isolation: isolate;
+}
+.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb)::after {
+  content: "";
+  position: absolute;
+  inset: 0 var(--uc-backing-inset, 9px);
+  background: var(--uc-backing, transparent);
+  z-index: -1;
+}
+
+/* ── One grid cell for every state: the box takes the largest, nothing re-lays out as they crossfade ── */
+.ui-card :is(.uc-btn-measured, .uc-form-stage) > * {
+  grid-area: 1 / 1;
+}
+
+/* ── Circles stay circles: the global squircle would turn them into rounded squares ── */
+.ui-card :is(.uc-round, .uc-radio, .uc-slider [role="slider"], .uc-step-node, .uc-kv-remove, .uc-audio-play, .uc-answered-change),
+.ui-card .uc-figure[data-variant="avatar"] .uc-img-box,
+.ui-card .uc-round::before,
+.ui-card .uc-round::after {
+  corner-shape: round;
+}

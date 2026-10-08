@@ -1,0 +1,1795 @@
+/*
+ * Card components: each component's own layout, spacing, type and states.
+ *
+ * Owns one section per component, the primitives first and then the
+ * interactive and selection components, plus the chrome the components draw
+ * (the selection footer, the answered tag and the reserved slot). Loaded with
+ * the card chunk.
+ *
+ * What several components share is not restated here: the tiers, the selection
+ * ring, the focus ring, the inset square backing and the one-cell state grid are
+ * in surfaces.css; every transition, loop and reduced-motion rule is in
+ * motion.css. Colours are `--uc-*` tokens only (tokens.css). State and variant
+ * are data attributes (`data-variant`, `data-size`, `data-tone`, `data-state`),
+ * never modifier classes; every class is `uc-` and is drawn by a component
+ * (styles/cards.test.ts checks each against the .tsx files).
+ */
+
+/* ── Utilities ────────────────────────────────────────────────────────── */
+.ui-card .uc-tnum {
+  font-variant-numeric: tabular-nums;
+}
+.ui-card .uc-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────── */
+.ui-card .uc-card {
+  padding: 18px;
+  position: relative;
+  min-width: 0;
+}
+.ui-card .uc-card[data-density="compact"] {
+  padding: 14px;
+}
+.ui-card .uc-card[data-tier="inner"] {
+  padding: 14px;
+}
+.ui-card .uc-card[data-tier="inner"][data-density="compact"] {
+  padding: 10px 12px;
+}
+
+/* ── Text ─────────────────────────────────────────────────────────────── */
+.ui-card .uc-text {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+.ui-card .uc-text[data-variant="h1"] {
+  font-family: var(--uc-display);
+  font-weight: 500;
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.ui-card .uc-text[data-variant="h2"] {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.ui-card .uc-text[data-variant="h3"] {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.ui-card .uc-text[data-variant="h4"] {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ui-card .uc-text[data-variant="h5"] {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ui-card .uc-text[data-variant="caption"] {
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-text[data-variant="overline"] {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--uc-muted-fg);
+  font-weight: 600;
+}
+.ui-card .uc-text[data-tone="neutral"] {
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-text[data-tone="brand"] {
+  color: var(--uc-brand);
+}
+.ui-card .uc-text[data-tone="success"] {
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-text[data-tone="warning"] {
+  color: var(--uc-warning-fg);
+}
+.ui-card .uc-text[data-tone="danger"] {
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-text[data-tone="info"] {
+  color: var(--uc-info-fg);
+}
+.ui-card .uc-text[data-clamp="true"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--uc-lines);
+  overflow: hidden;
+}
+
+/* Markdown inside Text: calm defaults, no raw HTML, links only through the allow-list */
+.ui-card .uc-md > * {
+  margin: 0;
+}
+.ui-card .uc-md > * + * {
+  margin-top: 0.5em;
+}
+.ui-card .uc-md ul,
+.ui-card .uc-md ol {
+  padding-left: 1.25em;
+}
+.ui-card .uc-md ul {
+  list-style: disc;
+}
+.ui-card .uc-md ol {
+  list-style: decimal;
+}
+.ui-card .uc-md li + li {
+  margin-top: 0.15em;
+}
+.ui-card .uc-md strong {
+  font-weight: 600;
+}
+.ui-card .uc-md a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--uc-hair-strong);
+}
+.ui-card .uc-md a:hover {
+  text-decoration-color: currentColor;
+}
+.ui-card .uc-md code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--uc-muted);
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+.ui-card .uc-md pre {
+  overflow-x: auto;
+  background: var(--uc-muted);
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.ui-card .uc-md pre code {
+  background: none;
+  padding: 0;
+}
+.ui-card .uc-md blockquote {
+  padding-left: 0.75em;
+  border-left: 2px solid var(--uc-hair-strong);
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-md table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ui-card .uc-md th,
+.ui-card .uc-md td {
+  text-align: left;
+  padding: 4px 10px 4px 0;
+  border-top: 1px solid var(--uc-hair);
+}
+.ui-card .uc-md th {
+  border-top: 0;
+  font-weight: 600;
+}
+.ui-card .uc-md hr {
+  border: 0;
+  height: 1px;
+  background: var(--uc-hair);
+}
+
+/* ── Icon: 16 px, 14 px as `data-size="sm"`, and 14 px inside a pill ──── */
+.ui-card .uc-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-block;
+  vertical-align: -3px;
+}
+.ui-card .uc-icon[data-size="sm"] {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+.ui-card :is(.uc-badge, .uc-chip, .uc-link) .uc-icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: 0;
+}
+
+/* ── Layout: Row, Column, List, Grid, Divider, FactList ───────────────── */
+.ui-card .uc-row,
+.ui-card .uc-column {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-card .uc-row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ui-card .uc-column {
+  flex-direction: column;
+  align-items: stretch;
+}
+.ui-card .uc-row[data-density="compact"],
+.ui-card .uc-column[data-density="compact"] {
+  gap: 6px;
+}
+.ui-card .uc-row > *,
+.ui-card .uc-column > * {
+  min-width: 0;
+}
+.ui-card .uc-row[data-justify="stretch"] > * {
+  flex: 1 1 0;
+}
+.ui-card .uc-column[data-justify="stretch"] > * {
+  flex: 1 1 auto;
+}
+/* A column stretches its children across; a pill, a badge, a link or an icon keeps its own width instead. */
+.ui-card .uc-column > :is(.uc-badge, .uc-btn, .uc-link, .uc-link-text, .uc-icon) {
+  align-self: flex-start;
+}
+
+.ui-card .uc-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.ui-card .uc-list > li {
+  min-width: 0;
+}
+.ui-card .uc-list[data-direction="vertical"] > li + li {
+  border-top: 1px solid var(--uc-hair);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.ui-card .uc-list[data-direction="horizontal"] {
+  flex-direction: row;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ui-card .uc-list[data-direction="horizontal"] > li {
+  flex: none;
+}
+
+.ui-card .uc-grid {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--uc-grid-min, 180px), 100%), 1fr));
+}
+.ui-card .uc-grid > * {
+  min-width: 0;
+}
+
+.ui-card .uc-divider {
+  flex: none;
+  background: var(--uc-hair);
+  border-radius: 1px;
+  height: 1px;
+  width: 100%;
+  margin: 4px 0;
+}
+.ui-card .uc-divider[data-orientation="vertical"] {
+  width: 1px;
+  height: auto;
+  align-self: stretch;
+  margin: 0 4px;
+}
+
+.ui-card .uc-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 13px;
+  min-width: 0;
+}
+.ui-card .uc-facts[data-columns="2"] {
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.ui-card .uc-facts dt {
+  color: var(--uc-muted-fg);
+  min-width: 0;
+}
+.ui-card .uc-facts dd {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-facts dd[data-tone="success"] {
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-facts dd[data-tone="warning"] {
+  color: var(--uc-warning-fg);
+}
+.ui-card .uc-facts dd[data-tone="danger"] {
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-facts dd[data-tone="info"] {
+  color: var(--uc-info-fg);
+}
+.ui-card .uc-facts dd[data-tone="brand"] {
+  color: var(--uc-brand);
+}
+.ui-card .uc-facts dd[data-tone="neutral"] {
+  color: var(--uc-muted-fg);
+}
+
+/* Narrow cards stack the grid and the two-column facts */
+@container uic (max-width: 420px) {
+  .ui-card .uc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ui-card .uc-facts[data-columns="2"] {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+}
+
+/* ── Badge: a tinted pill on the inset square backing (surfaces.css) ──── */
+.ui-card .uc-badge {
+  --uc-backing: var(--uc-muted);
+  --uc-backing-inset: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--uc-backing);
+  color: var(--uc-fg);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ui-card .uc-badge[data-tone="success"] {
+  --uc-backing: var(--uc-success-soft);
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-badge[data-tone="info"] {
+  --uc-backing: var(--uc-info-soft);
+  color: var(--uc-info-fg);
+}
+.ui-card .uc-badge[data-tone="warning"] {
+  --uc-backing: var(--uc-warning-soft);
+  color: var(--uc-warning-fg);
+}
+.ui-card .uc-badge[data-tone="danger"] {
+  --uc-backing: var(--uc-danger-soft);
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-badge[data-tone="brand"] {
+  --uc-backing: var(--uc-brand-soft);
+  color: var(--uc-brand);
+}
+.ui-card .uc-badge .uc-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  position: relative;
+  flex: none;
+  z-index: 1;
+}
+
+/* ── Button: the Dynamic Island recipe; plain and measured kept apart ── */
+.ui-card .uc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  flex: none;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  border: 0;
+  color: var(--uc-fg);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  position: relative;
+  text-decoration: none;
+}
+.ui-card .uc-btn:hover:not(:disabled) {
+  box-shadow: var(--uc-sh-inner);
+}
+.ui-card .uc-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+.ui-card .uc-btn[data-variant="primary"] {
+  background: var(--uc-primary);
+  color: var(--uc-primary-fg);
+  box-shadow: none;
+}
+.ui-card .uc-btn[data-variant="primary"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--uc-primary) 88%, var(--uc-fg));
+  box-shadow: none;
+}
+.ui-card .uc-btn[data-variant="borderless"] {
+  box-shadow: none;
+  background: transparent;
+}
+.ui-card .uc-btn[data-variant="borderless"]:hover:not(:disabled) {
+  background: var(--uc-muted);
+  box-shadow: none;
+}
+.ui-card .uc-btn[data-size="sm"] {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+/* An icon-only button of fixed size (the fan's close button) */
+.ui-card .uc-btn[data-size="icon"] {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.ui-card .uc-btn[data-tone="danger"] {
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-btn[data-tone="success"] {
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-btn[data-tone="warning"] {
+  color: var(--uc-warning-fg);
+}
+.ui-card .uc-btn[data-tone="info"] {
+  color: var(--uc-info-fg);
+}
+.ui-card .uc-btn[data-tone="brand"] {
+  color: var(--uc-brand);
+}
+.ui-card .uc-btn[data-done="true"]:disabled {
+  color: var(--uc-success-fg);
+  background: var(--uc-success-soft);
+}
+.ui-card .uc-btn[data-tone="danger"][data-variant="primary"] {
+  background: var(--uc-danger);
+  color: var(--uc-on-tone);
+}
+.ui-card .uc-btn[data-tone="success"][data-variant="primary"],
+.ui-card .uc-btn[data-done="true"][data-variant="primary"] {
+  background: var(--uc-success);
+  color: var(--uc-on-tone);
+}
+.ui-card .uc-btn[data-tone="brand"][data-variant="primary"] {
+  background: var(--uc-brand);
+  color: var(--uc-on-tone);
+}
+/* Disabled reads as muted; a busy button keeps its resting look, the spinner says it is working */
+.ui-card .uc-btn:disabled:where(:not([aria-busy="true"])) {
+  cursor: default;
+  color: var(--uc-muted-fg);
+  background: var(--uc-muted);
+  box-shadow: none;
+}
+.ui-card .uc-btn[aria-busy="true"] {
+  cursor: default;
+}
+.ui-card .uc-btn-measured {
+  display: inline-grid;
+  grid-template-columns: 1fr;
+  align-items: center;
+  justify-items: center;
+}
+.ui-card .uc-btn-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ui-card .uc-btn-inner .uc-text {
+  display: inline;
+}
+.ui-card .uc-btn-inner .uc-row {
+  gap: 7px;
+  flex-wrap: nowrap;
+}
+.ui-card .uc-btn-end {
+  display: inline-flex;
+}
+.ui-card .uc-btn:hover:not(:disabled) .uc-btn-end {
+  transform: translateX(2px);
+}
+
+/* Spinner: an SVG stroke rotating inside a static wrapper, so the squircle clip never touches the moving layer */
+.ui-card .uc-spin {
+  width: 14px;
+  height: 14px;
+  display: inline-block;
+  flex: none;
+}
+.ui-card .uc-spin svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ── Fields: label, required mark, description, value and failing checks ── */
+.ui-card .uc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ui-card .uc-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-card .uc-field-label {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--uc-fg);
+  min-width: 0;
+}
+/* The required mark: a brand asterisk (FieldShell), or the word "Required" (the components-b fields) */
+.ui-card .uc-field-req {
+  color: var(--uc-brand);
+  margin-left: 3px;
+  font-weight: 600;
+}
+.ui-card .uc-field-required {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--uc-muted-fg);
+  margin-left: 6px;
+}
+.ui-card .uc-field-desc {
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+  margin: 0;
+}
+.ui-card .uc-field-value {
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+/* A failing check: danger by default, warning where the field says so */
+.ui-card .uc-field-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-field-check[data-tone="warning"] {
+  color: var(--uc-warning-fg);
+}
+.ui-card .uc-field-check .uc-icon {
+  margin-top: 2px;
+}
+/* The live list of failing checks (FieldChecks): always present, so it is announced when it fills */
+.ui-card .uc-field-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ui-card .uc-field-checks:not(:empty) {
+  padding-top: 10px;
+}
+
+/* Inputs: the shadcn Input and the native ones, restyled to the inset hairline */
+.ui-card .uc-input {
+  height: 38px;
+  border-radius: 10px;
+  border: 0;
+  padding: 0 12px;
+  width: 100%;
+  color: var(--uc-fg);
+  font-size: 13.5px;
+  line-height: 1.4;
+  outline: 0;
+}
+.ui-card .uc-input::placeholder {
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-input:focus,
+.ui-card .uc-input:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 1.5px var(--uc-ring);
+}
+.ui-card textarea.uc-input {
+  height: auto;
+  min-height: 76px;
+  padding: 9px 12px;
+  resize: vertical;
+}
+.ui-card .uc-field[data-density="compact"] .uc-input {
+  height: 34px;
+}
+.ui-card .uc-field[data-density="compact"] textarea.uc-input {
+  height: auto;
+}
+.ui-card .uc-input[data-size="sm"] {
+  height: 32px;
+  font-size: 13px;
+}
+
+/* CheckBox and the radio and tick rows of ChoicePicker */
+.ui-card .uc-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-card .uc-check-label {
+  font-size: 13.5px;
+  font-weight: 450;
+  line-height: 1.4;
+  cursor: pointer;
+  min-width: 0;
+}
+.ui-card .uc-check-desc {
+  display: block;
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-check[data-disabled="true"] .uc-check-label {
+  cursor: default;
+  color: var(--uc-muted-fg);
+}
+.ui-card :is(.uc-checkbox, .uc-radio) {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-top: 1px;
+  border: 0;
+}
+.ui-card .uc-checkbox {
+  border-radius: 6px;
+  color: var(--uc-primary-fg);
+}
+.ui-card .uc-checkbox[data-state="checked"] {
+  background: var(--uc-primary);
+  box-shadow: none;
+}
+.ui-card .uc-checkbox:focus-visible {
+  box-shadow: var(--uc-sh-input);
+}
+.ui-card .uc-checkbox[data-state="checked"]:focus-visible {
+  box-shadow: none;
+}
+/* A disabled input or tick: muted fill and text, no hairline, never opacity */
+.ui-card .uc-input:disabled,
+.ui-card .uc-checkbox:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--uc-muted-fg);
+  background: var(--uc-muted);
+  box-shadow: none;
+}
+.ui-card .uc-checkbox svg {
+  width: 13px;
+  height: 13px;
+}
+.ui-card .uc-radio {
+  border-radius: 50%;
+  color: var(--uc-primary);
+}
+.ui-card .uc-radio[data-state="checked"] {
+  box-shadow: inset 0 0 0 1.5px var(--uc-primary);
+}
+.ui-card .uc-radio:disabled {
+  opacity: 1;
+  cursor: default;
+  background: var(--uc-muted);
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-radio[data-state="checked"]:disabled {
+  box-shadow: inset 0 0 0 1.5px var(--uc-muted-fg);
+}
+.ui-card .uc-radio svg {
+  width: 8px;
+  height: 8px;
+}
+.ui-card .uc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Chips (ChoicePicker, ConfirmField, KeyValueField's add row): each owns its selected fill */
+.ui-card .uc-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ui-card .uc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  max-width: 100%;
+  border-radius: 999px;
+  border: 0;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--uc-fg);
+}
+.ui-card .uc-chip > * {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card .uc-chip:hover:not([aria-disabled="true"]) {
+  box-shadow: var(--uc-sh-inner);
+}
+.ui-card .uc-chip[aria-disabled="true"] {
+  cursor: default;
+  color: var(--uc-muted-fg);
+  background: var(--uc-muted);
+  box-shadow: none;
+}
+.ui-card .uc-chip[aria-checked="true"] {
+  --uc-backing: var(--uc-primary);
+  color: var(--uc-primary-fg);
+  background: var(--uc-backing);
+  box-shadow: none;
+}
+.ui-card .uc-chip[aria-disabled="true"][aria-checked="true"] {
+  --uc-backing: color-mix(in srgb, var(--uc-primary) 72%, var(--uc-muted));
+}
+/* A quiet chip for an action beside the choices (Add row) */
+.ui-card .uc-chip[data-variant="ghost"],
+.ui-card .uc-chip[data-variant="ghost"]:hover {
+  box-shadow: none;
+  background: transparent;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-chip[data-variant="ghost"]:hover {
+  background: var(--uc-muted);
+  color: var(--uc-fg);
+}
+.ui-card .uc-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Slider, on the Radix primitive */
+.ui-card .uc-slider {
+  height: 20px;
+  min-width: 0;
+}
+.ui-card .uc-slider > span[data-orientation] {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--uc-muted);
+}
+.ui-card .uc-slider > span[data-orientation] > span[data-orientation] {
+  background: var(--uc-primary);
+}
+.ui-card .uc-slider [role="slider"] {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--uc-surface);
+  box-shadow:
+    var(--uc-sh-chip),
+    0 1px 3px rgb(0 0 0 / 0.18);
+  cursor: grab;
+}
+.ui-card .uc-slider[data-disabled] {
+  pointer-events: none;
+}
+.ui-card .uc-slider[data-disabled] > span[data-orientation] > span[data-orientation] {
+  background: var(--uc-muted-fg);
+}
+.ui-card .uc-slider[data-disabled] [role="slider"] {
+  opacity: 1;
+  background: var(--uc-muted);
+  box-shadow: var(--uc-sh-chip);
+  cursor: default;
+}
+
+/* ── Link ─────────────────────────────────────────────────────────────── */
+.ui-card .uc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--uc-brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-link:hover {
+  text-decoration-color: currentColor;
+}
+.ui-card .uc-link-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--uc-muted-fg);
+  overflow-wrap: anywhere;
+}
+
+/* ── Tabs: inner-tier tabs, each owning its selected state; the panel on the page tone ── */
+.ui-card .uc-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 0;
+  height: auto;
+  background: transparent;
+  overflow: visible;
+}
+.ui-card .uc-tab {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: auto;
+  text-align: left;
+  border: 0;
+  color: var(--uc-fg);
+  border-radius: 14px;
+  padding: 10px 12px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.3;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-tab:hover:not([aria-selected="true"]) {
+  box-shadow: var(--uc-sh-raised);
+  background: var(--uc-surface);
+  color: var(--uc-fg);
+}
+.ui-card .uc-tab:focus-visible:not([aria-selected="true"]) {
+  box-shadow: var(--uc-sh-inner);
+}
+@container uic (max-width: 420px) {
+  .ui-card .uc-tab {
+    flex-basis: 100%;
+  }
+}
+.ui-card .uc-tabpanel {
+  margin: 0;
+  background: var(--uc-bg);
+  border-radius: 14px;
+  padding: 14px;
+  min-width: 0;
+  outline: 0;
+}
+.ui-card .uc-tabpanel:focus-visible {
+  box-shadow: none;
+}
+
+/* ── Disclosure: a label that reveals a child; the body's height is measured ── */
+.ui-card .uc-disc {
+  min-width: 0;
+}
+.ui-card .uc-disc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--uc-muted-fg);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.ui-card .uc-disc-btn:hover {
+  color: var(--uc-fg);
+}
+.ui-card .uc-disc-chev {
+  display: inline-flex;
+}
+.ui-card .uc-disc-btn[aria-expanded="true"] .uc-disc-chev {
+  transform: rotate(90deg);
+}
+.ui-card .uc-disc-body {
+  overflow: hidden;
+  min-width: 0;
+}
+.ui-card .uc-disc-body[data-collapsed="true"] {
+  visibility: hidden;
+}
+.ui-card .uc-disc-inner {
+  padding: 6px 0 2px;
+  min-width: 0;
+}
+
+/* ── Segmented: the thumb belongs to the track, below the labels ──────── */
+.ui-card .uc-seg {
+  display: inline-flex;
+  justify-content: flex-start;
+  gap: 2px;
+  background: var(--uc-muted);
+  border-radius: 999px;
+  padding: 3px;
+  height: 34px;
+  position: relative;
+  isolation: isolate;
+  max-width: 100%;
+}
+.ui-card .uc-seg-thumb {
+  --uc-backing: var(--uc-thumb);
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--uc-thumb);
+  box-shadow: var(--uc-sh-thumb);
+  z-index: 0;
+  pointer-events: none;
+}
+.ui-card .uc-seg-item {
+  border: 0;
+  background: transparent;
+  padding: 0 12px;
+  height: 28px;
+  min-width: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  position: relative;
+  z-index: 1;
+  color: var(--uc-muted-fg);
+  white-space: nowrap;
+}
+.ui-card .uc-seg-item:hover,
+.ui-card .uc-seg-item[data-state="on"],
+.ui-card .uc-seg-item[data-state="on"]:hover {
+  background: transparent;
+  color: var(--uc-fg);
+}
+.ui-card .uc-seg-item:focus-visible {
+  box-shadow: none;
+}
+.ui-card .uc-seg-item:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--uc-muted-fg);
+  pointer-events: none;
+}
+.ui-card .uc-seg-item[data-state="on"]:disabled {
+  color: var(--uc-fg);
+}
+
+/* ── The selection footer (ChoiceCards, FormFlow): the selection in words and the action; the buttons never move ── */
+.ui-card .uc-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  flex-wrap: wrap;
+  min-height: 48px;
+}
+.ui-card .uc-foot-text {
+  min-width: 0;
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ui-card .uc-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+/* ── ChoiceCards: columns from the container, one column when it is narrow ── */
+.ui-card .uc-choices-wrap {
+  container-type: inline-size;
+}
+.ui-card .uc-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.ui-card .uc-choices[data-cols] {
+  grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));
+}
+@container (max-width: 440px) {
+  .ui-card .uc-choices,
+  .ui-card .uc-choices[data-cols] {
+    grid-template-columns: 1fr;
+  }
+}
+.ui-card .uc-choice {
+  text-align: left;
+  border: 0;
+  padding: 14px;
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+}
+.ui-card .uc-choice:hover:not([aria-disabled="true"], [aria-checked="true"]) {
+  box-shadow: var(--uc-sh-raised);
+}
+.ui-card .uc-choice[aria-disabled="true"] {
+  cursor: default;
+}
+/* An answered card dims the text of what was not picked; the option keeps its edge, so it never melts into the card */
+.ui-card .uc-choice[aria-disabled="true"]:not([aria-checked="true"]) {
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-choice[data-density="compact"] {
+  padding: 10px;
+  gap: 4px;
+}
+.ui-card .uc-choice-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.ui-card .uc-choice-price {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.ui-card .uc-choice-price small {
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+  font-weight: 500;
+}
+.ui-card .uc-choice-desc {
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}
+/* A row of small muted facts: a choice's meta line, and the vault's head line */
+.ui-card .uc-choice-meta,
+.ui-card .uc-vault-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-choice-corner {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.ui-card .uc-choice-pic {
+  margin: -14px -14px 4px;
+  border-radius: var(--uc-radius-sm) var(--uc-radius-sm) 0 0;
+  overflow: hidden;
+}
+
+/* ── Stepper: done nodes a soft brand tint, the current node a brand ring, never filled black ── */
+.ui-card .uc-stepper {
+  display: flex;
+  align-items: flex-start;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-card .uc-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: 76px;
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+  text-align: center;
+}
+.ui-card .uc-step-node {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
+  background: var(--uc-surface);
+  color: var(--uc-muted-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ui-card .uc-step[data-state="done"] .uc-step-node {
+  background: color-mix(in srgb, var(--uc-brand) 16%, var(--uc-surface));
+  color: var(--uc-brand);
+  box-shadow: none;
+}
+.ui-card .uc-step[data-state="current"] {
+  color: var(--uc-fg);
+  font-weight: 600;
+}
+.ui-card .uc-step[data-state="current"] .uc-step-node {
+  box-shadow: inset 0 0 0 1.5px var(--uc-brand);
+  color: var(--uc-brand);
+}
+.ui-card .uc-step[data-state="error"] {
+  color: var(--uc-danger-fg);
+}
+/* The ring takes the tone's text colour: the dark theme's danger fill is too dim for a hairline */
+.ui-card .uc-step[data-state="error"] .uc-step-node {
+  box-shadow: inset 0 0 0 1.5px var(--uc-danger-fg);
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-step-label {
+  line-height: 1.3;
+}
+.ui-card .uc-step-desc {
+  font-size: 11px;
+  color: var(--uc-muted-fg);
+  font-weight: 400;
+  line-height: 1.3;
+}
+.ui-card .uc-step-line {
+  flex: 1;
+  height: 2px;
+  background: var(--uc-hair-strong);
+  margin-top: 15px;
+  border-radius: 2px;
+  overflow: hidden;
+  min-width: 12px;
+}
+.ui-card .uc-step-line i {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--uc-brand) 55%, var(--uc-surface));
+  transform-origin: left;
+}
+@container (max-width: 440px) {
+  .ui-card .uc-step {
+    width: 60px;
+  }
+}
+
+/* ── KeyValueField: a key and a value per row; one column when narrow ── */
+.ui-card .uc-kv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ui-card .uc-kv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.ui-card .uc-kv-row[data-fixed="true"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+}
+.ui-card .uc-kv-key {
+  font-size: 13px;
+  font-weight: 550;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-kv-remove {
+  border: 0;
+  background: transparent;
+  color: var(--uc-muted-fg);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+.ui-card .uc-kv-remove:hover {
+  background: var(--uc-muted);
+  color: var(--uc-fg);
+}
+@container (max-width: 440px) {
+  .ui-card .uc-kv-row,
+  .ui-card .uc-kv-row[data-fixed="true"] {
+    grid-template-columns: 1fr;
+  }
+  .ui-card .uc-kv-remove {
+    justify-self: end;
+  }
+}
+
+/* ── VaultField: the brand stripe and the vault badge mark a field as safe ── */
+.ui-card .uc-vault {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+  overflow: hidden;
+}
+.ui-card .uc-vault::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--uc-brand);
+}
+.ui-card .uc-vault-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--uc-brand-soft);
+  color: var(--uc-brand);
+  font-weight: 600;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ui-card .uc-vault .uc-input {
+  letter-spacing: 0.12em;
+}
+.ui-card .uc-vault-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--uc-success-fg);
+  height: 38px;
+}
+.ui-card .uc-vault code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.ui-card .uc-vault-persist {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+  cursor: pointer;
+}
+.ui-card .uc-vault-persist input {
+  accent-color: var(--uc-primary);
+  margin: 0;
+}
+
+/* ── FormFlow: header, body and footer in a grid; only the body animates height, the footer never moves ── */
+.ui-card .uc-form {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0;
+  container-type: inline-size;
+}
+.ui-card .uc-form-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  min-height: 40px;
+}
+.ui-card .uc-form-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.ui-card .uc-form-sub {
+  color: var(--uc-muted-fg);
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+.ui-card .uc-form-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.ui-card .uc-form-progress-bar {
+  flex: 1;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--uc-hair-strong);
+  overflow: hidden;
+}
+.ui-card .uc-form-progress-bar i {
+  display: block;
+  height: 100%;
+  background: var(--uc-primary);
+  transform-origin: left;
+}
+.ui-card .uc-form-stage {
+  display: grid;
+}
+.ui-card .uc-form-step {
+  min-width: 0;
+}
+/* The measured box around the body: its height is written in whole pixels (shared-b.tsx, Measured) */
+.ui-card .uc-measured {
+  overflow: hidden;
+  position: relative;
+}
+
+/* ── CardStack: the deck, and the fullscreen fan or grid over a scrim ── */
+.ui-card .uc-deck-stage {
+  position: relative;
+  height: 340px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ui-card .uc-deck {
+  position: relative;
+  width: 236px;
+  height: 268px;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.ui-card .uc-deck:focus-visible {
+  outline-offset: 10px;
+  border-radius: 20px;
+}
+.ui-card .uc-deck-caption {
+  text-align: center;
+  margin: 2px 0 0;
+  color: var(--uc-muted-fg);
+  font-size: 12.5px;
+}
+.ui-card .uc-deck-caption b {
+  color: var(--uc-fg);
+  font-weight: 600;
+}
+/* A card of the stack; its radius and shadow are inline, because they move with it (CardStack.tsx) */
+.ui-card .uc-rcard {
+  position: absolute;
+  inset: 0;
+  width: 236px;
+  height: 268px;
+  background: var(--uc-surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  color: var(--uc-fg);
+}
+.ui-card .uc-rcard[aria-pressed="true"] {
+  height: auto;
+  bottom: auto;
+  min-height: 268px;
+}
+.ui-card .uc-rcard-face {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 8px 12px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.ui-card .uc-rcard-face > * {
+  min-width: 0;
+}
+.ui-card .uc-rcard-face .uc-figure {
+  margin: 0 0 6px;
+}
+.ui-card .uc-rcard-face .uc-img-box {
+  border-radius: 13px;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face {
+  overflow: visible;
+  padding-bottom: 6px;
+}
+.ui-card .uc-rcard-chosen {
+  padding: 0 14px 10px;
+}
+.ui-card .uc-rcard-actions {
+  display: flex;
+  gap: 6px;
+  padding: 0 14px 14px;
+  flex-wrap: wrap;
+}
+.ui-card .uc-fan-card {
+  cursor: pointer;
+}
+.ui-card.uc-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+}
+.ui-card .uc-overlay-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--uc-scrim);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+}
+.ui-card .uc-overlay-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 18px 0;
+  color: var(--uc-scrim-fg);
+}
+.ui-card .uc-overlay-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card .uc-overlay-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex: none;
+}
+/* On the scrim the chrome goes light: a translucent fill, a near-white thumb */
+.ui-card .uc-overlay-bar .uc-btn {
+  background: var(--uc-scrim-fill);
+  color: var(--uc-scrim-fg);
+  box-shadow: none;
+}
+.ui-card .uc-overlay-bar .uc-btn:hover {
+  background: var(--uc-scrim-fill-hover);
+}
+.ui-card .uc-overlay-bar .uc-seg {
+  --uc-thumb: var(--uc-scrim-thumb);
+  background: var(--uc-scrim-fill);
+}
+.ui-card .uc-overlay-bar .uc-seg-item {
+  color: var(--uc-scrim-fg-muted);
+}
+.ui-card .uc-overlay-bar .uc-seg-item:hover {
+  color: var(--uc-scrim-fg);
+}
+.ui-card .uc-overlay-bar .uc-seg-item[data-state="on"] {
+  color: var(--uc-scrim-thumb-fg);
+}
+.ui-card .uc-fan-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.ui-card .uc-fan-anchor {
+  position: absolute;
+  width: 236px;
+  height: 268px;
+  left: 0;
+  top: 0;
+}
+.ui-card .uc-fan-grid {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 16px 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+.ui-card .uc-fan-grid .uc-rcard {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: 240px;
+}
+.ui-card .uc-fan-grid .uc-rcard[aria-pressed="true"] {
+  height: auto;
+}
+@media (max-width: 640px) {
+  .ui-card .uc-deck-stage {
+    height: 320px;
+  }
+}
+/* While the fan is open the page does not scroll, and the scrollbar's gutter is kept so nothing shifts on close */
+html[data-uc-lock="true"] {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+/* ── SortableList: grips slide out and collapse when the list locks ── */
+.ui-card .uc-sortable-wrap {
+  min-width: 0;
+}
+.ui-card .uc-sortable {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ui-card .uc-sort-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  position: relative;
+}
+.ui-card .uc-sort-grip {
+  color: var(--uc-muted-fg);
+  cursor: grab;
+  touch-action: none;
+  display: inline-flex;
+  padding: 4px;
+  margin: -4px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex: none;
+}
+.ui-card .uc-sort-grip:active {
+  cursor: grabbing;
+}
+.ui-card .uc-sort-item[aria-disabled="true"],
+.ui-card .uc-sort-item[aria-disabled="true"] .uc-sort-grip {
+  cursor: default;
+}
+.ui-card .uc-sort-n {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--uc-muted);
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--uc-muted-fg);
+  flex: none;
+}
+.ui-card .uc-sort-t {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+}
+.ui-card .uc-sort-t small {
+  display: block;
+  color: var(--uc-muted-fg);
+  font-size: 12px;
+}
+.ui-card .uc-sort-help {
+  font-size: 12px;
+  color: var(--uc-muted-fg);
+  margin: 8px 0 0;
+  overflow: hidden;
+}
+
+/* ── Image: an aspect box so nothing jumps, a muted placeholder while loading or when refused ── */
+.ui-card .uc-figure {
+  margin: 0;
+  min-width: 0;
+}
+.ui-card .uc-img-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--uc-muted);
+  border-radius: var(--uc-radius-sm);
+  overflow: hidden;
+}
+.ui-card .uc-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ui-card .uc-figure[data-variant="icon"] .uc-img-box {
+  width: 24px;
+  aspect-ratio: 1;
+  border-radius: 6px;
+}
+.ui-card .uc-figure[data-variant="avatar"] .uc-img-box {
+  width: 40px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.ui-card .uc-figure[data-variant="smallFeature"] {
+  max-width: 160px;
+}
+.ui-card .uc-figure[data-variant="smallFeature"] .uc-img-box {
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+}
+.ui-card .uc-figure[data-variant="mediumFeature"] {
+  max-width: 320px;
+}
+.ui-card .uc-figure[data-variant="header"] .uc-img-box {
+  aspect-ratio: 21 / 9;
+}
+.ui-card .uc-img-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--uc-muted-fg);
+  font-size: 12px;
+  padding: 12px;
+  text-align: center;
+}
+.ui-card .uc-img-placeholder .uc-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* ── AudioPlayer: a compact 44 px row, play, seek, time; never autoplay ── */
+.ui-card .uc-audio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 6px 0 4px;
+  min-width: 0;
+  max-width: 416px;
+}
+.ui-card .uc-audio-play {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--uc-muted);
+  color: var(--uc-fg);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+}
+.ui-card .uc-audio-play:hover {
+  background: var(--uc-hair-strong);
+}
+.ui-card .uc-audio-play:disabled {
+  color: var(--uc-muted-fg);
+  cursor: default;
+}
+.ui-card .uc-audio-title {
+  font-size: 12.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card .uc-audio-seek {
+  flex: 1;
+  min-width: 60px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--uc-primary);
+  cursor: pointer;
+}
+.ui-card .uc-audio-time {
+  font-size: 11.5px;
+  color: var(--uc-muted-fg);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+  white-space: nowrap;
+}
+.ui-card .uc-audio-unavailable {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--uc-radius-sm);
+  background: var(--uc-muted);
+  color: var(--uc-muted-fg);
+  font-size: 12.5px;
+}
+
+/* ── AnsweredTag: the small round × reopens the card ── */
+.ui-card .uc-answered {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--uc-success-fg);
+  font-weight: 550;
+  height: 22px;
+  white-space: nowrap;
+}
+.ui-card .uc-answered-change {
+  border: 0;
+  background: var(--uc-muted);
+  color: var(--uc-muted-fg);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 4px;
+}
+.ui-card .uc-answered-change:hover {
+  background: var(--uc-hair-strong);
+  color: var(--uc-fg);
+}
+.ui-card .uc-answered-change .uc-icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* ── Slot: a value that can change state reserves its tallest state; the current one crossfades in place ── */
+.ui-card .uc-slot {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  position: relative;
+  min-width: 0;
+}
+.ui-card .uc-slot > * {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.ui-card .uc-slot[data-align="right"] > * {
+  left: auto;
+  right: 0;
+}
