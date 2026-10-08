@@ -1013,19 +1013,19 @@
   padding: 10px;
   gap: 10px;
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-row, .uc-choice[data-layout="row"]) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-row, .uc-choice-slot .uc-row, .uc-choice[data-layout="row"]) {
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: flex-start;
   gap: 12px;
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-row .uc-row, .uc-choice-head) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-row .uc-row, .uc-choice-slot .uc-row .uc-row, .uc-choice-head) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-main) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-slot .uc-column, .uc-choice-main) {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1034,16 +1034,16 @@
 .ui-card .uc-choice-main {
   flex: 1 1 0%;
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice-slot .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title) {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.35;
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="caption"], .uc-choice[data-layout="row"] .uc-choice-meta) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="caption"], .uc-choice-slot .uc-text[data-variant="caption"], .uc-choice[data-layout="row"] .uc-choice-meta) {
   font-size: 12.5px;
   color: var(--uc-muted-fg);
 }
-.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="body"], .uc-choice[data-layout="row"] .uc-choice-desc) {
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="body"], .uc-choice-slot .uc-text[data-variant="body"], .uc-choice[data-layout="row"] .uc-choice-desc) {
   font-size: 13px;
   line-height: 1.45;
   color: inherit;
@@ -1059,21 +1059,21 @@
 /* An item's strip of further pictures (DECISIONS 53; a Row holding pictures only, `<prefix>-images`): small squares
    under the row's text, up to four shown, every one in the lightbox with the rest; the row never widens for it.
    On a deck face the strip folds into a count on the picture's corner; the opened card shows it at a larger size. */
-.ui-card :is(.uc-card[data-tier="row"], .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
   flex-wrap: nowrap;
   gap: 6px;
   margin-top: 4px;
   overflow: hidden;
   counter-reset: uc-pictures 1;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
   width: 40px;
   counter-increment: uc-pictures;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure:nth-child(n + 5) {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure:nth-child(n + 5) {
   display: none;
 }
-.ui-card :is(.uc-card[data-tier="row"], .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) .uc-img-box {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot, .uc-rcard-face) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) .uc-img-box {
   border-radius: 8px;
 }
 .ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
@@ -1106,7 +1106,7 @@
   width: 64px;
 }
 /* A pill at the start of a row card is its number (a step's): a 22px circle, so every row's text starts at one edge */
-.ui-card .uc-card[data-tier="row"] > .uc-row > .uc-badge:first-child {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > .uc-badge:first-child {
   flex: none;
   justify-content: center;
   width: 22px;
@@ -1115,11 +1115,11 @@
   border-radius: 50%;
 }
 /* A figure straight at the end of a row card (a dish's price) keeps its width and stays on one line */
-.ui-card .uc-card[data-tier="row"] > .uc-row > .uc-text:last-child:not(:first-child) {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > .uc-text:last-child:not(:first-child) {
   flex: none;
   white-space: nowrap;
 }
-.ui-card .uc-card[data-tier="row"] .uc-link {
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-link {
   font-size: 12.5px;
   white-space: nowrap;
 }

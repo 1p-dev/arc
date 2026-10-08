@@ -242,6 +242,76 @@
           "variant": "overline"
         },
         {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-title",
+            "choice-meta"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "choice-links",
+          "component": "Row",
+          "children": {
+            "componentId": "choice-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "choice-side",
+          "component": "Column",
+          "children": [
+            "choice-price",
+            "choice-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-main",
+            "choice-side"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -257,7 +327,11 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         },
         {
           "id": "source",
@@ -354,6 +428,26 @@
           "title": "Borough Motors",
           "price": "£28,400",
           "meta": "Ex-demo, 900 miles"
+        }
+      ],
+      "rows": [
+        {
+          "value": "maker",
+          "title": "Arden direct",
+          "meta": "Delivery in 6 weeks",
+          "price": "£28,950",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/arden"
+            }
+          ]
+        },
+        {
+          "value": "dealer",
+          "title": "Borough Motors",
+          "meta": "Ex-demo, 900 miles",
+          "price": "£28,400"
         }
       ],
       "sources": [

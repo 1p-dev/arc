@@ -77,6 +77,135 @@
           }
         },
         {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "choice-head",
+          "component": "Row",
+          "children": [
+            "choice-title",
+            "choice-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "choice-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "choice-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "choice-images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "choice-images",
+          "component": "Row",
+          "children": {
+            "componentId": "choice-images-image",
+            "path": "images"
+          }
+        },
+        {
+          "id": "choice-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-head",
+            "choice-meta",
+            "choice-description",
+            "choice-images"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "choice-links",
+          "component": "Row",
+          "children": {
+            "componentId": "choice-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "choice-side",
+          "component": "Column",
+          "children": [
+            "choice-price",
+            "choice-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-image",
+            "choice-main",
+            "choice-side"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -92,7 +221,11 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         }
       ]
     },
@@ -130,6 +263,55 @@
           "meta": "17.5 kg",
           "badge": "Cheapest",
           "tone": "neutral"
+        }
+      ],
+      "rows": [
+        {
+          "value": "brompton",
+          "title": "Brompton Electric C Line",
+          "description": "Folds in 20 seconds; 30 to 45 miles a charge.",
+          "meta": "16 kg · 4.6 ★ (812)",
+          "price": "£1,995",
+          "badge": {
+            "label": "Best for trains",
+            "tone": "success"
+          },
+          "image": "https://images.example.com/bikes/brompton.jpg",
+          "alt": "A folded green Brompton",
+          "images": [
+            {
+              "image": "https://images.example.com/bikes/brompton-folded.jpg",
+              "alt": "A folded green Brompton (2)"
+            }
+          ],
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/brompton"
+            }
+          ]
+        },
+        {
+          "value": "tern",
+          "title": "Tern Vektron Q9",
+          "meta": "22 kg · 4.4 ★",
+          "price": "£1,899",
+          "image": "https://images.example.com/bikes/tern.jpg",
+          "alt": "Tern Vektron Q9"
+        },
+        {
+          "value": "fiido",
+          "title": "Fiido X",
+          "meta": "17.5 kg",
+          "price": "£1,299",
+          "badge": {
+            "label": "Cheapest",
+            "tone": "neutral"
+          },
+          "image": {
+            "workspace": "research/bikes/fiido.jpg"
+          },
+          "alt": "Fiido X"
         }
       ]
     },

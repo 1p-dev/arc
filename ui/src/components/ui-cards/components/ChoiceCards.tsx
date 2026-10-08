@@ -175,7 +175,12 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                 if (event.target === event.currentTarget) b.onKeyDown(event);
               }}
               onFocus={b.onFocus}
-              onClick={() => pick(o.value)}
+              onClick={(event) => {
+                // A link or a button inside a slot (an item's Open, a place's Details) is that control's, not a pick.
+                const control = (event.target as Element).closest("a, button");
+                if (control && control !== event.currentTarget && event.currentTarget.contains(control)) return;
+                pick(o.value);
+              }}
             >
               {slot !== undefined ? (
                 <>

@@ -55,6 +55,115 @@
           "variant": "h3"
         },
         {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "choice-head",
+          "component": "Row",
+          "children": [
+            "choice-title",
+            "choice-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "choice-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "choice-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "choice-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-head",
+            "choice-meta",
+            "choice-description"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "choice-links",
+          "component": "Row",
+          "children": {
+            "componentId": "choice-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "choice-side",
+          "component": "Column",
+          "children": [
+            "choice-price",
+            "choice-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-image",
+            "choice-main",
+            "choice-side"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -70,7 +179,11 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         }
       ]
     },
@@ -94,6 +207,36 @@
           "meta": "Sat 18 Oct, 10:00 · Harbourside",
           "badge": "Free",
           "tone": "success"
+        }
+      ],
+      "rows": [
+        {
+          "value": "jazz",
+          "title": "Late-night jazz at the Old Vic",
+          "description": "A trio from Lisbon, with a late bar.",
+          "meta": "Fri 17 Oct, 21:00 – 23:30 · Bristol Old Vic",
+          "price": "£18",
+          "badge": {
+            "label": "Few left",
+            "tone": "warning"
+          },
+          "image": "https://images.example.com/events/jazz.jpg",
+          "alt": "Late-night jazz at the Old Vic",
+          "links": [
+            {
+              "label": "Tickets",
+              "href": "https://tickets.example.com/jazz"
+            }
+          ]
+        },
+        {
+          "value": "market",
+          "title": "Harbourside market",
+          "meta": "Sat 18 Oct, 10:00 · Harbourside",
+          "badge": {
+            "label": "Free",
+            "tone": "success"
+          }
         }
       ]
     },

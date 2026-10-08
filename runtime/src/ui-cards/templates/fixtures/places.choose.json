@@ -32,6 +32,58 @@
           ]
         },
         {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "choice-head",
+          "component": "Row",
+          "children": [
+            "choice-title",
+            "choice-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "choice-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-head",
+            "choice-meta"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-main"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -47,7 +99,11 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         }
       ]
     },
@@ -59,6 +115,22 @@
           "meta": "Art museum · 0.6 mi",
           "badge": "Open now",
           "tone": "success"
+        },
+        {
+          "value": "design",
+          "title": "Design Museum",
+          "meta": "Design museum · 2.8 mi"
+        }
+      ],
+      "rows": [
+        {
+          "value": "tate",
+          "title": "Tate Modern",
+          "meta": "Art museum · 0.6 mi",
+          "badge": {
+            "label": "Open now",
+            "tone": "success"
+          }
         },
         {
           "value": "design",

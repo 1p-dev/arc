@@ -45,6 +45,38 @@
           ]
         },
         {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-title",
+            "choice-description"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-main"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -60,12 +92,43 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         }
       ]
     },
     "data": {
       "options": [
+        {
+          "value": "idea-0",
+          "title": "Flat white tips",
+          "description": "Three steps to silky milk."
+        },
+        {
+          "value": "idea-1",
+          "title": "Cardamom buns",
+          "description": "Knots and proofing."
+        },
+        {
+          "value": "idea-2",
+          "title": "Berry galette",
+          "description": "Back for the weekend."
+        },
+        {
+          "value": "idea-3",
+          "title": "Sourdough drop",
+          "description": "Saturday 9:00."
+        },
+        {
+          "value": "idea-4",
+          "title": "Meet the early shift",
+          "description": "Who lights the ovens."
+        }
+      ],
+      "rows": [
         {
           "value": "idea-0",
           "title": "Flat white tips",

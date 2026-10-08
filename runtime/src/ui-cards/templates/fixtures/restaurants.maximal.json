@@ -68,6 +68,131 @@
           }
         },
         {
+          "id": "place-hours",
+          "component": "Text",
+          "text": {
+            "path": "details"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-phone",
+          "component": "Text",
+          "text": {
+            "path": "phone"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-details",
+          "component": "Column",
+          "children": [
+            "place-hours",
+            "place-phone"
+          ]
+        },
+        {
+          "id": "place-more",
+          "component": "Disclosure",
+          "summary": {
+            "path": "more"
+          },
+          "child": "place-details"
+        },
+        {
+          "id": "choice-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "choice-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "choice-head",
+          "component": "Row",
+          "children": [
+            "choice-title",
+            "choice-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "choice-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "choice-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "choice-main",
+          "component": "Column",
+          "children": [
+            "choice-head",
+            "choice-meta",
+            "place-more"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "choice-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "choice-links",
+          "component": "Row",
+          "children": {
+            "componentId": "choice-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "choice-side",
+          "component": "Column",
+          "children": [
+            "choice-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "choice-row",
+          "component": "Row",
+          "children": [
+            "choice-image",
+            "choice-main",
+            "choice-side"
+          ],
+          "align": "start"
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -83,7 +208,11 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Book a table"
+          "chooseLabel": "Book a table",
+          "children": {
+            "componentId": "choice-row",
+            "path": "/rows"
+          }
         }
       ]
     },
@@ -106,6 +235,36 @@
           "meta": "Persian · ££ · 4.6 ★ (1,264) · 0.7 mi",
           "badge": "Closes soon",
           "tone": "warning"
+        }
+      ],
+      "rows": [
+        {
+          "value": "ember",
+          "title": "Ember & Rye",
+          "meta": "Modern British · ££ · 4.7 ★ (812) · 0.4 mi",
+          "badge": {
+            "label": "Open until 23:00",
+            "tone": "success"
+          },
+          "image": "https://images.example.com/food/ember.jpg",
+          "alt": "Charred leeks on a plate",
+          "links": [
+            {
+              "label": "Map",
+              "href": "https://maps.example.com/?q=ember"
+            }
+          ],
+          "details": "Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00",
+          "more": "Details"
+        },
+        {
+          "value": "saffron",
+          "title": "Little Saffron",
+          "meta": "Persian · ££ · 4.6 ★ (1,264) · 0.7 mi",
+          "badge": {
+            "label": "Closes soon",
+            "tone": "warning"
+          }
         }
       ]
     },
