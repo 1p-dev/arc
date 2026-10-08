@@ -1,4 +1,4 @@
-import { CHOICE_COMPONENT_NAMES, VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
+import { CHOICE_COMPONENT_NAMES, readRouteStops, VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
 import type { A2UIComponent, CardRecord } from "../types.js";
@@ -172,6 +172,49 @@ function optionsOf(component: A2UIComponent, data: Record<string, unknown>, scop
   return options;
 }
 
+/** A value as the card holds it: a literal, or read through its binding. */
+function resolveValue(value: unknown, data: Record<string, unknown>, scope: Scope): unknown {
+  const path = boundPath(value);
+  return path === undefined ? value : readBound(path, data, scope);
+}
+
+/** The most stop marks a route's line carries, as the card draws its dots. */
+const ROUTE_STOP_MARKS = 3;
+
+/** One end of a route as words: its label, then what sits under it ("07:15 LHR"). */
+function routeEndText(value: unknown, data: Record<string, unknown>, scope: Scope): string | undefined {
+  const end = resolveValue(value, data, scope);
+  if (typeof end === "string" || typeof end === "number") {
+    return oneLine(String(end)) || undefined;
+  }
+  if (!isPlainObject(end)) {
+    return undefined;
+  }
+  const parts = [end.label, end.sublabel]
+    .map((part) => (typeof part === "string" || typeof part === "number" ? oneLine(String(part)) : ""))
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
+/**
+ * A Route as one line: "07:15 LHR → 10:05 MUC · 1h 50m · Direct". The stops are
+ * the card's own label when it has one, else its dots (one per stop) as marks,
+ * never words the card did not write; no stops, no part.
+ */
+function routeLine(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string | undefined {
+  const from = routeEndText(component.from, data, scope);
+  const to = routeEndText(component.to, data, scope);
+  if (!from && !to) {
+    return undefined;
+  }
+  const duration = resolveText(component.duration, data, scope)?.trim();
+  const stops = readRouteStops(resolveValue(component.stops, data, scope));
+  const stopsText = stops?.label ?? (stops?.count ? "●".repeat(Math.min(stops.count, ROUTE_STOP_MARKS)) : undefined);
+  return [`${from ?? "…"} → ${to ?? "…"}`, duration ? oneLine(duration) : undefined, stopsText ? oneLine(stopsText) : undefined]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   if (variant === "primary") {
     return "primary";
@@ -214,6 +257,10 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       return [];
     }
     return [href && /^https:\/\//i.test(href) ? `[${label}](${href})` : label];
+  }
+  if (kind === "Route") {
+    const line = routeLine(component, data, scope);
+    return line ? [line] : [];
   }
   if (kind === "Badge") {
     const label = resolveText(component.label, data, scope)?.trim();

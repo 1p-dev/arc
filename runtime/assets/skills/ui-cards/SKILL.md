@@ -78,6 +78,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Image` url*, description, fit contain|cover|fill|none|scaleDown, variant icon|avatar|smallFeature|mediumFeature|largeFeature|header
 - `AudioPlayer` url*, description
 - `Segmented` options* ≤8 ([{label, value}], two or more), value*, label, checks
+- `Route` from* ({label, sublabel?}, a time and a place; bind the whole end, not its fields), to* ({label, sublabel?}, as from), duration, stops (a label in the reader's language ("Direct", "1 stop") written under the line, or a count drawn as dots on it; a label that starts with the count draws its dots too), icon
 
 Tones: neutral, brand, success, warning, danger, info.
 

@@ -132,9 +132,23 @@ export type ComponentName =
   | "Tabs"
   | "Image"
   | "AudioPlayer"
-  | "Segmented";
+  | "Segmented"
+  | "Route";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
+
+/** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
+export interface RouteEnd {
+  label: string;
+  sublabel?: string;
+}
+
+/**
+ * What a Route's `stops` says: a whole number or digits alone are a count; a
+ * label starting with a whole number ("1 stop") is a count and a label; any
+ * other label is only a label. Null when there is nothing to draw.
+ */
+export function readRouteStops(value: unknown): { count?: number; label?: string } | null;
 
 /** One field of a record in a record-list prop; a `child` field names another component of the card. */
 export interface RecordFieldSpec {

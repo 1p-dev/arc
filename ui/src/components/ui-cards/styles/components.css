@@ -2134,3 +2134,90 @@
   left: auto;
   right: 0;
 }
+
+/* ── Components added under DECISIONS 61 (lane cards-components-3) ───────────
+ * Route and Rating, measured against the demo's flight row and its stays
+ * rating (planning/ui-cards/demo/easy-cards-v2.html, `.leg` and `.stars`).
+ * Nothing here moves, so motion.css has nothing of theirs. */
+
+/* Route: the ends at the two sides, the line between. The line is the demo's `.dur` column: the duration, a 1 px
+   hairline with 3 px above and below, the stops; each end drops by the line's first row and half its rule
+   (16.5 + 3.5 px) less half its own label's line (11.25 px), so the label sits on the hairline as the demo's
+   centred leg does, and what sits under it follows directly. */
+.ui-card .uc-route {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) minmax(0, max-content);
+  column-gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+.ui-card .uc-route-end {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 8.75px;
+}
+.ui-card .uc-route-end[data-end="to"] {
+  align-items: flex-end;
+  text-align: right;
+}
+.ui-card .uc-route-label {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22.5px;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-route-sub {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--uc-muted-fg);
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-route-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16.5px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-route-note {
+  min-height: 16.5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ui-card .uc-route-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin: 3px 0;
+  height: 1px;
+}
+.ui-card .uc-route-bar {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  background: var(--uc-hair-strong);
+}
+.ui-card .uc-route-dot {
+  position: absolute;
+  top: -3px;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--uc-warning);
+}
+.ui-card .uc-route-icon {
+  display: inline-flex;
+  color: var(--uc-muted-fg);
+}
+/* Lucide's plane flies to the upper right; on a line it flies along it */
+.ui-card .uc-route-icon[data-icon="plane"] .uc-icon {
+  transform: rotate(45deg);
+}

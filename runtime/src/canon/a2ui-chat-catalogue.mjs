@@ -328,8 +328,9 @@ const align = p("enum", { enum: ["start", "center", "end", "stretch"] });
 const COMMON_PROPS = Object.freeze({ accessibility, weight });
 
 /**
- * The 30 components: the 13 standard ones Easy keeps (with its changes), the
- * 10 of its own, and the 7 added after the demo reviews. For each prop: its
+ * The 31 components: the 13 standard ones Easy keeps (with its changes), the
+ * 10 of its own, the 7 added after the demo reviews, and the one added because
+ * a recipe could not be composed without it (DECISIONS 61). For each prop: its
  * kind, whether it is required, whether a `{ "path": ... }` binding may stand
  * in for the literal, its enum, and its cap (characters for a string, items
  * for a list). A standard prop keeps its standard name and enum.
@@ -654,9 +655,58 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
+  // ── Added when a recipe could not be composed (DECISIONS 61) ────────────
+  Route: Object.freeze({
+    // A journey line: the start and the end at the ends, a hairline between
+    // with the duration above it, the stops on and under it, and the vehicle's
+    // icon on it. Flights, trains, ferries, deliveries.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      // `{ label, sublabel? }` of literal strings (a time, a place); a bare
+      // string is its label. Bound, the whole end binds, as a list item's
+      // `{ "path": "from" }`; the engine resolves a bound prop, not a field.
+      from: p("object", { required: true, bindable: true }),
+      to: p("object", { required: true, bindable: true }),
+      duration: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      // A count or a short label ("Direct", "1 stop"); `readRouteStops` reads
+      // both. A literal count is stored as its digits, the engine's string.
+      stops: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      icon,
+    }),
+    children: "none",
+  }),
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
+
+/**
+ * What a Route's `stops` says, read the same way by the card and by a channel:
+ * the count of stops, and the label written under the line. A whole number is
+ * a count; digits alone are a count with no label; a label that starts with a
+ * whole number ("1 stop", "2 escales") is both. Words are never read: a label
+ * with no leading number ("Direct") is only a label. Null when there is nothing.
+ *
+ * @param {unknown} value
+ * @returns {{ count?: number, label?: string } | null}
+ */
+export function readRouteStops(value) {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value >= 0 ? { count: value } : null;
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const label = value.trim();
+  if (!label) {
+    return null;
+  }
+  const lead = /^(\d{1,3})(?!\d)/.exec(label);
+  if (!lead) {
+    return { label };
+  }
+  const count = Number(lead[1]);
+  return lead[1].length === label.length ? { count } : { count, label };
+}
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
 export const CHOICE_COMPONENT_NAMES = Object.freeze(["ChoiceCards", "ChoicePicker"]);
@@ -1504,6 +1554,38 @@ export const RECORD_FIELDS = Object.freeze({
   "Tabs.tabs": TAB_FIELDS,
 });
 
+/** A Route's start or end: what it is called (a time, a place) and what goes under it. */
+const ROUTE_END_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  sublabel: p("string", { max: LIMITS.maxLabelChars }),
+});
+
+/**
+ * `Route.from` or `Route.to`: `{ label, sublabel? }` of literal strings, a bare
+ * string read as the label. A field may not bind on its own: the engine
+ * resolves a bound prop, never a field inside a literal one, so the whole end
+ * binds (`{ "path": "from" }` over a list item holding `{ label, sublabel }`).
+ */
+function routeEnd(prop) {
+  const example = prop === "from" ? '{ "label": "07:15", "sublabel": "LHR" }' : '{ "label": "10:05", "sublabel": "MUC" }';
+  return (value, at, ctx) => {
+    if (typeof value === "string") {
+      return checkString(value, at, LIMITS.maxLabelChars, ctx) ? { label: value } : undefined;
+    }
+    if (!isPlainObject(value)) {
+      ctx.fail(at, `a route's ${prop} is { label, sublabel? }`, example);
+      return undefined;
+    }
+    for (const key of Object.keys(value)) {
+      if (isBinding(value[key]) || isCall(value[key])) {
+        ctx.fail(at + pointer(key), `${key} takes a literal string here`, `bind the whole end instead: "${prop}": { "path": "${prop}" }, with { label, sublabel } in the data`);
+        return undefined;
+      }
+    }
+    return checkRecord(value, at, ctx, ROUTE_END_FIELDS, `a route's ${prop}`);
+  };
+}
+
 /**
  * The structured ("object") props, each with its own shape. A `{ path }`
  * binding stands in for any of them that the spec marks bindable; the
@@ -1541,9 +1623,35 @@ const OBJECT_SHAPES = Object.freeze({
   "SortableList.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
   "Segmented.options": (value, at, ctx) => checkOptionList(value, at, ctx, MAX_SEGMENTS, 2),
   "VaultField.persist": checkPersist,
+  "Route.from": routeEnd("from"),
+  "Route.to": routeEnd("to"),
   accessibility: (value, at, ctx) =>
     checkRecord(value, at, ctx, { label: p("string", { max: LIMITS.maxLabelChars }), description: p("string", { max: LIMITS.maxTextChars }) }, "accessibility"),
 });
+
+/** What to write instead, for a prop whose kind check failed in the usual way. */
+const PROP_HINTS = Object.freeze({
+  "Route.from": '{ "label": "07:15", "sublabel": "LHR" }: where the journey starts',
+  "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
+  "Route.stops": 'a count such as 1, or a short label such as "Direct"',
+  "Route.duration": 'a short label such as "1h 50m"',
+});
+
+/**
+ * Small slips normalised before a prop's kind is checked (ruling 16): a
+ * Route's count of stops written as a number is stored as its digits, the
+ * string the engine's schema takes; `readRouteStops` reads it back as a count.
+ */
+function normaliseProp(name, key, value, at, ctx) {
+  if (name === "Route" && key === "stops" && typeof value === "number") {
+    if (!Number.isInteger(value) || value < 0 || value > 999) {
+      ctx.fail(at, "a count of stops is a whole number, 0 or more", 'or a short label such as "Direct"');
+      return undefined;
+    }
+    return String(value);
+  }
+  return value;
+}
 
 /** Props dropped without a word, with the reason in the header. */
 const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
@@ -1579,11 +1687,13 @@ function checkProps(component, spec, ctx, actions, generated) {
       failed = true;
       continue;
     }
-    const value = raw[key];
+    const at = propAt(key);
+    const before = ctx.errors.length;
+    const value = normaliseProp(name, key, raw[key], at, ctx);
     if (value === undefined) {
+      failed ||= ctx.errors.length > before;
       continue;
     }
-    const at = propAt(key);
     let checked;
     switch (propSpec.kind) {
       case "string":
@@ -1679,6 +1789,11 @@ function checkProps(component, spec, ctx, actions, generated) {
       }
     }
     if (checked === undefined) {
+      const last = ctx.errors.length > before ? ctx.errors[ctx.errors.length - 1] : undefined;
+      const hint = PROP_HINTS[`${name}.${key}`];
+      if (last && !last.hint && hint) {
+        last.hint = hint;
+      }
       failed = true;
       continue;
     }
@@ -1743,7 +1858,7 @@ function checkProps(component, spec, ctx, actions, generated) {
   // Required props, after the shorthand has had its chance to supply `child`.
   for (const [key, propSpec] of Object.entries(spec.props)) {
     if (propSpec.required && out[key] === undefined && raw[key] === undefined) {
-      ctx.fail(propAt(key), `${name} needs ${key}`);
+      ctx.fail(propAt(key), `${name} needs ${key}`, PROP_HINTS[`${name}.${key}`]);
       failed = true;
     }
   }

@@ -260,6 +260,64 @@ describe("a display card", () => {
   });
 });
 
+/** A card composed from components, as `ui_show` stores it: through the canon, which normalises it. */
+function composed(title: string, components: unknown[], data: Record<string, unknown> = {}): CardProjectionInput {
+  const stored = validateCardStructure({ components, data });
+  if (!stored.ok) {
+    throw new Error(JSON.stringify(stored.errors));
+  }
+  return { uiId: UI_ID, title, spec: stored.card as CardSpec, data, finalActions: [], wait: false, revision: 1 };
+}
+
+describe("a Route (DECISIONS 61)", () => {
+  const FLIGHTS = {
+    flights: [
+      { from: { label: "07:15", sublabel: "LHR" }, to: { label: "10:05", sublabel: "MUC" }, duration: "1h 50m", stops: "Direct", price: "£142" },
+      { from: { label: "09:40", sublabel: "LGW" }, to: { label: "14:55", sublabel: "MUC" }, duration: "4h 15m", stops: "1 stop", price: "£98" },
+      { from: { label: "18:20", sublabel: "LHR" }, to: { label: "21:10", sublabel: "MUC" }, duration: "1h 50m", stops: 2, price: "£176" },
+    ],
+  };
+  const flights = () =>
+    composed(
+      "London → Munich",
+      [
+        { id: "root", component: "List", children: { componentId: "flight", path: "/flights" } },
+        { id: "flight", component: "Row", children: ["route", "price"] },
+        { id: "route", component: "Route", from: { path: "from" }, to: { path: "to" }, duration: { path: "duration" }, stops: { path: "stops" }, icon: "plane" },
+        { id: "price", component: "Text", text: { path: "price" } },
+      ],
+      FLIGHTS,
+    );
+
+  it("reads as from → to · duration · stops, each end its label and what sits under it, per bound item", () => {
+    expect(projectCard(flights())).toEqual({
+      kind: "display",
+      text: [
+        "**London → Munich**",
+        "",
+        "• 07:15 LHR → 10:05 MUC · 1h 50m · Direct · £142",
+        "• 09:40 LGW → 14:55 MUC · 4h 15m · 1 stop · £98",
+        // A count with no label is the card's dots as marks, never words the card did not write.
+        "• 18:20 LHR → 21:10 MUC · 1h 50m · ●● · £176",
+      ].join("\n"),
+    });
+  });
+
+  it("reads literal ends, leaves out what the route does not say, and says no stops for a count of none", () => {
+    const route = (props: Record<string, unknown>) => projectCard(composed("Leg", [{ id: "root", component: "Route", ...props }])).text;
+    expect(route({ from: "Dover", to: { label: "Calais", sublabel: "Port" }, duration: "1h 30m", stops: 0, icon: "globe" })).toBe("**Leg**\n\nDover → Calais Port · 1h 30m");
+    expect(route({ from: "Depot", to: "Your door" })).toBe("**Leg**\n\nDepot → Your door");
+    expect(route({ from: "A", to: "B", stops: 7 })).toBe("**Leg**\n\nA → B · ●●●");
+  });
+
+  it("draws nothing for a route whose bound ends are missing, and never throws on odd data", () => {
+    const card = composed("Leg", [{ id: "root", component: "Route", from: { path: "/a" }, to: { path: "/b" }, stops: { path: "/s" } }], { a: 7, b: { label: ["x"] }, s: "1 stop" });
+    expect(projectCard(card).text).toBe("**Leg**\n\n7 → … · 1 stop");
+    const empty = composed("Leg", [{ id: "root", component: "Route", from: { path: "/a" }, to: { path: "/b" } }], {});
+    expect(projectCard(empty).text).toBe("**Leg**");
+  });
+});
+
 describe("the answer's words on a settled message", () => {
   it("names the option or the button that gives the answer, wherever it was made", () => {
     const choice = fromTemplate("choice-cards", {

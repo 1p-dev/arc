@@ -285,6 +285,7 @@ describe("the generated ui-cards skill", () => {
       default: true,
       tags: ["billing"],
       aliases: ["stripe"],
+      sublabel: "LHR",
     };
     // One card per note that writes a shape, the item placed where the note says.
     const cards: Record<string, (item: Record<string, unknown>) => unknown> = {
@@ -307,6 +308,12 @@ describe("the generated ui-cards skill", () => {
             persist: item,
           },
         ],
+      }),
+      "Route.from": (item) => ({
+        components: [{ id: "root", component: "Route", from: item, to: "MUC" }],
+      }),
+      "Route.to": (item) => ({
+        components: [{ id: "root", component: "Route", from: "LHR", to: item }],
       }),
       "*.accessibility": (item) => ({
         components: [{ id: "root", component: "Text", text: "Hello", accessibility: item }],

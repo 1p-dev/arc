@@ -23,5 +23,6 @@ export {
   VAULT_PATH_PATTERN,
   isAllowedLinkHref,
   isAllowedMediaUrl,
+  readRouteStops,
 } from "@canon/a2ui-chat-catalogue.mjs";
-export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec } from "@canon/a2ui-chat-catalogue.mjs";
+export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec, RouteEnd } from "@canon/a2ui-chat-catalogue.mjs";

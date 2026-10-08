@@ -142,12 +142,14 @@ describe("the exports seam S1 names", () => {
     expect(COLLECTION_COMPONENT_NAMES).toContain("ChoiceCards");
   });
 
-  it("names the 23 catalogue components and the seven additions", () => {
+  it("names the 23 catalogue components, the seven additions and the ones a recipe could not be composed without", () => {
     const standard = ["Text", "Icon", "Row", "Column", "List", "Card", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
     const easy = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
     const added = ["Disclosure", "SortableList", "CardStack", "Tabs", "Image", "AudioPlayer", "Segmented"];
-    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added].toSorted());
-    expect(COMPONENT_NAMES).toHaveLength(30);
+    // DECISIONS 61; their rules are in a2ui-chat-catalogue.ruling-61.test.ts.
+    const ruling61 = ["Route"];
+    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added, ...ruling61].toSorted());
+    expect(COMPONENT_NAMES).toHaveLength(31);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
       expect(["none", "single", "list"]).toContain(spec.children);
