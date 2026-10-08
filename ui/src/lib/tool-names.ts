@@ -175,7 +175,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   memory_search: "Searching memory",
   memory_get: "Reading memory",
   context_search: "Searching memory",
-  save_memory: "Saving memory",
+  save_memory: "Using memory",
   sandbox_memory_search: "Searching memory",
   search_query: "Searching",
   search: "Searching",

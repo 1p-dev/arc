@@ -252,6 +252,8 @@ describe("labels", () => {
     expect(toolEntryLabel("workspace_edit_file", { path: "/data/notes/todo.md" })).toBe("Editing file · todo.md");
     expect(toolEntryLabel("tools_load", { tools: ["job_create"] })).toBe("Loading tool · Create job");
     expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");
+    // Most save_memory calls read the memory guide rather than write, so the line says using (operator, 2026-10-08).
+    expect(toolEntryLabel("save_memory", {})).toBe("Using memory");
   });
 
   it("cleans an identifier into words, for skills people made themselves", () => {
