@@ -14,10 +14,14 @@
  *   back to 1280; each time it records the step, the values and what sessionStorage holds, and shoots the section.
  *   Then the form is finished and sent, and the storage is read again.
  *
+ * - `viewer`: at each width, a picture opened full screen; a reply started from the page (no focus moved); Esc;
+ *   then Esc in the composer. Records where focus is, whether the viewer is open and whether the reply runs after
+ *   each step, and shoots the page. Pictures for images.example.com/demo/* come from the parity lane's drawings.
+ *
  * Writes result.json and PNGs into the out directory. Chrome is the keyring-free launch the repo requires
  * (DECISIONS 34).
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -26,7 +30,7 @@ const { chromium } = require("playwright-core");
 
 const base = process.argv[2] ?? "http://127.0.0.1:3293";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/forms-3/after");
-const sections = (process.argv[4] ?? "enter,draft").split(",");
+const sections = (process.argv[4] ?? "enter,draft,viewer").split(",");
 const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(out, { recursive: true });
 
@@ -40,6 +44,12 @@ const SIZES = [
   ["desktop", 1280, 900],
   ["phone", 390, 844],
 ];
+const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+const servePictures = (context) =>
+  context.route("https://images.example.com/**", (route) => {
+    const file = path.join(PICTURES, path.basename(new URL(route.request().url()).pathname));
+    return existsSync(file) ? route.fulfill({ status: 200, contentType: "image/png", body: readFileSync(file) }) : route.fulfill({ status: 404, body: "" });
+  });
 const url = (section, extra = "") => `${base}/dev-cards/gallery-forms-3.html?only=${section}${extra}`;
 
 async function open(page, address) {
@@ -86,6 +96,48 @@ for (const [name, width, height] of sections.includes("enter") ? SIZES : []) {
     r.enter = { steps, log: await page.locator("[data-focus-log]").innerText() };
   }
   await context.close();
+}
+
+if (sections.includes("viewer")) {
+  result.viewer = {};
+  for (const [name, width, height] of SIZES) {
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: "light" });
+    await servePictures(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
+    const steps = [];
+    const look = async (label) => {
+      const state = await page.evaluate(() => ({
+        log: document.querySelector("[data-viewer-log]")?.textContent ?? null,
+        viewer: Boolean(document.querySelector(".uc-lightbox")),
+        focus: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.getAttribute("placeholder") ?? document.activeElement?.tagName ?? null,
+      }));
+      steps.push({ label, ...state });
+      await page.screenshot({ path: path.join(out, `viewer-${width}-${steps.length}-${label}.png`) });
+    };
+    await open(page, url("viewer"));
+    await page.waitForTimeout(400);
+    await page.locator("button.uc-img-open").first().click();
+    await page.waitForSelector(".uc-lightbox");
+    await page.waitForTimeout(900);
+    await look("open");
+    await page.evaluate(() => window.__startReply());
+    await page.waitForTimeout(700);
+    await look("reply-started");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(700);
+    await look("after-esc");
+    // With the viewer still open (main), the composer is under it: the run ends here.
+    if (!(await page.locator(".uc-lightbox").count())) {
+      await page.locator('textarea[placeholder="Write to Mai"]').click();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(400);
+      await look("composer-esc");
+    }
+    result.viewer[name] = { errors, steps };
+    await context.close();
+  }
 }
 
 if (sections.includes("draft")) {

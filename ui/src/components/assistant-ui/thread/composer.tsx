@@ -6,6 +6,7 @@ import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, MoreVertical, P
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
+import { ComposerTextInput } from "./composer-input";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
@@ -1577,7 +1578,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                   </div>
                 )}
                 <div className={cn("min-w-0 pt-2.5", compact ? "px-1.5" : "px-3")}>
-                  <ComposerPrimitive.Input
+                  <ComposerTextInput
                     placeholder={placeholder ?? "Ask anything"}
                     className="w-full min-w-0 resize-none bg-transparent px-2 py-1 text-base text-foreground placeholder:text-muted-foreground outline-none"
                     minRows={minRows}

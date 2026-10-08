@@ -12,6 +12,13 @@
  * scroll under it is locked with its gutter kept (scroll-lock.ts, the fan's
  * lock). Reduced motion opens and closes at once; nothing animates at idle.
  *
+ * While it is open the viewer owns the keyboard and focus (live check 2,
+ * fault 3): it holds the page's "modal open" signal (lib/modal-open.ts), which
+ * the chat's composer reads before it takes focus on a run start or stops a
+ * reply on Esc; Esc is caught on the window in the capture phase, before any
+ * listener in the thread, and stopped there; and focus that anything else
+ * takes while it is open comes straight back to the viewer.
+ *
  * `collectPictures` reads the pictures of the item a picture belongs to from
  * the page: the nearest card around it (a row, a tile, a deck face, an opened
  * card), else the whole card surface (a gallery), in reading order. The chat's
@@ -20,6 +27,7 @@
  */
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { useHoldModal } from "@/lib/modal-open";
 import { createPortal } from "react-dom";
 import { animate } from "framer-motion";
 import { ChromeIcon } from "./icons";
@@ -112,15 +120,31 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
 
   // The scroll under it is locked with its gutter kept, in the same commit as it opens and closes.
   useLayoutEffect(() => lockScroll(opener), [opener]);
+  // The thread keeps its hands off the keyboard and focus while the viewer is open.
+  useHoldModal();
   useEffect(() => {
     const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-  // Focus moves into the viewer; it goes back to the picture that opened it when the viewer closes.
+  // Focus moves into the viewer and stays there: whatever takes it while the viewer is open (the composer on a
+  // run start, an autofocus elsewhere) hands it back to where it was in the viewer. On close it goes back to the
+  // picture that opened it, once the trap has gone.
+  const lastInside = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    dialog.current?.querySelector<HTMLElement>("[data-lightbox-close]")?.focus({ preventScroll: true });
-    return () => opener?.focus({ preventScroll: true });
+    const box = dialog.current;
+    box?.querySelector<HTMLElement>("[data-lightbox-close]")?.focus({ preventScroll: true });
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as Node | null;
+      if (!box || !target || box.contains(target)) return;
+      const back = lastInside.current && box.contains(lastInside.current) ? lastInside.current : box.querySelector<HTMLElement>("[data-lightbox-close]");
+      back?.focus({ preventScroll: true });
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      opener?.focus({ preventScroll: true });
+    };
   }, [opener]);
 
   // The first picture grows from its thumbnail once its size is known; a later one simply appears.
@@ -150,6 +174,22 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
     void grow(el, fromThumbnail(thumb, fit), 1, 0, scrim.current).then(onClose);
   }, [opener, reduce, fit, index, first, onClose]);
 
+  // Esc is the viewer's: caught on the window in the capture phase, before the composer's Esc-to-stop (a document
+  // capture listener) or anything else on the page can see it, and stopped there. The fan under an opened picture
+  // keeps its own Esc for the next press.
+  const closeNow = useRef(close);
+  closeNow.current = close;
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeNow.current();
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, []);
+
   const go = useCallback(
     (step: number) => {
       if (count < 2) return;
@@ -162,10 +202,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-    } else if (event.key === "ArrowRight") {
+    if (event.key === "ArrowRight") {
       event.preventDefault();
       go(1);
     } else if (event.key === "ArrowLeft") {
@@ -226,6 +263,9 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       }}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
+      onFocus={(event) => {
+        lastInside.current = event.target as HTMLElement;
+      }}
     >
       <div ref={scrim} className="uc-lightbox-scrim" onClick={close} />
       <div className="uc-lightbox-bar">

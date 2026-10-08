@@ -10,17 +10,26 @@
  *   parent tree at the phone width (as ChatArtifactWorkspace draws a different Thread), so crossing the width
  *   remounts the cards as it does in the chat. The line under them shows the mounts and what sessionStorage
  *   holds under `uc-draft:`.
+ * - `viewer`: a card with two pictures above the composer's own text input (`ComposerTextInput`) under an
+ *   assistant-ui external store. `window.__startReply()` starts a reply the way a second tab's send or a teammate's
+ *   report does, without touching focus; Esc in the composer stops it. The line under it says whether the reply
+ *   runs, how often it was stopped, whether the viewer is open and where focus is. Pictures are
+ *   `https://images.example.com/demo/*.png`, which the shooter serves.
  *
  * `?only=<section>`, `?theme=dark`.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { AssistantRuntimeProvider, ComposerPrimitive, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import "../src/index.css";
 import "../src/components/ui-cards/styles/tokens.css";
 import "../src/components/ui-cards/styles/surfaces.css";
 import "../src/components/ui-cards/styles/chat.css";
 import UiSurface, { type UiPress } from "../src/components/ui-cards/UiSurface";
+import Card from "../src/components/ui-cards/components/Card";
+import Image from "../src/components/ui-cards/components/Image";
+import { ComposerTextInput } from "../src/components/assistant-ui/thread/composer-input";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 
 const params = new URLSearchParams(window.location.search);
@@ -216,6 +225,64 @@ function DraftSection() {
   );
 }
 
+const HOST = { onAction: () => {}, readOnly: false, density: "comfortable", live: true } as const;
+const identity = (message: ThreadMessageLike) => message;
+
+function ViewerLog({ running, stops }: { running: boolean; stops: number }) {
+  const [state, setState] = useState("");
+  useEffect(() => {
+    const read = () => setState(`viewer: ${document.querySelector(".uc-lightbox") ? "open" : "closed"} · focus: ${focusName()}`);
+    read();
+    const timer = setInterval(read, 100);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="g-log" data-viewer-log>
+      reply: {running ? "running" : "not running"} · stopped {stops} time{stops === 1 ? "" : "s"}
+      {"\n"}
+      {state}
+    </p>
+  );
+}
+
+function ViewerSection() {
+  const [running, setRunning] = useState(false);
+  const [stops, setStops] = useState(0);
+  useEffect(() => {
+    (window as unknown as { __startReply: () => void }).__startReply = () => setRunning(true);
+  }, []);
+  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages: [],
+    isRunning: running,
+    convertMessage: identity,
+    onNew: async () => {},
+    onCancel: async () => {
+      setRunning(false);
+      setStops((n) => n + 1);
+    },
+  });
+  return (
+    <Section name="viewer" note="a reply starts while a picture is open full screen; Esc is the viewer's">
+      <AssistantRuntimeProvider runtime={runtime}>
+        <div className="ui-card">
+          <Card {...HOST} id="stay">
+            <Image {...HOST} id="room" url="https://images.example.com/demo/food-at-ember-rye.png" description="Ember and Rye, the dining room" variant="smallFeature" />
+            <Image {...HOST} id="dish" url="https://images.example.com/demo/crispy-squid.png" description="Crispy squid" variant="smallFeature" />
+          </Card>
+        </div>
+        <ComposerPrimitive.Root>
+          <ComposerTextInput
+            placeholder="Write to Mai"
+            autoFocus
+            style={{ display: "block", width: "100%", marginTop: 16, padding: "10px 12px", borderRadius: 16, border: "1px solid hsl(var(--border))", background: "hsl(var(--background))", font: "400 15px/1.5 Inter, system-ui, sans-serif", resize: "none" }}
+          />
+        </ComposerPrimitive.Root>
+        <ViewerLog running={running} stops={stops} />
+      </AssistantRuntimeProvider>
+    </Section>
+  );
+}
+
 function Gallery() {
   useEffect(() => {
     document.body.dataset.galleryReady = "true";
@@ -227,6 +294,7 @@ function Gallery() {
       </div>
       {shows("enter") ? <EnterSection /> : null}
       {shows("draft") ? <DraftSection /> : null}
+      {shows("viewer") ? <ViewerSection /> : null}
     </div>
   );
 }
