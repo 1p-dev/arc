@@ -2667,3 +2667,85 @@
   box-shadow: inset 0 0 0 1px var(--uc-hair-strong);
   color: var(--uc-muted-fg);
 }
+
+/* ── Components and props added under DECISIONS 67 (lane cards-canon-4b) ──────
+ * Mark, and ChoiceCards' one-tap answer, its buttons under a table's columns
+ * and a row's detail, measured against the demo
+ * (planning/ui-cards/demo/easy-cards-v2.html: `.airline`, `.choice`, the
+ * compare's `.cmp` and the places' `.more`). The logo's crossfade and the
+ * detail's height are motion: the first in motion.css, the second a spring in
+ * ChoiceCards.tsx. */
+
+/* Mark: the demo's `.airline`, a 40 px square at 10 px with the code centred at 12 px and 700, 34 px on a phone. A tone
+   fills it with the tone's text shade and sets the letters in the surface colour: white on the light card's 700 shade,
+   the card's own dark on the dark card's 400, so both read at more than 4.5 to 1. Brand is the primary pair, as a
+   primary button; no tone is the muted well. A logo covers the letters once it has loaded, on the surface, with the
+   chip's hairline so a white logo keeps its edge. */
+.ui-card .uc-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--uc-muted);
+  color: var(--uc-fg);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ui-card .uc-mark[data-tone="brand"] {
+  background: var(--uc-primary);
+  color: var(--uc-primary-fg);
+}
+.ui-card .uc-mark[data-tone="success"] {
+  background: var(--uc-success-fg);
+  color: var(--uc-surface);
+}
+.ui-card .uc-mark[data-tone="info"] {
+  background: var(--uc-info-fg);
+  color: var(--uc-surface);
+}
+.ui-card .uc-mark[data-tone="warning"] {
+  background: var(--uc-warning-fg);
+  color: var(--uc-surface);
+}
+.ui-card .uc-mark[data-tone="danger"] {
+  background: var(--uc-danger-fg);
+  color: var(--uc-surface);
+}
+.ui-card .uc-mark-logo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--uc-surface);
+  opacity: 0;
+}
+.ui-card .uc-mark[data-logo="true"] {
+  box-shadow: var(--uc-sh-chip);
+}
+.ui-card .uc-mark[data-logo="true"] .uc-mark-logo {
+  opacity: 1;
+}
+.ui-card .uc-mark[data-logo="true"] .uc-mark-code {
+  opacity: 0;
+}
+/* A mark that leads a row takes the demo's 44 px column (36 px on a phone): the square, then 4 px more before the row's
+   gap, so a flight's route starts where the demo's does */
+.ui-card .uc-row > .uc-mark:first-child {
+  margin-inline-end: 4px;
+}
+@container uic (max-width: 440px) {
+  .ui-card .uc-mark {
+    width: 34px;
+    height: 34px;
+  }
+  .ui-card .uc-row > .uc-mark:first-child {
+    margin-inline-end: 2px;
+  }
+}

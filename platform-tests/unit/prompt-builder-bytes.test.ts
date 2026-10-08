@@ -2294,7 +2294,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
     "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
     "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
-    "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
+    "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
   ].join("\n");
   const RECIPES =
     "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, products, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
@@ -2372,8 +2372,8 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
     // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133; ruling 63 makes
     // 2,204; the products recipe's name adds 10 (lane cards-products); the fill first in the recipe line adds 37
-    // and 74 for a sandboxed agent (lane cards-recipe-fill, DECISIONS 68).
-    expect(Buffer.byteLength(CARDS)).toBe(2267);
+    // and 74 for a sandboxed agent (lane cards-recipe-fill, DECISIONS 68); the Mark's name adds 6 (DECISIONS 67).
+    expect(Buffer.byteLength(CARDS)).toBe(2273);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(327);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),

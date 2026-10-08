@@ -1,6 +1,7 @@
 import {
   CHOICE_COMPONENT_NAMES,
   RATING_DEFAULT_SCALE,
+  readMarkCode,
   readRouteStops,
   readStepProgress,
   VAULT_PATH_PATTERN,
@@ -417,6 +418,12 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   if (kind === "Badge") {
     const label = resolveText(component.label, data, scope)?.trim();
     return label ? [oneLine(label)] : [];
+  }
+  if (kind === "Mark") {
+    // A carrier's or a brand's mark reads as its code (DECISIONS 67); its logo is a picture, which a channel leaves out.
+    // A bound code is cut to the canon's cap, as the card cuts it.
+    const code = readMarkCode(resolveValue(component.code, data, scope));
+    return code ? [code] : [];
   }
   if (kind === "FactList") {
     const facts = resolveValue(component.facts, data, scope);

@@ -88,3 +88,15 @@
     transition: none;
   }
 }
+
+/* ── Added under DECISIONS 67 (lane cards-canon-4b) ──────────────────────
+ * A Mark's logo and its letters crossfade in place once the logo has loaded;
+ * the square never changes size, and nothing runs at rest. */
+.ui-card :is(.uc-mark-logo, .uc-mark-code) {
+  transition: opacity 0.15s var(--uc-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card :is(.uc-mark-logo, .uc-mark-code) {
+    transition: none;
+  }
+}

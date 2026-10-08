@@ -1,14 +1,15 @@
 {
   "name": "flights",
   "when": "Journeys to choose and book (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
-  "vary": "Fill: data shaped like the sample (flights: value, title, from, to, duration, stops, fare, price, priceNote, rules, href); stops a count or a label starting with one draws dots; the link kept per row.",
+  "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, href); a carrier's code draws its mark, a count of stops its dots; the link kept per row.",
   "title": "London → Munich · Fri 17 Oct",
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
   "components": [
     {"id":"root","component":"Column","children":["flights"]},
     {"id":"flights","component":"ChoiceCards","options":{"path":"/flights"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"},"prompt":"Select a flight to book"},
     {"id":"flight","component":"Column","children":["flight-row","flight-link"]},
-    {"id":"flight-row","component":"Row","children":["flight-main","flight-side"],"align":"center"},
+    {"id":"flight-row","component":"Row","children":["flight-mark","flight-main","flight-side"],"align":"center"},
+    {"id":"flight-mark","component":"Mark","code":{"path":"carrier"},"tone":{"path":"carrierTone"}},
     {"id":"flight-main","component":"Column","children":["flight-route","flight-fare","flight-rules"],"weight":1},
     {"id":"flight-route","component":"Route","from":{"path":"from"},"to":{"path":"to"},"duration":{"path":"duration"},"stops":{"path":"stops"}},
     {"id":"flight-fare","component":"Text","text":{"path":"fare"},"variant":"caption"},
@@ -24,6 +25,8 @@
       {
         "value": "f1",
         "title": "07:15 LHR → MUC · £142",
+        "carrier": "LH",
+        "carrierTone": "brand",
         "from": {
           "label": "07:15"
         },
@@ -54,6 +57,8 @@
       {
         "value": "f2",
         "title": "09:40 LGW → MUC · £98",
+        "carrier": "KL",
+        "carrierTone": "info",
         "from": {
           "label": "09:40"
         },
@@ -80,6 +85,8 @@
       {
         "value": "f3",
         "title": "18:20 LHR → MUC · £176",
+        "carrier": "BA",
+        "carrierTone": "brand",
         "from": {
           "label": "18:20"
         },

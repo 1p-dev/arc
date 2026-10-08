@@ -105,6 +105,7 @@ const URL_PROPS: Readonly<Record<string, Readonly<Record<string, "link" | "media
   Link: { href: "link" },
   Image: { url: "media" },
   AudioPlayer: { url: "media" },
+  Mark: { image: "media" },
 };
 
 /** Joins the catalogue to the components: an entry per catalogue component, with a view where one has merged. */

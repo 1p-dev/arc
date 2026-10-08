@@ -327,10 +327,14 @@ const align = p("enum", { enum: ["start", "center", "end", "stretch"] });
 /** Props every component carries, from `common_types.json` and the basic catalogue's common block. */
 const COMMON_PROPS = Object.freeze({ accessibility, weight });
 
+/** The most characters a Mark carries: an airline's code ("BA"), a brand's or a person's initials ("JdV"). */
+export const MARK_MAX_CHARS = 3;
+
 /**
- * The 32 components: the 13 standard ones Easy keeps (with its changes), the
- * 10 of its own, the 7 added after the demo reviews, and the 2 added because a
- * recipe could not be composed without them (DECISIONS 61). For each prop: its
+ * The 33 components: the 13 standard ones Easy keeps (with its changes), the
+ * 10 of its own, the 7 added after the demo reviews, the 2 added because a
+ * recipe could not be composed without them (DECISIONS 61), and the Mark the
+ * demo's flights needed (DECISIONS 67). For each prop: its
  * kind, whether it is required, whether a `{ "path": ... }` binding may stand
  * in for the literal, its enum, and its cap (characters for a string, items
  * for a list). A standard prop keeps its standard name and enum.
@@ -698,6 +702,22 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
+  // ── Added under DECISIONS 67 (lane cards-canon-4b) ─────────────────────
+  Mark: Object.freeze({
+    // A 40 px rounded square carrying a short code or initials, in a tone:
+    // a carrier, a brand, a person, a site. The demo's airline mark at the
+    // left of a flight's route. A logo at `image` is drawn instead of the
+    // letters once it has loaded; until then, or when it fails, the letters.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      code: p("string", { required: true, bindable: true, max: MARK_MAX_CHARS }),
+      // Bindable, as Badge.tone: each carrier in a list takes its own colour from the data.
+      tone: p("enum", { enum: TONES, bindable: true }),
+      // https only and never an SVG, as Image.url; a bound value may be a handle the runtime resolves (media.ts).
+      image: p("string", { bindable: true, max: 2048 }),
+    }),
+    children: "none",
+  }),
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
@@ -747,6 +767,29 @@ export function readRouteStops(value) {
   }
   const count = Number(lead[1]);
   return lead[1].length === label.length ? { count } : { count, label };
+}
+
+/**
+ * A Mark's code as the card draws it and a channel reads it (DECISIONS 67): one
+ * line, trimmed, cut to MARK_MAX_CHARS characters as a reader counts them
+ * (grapheme clusters, so an accented letter or a flag is one and is never cut
+ * in half). A bound name ("Lufthansa") comes out as its first three ("Luf"),
+ * never spilling out of the square. Empty when there is nothing to draw.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function readMarkCode(value) {
+  if (typeof value !== "string" && typeof value !== "number") {
+    return "";
+  }
+  const line = String(value).replace(/\s+/g, " ").trim();
+  if (!line) {
+    return "";
+  }
+  const segmenter = typeof Intl === "object" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  const characters = segmenter ? Array.from(segmenter.segment(line), (part) => part.segment) : Array.from(line);
+  return characters.slice(0, MARK_MAX_CHARS).join("").trim();
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
@@ -1745,6 +1788,8 @@ const OBJECT_SHAPES = Object.freeze({
 
 /** What to write instead, for a prop whose kind check failed in the usual way. */
 const PROP_HINTS = Object.freeze({
+  "Mark.code": `one to ${MARK_MAX_CHARS} characters: a carrier's code ("BA") or initials ("JS"); a name goes in a Text beside it`,
+  "Mark.image": "the https address of a logo, drawn in place of the letters once it loads; leave it out for the letters",
   "Route.from": '{ "label": "07:15", "sublabel": "LHR" }: where the journey starts',
   "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
   "Route.stops": 'a count such as 1, or a short label such as "Direct"',
@@ -1761,6 +1806,9 @@ const PROP_HINTS = Object.freeze({
  * string the engine's schema takes; `readRouteStops` reads it back as a count.
  */
 function normaliseProp(name, key, value, at, ctx) {
+  if (name === "Mark" && key === "code" && typeof value === "string") {
+    return value.trim();
+  }
   if (name === "Route" && key === "stops" && typeof value === "number") {
     if (!Number.isInteger(value) || value < 0 || value > 999) {
       ctx.fail(at, "a count of stops is a whole number, 0 or more", 'or a short label such as "Direct"');
@@ -1769,6 +1817,24 @@ function normaliseProp(name, key, value, at, ctx) {
     return String(value);
   }
   return value;
+}
+
+/**
+ * A Mark's literals (DECISIONS 67): a code of one to MARK_MAX_CHARS characters
+ * once trimmed (the cap itself is the prop's `max`), and a logo that loads
+ * from https only, never an SVG, as a picture does. A bound code is the
+ * renderer's to cut to the cap; a bound logo is checked where it is drawn.
+ */
+function checkMarkLiterals(out, propAt, ctx) {
+  if (out.code === "") {
+    ctx.fail(propAt("code"), `a Mark carries one to ${MARK_MAX_CHARS} characters`, PROP_HINTS["Mark.code"]);
+    return false;
+  }
+  if (typeof out.image === "string" && !isAllowedMediaUrl(out.image)) {
+    ctx.fail(propAt("image"), "a logo loads from https: only, and never an SVG", PROP_HINTS["Mark.image"]);
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -1971,6 +2037,9 @@ function checkProps(component, spec, ctx, actions, generated) {
   // Literal link and media URLs.
   if (!failed && name === "Link" && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
     ctx.fail(propAt("href"), "a link opens https: or mailto: only", `allowed: ${LINK_PROTOCOLS.join(", ")}`);
+    failed = true;
+  }
+  if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {
     failed = true;
   }
   if (!failed && (name === "Image" || name === "AudioPlayer") && typeof out.url === "string" && !isAllowedMediaUrl(out.url)) {

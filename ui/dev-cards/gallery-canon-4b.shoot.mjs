@@ -1,0 +1,195 @@
+/**
+ * Shots and measurements of the canon-4b gallery (gallery-canon-4b.tsx) beside the demo it is measured against
+ * (planning/ui-cards/demo/easy-cards-v2.html): the flights' airline mark (`.airline` against Mark), the question's
+ * cards with no footer (`#choice` against the question recipe's one tap), the compare's Choose under each column
+ * (`.cmp` against `layout: "columns"`) and a place's details opened under its row (`.more` against `detail`), at
+ * 1280 and 390 wide, light and dark. Run vite from `ui/` on a free port first
+ * (`VITE_NO_HTTPS=1 npx vite --port 3427 --strictPort --host 127.0.0.1`), then:
+ *
+ *   node ui/dev-cards/gallery-canon-4b.shoot.mjs http://127.0.0.1:3427 .local/cards-shots/canon-4b/gallery [widths] [themes]
+ *
+ * Writes `measure.json` (every size, gap, weight and colour read from the computed styles and the boxes, demo and
+ * gallery side by side, each gallery number beside the demo's), the demo's sections and the gallery's sections as
+ * PNGs, and pairs of the two. The demo loads React, htm and Motion from CDNs; its pictures and the gallery's
+ * (images.example.com) are the parity lane's drawings of the demo's own. Chrome is the keyring-free launch the repo
+ * requires (DECISIONS 34).
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright-core");
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const BASE = process.argv[2] ?? "http://127.0.0.1:3427";
+const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/canon-4b/gallery");
+const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
+const THEMES = (process.argv[5] ?? "light,dark").split(",");
+const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/easy-cards-v2.html")}`;
+const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
+const PICTURES = "/home/operator/git/g1/easy/.local/cards-shots/parity/pictures";
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The pairs: a demo section, the gallery section set beside it, and what the pair is named. */
+const PAIRS = [
+  ["flights", "flights", "flights"],
+  ["choice", "question", "question"],
+  ["choice", "question-answered", "question-answered"],
+  ["compare", "compare", "compare"],
+  ["places", "places-open", "places-open"],
+];
+
+/** Runs in the page: boxes, type and colour of elements, rounded to a hundredth. */
+const PROBE = () => {
+  const round = (n) => Math.round(n * 100) / 100;
+  window.__box = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height), right: round(r.right), bottom: round(r.bottom) };
+  };
+  window.__probe = (el) => {
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    return {
+      box: window.__box(el),
+      fontSize: cs.fontSize,
+      fontWeight: cs.fontWeight,
+      lineHeight: cs.lineHeight,
+      color: cs.color,
+      background: cs.backgroundColor,
+      radius: cs.borderTopLeftRadius,
+      shadow: cs.boxShadow,
+      padding: cs.padding,
+      gap: cs.columnGap,
+    };
+  };
+  /** The box of the text run that holds `text` under `root`, glyphs only. */
+  window.__text = (root, text) => {
+    if (!root) return null;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.data.indexOf(text);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      return window.__box(range);
+    }
+    return null;
+  };
+  window.__rel = (inner, outer) => (inner && outer ? { dx: round(inner.x - outer.x), dy: round(inner.y - outer.y) } : null);
+};
+
+const servePictures = (context) =>
+  context.route("https://images.example.com/**", (route) => {
+    const file = path.join(PICTURES, path.basename(new URL(route.request().url()).pathname));
+    return existsSync(file) ? route.fulfill({ status: 200, contentType: "image/png", body: readFileSync(file) }) : route.fulfill({ status: 404, body: "" });
+  });
+
+/** The demo's flight rows: the airline square, and where the route starts, each from its row's box. */
+const demoFlights = () =>
+  [...document.querySelectorAll("section.turn#flights .flight")].map((row) => {
+    const airline = row.querySelector(".airline");
+    const leg = row.querySelector(".leg");
+    const rowBox = window.__box(row);
+    const a = window.__probe(airline);
+    const legBox = window.__box(leg);
+    return {
+      row: rowBox,
+      airline: a,
+      airlineFromRow: window.__rel(a?.box, rowBox),
+      airlineMidMinusRowMid: a ? Math.round((a.box.y + a.box.h / 2 - (rowBox.y + rowBox.h / 2)) * 100) / 100 : null,
+      code: window.__text(airline, airline?.textContent ?? ""),
+      legFromRow: window.__rel(legBox, rowBox),
+    };
+  });
+
+/** The gallery's flight rows: the Mark, and where the Route starts, each from its row's box (the choice). */
+const galleryFlights = () =>
+  [...document.querySelectorAll('[data-section="flights"] .uc-choice')].map((row) => {
+    const mark = row.querySelector(".uc-mark");
+    const route = row.querySelector(".uc-route");
+    const rowBox = window.__box(row);
+    const m = window.__probe(mark);
+    const mainBox = window.__box(mark?.nextElementSibling);
+    return {
+      row: rowBox,
+      airline: m,
+      airlineFromRow: window.__rel(m?.box, rowBox),
+      airlineMidMinusMainMid: m && mainBox ? Math.round((m.box.y + m.box.h / 2 - (mainBox.y + mainBox.h / 2)) * 100) / 100 : null,
+      code: window.__text(mark, mark?.textContent ?? ""),
+      legFromRow: window.__rel(window.__box(route), rowBox),
+    };
+  });
+
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"] });
+const result = { startedAt: new Date().toISOString(), base: BASE, demo: DEMO, runs: {} };
+
+for (const theme of THEMES) {
+  for (const width of WIDTHS) {
+    const key = `${width}-${theme}`;
+    const run = (result.runs[key] = { demo: {}, gallery: {} });
+
+    // The demo.
+    const demoContext = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, colorScheme: theme, reducedMotion: "reduce" });
+    const demo = await demoContext.newPage();
+    await demo.goto(DEMO, { waitUntil: "networkidle" });
+    await demo.waitForSelector("section.turn#flights .flight", { timeout: 30000 });
+    await demo.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    await demo.evaluate(PROBE);
+    await sleep(800);
+    run.demo.flights = await demo.evaluate(demoFlights);
+    for (const id of [...new Set(PAIRS.map(([demoId]) => demoId))]) {
+      const section = demo.locator(`section.turn#${id}`);
+      await section.scrollIntoViewIfNeeded();
+      await sleep(300);
+      await section.screenshot({ path: path.join(OUT, `demo-${id}-${key}.png`) });
+    }
+    await demoContext.close();
+
+    // The gallery.
+    const context = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, colorScheme: theme, reducedMotion: "reduce" });
+    await servePictures(context);
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
+    page.on("console", (message) => message.type() === "error" && errors.push(message.text().slice(0, 300)));
+    page.on("response", (response) => response.status() >= 400 && !response.url().includes("no-such-logo") && errors.push(`${response.status()} ${response.url()}`));
+    await page.goto(`${BASE}/dev-cards/gallery-canon-4b.html?theme=${theme}`, { waitUntil: "networkidle" });
+    await page.waitForSelector('body[data-gallery-ready="true"]', { timeout: 30000 });
+    await page.evaluate(PROBE);
+    await sleep(600);
+    run.gallery.flights = await page.evaluate(galleryFlights);
+    run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    for (const section of await page.locator("[data-section]").evaluateAll((all) => all.map((el) => el.getAttribute("data-section")))) {
+      const locator = page.locator(`[data-section="${section}"]`);
+      await locator.scrollIntoViewIfNeeded();
+      await sleep(200);
+      await locator.screenshot({ path: path.join(OUT, `gallery-${section}-${key}.png`) });
+    }
+    run.errors = errors;
+    await context.close();
+  }
+}
+
+// Pairs: the demo's section beside the gallery's, at each width and theme.
+const pairPage = await browser.newPage({ viewport: { width: 3000, height: 2400 }, deviceScaleFactor: 1 });
+const uri = (file) => `data:image/png;base64,${readFileSync(file).toString("base64")}`;
+for (const key of Object.keys(result.runs)) {
+  for (const [demoId, galleryId, name] of PAIRS) {
+    const left = path.join(OUT, `demo-${demoId}-${key}.png`);
+    const right = path.join(OUT, `gallery-${galleryId}-${key}.png`);
+    if (!existsSync(left) || !existsSync(right)) continue;
+    const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e9e9ee;font:600 13px Inter,system-ui,sans-serif;color:#333}.w{display:inline-flex;gap:16px;padding:16px;align-items:flex-start}.c{background:#fff;padding:10px;border-radius:8px}.c p{margin:0 0 8px}img{display:block;max-width:none}</style><div class="w"><div class="c"><p>demo · ${demoId} · ${key}</p><img src="${uri(left)}"></div><div class="c"><p>gallery · ${galleryId} · ${key}</p><img src="${uri(right)}"></div></div>`;
+    await pairPage.setContent(html);
+    await sleep(150);
+    await pairPage.locator(".w").screenshot({ path: path.join(OUT, `pair-${name}-${key}.png`) });
+  }
+}
+await browser.close();
+result.endedAt = new Date().toISOString();
+writeFileSync(path.join(OUT, "measure.json"), JSON.stringify(result, null, 1));
+console.log(JSON.stringify(Object.fromEntries(Object.entries(result.runs).map(([key, run]) => [key, { errors: run.errors, scrollWidth: run.gallery?.scrollWidth }]))));

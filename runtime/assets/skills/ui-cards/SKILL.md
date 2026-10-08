@@ -44,7 +44,7 @@ Design for the narrow chat pane: readable text, clear hierarchy, no columns of p
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
 
 - Children: `["a", "b"]`, or one component repeated per item, `{ "componentId": "row", "path": "/items" }`; inside it, `{ "path": "name" }` (no slash) is relative to the item.
-- Bindings: most props take `{ "path": "/plan" }` for a literal; enums are literal, except a `Badge` tone. An input writes back to its path, and the answer carries those paths.
+- Bindings: most props take `{ "path": "/plan" }` for a literal; enums are literal, except a `Badge` tone and a `Mark` tone. An input writes back to its path, and the answer carries those paths.
 - Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
 - Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: required, length, numeric, email, formatString, formatNumber, formatCurrency, formatDate, pluralize, and, or, not.
 
@@ -88,6 +88,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Segmented` options* ≤8 ([{label, value}], two or more), value*, label, checks
 - `Route` from* ({label, sublabel?}, a time and a place; bind the whole end, not its fields), to* ({label, sublabel?}, as from), duration, stops (a label in the reader's language ("Direct", "1 stop") written under the line, or a count drawn as dots on it; a label that starts with the count draws its dots too), icon
 - `Rating` value* (a number on the scale, halves and tenths alike; words ("Excellent") go in label), count, label, scale (the top of the scale, a whole number up to 10; leave it out for five stars)
+- `Mark` code* (one to three characters, a carrier's code ("BA") or a brand's or a person's initials; the name goes in a Text beside it), tone, image (a logo drawn in place of the letters once it loads, from your tools as a picture is, never invented)
 
 Tones: neutral, brand, success, warning, danger, info.
 

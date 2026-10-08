@@ -134,7 +134,8 @@ export type ComponentName =
   | "AudioPlayer"
   | "Segmented"
   | "Route"
-  | "Rating";
+  | "Rating"
+  | "Mark";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
 
@@ -148,6 +149,15 @@ export function readStepProgress(value: unknown): number | null;
 export const RATING_DEFAULT_SCALE: 5;
 /** The largest scale a Rating takes: a score out of ten. */
 export const RATING_MAX_SCALE: 10;
+
+/** The most characters a Mark carries (DECISIONS 67): a carrier's code, a brand's or a person's initials. */
+export const MARK_MAX_CHARS: 3;
+
+/**
+ * A Mark's code as drawn and as a channel reads it: one line, trimmed, cut to
+ * MARK_MAX_CHARS characters (grapheme clusters). Empty when there is nothing to draw.
+ */
+export function readMarkCode(value: unknown): string;
 
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {

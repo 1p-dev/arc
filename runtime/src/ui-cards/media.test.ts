@@ -525,6 +525,27 @@ describe("checkCardMedia", () => {
     });
   });
 
+  it("checks a Mark's logo (DECISIONS 67): a literal strictly, a bound one per row in the data", () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["brand", "rows"] },
+        { id: "brand", component: "Mark", code: "B", image: "https://localhost/b.png" },
+        { id: "rows", component: "List", children: { componentId: "row", path: "/flights" } },
+        { id: "row", component: "Mark", code: { path: "carrier" }, image: { path: "logo" } },
+      ],
+    };
+    const flights = [{ carrier: "LH", logo: { src: BRAVE_THUMB } }, { carrier: "KL", logo: { workspace: "logos/kl.svg" } }, { carrier: "BA" }];
+    expect(checkCardMedia(spec, { flights })).toEqual({
+      ok: false,
+      errors: [
+        { path: "/components/1/image", message: expect.any(String) },
+        { path: "/data/flights/1/logo", message: "a picture is never an SVG", hint: "Use a PNG, JPEG, WebP or GIF." },
+      ],
+    });
+    const fine = { ...spec, components: spec.components.map((c) => (c.id === "brand" ? { ...c, image: "https://cdn.example.org/b.png" } : c)) };
+    expect(checkCardMedia(fine, { flights: [flights[0], flights[2]] })).toEqual({ ok: true });
+  });
+
   it("follows a literal choice card's bound image into the data", () => {
     const spec: CardSpec = {
       components: [
@@ -630,6 +651,19 @@ describe("resolveCardMedia", () => {
     }
     // Not drawn, so not touched.
     expect(at(out, "/never-drawn")).toEqual({ workspace: "../escape.png" });
+  });
+
+  it("resolves a Mark's logo handle, a person's face among them, and leaves its letters alone (DECISIONS 67)", () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "List", children: { componentId: "person", path: "/people" } },
+        { id: "person", component: "Mark", code: { path: "initials" }, image: { path: "face" } },
+      ],
+    };
+    const out = resolveCardMedia(record(spec, { people: [{ initials: "MA", face: { avatar: "main" } }, { initials: "JS", face: { workspace: "media/js.png" } }] }), CTX);
+    expect(at(out, "/people/0/face")).toBe("https://ai.example.org/__avatars__/main");
+    expect(query(out, "/people/1/face", "path")).toBe("media/js.png");
+    expect(at(out, "/people/0/initials")).toBe("MA");
   });
 
   it("fills a choice card's missing alt from its title, and keeps a given one", () => {

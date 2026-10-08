@@ -326,6 +326,33 @@ describe("a Route (DECISIONS 61)", () => {
   });
 });
 
+describe("a Mark (DECISIONS 67)", () => {
+  it("reads as its code, per bound item, before what its row shows; its logo is a picture a channel leaves out", () => {
+    const card = composed(
+      "Carriers",
+      [
+        { id: "root", component: "List", children: { componentId: "row", path: "/rows" } },
+        { id: "row", component: "Row", children: ["mark", "name"] },
+        { id: "mark", component: "Mark", code: { path: "code" }, tone: { path: "tone" }, image: { path: "logo" } },
+        { id: "name", component: "Text", text: { path: "name" } },
+      ],
+      {
+        rows: [
+          { code: "LH", tone: "brand", logo: "https://logos.example.com/lh.png", name: "Lufthansa" },
+          { code: "Northwind", name: "Northwind Air" },
+          { name: "No code" },
+        ],
+      },
+    );
+    expect(projectCard(card).text).toBe("**Carriers**\n\n• LH · Lufthansa\n• Nor · Northwind Air\n• No code");
+  });
+
+  it("reads a literal mark alone, and nothing for a code of spaces", () => {
+    expect(projectCard(composed("Brand", [{ id: "root", component: "Mark", code: "JdV" }])).text).toBe("**Brand**\n\nJdV");
+    expect(projectCard(composed("Brand", [{ id: "root", component: "Mark", code: { path: "/c" } }], { c: "   " })).text).toBe("**Brand**");
+  });
+});
+
 describe("a Rating (DECISIONS 61)", () => {
   it("reads as 4.6 ★ (1,204), the word before the count, per bound item, beside what its row shows", () => {
     const card = composed(
@@ -422,7 +449,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     );
     const flights = projectCard(fromRecipe("flights"));
     expect(flights.text).toContain(
-      "1. 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263 · [View fare](https://www.lufthansa.com/gb/en/flights-from-london-to-munich)",
+      "1. LH · 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263 · [View fare](https://www.lufthansa.com/gb/en/flights-from-london-to-munich)",
     );
     expect(flights.text).not.toContain("Not permitted");
     expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual(["07:15 LHR → MUC · £142", "09:40 LGW → MUC · £98", "18:20 LHR → MUC · £176"]);

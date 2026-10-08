@@ -3,8 +3,8 @@
  * its 2026-10-08 amendment; MEDIA.md "Stage 1, the lean approach";
  * DECISIONS 23).
  *
- * In the stored spec `Image.url`, `AudioPlayer.url` and a choice card's
- * `image` are strings or bindings. A bound value in the data model names what
+ * In the stored spec `Image.url`, `AudioPlayer.url`, a choice card's
+ * `image` and a Mark's `image` (its logo) are strings or bindings. A bound value in the data model names what
  * is shown in one of four ways:
  *
  *   "https://..."              a picture on the web, which the browser loads itself
@@ -505,6 +505,14 @@ function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): Media
         addData(absolute(bound, scope), kind);
       } else if (typeof component.url === "string") {
         slots.push({ in: "spec", at: `/components/${index}/url`, kind, value: component.url });
+      }
+    } else if (name === "Mark") {
+      // A carrier's or a brand's logo (DECISIONS 67), drawn in place of its letters once it loads.
+      const bound = bindingPath(component.image);
+      if (bound) {
+        addData(absolute(bound, scope), "image");
+      } else if (typeof component.image === "string") {
+        slots.push({ in: "spec", at: `/components/${index}/image`, kind: "image", value: component.image });
       }
     } else if (name === "ChoiceCards") {
       const bound = bindingPath(component.options);
