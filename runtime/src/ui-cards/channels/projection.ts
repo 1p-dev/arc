@@ -280,10 +280,11 @@ function readableText(card: CardProjectionInput, limit: number, buttonChoiceId?:
   if (card.summary?.trim()) {
     lines.push(card.summary.trim());
   }
-  const body = renderComponent({ byId, data: card.data, buttonChoiceId }, root, undefined, 0).filter(
-    // The heading the template binds to the title is the title said again.
-    (line) => line !== `**${title}**` && line !== title,
-  );
+  const titleLine = `**${title}**`;
+  const body = renderComponent({ byId, data: card.data, buttonChoiceId }, root, undefined, 0)
+    // The heading the template binds to the title is the title said again; a heading row keeps what sits beside it.
+    .map((line) => (line.startsWith(`${titleLine} · `) ? line.slice(titleLine.length + 3) : line))
+    .filter((line) => line !== titleLine && line !== title);
   if (body.length > 0) {
     lines.push("", ...body);
   }
