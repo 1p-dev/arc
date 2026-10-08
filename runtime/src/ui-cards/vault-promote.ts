@@ -291,7 +291,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
 
       const refs = new Map<string, VaultRef>();
       // What each save gave back, by the field's vault name: a user-prompt card's answer names the saved item when it was kept.
-      const secrets: Record<string, { ref: VaultRef; persisted?: Record<string, unknown> }> = {};
+      const secrets: Record<string, { ref: VaultRef; persisted?: Record<string, unknown> }> = {}; // secret-scan-ok: vault references, never a value
       let service: VaultService;
       try {
         service = await deps.service();

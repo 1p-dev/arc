@@ -5,6 +5,7 @@ import { parseUiResponseMarkers } from "./compose.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
 import { USER_PROMPT_TOOL_NAME, userPromptShowArgs } from "./user-prompt-alias.js";
+import { userPromptAnswerValues } from "./user-prompt-compose.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
@@ -196,7 +197,9 @@ export function rebuildSessionCards(params: {
           marker.body.round === stamp.round &&
           marker.body.revision === stamp.revision,
       );
-      settle(stamp, own?.body.values ?? {}, entryId, at);
+      // A user-prompt card's answer carries today's user_prompt_response marker instead (ui-cards slice 2).
+      const card = cards.get(stamp.uiId);
+      settle(stamp, own?.body.values ?? (card ? userPromptAnswerValues(card, text) : null) ?? {}, entryId, at);
     }
     for (const marker of markers) {
       settle({ uiId: marker.uiId, ...marker.body }, marker.body.values, entryId, at);
