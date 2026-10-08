@@ -34,7 +34,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 | `detail` | One thing in depth: facts, verdict, pros, cons, offers. | `{name, image?, description?, facts?: [{label, value}], verdict?, pros?, cons?, offers?}` |
 | `events` | Events to attend or choose: date, venue, price, tickets. | `{events: [{name, startDate, endDate?, location?, image?, price?, url?}], choose?}` |
 | `flights` | Flights as rows with times, stops, price; picks one to book. | `{flights: [{departureTime, arrivalTime, departureAirport, arrivalAirport, stops?, price}]}` |
-| `form` | Several answers at once: text, choices, confirmations, secrets. | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
+| `form` | Several answers at once; types text, choice, multi-choice, confirm, secret, key-value. | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
 | `gallery` | One to twelve pictures with captions. | `{images: [{image, alt?, caption?}]}` |
 | `hotels` | Stays: total for the stay large, nightly small; picks one to book. | `{hotels: [{name, image?, address?, ratingValue?, totalPrice, nightlyPrice?}], nights?}` |
 | `items` | Things to show or pick; one is a detail view, 3 to 8 with pictures a deck. | `{items: [{name, image?, description?, price?, url?}], choose?}` |

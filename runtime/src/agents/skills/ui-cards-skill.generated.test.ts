@@ -32,6 +32,7 @@ import {
   writeUiCardsSkill,
 } from "../../../scripts/generate-ui-cards-skill.js";
 import { validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
+import { getTemplateSchema, listTemplates } from "../../ui-cards/templates/index.js";
 
 const RUNTIME_ROOT = path.resolve(import.meta.dirname, "../../..");
 const REGENERATE = "SKILL.md is generated: run `pnpm ui-cards:skill:gen` in runtime/ and commit the result";
@@ -371,5 +372,17 @@ describe("the generated ui-cards skill", () => {
     expect(writeUiCardsSkill({ runtimeRoot: root })).toMatchObject({ changed: true, wrote: true });
     expect(fs.readFileSync(output, "utf8")).toBe(renderUiCardsSkill(loadUiCardsSkillSources()));
     expect(writeUiCardsSkill({ runtimeRoot: root })).toMatchObject({ changed: false, wrote: false });
+  });
+});
+
+describe("the form template's row, which the skill and the quick list carry", () => {
+  it("names every field type the form takes", () => {
+    const form = listTemplates().find((template) => template.name === "form");
+    const schema = getTemplateSchema("form") as { $defs: { field: { properties: { type: { enum: string[] } } } } };
+    const types = schema.$defs.field.properties.type.enum;
+    expect(types.length).toBeGreaterThan(3);
+    for (const type of types) {
+      expect(form?.useFor, `the form row names ${type}`).toMatch(new RegExp(`(?:^|[\\s,;:])${type}(?:[\\s,.;]|$)`));
+    }
   });
 });
