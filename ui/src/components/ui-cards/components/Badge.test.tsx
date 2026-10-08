@@ -26,4 +26,13 @@ describe("Badge", () => {
     rerender(<Badge {...host()} label="Running" tone="info" />);
     expect(badge().querySelector(".uc-dot")).toBeNull();
   });
+
+  it("draws nothing for an empty label: no blank pill in a tile whose stat has no change (the operator's inbox card)", () => {
+    for (const label of ["", "  ", undefined, null]) {
+      const { container, unmount } = render(<Badge {...host()} label={label as never} tone="warning" />);
+      expect(container.querySelector(".uc-badge")).toBeNull();
+      expect(container.innerHTML).toBe("");
+      unmount();
+    }
+  });
 });

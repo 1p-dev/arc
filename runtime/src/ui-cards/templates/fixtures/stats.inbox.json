@@ -1,0 +1,117 @@
+{
+  "input": {
+    "name": "stats",
+    "data": {
+      "title": "Inbox 09:00, 8 Oct",
+      "stats": [
+        {
+          "name": "Marked read",
+          "value": 1,
+          "description": "Skool"
+        },
+        {
+          "name": "Needs you",
+          "value": 1,
+          "description": "MaltaPost: easiPik parcel delivered, collect by 11 Oct"
+        },
+        {
+          "name": "Left unread",
+          "value": 3,
+          "description": "GitGuardian ×2, Google AI Studio ×1"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "stats"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "stat-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "stat-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h2"
+        },
+        {
+          "id": "stat-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "stat-body",
+          "component": "Column",
+          "children": [
+            "stat-label",
+            "stat-value",
+            "stat-description"
+          ]
+        },
+        {
+          "id": "stat",
+          "component": "Card",
+          "child": "stat-body"
+        },
+        {
+          "id": "stats",
+          "component": "Grid",
+          "children": {
+            "componentId": "stat",
+            "path": "/stats"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Inbox 09:00, 8 Oct",
+      "stats": [
+        {
+          "label": "Marked read",
+          "value": "1",
+          "description": "Skool"
+        },
+        {
+          "label": "Needs you",
+          "value": "1",
+          "description": "MaltaPost: easiPik parcel delivered, collect by 11 Oct"
+        },
+        {
+          "label": "Left unread",
+          "value": "3",
+          "description": "GitGuardian ×2, Google AI Studio ×1"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Inbox 09:00, 8 Oct"
+  }
+}

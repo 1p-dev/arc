@@ -35,15 +35,20 @@
           "text": {
             "path": "value"
           },
-          "variant": "h3"
+          "variant": "h2"
         },
         {
-          "id": "stat",
+          "id": "stat-body",
           "component": "Column",
           "children": [
             "stat-label",
             "stat-value"
           ]
+        },
+        {
+          "id": "stat",
+          "component": "Card",
+          "child": "stat-body"
         },
         {
           "id": "stats",

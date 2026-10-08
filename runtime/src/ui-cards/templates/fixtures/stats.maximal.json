@@ -68,7 +68,7 @@
           "text": {
             "path": "value"
           },
-          "variant": "h3"
+          "variant": "h2"
         },
         {
           "id": "stat-change-badge",
@@ -105,7 +105,7 @@
           "variant": "caption"
         },
         {
-          "id": "stat",
+          "id": "stat-body",
           "component": "Column",
           "children": [
             "stat-label",
@@ -113,6 +113,11 @@
             "stat-change",
             "stat-description"
           ]
+        },
+        {
+          "id": "stat",
+          "component": "Card",
+          "child": "stat-body"
         },
         {
           "id": "stats",
