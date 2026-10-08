@@ -11,57 +11,26 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" />
     <style>
       /*
-       * Gallery-only definition of the card tokens (the S8 amendment's --uc- set) with the
-       * demo's values (planning/ui-cards/demo/easy-cards-v2.html). In the app these come from
-       * components-a's ui/src/components/ui-cards/styles/cards.css under the .ui-card root;
-       * the component files define none of them. The tone hues live in cards-b.css as --ucb-.
+       * Gallery chrome only. The cards wear the real stylesheets (the app's index.css and the
+       * card family under ui/src/components/ui-cards/styles/, imported by gallery-b.tsx), so the
+       * tokens are the --uc- set derived from the app's theme, exactly as in the chat. The app's
+       * index.css locks html and body (height 100%, overflow hidden) because the shell owns its
+       * own scroll; the gallery is a plain scrolling page.
        */
-      :root {
-        --uc-bg: #f5f5f7; --uc-fg: #0d0d12; --uc-surface: #ffffff; --uc-muted: #f0f0f3; --uc-muted-fg: #6b7280;
-        --uc-primary: #232351; --uc-primary-fg: #ffffff; --uc-ring: #232351;
-        --uc-sh-surface: 0 1px 6px rgb(0 0 0 / .04), 0 0 24px rgb(0 0 0 / .05);
-        --uc-sh-raised: 0 2px 8px rgb(0 0 0 / .06), 0 0 32px rgb(0 0 0 / .08);
-        --uc-sh-floating: 0 3px 16px rgb(0 0 0 / .1), 0 0 40px rgb(0 0 0 / .08);
-        --uc-sh-inner: 0 1px 4px rgb(0 0 0 / .04), 0 0 16px rgb(0 0 0 / .04);
-        --uc-sh-chip: 0 0 0 1px rgb(0 0 0 / .04);
-        --uc-sh-input: inset 0 0 0 1px rgb(0 0 0 / .08);
-        --uc-sel-ring: 0 0 0 1.5px color-mix(in srgb, var(--uc-ring) 38%, transparent);
-        --uc-radius: 17px; --uc-radius-sm: 12px;
-        --uc-ease: cubic-bezier(.22, 1, .36, 1);
-        --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-        --display: "Newsreader", Georgia, serif;
-      }
-      @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-        --uc-bg: #101113; --uc-fg: #f1efeb; --uc-surface: #1b1c1f; --uc-muted: #26272b; --uc-muted-fg: #9aa1ad;
-        --uc-primary: #00aaff; --uc-primary-fg: #0b0e13; --uc-ring: #00aaff;
-        --uc-sh-surface: 0 0 0 1px rgb(255 255 255 / .06), 0 0 24px rgb(0 0 0 / .35);
-        --uc-sh-raised: 0 0 0 1px rgb(255 255 255 / .09), 0 0 32px rgb(0 0 0 / .5);
-        --uc-sh-floating: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 32px rgb(0 0 0 / .55);
-        --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / .06); --uc-sh-chip: 0 0 0 1px rgb(255 255 255 / .08); --uc-sh-input: inset 0 0 0 1px rgb(255 255 255 / .1);
-        color-scheme: dark;
-      } }
-      :root[data-theme="dark"] {
-        --uc-bg: #101113; --uc-fg: #f1efeb; --uc-surface: #1b1c1f; --uc-muted: #26272b; --uc-muted-fg: #9aa1ad;
-        --uc-primary: #00aaff; --uc-primary-fg: #0b0e13; --uc-ring: #00aaff;
-        --uc-sh-surface: 0 0 0 1px rgb(255 255 255 / .06), 0 0 24px rgb(0 0 0 / .35);
-        --uc-sh-raised: 0 0 0 1px rgb(255 255 255 / .09), 0 0 32px rgb(0 0 0 / .5);
-        --uc-sh-floating: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 32px rgb(0 0 0 / .55);
-        --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / .06); --uc-sh-chip: 0 0 0 1px rgb(255 255 255 / .08); --uc-sh-input: inset 0 0 0 1px rgb(255 255 255 / .1);
-        color-scheme: dark;
-      }
-      *, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
-      body { margin: 0; background: var(--uc-bg); color: var(--uc-fg); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; padding: 0 16px 64px; }
-      button, input { font: inherit; color: inherit; }
-      :focus-visible { outline: 2px solid color-mix(in srgb, var(--uc-ring) 35%, transparent); outline-offset: 2px; }
+      html, body { height: auto !important; overflow: visible !important; }
+      body { margin: 0; padding: 0 16px 64px; font-size: 14px; line-height: 1.5; }
       .wrap { max-width: 760px; margin: 0 auto; }
       .intro { padding: 24px 0 4px; }
-      .intro h1 { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.15; margin: 0 0 6px; }
-      .intro p { color: var(--uc-muted-fg); margin: 0; font-size: 13px; }
+      .intro h1 { font-family: "Newsreader", Georgia, serif; font-weight: 400; font-size: 30px; line-height: 1.15; margin: 0 0 6px; }
+      .intro p { color: hsl(var(--muted-foreground)); margin: 0; font-size: 13px; }
       .turn { padding: 24px 0 4px; scroll-margin-top: 16px; }
-      .section-label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--uc-muted-fg); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-      .section-label code { font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: none; letter-spacing: 0; background: var(--uc-muted); padding: 1px 6px; border-radius: 6px; color: var(--uc-fg); }
+      .section-label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: hsl(var(--muted-foreground)); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .section-label code { font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: none; letter-spacing: 0; background: hsl(var(--muted)); padding: 1px 6px; border-radius: 6px; color: hsl(var(--foreground)); }
       .agent-line { margin: 0 0 12px; max-width: 64ch; }
-      .ui-card { background: var(--uc-surface); box-shadow: var(--uc-sh-surface); border-radius: var(--uc-radius); padding: 18px; position: relative; color: var(--uc-fg); margin-bottom: 14px; }
+      .ui-card.g-card { background: var(--uc-surface); box-shadow: var(--uc-sh-surface); border-radius: var(--uc-radius); padding: 18px; position: relative; margin-bottom: 14px; }
+      .g-stack { display: flex; flex-direction: column; gap: 14px; }
+      .g-overline { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--uc-muted-fg); font-weight: 600; }
+      .g-muted { color: var(--uc-muted-fg); }
       .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 40px; }
       .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
       .card-sub { color: var(--uc-muted-fg); margin: 2px 0 0; font-size: 13px; }
@@ -77,7 +46,7 @@
       .sort-title { font-size: 14px; }
       .sort-sub { display: block; color: var(--uc-muted-fg); font-size: 12px; }
       .theme { position: fixed; right: 12px; top: 12px; z-index: 5; display: flex; gap: 6px; }
-      .theme a { font-size: 11px; color: var(--uc-muted-fg); background: var(--uc-surface); box-shadow: var(--uc-sh-chip); border-radius: 999px; padding: 3px 9px; text-decoration: none; }
+      .theme a { font-size: 11px; color: hsl(var(--muted-foreground)); background: hsl(var(--card)); box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.06); border-radius: 999px; padding: 3px 9px; text-decoration: none; }
       @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .intro h1 { font-size: 26px; } .theme { display: none; } }
     </style>
   </head>

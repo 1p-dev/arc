@@ -8,7 +8,7 @@
 import { StrictMode, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
-import "../src/components/ui-cards/styles/cards.css";
+import "../src/components/ui-cards/styles";
 import Badge from "../src/components/ui-cards/components/Badge";
 import Button, { PlainButton } from "../src/components/ui-cards/components/Button";
 import Card from "../src/components/ui-cards/components/Card";
@@ -262,11 +262,12 @@ function FieldsSection() {
 function ChoiceSection() {
   const host = useHost();
   const locked = useHost({ readOnly: true });
-  const [one, setOne] = useState<string[]>(["pro"]);
-  const [many, setMany] = useState<string[]>(["email"]);
-  const [custom, setCustom] = useState<string[]>([]);
-  const [list, setList] = useState<string[]>(["starter"]);
-  const [ticks, setTicks] = useState<string[]>(["phone", "post"]);
+  // One choice is seeded and answered as a string, several as a list (the user-prompt template's shapes).
+  const [one, setOne] = useState<string | string[]>("pro");
+  const [many, setMany] = useState<string | string[]>(["email"]);
+  const [custom, setCustom] = useState<string | string[]>("");
+  const [list, setList] = useState<string | string[]>("starter");
+  const [ticks, setTicks] = useState<string | string[]>(["phone", "post"]);
   return (
     <Section name="ChoicePicker" note="chips and lists, one or several, max, allowCustom, filterable, read only">
       <Shell host={host}>
@@ -430,9 +431,10 @@ function SegmentedSection() {
 
 function ComposedSection() {
   const host = useHost();
-  const [plan, setPlan] = useState<string[]>([]);
+  const [plan, setPlan] = useState<string | string[]>("");
   const [mode, setMode] = useState("test");
-  const chosen = PLANS.find((item) => item.value === plan[0]);
+  const picked = Array.isArray(plan) ? plan[0] : plan;
+  const chosen = PLANS.find((item) => item.value === picked);
   return (
     <Section name="Composed" note="a card as an agent would build it from these parts">
       <Card {...host}>
@@ -464,7 +466,7 @@ function ComposedSection() {
           <Divider {...host} />
           <Row {...host} justify="spaceBetween" align="center">
             <Text {...host} text={chosen ? `Selected: ${chosen.label}` : "Choose a plan to continue"} variant="caption" />
-            <Button {...host} label="Continue" iconEnd="arrow-right" variant="primary" action={{ event: { name: "continue", context: { plan: plan[0] ?? null, mode } } }} checks={[{ ok: plan.length > 0, message: "Pick a plan first" }]} />
+            <Button {...host} label="Continue" iconEnd="arrow-right" variant="primary" action={{ event: { name: "continue", context: { plan: picked || null, mode } } }} checks={[{ ok: Boolean(picked), message: "Pick a plan first" }]} />
           </Row>
         </Column>
       </Card>

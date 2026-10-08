@@ -2,12 +2,15 @@
  * The components-b gallery: every component in every state, served by vite from
  * this worktree (`VITE_NO_HTTPS=1 npx vite --port <p>` in ui/, then
  * /dev-cards/gallery-b.html?theme=dark|light&reduce=1). Outside the app's
- * entry graph; nothing imports it. The tokens are a gallery-only copy of the
- * demo's in gallery-b.html.
+ * entry graph; nothing imports it. The cards wear the app's index.css and the
+ * card stylesheets, as they do in the chat; `?theme` sets the app's theme class.
  */
 import { type ReactNode, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "framer-motion";
+
+import "../src/index.css";
+import "../src/components/ui-cards/styles";
 
 import AnsweredTag, { Slot } from "@/components/ui-cards/components/AnsweredTag";
 import AudioPlayer from "@/components/ui-cards/components/AudioPlayer";
@@ -23,8 +26,8 @@ import Stepper from "@/components/ui-cards/components/Stepper";
 import VaultField from "@/components/ui-cards/components/VaultField";
 
 const params = new URLSearchParams(window.location.search);
-const theme = params.get("theme");
-if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
+const theme = params.get("theme") ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+document.documentElement.classList.add(theme === "dark" ? "dark" : "light");
 const reduce = params.get("reduce") === "1";
 
 const log: ActionEvent[] = [];
@@ -56,7 +59,7 @@ function Turn({ id, label, slug, agent, children }: { id: string; label: string;
 
 function Card({ title, sub, children, right }: { title: string; sub?: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <div className="ui-card">
+    <div className="ui-card g-card">
       <div className="card-head">
         <div>
           <p className="card-title">{title}</p>
@@ -157,11 +160,11 @@ function FormScene() {
           busy={busy}
           answered={answered}
         >
-          <div>
+          <div className="g-stack">
             <KeyValueField {...host("account")} label="Account" keys={["Account name", "Country"]} value={{ "Account name": "Crumb & Kettle" }} placeholder="Type here" required />
             <ConfirmField {...host("company-card")} label="Use the company card for the fees?" description="You can change this later in Billing." required />
           </div>
-          <div>
+          <div className="g-stack">
             <VaultField {...host("stripe-key", { captureSecret })} vaultName="stripe-api-key" label="Secret API key" kind="api-key" persist={{ name: "stripe.api-key", kind: "api-key", default: true }} required />
             <VaultField {...host("stripe-webhook", { captureSecret })} vaultName="stripe-webhook-secret" label="Webhook signing secret" placeholder="whsec_…" disablePasswordManager />
           </div>
@@ -175,7 +178,7 @@ function FormScene() {
       </Card>
       <Card title="One step, a failing check, a required field" sub="The submit holds while a check fails">
         <FormFlow {...host("checks")} action={{ event: { name: "send" } }} submitLabel="Send">
-          <div>
+          <div className="g-stack">
             <ConfirmField {...host("ok")} label="Send the invoice now?" value={true} confirmLabel="Send it" denyLabel="Hold it" checks={[{ ok: false, message: "The invoice has no line items yet." }]} />
             <KeyValueField {...host("cc")} label="Copy to" keys={["Email"]} />
           </div>
@@ -209,7 +212,7 @@ function StackScene() {
   const [chosen, setChosen] = useState<string | null>(null);
   return (
     <Turn id="stack" label="Results" slug="CardStack" agent="Google's top hits are below. Tap the stack to see them all.">
-      <div className="ui-card" style={{ padding: 10 }}>
+      <div className="ui-card g-card" style={{ padding: 10 }}>
         <CardStack {...host("results")} label="5 car sites in Germany" choose action={{ event: { name: "use_site" } }} value={chosen} onChange={setChosen}>
           {RESULTS.map((r) => (
             <div key={r.id} id={r.id}>
@@ -334,33 +337,33 @@ function AnsweredScene() {
           <AnsweredTag {...host("t4")} text="Not reopenable" reopenable={false} />
         </div>
       </Card>
-      <Card title="Site move" sub="The Fixing pill has its space reserved, so nothing shifts" right={<button type="button" className="uicb-btn uicb-btn-sm" onClick={() => setFixing((f) => !f)}>Toggle</button>}>
+      <Card title="Site move" sub="The Fixing pill has its space reserved, so nothing shifts" right={<button type="button" className="uc-btn" data-size="sm" onClick={() => setFixing((f) => !f)}>Toggle</button>}>
         <div className="stats">
           <div className="stat">
-            <span className="uicb-overline">Photos</span>
+            <span className="g-overline">Photos</span>
             <span className="v">1,240</span>
             <Slot k="a">
-              <span className="uicb-muted">of 1,240</span>
+              <span className="g-muted">of 1,240</span>
             </Slot>
           </div>
           <div className="stat">
-            <span className="uicb-overline">Pages</span>
+            <span className="g-overline">Pages</span>
             <span className="v">86</span>
             <Slot k="b">
-              <span className="uicb-muted">of 86</span>
+              <span className="g-muted">of 86</span>
             </Slot>
           </div>
           <div className="stat">
-            <span className="uicb-overline">Links</span>
+            <span className="g-overline">Links</span>
             <span className="v">412</span>
             <Slot k="c">
-              <span className="uicb-muted">checked</span>
+              <span className="g-muted">checked</span>
             </Slot>
           </div>
           <div className="stat">
-            <span className="uicb-overline">Broken</span>
+            <span className="g-overline">Broken</span>
             <span className="v">3</span>
-            <Slot k={fixing ? "fix" : "none"}>{fixing ? <span className="uicb-badge uicb-badge-warning">Fixing</span> : <span className="uicb-muted">so far</span>}</Slot>
+            <Slot k={fixing ? "fix" : "none"}>{fixing ? <span className="uc-badge" data-tone="warning">Fixing</span> : <span className="g-muted">so far</span>}</Slot>
           </div>
         </div>
       </Card>
