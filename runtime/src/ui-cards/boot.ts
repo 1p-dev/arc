@@ -5,7 +5,7 @@ import {
   validateCardStructure,
   validateDataModel,
 } from "../canon/a2ui-chat-catalogue.mjs";
-import basicCatalog from "../canon/a2ui/basic_catalog.json" with { type: "json" };
+import { easyCatalogueSchema } from "./catalogue-schema.js";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { registerQuickListTemplateSource } from "../agents/prompt/ui-cards-section.js";
@@ -36,7 +36,7 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
     expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
-    schemas: { serverToClient, commonTypes, catalog: basicCatalog },
+    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
     resolveProjectId: (sessionKey) => getSessionProjectId(sessionKey),
   });
   registerQuickListTemplateSource(listTemplates);

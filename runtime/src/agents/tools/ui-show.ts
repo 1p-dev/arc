@@ -76,7 +76,7 @@ export const UiShowInput = {
     components: {
       type: "array",
       items: { type: "object" },
-      description: "A2UI v0.9.1 components ({id, component: {Name: {...props}}}), one with id root. Exactly one of template or components.",
+      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components.",
     },
     wait: {
       type: "boolean",
