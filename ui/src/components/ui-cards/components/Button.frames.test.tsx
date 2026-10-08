@@ -30,7 +30,8 @@ vi.mock("framer-motion", async (importOriginal) => {
 });
 
 import { act } from "@testing-library/react";
-import Button, { animatePillWidth, pillPadding, pillWidth, rollFrame, widthFrame } from "./Button";
+import Button from "./Button";
+import { animatePillWidth, pillPadding, pillWidth, rollFrame, widthFrame } from "./pill";
 import { host } from "./test-host";
 
 const book = { event: { name: "choose" } };

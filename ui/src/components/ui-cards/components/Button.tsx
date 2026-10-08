@@ -34,6 +34,7 @@
  * answered tag says it.
  */
 import { AnimatePresence, animate, motion, useIsPresent, type HTMLMotionProps } from "framer-motion";
+import { animatePillWidth, pillPadding, pillWidth, rollFrame } from "./pill";
 import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { iconFor, iconLabel } from "./icons";
 import { EASE, useReduce } from "./motion";
@@ -87,54 +88,6 @@ export function SuccessTick({ reduce }: { reduce: boolean }) {
 function Pill({ pillRef, ...props }: HTMLMotionProps<"button"> & { pillRef?: (el: HTMLButtonElement | null) => void }) {
   const present = useIsPresent();
   return <motion.button {...props} ref={pillRef} aria-hidden={present ? undefined : true} tabIndex={present ? undefined : -1} />;
-}
-
-/** The padding either side of the label window: the pill's own, as a plain length (12 px small, 14 px otherwise). */
-export function pillPadding(size: "sm" | "md" | undefined): number {
-  return size === "sm" ? 12 : 14;
-}
-
-/** The pill's width for its label: the label rounded up to a whole pixel, and the padding either side. */
-export function pillWidth(label: number, padding: number): number {
-  return Math.ceil(label - 0.01) + 2 * padding;
-}
-
-/** One frame of a width move: a whole pixel, and the target itself once within a pixel of it. */
-export function widthFrame(value: number, to: number): number {
-  return Math.abs(to - value) < 1 ? to : Math.round(value);
-}
-
-/**
- * Moves the pill's width from one whole pixel count to another on the main
- * thread, writing one whole pixel every frame (`widthFrame`), so the last frame
- * is the settled width. Returns a stop function that lands on the end. With
- * `instant` it only writes the end.
- */
-export function animatePillWidth(el: HTMLElement, from: number, to: number, instant: boolean): () => void {
-  if (instant || from === to) {
-    el.style.width = `${to}px`;
-    return () => {};
-  }
-  const controls = animate(from, to, {
-    type: "spring",
-    visualDuration: 0.28,
-    bounce: 0,
-    onUpdate: (value) => {
-      el.style.width = `${widthFrame(value, to)}px`;
-    },
-    onComplete: () => {
-      el.style.width = `${to}px`;
-    },
-  });
-  return () => {
-    controls.stop();
-    el.style.width = `${to}px`;
-  };
-}
-
-/** The roll's offset for the incoming label, a whole pixel from 20 down to 0; the outgoing one sits 20 px above it. */
-export function rollFrame(value: number): number {
-  return Math.round(value);
 }
 
 /** A translate the roll writes: none at rest, so nothing is left on the label once it lands. */
@@ -286,24 +239,26 @@ export default function Button({
       return;
     }
     setLeaving(before);
-    if (current.current) current.current.style.transform = lift(20);
+    // The window's label element stays the same across states (only its content changes).
+    const label = current.current;
+    if (label) label.style.transform = lift(20);
     fit(true);
     const roll = animate(20, 0, {
       duration: 0.18,
       ease: EASE,
       onUpdate: (value) => {
         const y = rollFrame(value);
-        if (current.current) current.current.style.transform = lift(y);
+        if (label) label.style.transform = lift(y);
         if (outgoing.current) outgoing.current.style.transform = lift(y - 20);
       },
       onComplete: () => {
-        if (current.current) current.current.style.transform = "none";
+        if (label) label.style.transform = "none";
         setLeaving(null);
       },
     });
     return () => {
       roll.stop();
-      if (current.current) current.current.style.transform = "none";
+      if (label) label.style.transform = "none";
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
