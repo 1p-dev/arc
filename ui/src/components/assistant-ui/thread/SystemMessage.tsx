@@ -59,7 +59,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
       <ChatHistoryOmissionNotice
         subject="message"
         bytes={historyOmission.bytes}
-        className="my-2"
+        thread
       />
     );
   }

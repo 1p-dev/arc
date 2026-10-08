@@ -50,6 +50,7 @@ import { describeExecApprovalQuestion, programLabels, joinInWords } from "@/lib/
 import { isPermissionMode, permissionTabPath, type PermissionModeChoice } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
 import { useAgentList } from "@/monitors/hooks";
+import { noticeClassName } from "@/components/ui/notice";
 
 type Data = Record<string, unknown> | undefined;
 
@@ -204,7 +205,7 @@ export function ExecApprovalCard({ data }: { data?: Record<string, unknown> }) {
       role="group"
       aria-label={question}
       data-exec-approval-state={busy ? "running" : "requested"}
-      className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+      className={noticeClassName({ thread: true })}
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 flex shrink-0 items-center gap-1 text-muted-foreground">

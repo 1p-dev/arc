@@ -32,13 +32,11 @@ export const EasyGatewayOkHeader = ({
 }: {
   description?: string;
 }) => (
-  <div className="flex items-start gap-3">
-    <GatewayOkSign className="w-9 h-9 shrink-0 -mt-1" />
+  <div className="flex items-start gap-2.5">
+    <GatewayOkSign className="h-5 w-5 shrink-0" />
     <div className="min-w-0 flex-1">
-      <div className="text-sm font-semibold text-foreground break-words">Easy is working</div>
-      <div className="mt-1 text-[12px] text-muted-foreground break-words">
-        {description}
-      </div>
+      <div className="notice-title">Easy is working</div>
+      <div className="mt-0.5 text-muted-foreground">{description}</div>
     </div>
   </div>
 );

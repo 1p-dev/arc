@@ -17,7 +17,7 @@ describe("SystemNoticeCard inline user-turn rejection", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveAttribute("data-inline-user-turn-rejected", "true");
-    expect(alert).toHaveClass("border-l-amber-400");
+    expect(alert).toHaveClass("notice", "notice-warning", "notice-accent");
     expect(alert).toHaveTextContent("Message not sent");
     expect(alert).toHaveTextContent("Inline text was 30,721 bytes");
     expect(alert).toHaveTextContent("30 KiB (30,720 bytes)");

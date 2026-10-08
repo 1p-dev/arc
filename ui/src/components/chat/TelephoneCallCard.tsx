@@ -13,6 +13,7 @@
 import { useId, useState } from "react";
 import { PhoneIncoming, PhoneOff, PhoneOutgoing } from "lucide-react";
 import { toast } from "sonner";
+import { Notice } from "@/components/ui/notice";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useGateway } from "@/gateway/hooks";
 import { useNow } from "@/hooks/useNow";
@@ -140,21 +141,16 @@ function callMeta(start: Pick<TelephonyCallStart, "provider" | "lineId">): strin
 export function TelephoneCallStartedCard({ start }: { start: TelephonyCallStart }) {
   const Icon = start.direction === "inbound" ? PhoneIncoming : PhoneOutgoing;
   return (
-    <div
-      role="status"
-      data-telephone-call="started"
-      data-call-id={start.callId}
-      className="my-2 flex items-center gap-2.5 rounded-lg border border-border border-l-2 border-l-border bg-card px-3 py-2 text-xs"
-    >
-      <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={2.25} />
-      <div className="min-w-0 break-words text-foreground/80">
-        <span className="font-medium text-foreground/90">Telephone call started</span>
+    <Notice thread role="status" data-telephone-call="started" data-call-id={start.callId}>
+      <Icon aria-hidden="true" strokeWidth={2.25} />
+      <div className="notice-text">
+        <span className="font-semibold">Telephone call started</span>
         <span>{` · ${describeTelephonyCall(start)}`}</span>
         {callMeta(start).map((part) => (
           <span key={part} className="text-muted-foreground">{` · ${part}`}</span>
         ))}
       </div>
-    </div>
+    </Notice>
   );
 }
 
@@ -166,15 +162,10 @@ export function TelephoneCallEndedCard({ record }: { record: TelephonyCallRecord
       : null;
   const outcome = describeCallOutcome(record.outcome, record.reason);
   return (
-    <div
-      role="status"
-      data-telephone-call="ended"
-      data-call-id={record.callId}
-      className="my-2 flex items-center gap-2.5 rounded-lg border border-border border-l-2 border-l-border bg-card px-3 py-2 text-xs"
-    >
-      <PhoneOff aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 break-words text-foreground/80">
-        <span className="font-medium text-foreground/90">Telephone call ended</span>
+    <Notice thread role="status" data-telephone-call="ended" data-call-id={record.callId}>
+      <PhoneOff aria-hidden="true" />
+      <div className="notice-text">
+        <span className="font-semibold">Telephone call ended</span>
         {duration ? (
           <span>
             {" · "}
@@ -183,7 +174,7 @@ export function TelephoneCallEndedCard({ record }: { record: TelephonyCallRecord
         ) : null}
         {outcome ? <span className="text-muted-foreground">{` · ${outcome}`}</span> : null}
       </div>
-    </div>
+    </Notice>
   );
 }
 

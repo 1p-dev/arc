@@ -73,6 +73,7 @@ import {
   type AssistantMessageUsage,
   type AssistantMessageUsageAccounting,
 } from "./AssistantMessageFooterMetadata";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 type Segment =
   | { kind: "text"; key: string; text: string }
@@ -863,20 +864,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           // Above the body, never in the footer: the footer is a fixed-height
           // box the thread's bottom-pinning depends on, and this line has to
           // be read BEFORE the text it qualifies, not after it.
-          <div
-            role="note"
-            className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-muted-foreground"
-          >
-            <AlertTriangle className="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-500" aria-hidden />
-            <span>
-              <span className="font-semibold text-foreground">
-                {failedAttempt.reason === "aborted" ? "Stopped attempt" : "Failed attempt"}
-              </span>{" "}
-              {failedAttempt.reason === "aborted"
-                ? "-- this generation was cut short, so what follows is the fragment it had produced rather than a finished answer."
-                : "-- the model errored partway through, so what follows is the fragment it had produced rather than a finished answer."}
-            </span>
-          </div>
+          <FailedAttemptNotice stopped={failedAttempt.reason === "aborted"} />
         )}
         <div className={`text-foreground pb-3 text-base${failedAttempt ? " opacity-70" : ""}`}>
           {visibleSegments.map((seg) => (
@@ -888,14 +876,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             <ErrorBoundary
               key={seg.key}
               label={`chat-segment:${seg.kind}`}
-              fallback={
-                <div
-                  role="status"
-                  className="my-2 rounded-lg border border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground"
-                >
-                  This part of the message could not be displayed.
-                </div>
-              }
+              fallback={<SegmentErrorNotice />}
             >
               {renderSegment(seg)}
             </ErrorBoundary>
@@ -911,3 +892,27 @@ export const AssistantMessage = memo(function AssistantMessage() {
     </div>
   );
 });
+
+/** The note above a reply that is the fragment of a failed or stopped attempt, on the notice surface. */
+export function FailedAttemptNotice({ stopped }: { stopped: boolean }) {
+  return (
+    <Notice role="note" tone="warning" accent className="mb-2">
+      <AlertTriangle aria-hidden />
+      <NoticeText className="text-muted-foreground">
+        <span className="font-semibold text-foreground">{stopped ? "Stopped attempt" : "Failed attempt"}</span>{" "}
+        {stopped
+          ? "-- this generation was cut short, so what follows is the fragment it had produced rather than a finished answer."
+          : "-- the model errored partway through, so what follows is the fragment it had produced rather than a finished answer."}
+      </NoticeText>
+    </Notice>
+  );
+}
+
+/** What a part of a reply shows when it cannot be drawn (each segment's error boundary). */
+export function SegmentErrorNotice() {
+  return (
+    <Notice role="status" thread>
+      <NoticeText className="text-muted-foreground">This part of the message could not be displayed.</NoticeText>
+    </Notice>
+  );
+}

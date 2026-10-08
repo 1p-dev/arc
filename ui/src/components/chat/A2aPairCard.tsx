@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { CheckCircle, KeyRound, ShieldOff } from "lucide-react";
 
 import { ShareCard } from "@/components/a2a/ShareCard";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import {
   CONNECTIONS_BASE_PATH,
   CONNECTIONS_PAGE_LABEL,
@@ -16,7 +17,6 @@ import {
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
 import { tabRoutePath } from "@/lib/tab-routes";
-import { cn } from "@/lib/utils";
 
 /**
  * The three pairing notices, as chat cards.
@@ -83,30 +83,27 @@ export function A2aPairCard({
       : path;
 
   return (
-    <div
-      className={cn(
-        "my-2 flex items-start gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs border-l-4",
-        kind === "requested" && "border-l-amber-400 dark:border-l-amber-500",
-        kind === "approved" && "border-l-[hsl(var(--status-done))]",
-        kind === "revoked" && "border-l-border",
-      )}
+    <Notice
+      thread
+      tone={kind === "requested" ? "warning" : kind === "approved" ? "success" : "neutral"}
+      accent={kind !== "revoked"}
       role="status"
       data-a2a-pair-card={kind}
     >
       {kind === "requested" ? (
-        <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
+        <KeyRound aria-hidden="true" />
       ) : kind === "approved" ? (
-        <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+        <CheckCircle aria-hidden="true" />
       ) : (
-        <ShieldOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <ShieldOff aria-hidden="true" />
       )}
       <div className="min-w-0">
-        <div className="font-medium text-foreground/90">{HEADLINES[kind]}</div>
+        <NoticeTitle>{HEADLINES[kind]}</NoticeTitle>
         {/* The same card every other surface draws, so the agent a notice is
             about looks the same in a chat as it does on the Connections page.
             Absent on an older entry, which renders as it always did. */}
         {profile ? <ShareCard card={profile} direction={direction} compact className="mt-1.5" /> : null}
-        {text ? <div className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{text}</div> : null}
+        {text ? <NoticeText className="whitespace-pre-wrap text-muted-foreground">{text}</NoticeText> : null}
         <Link
           to={target}
           className="mt-1.5 inline-flex h-7 items-center rounded-md border border-border px-2 text-[11px] text-foreground transition-colors hover:bg-muted"
@@ -114,7 +111,7 @@ export function A2aPairCard({
           {tab ? `Open ${CONNECTIONS_TAB_LABELS[tab]}` : `Open ${CONNECTIONS_PAGE_LABEL}`}
         </Link>
       </div>
-    </div>
+    </Notice>
   );
 }
 

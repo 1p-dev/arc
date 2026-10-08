@@ -27,7 +27,8 @@ import { ToastCard, Toaster as SonnerToaster, toast as sonnerToast } from "../sr
 import { Toaster as RadixToaster } from "../src/components/ui/toaster";
 import { toast as radixToast } from "../src/components/ui/use-toast";
 import { indexTelephonyCalls } from "../src/lib/telephony-calls";
-import { FailedAttemptMarkup, SegmentErrorMarkup, SubagentErrorMarkup } from "./gallery-notices.markup";
+import { FailedAttemptNotice, SegmentErrorNotice } from "../src/components/assistant-ui/thread/AssistantMessage";
+import { SubagentErrorNotice } from "../src/components/chat/SubagentInline";
 import { SITE_CASES } from "./gallery-notices.site";
 import type { NoticeCase } from "./gallery-notices.types";
 
@@ -178,23 +179,23 @@ const THREAD_CASES: NoticeCase[] = [
   { id: "error-provider", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (api-error, provider side)", thread: true, node: notice("api-error", "error", "Provider unavailable (HTTP 503): the upstream service is overloaded.", { model: "anthropic/claude-sonnet-4-5" }) },
   { id: "error-run-incomplete", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (run-incomplete)", thread: true, node: notice("run-incomplete", "error", "The run stopped before the reply was finished.") },
   { id: "error-rate-limit", group: "Thread errors", where: "ErrorBubbleCard, cards.tsx:701 (rate-limit)", thread: true, node: notice("rate-limit", "error", "429 Too Many Requests: rate limit reached for this account.", { model: "openai/gpt-5" }) },
-  { id: "large-message", group: "Thread errors", where: "ChatHistoryOmissionNotice, ChatHistoryOmissionNotice.tsx:18", thread: true, node: <ChatHistoryOmissionNotice subject="message" bytes={412_345} /> },
+  { id: "large-message", group: "Thread errors", where: "ChatHistoryOmissionNotice, ChatHistoryOmissionNotice.tsx:18", thread: true, node: <ChatHistoryOmissionNotice subject="message" bytes={412_345} thread /> },
   { id: "large-result", group: "Thread errors", where: "ChatHistoryOmissionNotice, ChatHistoryOmissionNotice.tsx:18 (tool result)", thread: true, node: <ChatHistoryOmissionNotice subject="result" bytes={1_048_576} /> },
   {
     id: "failed-attempt",
     group: "Thread errors",
-    where: "AssistantMessage.tsx:868 (failed attempt note)",
+    where: "FailedAttemptNotice, AssistantMessage.tsx (was :866)",
     thread: true,
-    node: <FailedAttemptNote />,
+    node: <FailedAttemptNotice stopped={false} />,
   },
   {
     id: "segment-error",
     group: "Thread errors",
-    where: "AssistantMessage.tsx:894 (a part that could not be drawn)",
+    where: "SegmentErrorNotice, AssistantMessage.tsx (was :892, a part that could not be drawn)",
     thread: true,
-    node: <SegmentErrorNote />,
+    node: <SegmentErrorNotice />,
   },
-  { id: "subagent-error", group: "Thread errors", where: "SubagentInline.tsx:502", thread: true, node: <SubagentErrorNote /> },
+  { id: "subagent-error", group: "Thread errors", where: "SubagentErrorNotice, SubagentInline.tsx (was :502)", thread: true, node: <SubagentErrorNotice error="Could not read the sub-agent's transcript: session not found." /> },
   // The composer
   { id: "external-audience-line", group: "Composer", where: "ExternalAudienceNotice.tsx:33 (a line, no surface)", node: <ExternalAudienceNotice agentDisplayName="Studio North's agent" /> },
   { id: "api-key-warning", group: "Composer", where: "ApiKeyExposureWarningDialog, ApiKeyExposureWarning.tsx:27", dialog: true, node: <ApiKeyWarning /> },
@@ -205,20 +206,6 @@ const THREAD_CASES: NoticeCase[] = [
   { id: "toast-sonner", group: "Toasts", where: "Toaster (sonner), ui/sonner.tsx:153", toaster: "sonner", node: null },
   { id: "toast-radix", group: "Toasts", where: "Toaster (radix), ui/toast.tsx:25", toaster: "radix", node: null },
 ];
-
-/** AssistantMessage's failed-attempt note, drawn as AssistantMessage draws it (the message needs a runtime). */
-function FailedAttemptNote() {
-  return <FailedAttemptMarkup />;
-}
-/** The fallback a reply part shows when it cannot be drawn (AssistantMessage's per-segment ErrorBoundary). */
-function SegmentErrorNote() {
-  return <SegmentErrorMarkup />;
-}
-/** SubagentInline's error, as the inline sub-agent view draws it once the run has settled with no segments. */
-function SubagentErrorNote() {
-  return <SubagentErrorMarkup />;
-}
-
 
 function ApiKeyWarning() {
   return (

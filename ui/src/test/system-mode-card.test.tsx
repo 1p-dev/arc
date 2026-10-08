@@ -19,8 +19,9 @@ describe("SystemNoticeCard conversation modes", () => {
     const speakBackCard = screen.getByRole("status");
     expect(speakBackCard).toHaveAttribute("data-conversation-mode", "speak-back");
     expect(speakBackCard).toHaveAttribute("data-enabled", "true");
-    expect(speakBackCard).toHaveClass("border-l-[hsl(var(--status-active))]");
-    expect(speakBackCard.querySelector("svg")).toHaveClass("text-[hsl(var(--status-active))]");
+    // The blue accent stays: the info tone's bar and icon on the notice surface (ruling 65)
+    expect(speakBackCard).toHaveClass("notice", "notice-thread", "notice-info", "notice-accent");
+    expect(speakBackCard.querySelector("svg")).toHaveClass("lucide-volume2");
 
     rerender(
       <SystemNoticeCard
@@ -36,9 +37,10 @@ describe("SystemNoticeCard conversation modes", () => {
     const liveVoiceCard = screen.getByRole("status");
     expect(liveVoiceCard).toHaveAttribute("data-conversation-mode", "live-voice");
     expect(liveVoiceCard).toHaveAttribute("data-enabled", "true");
-    expect(liveVoiceCard).toHaveClass("border-l-brand-icon");
-    expect(liveVoiceCard).not.toHaveClass("border-l-[hsl(var(--status-active))]");
-    expect(liveVoiceCard.querySelector("svg")).toHaveClass("text-brand-icon");
+    // Told apart from Speak back by its icon and its words; the same tone and bar
+    expect(liveVoiceCard).toHaveClass("notice", "notice-info", "notice-accent");
+    expect(liveVoiceCard.querySelector("svg")).toHaveClass("lucide-audio-lines");
+    expect(liveVoiceCard.querySelector("svg")).not.toHaveClass("lucide-volume2");
   });
 
   it("hides the legacy duplicate voice-interruption notice", () => {
@@ -74,8 +76,8 @@ describe("SystemNoticeCard conversation modes", () => {
       />,
     );
 
-    const notice = screen.getByText(text).closest("div.my-2");
-    expect(notice).toHaveClass("border-l-amber-400");
+    const notice = screen.getByText(text).closest("[data-notice]");
+    expect(notice).toHaveClass("notice-warning", "notice-accent");
     expect(notice?.querySelector("svg")).not.toBeNull();
     expect(notice?.querySelector("button")).toBeNull();
   });

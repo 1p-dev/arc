@@ -30,7 +30,7 @@ describe("SystemNoticeCard model fallback", () => {
     // and "it shuold say want went wrong". Both, in that order -- the served
     // model names the card, the reason says why it happened.
     const transition = screen.getByText("Fallen back to gpt-5.6-terra");
-    expect(transition).toHaveClass("text-foreground/80");
+    expect(transition).toHaveClass("notice-text");
     expect(
       screen.getByText("API rate limit reached. Please try again later"),
     ).toBeInTheDocument();
@@ -69,7 +69,9 @@ describe("SystemNoticeCard model fallback", () => {
     // stays there; making it presentable is the runtime's job at emission, not
     // something the UI fixes by hiding data it distrusts.
     expect(screen.getByText(ROUTING_CARD_TITLE)).toBeInTheDocument();
-    expect(screen.getByText(ROUTING_CARD_TITLE).previousElementSibling).toBeNull();
+    // The first line of the notice: nothing but its icon comes before it
+    const title = screen.getByText(ROUTING_CARD_TITLE);
+    expect([...(title.parentElement?.children ?? [])].find((child) => child.tagName.toLowerCase() !== "svg")).toBe(title);
   });
 
   it("uses authoritative metadata while retaining older completed-transition wording", () => {
@@ -137,9 +139,10 @@ describe("SystemNoticeCard model fallback", () => {
     );
 
     expect(screen.getByText("Serving from grok-4.6")).toBeInTheDocument();
-    expect(screen.getByText("You've ignored openai-codex/gpt-5.6-terra")).toHaveClass(
-      "text-muted-foreground",
-    );
+    // A line under the title: the stylesheet mutes a notice's text after its title
+    const ignored = screen.getByText("You've ignored openai-codex/gpt-5.6-terra");
+    expect(ignored).toHaveClass("notice-text");
+    expect(ignored.parentElement?.querySelector(".notice-title")).not.toBeNull();
     expect(container).not.toHaveTextContent(/Attempting model fallback/);
     expect(container).not.toHaveTextContent(/fell back/);
   });
@@ -215,7 +218,7 @@ describe("SystemNoticeCard model fallback", () => {
       />,
     );
 
-    expect(screen.getByText("Fallback model selected: openai/gpt-b")).toHaveClass("text-foreground/80");
+    expect(screen.getByText("Fallback model selected: openai/gpt-b")).toHaveClass("notice-text");
 
     rerender(
       <SystemNoticeCard

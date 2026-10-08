@@ -44,6 +44,7 @@ import {
 import { useGateway } from "@/gateway/hooks";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { cn } from "@/lib/utils";
+import { noticeClassName } from "@/components/ui/notice";
 
 /** The last stretch of the window, when the card says it will not wait much longer. */
 const EXPIRES_SOON_MS = 60 * 1000;
@@ -328,7 +329,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       role="group"
       aria-label={question}
       data-permission-request-state={busy ? "running" : "requested"}
-      className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs"
+      className={noticeClassName({ thread: true })}
     >
       <div className="flex items-start gap-2">
         <span className="mt-0.5 flex shrink-0 items-center text-muted-foreground">

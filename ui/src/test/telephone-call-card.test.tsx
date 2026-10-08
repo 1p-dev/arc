@@ -128,9 +128,12 @@ describe("the telephone call started card", () => {
     const card = screen.getByRole("status");
     expect(card).toHaveAttribute("data-telephone-call", "started");
     expect(card).toHaveAttribute("data-call-id", "call-1");
-    expect(card).toHaveClass("border-l-2", "border-l-border", "bg-card", "rounded-lg");
+    // Neutral on the notice surface: no tone and no bar (ruling 65)
+    expect(card).toHaveClass("notice", "notice-thread");
+    expect(card).toHaveAttribute("data-notice", "neutral");
+    expect(card).not.toHaveClass("notice-accent");
     expect(card).toHaveTextContent("Telephone call started · Inbound call from +44 7700 900123 · via vapi · line line-main");
-    expect(card.querySelector("svg")).toHaveClass("lucide-phone-incoming", "text-muted-foreground");
+    expect(card.querySelector("svg")).toHaveClass("lucide-phone-incoming");
     // The model-facing entry text and its instruction block never show.
     expect(card).not.toHaveTextContent("spoken aloud");
   });
@@ -312,10 +315,9 @@ describe("browser calls render exactly as before", () => {
     const card = screen.getByRole("status");
     expect(card).toHaveAttribute("data-conversation-mode", "live-voice");
     expect(card).toHaveAttribute("data-enabled", "true");
-    expect(card).toHaveClass("my-2", "flex", "items-center", "gap-2.5", "rounded-lg", "border", "border-border", "bg-card");
-    expect(card).toHaveClass("border-l-4", "border-l-brand-icon");
+    expect(card).toHaveClass("notice", "notice-thread", "notice-info", "notice-accent");
     expect(card.querySelectorAll("svg")).toHaveLength(1);
-    expect(card.querySelector("svg")).toHaveClass("text-brand-icon");
+    expect(card.querySelector("svg")).toHaveClass("lucide-audio-lines");
     expect(card).toHaveTextContent("Telephone call started: replies on this session are now spoken aloud.");
     expect(card).not.toHaveAttribute("data-telephone-call");
     expect(document.querySelector("[data-hang-up]")).toBeNull();
@@ -327,8 +329,8 @@ describe("browser calls render exactly as before", () => {
     const card = screen.getByRole("status");
     expect(card).toHaveAttribute("data-conversation-mode", "live-voice");
     expect(card).toHaveAttribute("data-enabled", "false");
-    expect(card).toHaveClass("border-l-2", "border-l-border");
-    expect(card.querySelector("svg")).toHaveClass("text-muted-foreground");
+    expect(card).toHaveAttribute("data-notice", "neutral");
+    expect(card).not.toHaveClass("notice-accent");
     expect(card).not.toHaveAttribute("data-telephone-call");
   });
 });

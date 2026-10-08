@@ -7,6 +7,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { GatewayContext } from "@/gateway/store";
 import { contextSearchHint } from "@/lib/progress-entries";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * Shape returned by `debug.session.read`. The runtime flattens content into an
@@ -499,9 +500,7 @@ export function SubagentInlineTranscript({
   const hasLiveOverlay = (liveText && liveText.length > 0) || liveTools.length > 0;
   if (error && !isRunning && !hasLiveOverlay && totalSegments === 0) {
     return (
-      <div className="my-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-[12px] text-destructive max-w-[680px]">
-        {error}
-      </div>
+      <SubagentErrorNotice error={error} />
     );
   }
 
@@ -646,5 +645,14 @@ export function SubagentInlineTranscript({
         className="absolute left-0 top-0 bottom-0 w-5"
       />
     </div>
+  );
+}
+
+/** A settled sub-agent run whose transcript could not be read: the error on the notice surface. */
+export function SubagentErrorNotice({ error }: { error: string }) {
+  return (
+    <Notice thread tone="danger" accent className="max-w-[680px]">
+      <NoticeText>{error}</NoticeText>
+    </Notice>
   );
 }

@@ -75,6 +75,7 @@ import {
 } from "@/lib/llm-error-classifier";
 import { readCallStateEvent, readTelephonyCallStart } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
@@ -349,61 +350,47 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
 // ── System event badges / cards ──────────────────────────────────────
 
 const SentryOkBadge = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
-    <Activity className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
-    <span className="text-xs font-medium text-muted-foreground">Sentry OK</span>
-  </div>
+  <Notice thread compact tone="success">
+    <Activity aria-hidden="true" />
+    <NoticeText>Sentry OK</NoticeText>
+  </Notice>
 );
 
 const SentryCheckBadge = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
-    <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-    <span className="text-xs font-medium text-muted-foreground">Sentry check</span>
-  </div>
+  <Notice thread compact tone="info">
+    <Activity aria-hidden="true" />
+    <NoticeText>Sentry check</NoticeText>
+  </Notice>
 );
 
 const ScheduledReminderCard = ({ content }: { content: string }) => (
-  <div className="my-2 rounded-lg border border-border overflow-hidden">
-    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <Bell className="w-3.5 h-3.5 text-[hsl(var(--status-warn))] shrink-0" />
-      <span className="text-xs font-medium text-foreground">Scheduled reminder</span>
-    </div>
-    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
-  </div>
+  <Notice thread tone="warning">
+    <Bell aria-hidden="true" />
+    <NoticeTitle>Scheduled reminder</NoticeTitle>
+    <NoticeText className="whitespace-pre-wrap">{content}</NoticeText>
+  </Notice>
 );
 
 const AsyncCommandCard = () => (
-  <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
-    <Terminal className="w-3.5 h-3.5 text-brand-icon shrink-0" />
-    <span className="text-xs font-medium text-muted-foreground">Async command completed</span>
-  </div>
+  <Notice thread compact tone="info">
+    <Terminal aria-hidden="true" />
+    <NoticeText>Async command completed</NoticeText>
+  </Notice>
 );
 
 const AbortNoticeBadge = ({ reason }: { reason?: string | null }) => (
-  <div
-    className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5"
-    role="status"
-    aria-live="polite"
-    aria-atomic="true"
-  >
-    <Square
-      aria-hidden="true"
-      className="w-3 h-3 text-[hsl(var(--status-warn))] shrink-0 fill-orange-500"
-    />
-    <span className="text-xs font-medium text-muted-foreground">
-      {reason ? `Response interrupted — ${reason}` : "Response interrupted"}
-    </span>
-  </div>
+  <Notice thread compact tone="warning" role="status" aria-live="polite" aria-atomic="true">
+    <Square aria-hidden="true" className="fill-current" />
+    <NoticeText>{reason ? `Response interrupted — ${reason}` : "Response interrupted"}</NoticeText>
+  </Notice>
 );
 
 const SystemEventCard = ({ content }: { content: string }) => (
-  <div className="my-2 rounded-lg border border-border overflow-hidden">
-    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-      <span className="text-xs font-medium text-foreground">System event</span>
-    </div>
-    <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{content}</div>
-  </div>
+  <Notice thread tone="info">
+    <Activity aria-hidden="true" />
+    <NoticeTitle>System event</NoticeTitle>
+    <NoticeText className="whitespace-pre-wrap">{content}</NoticeText>
+  </Notice>
 );
 
 // Collapsed by default: the header line (check + title) is usually all the
@@ -421,23 +408,15 @@ const JobTerminalCard = ({
   const hasSummary = !!summary;
   const completed = outcome === "completed";
   return (
-    <div className="my-2 rounded-lg border border-border overflow-hidden">
+    <Notice thread tone={completed ? "success" : "warning"}>
+      {completed ? <CheckCircle aria-hidden="true" /> : <CircleX aria-hidden="true" />}
       <button
         type="button"
         onClick={() => hasSummary && setOpen((v) => !v)}
-        className={`w-full flex items-center gap-2 px-3 py-2 bg-muted/50 text-left transition-colors ${hasSummary ? "cursor-pointer hover:bg-muted/70" : "cursor-default"}`}
+        className={`notice-title flex w-full min-w-0 items-center gap-2 text-left ${hasSummary ? "cursor-pointer" : "cursor-default"}`}
       >
-        {completed ? (
-          <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
-        ) : (
-          <CircleX className="w-3.5 h-3.5 text-[hsl(var(--status-warn))] shrink-0" />
-        )}
-        <span className="text-xs font-medium text-foreground">
-          {completed ? "Job complete" : "Job cancelled"}
-        </span>
-        <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">
-          {title}
-        </span>
+        <span className="shrink-0">{completed ? "Job complete" : "Job cancelled"}</span>
+        <span className="ml-auto min-w-0 max-w-[60%] truncate font-normal text-muted-foreground">{title}</span>
         {hasSummary &&
           (open ? (
             <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
@@ -446,11 +425,9 @@ const JobTerminalCard = ({
           ))}
       </button>
       <AnimatedCollapse open={open && hasSummary}>
-        <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap border-t border-border">
-          {summary}
-        </div>
+        <NoticeText className="whitespace-pre-wrap pt-0.5 text-muted-foreground">{summary}</NoticeText>
       </AnimatedCollapse>
-    </div>
+    </Notice>
   );
 };
 
@@ -463,16 +440,12 @@ const JobCancelledCard = (props: { title: string; summary: string }) => (
 );
 
 const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
-  <div className="my-2 rounded-lg border border-border overflow-hidden">
-    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <Clock className="w-3.5 h-3.5 text-[hsl(var(--status-running))] shrink-0" />
-      <span className="text-xs font-medium text-foreground">Cron job</span>
-      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{name}</span>
-    </div>
-    {prompt && (
-      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{prompt}</div>
-    )}
-  </div>
+  <Notice thread tone="info">
+    <Clock aria-hidden="true" />
+    <NoticeTitle>Cron job</NoticeTitle>
+    <NoticeEnd className="max-w-[14rem] truncate text-muted-foreground">{name}</NoticeEnd>
+    {prompt && <NoticeText className="whitespace-pre-wrap">{prompt}</NoticeText>}
+  </Notice>
 );
 
 /** Work out which provider the failed run was pinned to, so we can offer
@@ -698,7 +671,7 @@ const ErrorBubbleCard = ({
   };
 
   return (
-    <div className="relative my-3 rounded-xl border border-border bg-card shadow-md border-l-4 border-l-amber-400 dark:border-l-amber-500 py-3 pl-4 pr-4">
+    <Notice thread tone="warning" accent>
       {/* Provider-side failures lead with the green "Easy is working" header, a
           divider, then the error -- all in this one container. */}
       {providerSide && (
@@ -711,8 +684,8 @@ const ErrorBubbleCard = ({
           <div className="my-3 border-t border-border" />
         </>
       )}
-      <div className="flex items-start gap-3">
-        <WarningSign className="w-9 h-9 shrink-0 -mt-1" />
+      <div className="flex items-start gap-2.5">
+        <WarningSign className="h-5 w-5 shrink-0" />
         <div className="min-w-0 flex-1">
           {/* Same family name as the fallback and refusal cards. This card is
               the end of the same walk -- the router ran out of models -- so it
@@ -722,24 +695,13 @@ const ErrorBubbleCard = ({
               not. The WORDS are the constant; the weight answers to whatever
               else is on the card. */}
           {hasModelFailure && (
-            <div className="text-xs font-semibold text-muted-foreground break-words">
+            <div className="text-xs font-semibold text-muted-foreground">
               {ROUTING_CARD_TITLE}
             </div>
           )}
-          <div
-            className={cn(
-              "text-sm font-semibold text-foreground break-words",
-              hasModelFailure && "mt-0.5",
-            )}
-          >
-            {headline}
-          </div>
-          {failureHint && (
-            <div className="mt-1 text-[12px] text-muted-foreground break-words">{failureHint}</div>
-          )}
-          {copy?.hint && (
-            <div className="mt-1 text-[12px] text-muted-foreground break-words">{copy.hint}</div>
-          )}
+          <div className={cn("notice-title", hasModelFailure && "mt-0.5")}>{headline}</div>
+          {failureHint && <div className="mt-0.5 text-muted-foreground">{failureHint}</div>}
+          {copy?.hint && <div className="mt-0.5 text-muted-foreground">{copy.hint}</div>}
           {model && (
             <div className="mt-1 text-[11px] font-mono text-muted-foreground/80 break-all">
               {model}
@@ -868,7 +830,7 @@ const ErrorBubbleCard = ({
           )}
         </div>
       </div>
-    </div>
+    </Notice>
   );
 };
 
@@ -1047,105 +1009,101 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
   ];
 
+  const settledBadly = state === "denied" || state === "expired" || state === "error";
   return (
-    <div
-      className={cn(
-        "my-2 rounded-lg border border-border bg-card px-4 py-3 text-xs",
-        (state === "denied" || state === "expired" || state === "error") &&
-          "border-l-4 border-l-amber-400",
-        state === "approved" && "border-l-4 border-l-[hsl(var(--status-done))]",
-      )}
+    <Notice
+      thread
+      tone={state === "approved" ? "success" : settledBadly || (state === "idle" && event === "requested") ? "warning" : "neutral"}
+      accent={state === "approved" || settledBadly}
       role="status"
       data-vault-approval-state={state === "idle" ? event : state}
       data-vault-approval-request={requestId}
     >
-      <div className="flex items-start gap-2.5">
-        {state === "approved" ? (
-          <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" />
-        ) : state === "idle" && event === "requested" ? (
-          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-        ) : (
-          <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-        )}
-        <div className="min-w-0 flex-1">
-          <p
-            className="text-sm leading-snug text-foreground"
-            data-vault-approval-headline
-          >
-            {headline.map((part, index) => (
-              <span key={index} className={part.bold ? "font-semibold" : undefined}>
-                {part.text}
-              </span>
-            ))}
+      {state === "approved" ? (
+        <CheckCircle aria-hidden="true" />
+      ) : state === "idle" && event === "requested" ? (
+        <Clock aria-hidden="true" />
+      ) : (
+        <KeyRound aria-hidden="true" />
+      )}
+      <div className="min-w-0">
+        <p
+          className="leading-snug text-foreground"
+          data-vault-approval-headline
+        >
+          {headline.map((part, index) => (
+            <span key={index} className={part.bold ? "font-semibold" : undefined}>
+              {part.text}
+            </span>
+          ))}
+        </p>
+        {subline ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-subline>
+            {subline}
           </p>
-          {subline ? (
-            <p className="mt-1 text-xs text-muted-foreground" data-vault-approval-subline>
-              {subline}
-            </p>
-          ) : null}
-          {state === "error" ? (
-            <p className="mt-1 text-xs text-destructive">
-              This request expired or the decision could not be saved. Review it in the Vault.
-            </p>
-          ) : null}
-          {/* The decision gets its own row and full-size controls. Sharing a
-              line with Details and the review link made the two things that
-              actually commit something look like three peers. */}
-          {canDecideInline ? (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void decide("approve")}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Approve
-              </button>
-              <button
-                type="button"
-                onClick={() => void decide("deny")}
-                className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground hover:bg-accent"
-              >
-                Deny
-              </button>
-            </div>
-          ) : null}
-          <div className="mt-3 flex items-center justify-between gap-3">
+        ) : null}
+        {state === "error" ? (
+          <p className="mt-0.5 text-destructive">
+            This request expired or the decision could not be saved. Review it in the Vault.
+          </p>
+        ) : null}
+        {/* The decision gets its own row and full-size controls. Sharing a
+            line with Details and the review link made the two things that
+            actually commit something look like three peers. */}
+        {canDecideInline ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={toggleDetails}
-              aria-expanded={detailsOpen}
-              className="inline-flex items-center gap-1 rounded-lg py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+              onClick={() => void decide("approve")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
             >
-              {detailsOpen ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-              Details
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Approve
             </button>
-            {reviewPath ? (
-              <Link
-                to={reviewPath}
-                className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              >
-                Review in Vault
-              </Link>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => void decide("deny")}
+              className="inline-flex h-8 items-center rounded-lg border border-border bg-card px-3.5 text-xs font-medium text-foreground hover:bg-accent"
+            >
+              Deny
+            </button>
           </div>
-          <AnimatedCollapse open={detailsOpen}>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs text-foreground/75">
-              {details.map(([label, value]) => (
-                <Fragment key={label}>
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="min-w-0 break-words">{value}</dd>
-                </Fragment>
-              ))}
-            </dl>
-          </AnimatedCollapse>
+        ) : null}
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={toggleDetails}
+            aria-expanded={detailsOpen}
+            className="inline-flex items-center gap-1 rounded-lg py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+          >
+            {detailsOpen ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            Details
+          </button>
+          {reviewPath ? (
+            <Link
+              to={reviewPath}
+              className="shrink-0 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Review in Vault
+            </Link>
+          ) : null}
         </div>
+        <AnimatedCollapse open={detailsOpen}>
+          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-border pt-3 text-xs text-foreground/75">
+            {details.map(([label, value]) => (
+              <Fragment key={label}>
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-words">{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </AnimatedCollapse>
       </div>
-    </div>
+    </Notice>
   );
 }
 
@@ -1614,48 +1572,30 @@ const SystemNoticeStrip = ({
   /** One way on from the notice, under its words (a folder to open). */
   action?: ReactNode;
 }) => {
-  // Same visual language as ErrorBubbleCard: flat card, amber accent edge for
-  // anything that needs attention, the solid WarningSign instead of a thin
-  // stroke icon. Info notices stay muted with a bell.
-  const accent =
-    severity === "info"
-      ? "border-l-2 border-l-border"
-      : "border-l-4 border-l-amber-400 dark:border-l-amber-500";
+  // The notice surface (components/ui/notice.tsx), as ErrorBubbleCard wears it:
+  // the warning tone and its bar for anything that needs attention, with the
+  // solid WarningSign instead of a thin stroke icon. Info notices stay neutral
+  // with a bell.
+  const attention = severity !== "info";
+  // A headline with no family title is the notice's head; under a title it is
+  // the line beneath it.
+  const head = headline && !title;
   return (
-    <div
-      className={`my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 ${accent}`}
-      role={role}
-    >
-      {severity === "info" ? (
-        <Bell className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
-      ) : (
-        <WarningSign className="w-5 h-5 shrink-0" />
-      )}
+    <Notice thread tone={attention ? "warning" : "neutral"} accent={attention} role={role}>
+      {attention ? <WarningSign /> : <Bell aria-hidden="true" />}
       {/* One body, not two branches. The title/text/detail rows each render
           when they have something to say, so adding the family title did not
           need a third arrangement of the same three lines. */}
-      <div className="min-w-0">
-        {title && (
-          <div className="font-semibold text-foreground break-words">{title}</div>
-        )}
-        <div
-          className={cn(
-            "break-words whitespace-pre-wrap",
-            title && "mt-0.5",
-            headline ? "font-medium text-foreground/90" : "text-foreground/80",
-          )}
-        >
-          {stripLeadingWarningEmoji(text)}
-        </div>
-        {detail && (
-          <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">
-            {stripLeadingWarningEmoji(detail)}
-          </div>
-        )}
-        <WhyExplainer data={explain} technical={technical} />
-        {action && <div className="mt-1">{action}</div>}
-      </div>
-    </div>
+      {title && <NoticeTitle>{title}</NoticeTitle>}
+      {head ? (
+        <NoticeTitle className="whitespace-pre-wrap">{stripLeadingWarningEmoji(text)}</NoticeTitle>
+      ) : (
+        <NoticeText className="whitespace-pre-wrap">{stripLeadingWarningEmoji(text)}</NoticeText>
+      )}
+      {detail && <NoticeText className="whitespace-pre-wrap">{stripLeadingWarningEmoji(detail)}</NoticeText>}
+      <WhyExplainer data={explain} technical={technical} />
+      {action && <div className="mt-1">{action}</div>}
+    </Notice>
   );
 };
 
@@ -1678,28 +1618,17 @@ const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<stri
   const isSpeakBack = mode === "speak-back";
   const Icon = mode === "live-voice" ? AudioLines : Volume2;
   return (
-    <div
-      className={cn(
-        "my-2 flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs",
-        enabled && "border-l-4",
-        enabled && isSpeakBack && "border-l-[hsl(var(--status-active))]",
-        enabled && !isSpeakBack && "border-l-brand-icon",
-        !enabled && "border-l-2 border-l-border",
-      )}
+    <Notice
+      thread
+      tone={enabled ? "info" : "neutral"}
+      accent={enabled}
       role="status"
       data-conversation-mode={mode || undefined}
       data-enabled={enabled ? "true" : "false"}
     >
-      <Icon
-        className={cn(
-          "h-4 w-4 shrink-0",
-          enabled && isSpeakBack && "text-[hsl(var(--status-active))]",
-          enabled && !isSpeakBack && "text-brand-icon",
-          !enabled && "text-muted-foreground",
-        )}
-      />
-      <div className="min-w-0 break-words text-foreground/80">{text}</div>
-    </div>
+      <Icon aria-hidden="true" />
+      <NoticeText>{text}</NoticeText>
+    </Notice>
   );
 };
 
@@ -1710,20 +1639,16 @@ const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<stri
 const GuardedNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const toolName = typeof data?.toolName === "string" ? (data.toolName as string) : undefined;
   return (
-    <div className="my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 border-l-4 border-l-blue-400 dark:border-l-blue-500">
-      <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-500 dark:text-blue-400" />
-      <div className="min-w-0">
-        <div className="font-medium text-foreground/90">Platform stepped in</div>
-        <div className="min-w-0 break-words whitespace-pre-wrap text-foreground/70 mt-0.5">
-          {stripLeadingWarningEmoji(text)}
-        </div>
-        {toolName && (
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            Tool: <span className="font-mono">{toolName}</span>
-          </div>
-        )}
-      </div>
-    </div>
+    <Notice thread tone="info" accent>
+      <ShieldCheck aria-hidden="true" />
+      <NoticeTitle>Platform stepped in</NoticeTitle>
+      <NoticeText className="whitespace-pre-wrap">{stripLeadingWarningEmoji(text)}</NoticeText>
+      {toolName && (
+        <NoticeText>
+          Tool: <span className="font-mono">{toolName}</span>
+        </NoticeText>
+      )}
+    </Notice>
   );
 };
 
@@ -1733,13 +1658,10 @@ const CONNECTION_FAILURE_STATUSES = new Set(["failed", "denied", "expired", "err
  * conversation itself provides the detail, while this row makes the automatic
  * start visible and distinguishable from an operator message. */
 const OnboardingKickoffCard = () => (
-  <div
-    className="my-2 flex items-center gap-2.5 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs dark:border-l-blue-500"
-    data-onboarding-kickoff="true"
-  >
-    <Sparkles className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-    <div className="font-medium text-foreground/90">Welcome to Easy onboarding</div>
-  </div>
+  <Notice thread tone="info" accent data-onboarding-kickoff="true">
+    <Sparkles aria-hidden="true" />
+    <NoticeTitle>Welcome to Easy onboarding</NoticeTitle>
+  </Notice>
 );
 
 function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) {
@@ -1765,23 +1687,15 @@ function AudioTranscriptReadyCard({ data }: { data?: Record<string, unknown> }) 
       : `${Math.ceil(bytes / 1024).toLocaleString()} KiB`;
 
   return (
-    <div
-      className="my-2 flex items-start gap-2.5 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 text-xs dark:border-l-blue-500"
-      role="status"
-      data-audio-transcript-ready="true"
-    >
-      <AudioLines className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
-        <div className="font-medium text-foreground/90">Audio transcript ready</div>
-        <div className="mt-0.5 text-muted-foreground">
-          {audioCount > 1 ? `${audioCount} recordings, ` : ""}
-          {size} saved for the agent
-        </div>
-        <div className="mt-1 break-all font-mono text-[11px] text-foreground/70">
-          {transcriptPath}
-        </div>
-      </div>
-    </div>
+    <Notice thread tone="info" accent role="status" data-audio-transcript-ready="true">
+      <AudioLines aria-hidden="true" />
+      <NoticeTitle>Audio transcript ready</NoticeTitle>
+      <NoticeText>
+        {audioCount > 1 ? `${audioCount} recordings, ` : ""}
+        {size} saved for the agent
+      </NoticeText>
+      <NoticeText className="break-all font-mono text-[12px]">{transcriptPath}</NoticeText>
+    </Notice>
   );
 }
 
@@ -1868,33 +1782,25 @@ const ConnectionStatusCard = ({ text, data }: { text: string; data?: Record<stri
   const showDetail = text.trim().toLowerCase() !== headline.toLowerCase();
 
   return (
-    <div
-      className={cn(
-        "my-2 rounded-lg border border-border bg-card px-3 py-2 text-xs flex items-start gap-2.5 border-l-4",
-        connected && "border-l-[hsl(var(--status-done))]",
-        waiting && "border-l-blue-400 dark:border-l-blue-500",
-        failed && "border-l-amber-400 dark:border-l-amber-500",
-        !connected && !waiting && !failed && "border-l-border",
-      )}
+    <Notice
+      thread
+      tone={connected ? "success" : waiting ? "info" : failed ? "warning" : "neutral"}
+      accent={connected || waiting || failed}
       role="status"
       data-connection-status={status}
     >
       {connected ? (
-        <CheckCircle className="w-4 h-4 shrink-0 mt-0.5 text-[hsl(var(--status-done))]" />
+        <CheckCircle aria-hidden="true" />
       ) : waiting ? (
-        <Clock className="w-4 h-4 shrink-0 mt-0.5 text-blue-500" />
+        <Clock aria-hidden="true" />
       ) : failed ? (
-        <WarningSign className="w-5 h-5 shrink-0" />
+        <WarningSign />
       ) : (
-        <Link2 className="w-4 h-4 shrink-0 mt-0.5 text-muted-foreground" />
+        <Link2 aria-hidden="true" />
       )}
-      <div className="min-w-0">
-        <div className="font-medium text-foreground/90">{headline}</div>
-        {showDetail && (
-          <div className="mt-0.5 break-words whitespace-pre-wrap text-muted-foreground">{text}</div>
-        )}
-      </div>
-    </div>
+      <NoticeTitle>{headline}</NoticeTitle>
+      {showDetail && <NoticeText className="whitespace-pre-wrap">{text}</NoticeText>}
+    </Notice>
   );
 };
 
@@ -1917,23 +1823,17 @@ function InlineUserTurnRejectedCard({ data }: { data?: Record<string, unknown> }
       : `${limitBytes.toLocaleString()} bytes`;
 
   return (
-    <div
-      className="my-2 flex items-start gap-2.5 rounded-lg border border-border border-l-4 border-l-amber-400 bg-amber-50/60 px-3 py-2 text-xs dark:border-l-amber-500 dark:bg-amber-950/15"
-      role="alert"
-      data-inline-user-turn-rejected="true"
-    >
-      <WarningSign className="mt-0.5 h-5 w-5 shrink-0" />
-      <div className="min-w-0">
-        <div className="font-medium text-foreground/90">Message not sent</div>
-        <div className="mt-0.5 text-muted-foreground">
-          Inline text was {attemptedBytes.toLocaleString()} bytes. The limit is {formattedLimit}.
-        </div>
-        <div className="mt-1 text-foreground/80">
-          Cut the long text, then paste it into the composer again. Easy will add it as a
-          pasted-text attachment.
-        </div>
-      </div>
-    </div>
+    <Notice thread tone="warning" accent role="alert" data-inline-user-turn-rejected="true">
+      <WarningSign />
+      <NoticeTitle>Message not sent</NoticeTitle>
+      <NoticeText>
+        Inline text was {attemptedBytes.toLocaleString()} bytes. The limit is {formattedLimit}.
+      </NoticeText>
+      <NoticeText>
+        Cut the long text, then paste it into the composer again. Easy will add it as a
+        pasted-text attachment.
+      </NoticeText>
+    </Notice>
   );
 }
 

@@ -3,6 +3,7 @@ import { CircleHelp, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const REACT_MARKDOWN_PLUGINS = [remarkGfm];
 
@@ -44,27 +45,23 @@ export function JobNeedsInputCard({ jobId, body }: JobNeedsInputCardProps) {
 
   return (
     <div className="flex w-full justify-start">
-      <div className="w-full max-w-3xl rounded-lg border border-warning/40 bg-warning/10 shadow-sm">
-        {/* Header */}
-        <div className="flex items-center gap-2 border-b border-warning/30 px-3 py-2">
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-warning/20">
-            <CircleHelp className="h-3 w-3 text-warning" />
-          </span>
-          <span className="text-xs font-semibold text-warning">Job needs your input</span>
+      <Notice tone="warning" accent className="w-full max-w-3xl">
+        <CircleHelp aria-hidden="true" />
+        <NoticeTitle>Job needs your input</NoticeTitle>
+        <NoticeEnd>
           <button
             onClick={() => navigate(`/jobs/${jobId}`)}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] text-warning underline hover:text-warning/80"
+            className="inline-flex items-center gap-1 text-[12px] text-muted-foreground underline hover:text-foreground"
             title="Open the job page"
           >
             <ExternalLink className="h-3 w-3" />
             Open job
           </button>
-        </div>
+        </NoticeEnd>
 
-        {/* Body */}
         {operatorBody.length > 0 && (
           <div
-            className="prose prose-sm dark:prose-invert max-w-none px-3 py-2 text-foreground
+            className="prose prose-sm dark:prose-invert max-w-none py-1 text-[13px] text-foreground
                        prose-headings:text-foreground prose-strong:text-foreground
                        prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
           >
@@ -72,11 +69,10 @@ export function JobNeedsInputCard({ jobId, body }: JobNeedsInputCardProps) {
           </div>
         )}
 
-        {/* Footer hint */}
-        <div className="border-t border-warning/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+        <NoticeText className="text-muted-foreground">
           Reply here with your decision and the coordinator will resume.
-        </div>
-      </div>
+        </NoticeText>
+      </Notice>
     </div>
   );
 }

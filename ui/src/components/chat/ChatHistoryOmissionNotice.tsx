@@ -1,38 +1,32 @@
 import { FileWarning } from "lucide-react";
 
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { formatBytes } from "@/lib/bytes";
-import { cn } from "@/lib/utils";
 
+/** A message or tool result too large to load into the chat: said on the notice surface, where it would have been. */
 export function ChatHistoryOmissionNotice({
   subject,
   bytes,
+  thread,
   className,
 }: {
   subject: "message" | "result";
   bytes?: number;
+  /** In the chat thread (a message), with the cards' 12 px above and below; a tool result sits in its tool's panel. */
+  thread?: boolean;
   className?: string;
 }) {
   const size = bytes === undefined ? "" : formatBytes(bytes);
 
   return (
-    <div
-      role="note"
-      className={cn(
-        "flex items-start gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-2 text-muted-foreground",
-        className,
-      )}
-    >
-      <FileWarning aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-foreground">
-          Large {subject} not displayed
-        </p>
-        <p className="mt-0.5 text-[11px] leading-relaxed">
-          {size
-            ? `The complete ${size} ${subject} is still stored in the session transcript. It was not loaded here to keep this chat responsive.`
-            : `The complete ${subject} is still stored in the session transcript. It was not loaded here to keep this chat responsive.`}
-        </p>
-      </div>
-    </div>
+    <Notice role="note" thread={thread} className={className}>
+      <FileWarning aria-hidden="true" />
+      <NoticeTitle>Large {subject} not displayed</NoticeTitle>
+      <NoticeText>
+        {size
+          ? `The complete ${size} ${subject} is still stored in the session transcript. It was not loaded here to keep this chat responsive.`
+          : `The complete ${subject} is still stored in the session transcript. It was not loaded here to keep this chat responsive.`}
+      </NoticeText>
+    </Notice>
   );
 }

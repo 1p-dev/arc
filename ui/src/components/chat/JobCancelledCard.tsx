@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Ban, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { Notice } from "@/components/ui/notice";
 
 interface JobCancelledCardProps {
   jobId: string;
@@ -13,31 +14,31 @@ export function JobCancelledCard({ jobId, actor, reason }: JobCancelledCardProps
 
   return (
     <div className="flex w-full justify-start">
-      <div className="inline-flex max-w-full items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
-        <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-destructive/15">
-          <Ban className="h-3 w-3" strokeWidth={3} />
-        </span>
-        <span className="font-medium shrink-0">Job cancelled</span>
-        <span className="truncate opacity-80">{jobId}</span>
-        {reason && (
-          <span className="hidden md:inline truncate opacity-70" title={reason}>
-            - {reason}
-          </span>
-        )}
-        {actor && (
-          <span className="hidden lg:inline truncate opacity-60" title={actor}>
-            by {actor}
-          </span>
-        )}
-        <button
-          onClick={() => navigate(`/jobs/${jobId}/team`)}
-          className="ml-1 inline-flex shrink-0 items-center gap-1 underline opacity-80 hover:opacity-100"
-          title="Open this job in the Team tab"
-        >
-          <ExternalLink className="h-3 w-3" />
-          Open
-        </button>
-      </div>
+      <Notice compact tone="danger">
+        <Ban aria-hidden="true" strokeWidth={3} />
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-semibold shrink-0">Job cancelled</span>
+          <span className="truncate text-muted-foreground">{jobId}</span>
+          {reason && (
+            <span className="hidden md:inline truncate text-muted-foreground" title={reason}>
+              - {reason}
+            </span>
+          )}
+          {actor && (
+            <span className="hidden lg:inline truncate text-muted-foreground" title={actor}>
+              by {actor}
+            </span>
+          )}
+          <button
+            onClick={() => navigate(`/jobs/${jobId}/team`)}
+            className="ml-1 inline-flex shrink-0 items-center gap-1 text-muted-foreground underline hover:text-foreground"
+            title="Open this job in the Team tab"
+          >
+            <ExternalLink className="h-3 w-3" />
+            Open
+          </button>
+        </div>
+      </Notice>
     </div>
   );
 }

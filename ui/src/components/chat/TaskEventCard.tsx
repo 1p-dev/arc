@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Check, X, MinusCircle, ExternalLink } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { Notice, type NoticeTone } from "@/components/ui/notice";
 
 export type TaskEventType = "completed" | "failed" | "dropped";
 
@@ -28,32 +29,11 @@ interface TaskEventCardProps {
 export function TaskEventCard({ type, taskId, jobId, taskTitle, reason }: TaskEventCardProps) {
   const navigate = useNavigate();
 
-  // Tailwind class sets per outcome. CSS vars come from the shared
-  // status palette already used by ToolsLoadedCard / task-status badges.
-  const VARIANTS: Record<TaskEventType, {
-    label: string;
-    icon: typeof Check;
-    cls: string;       // pill colour
-    iconCls: string;   // inner icon bubble
-  }> = {
-    completed: {
-      label: "Task completed",
-      icon: Check,
-      cls: "border-[hsl(var(--status-done)/0.3)] bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
-      iconCls: "bg-[hsl(var(--status-done)/0.18)]",
-    },
-    failed: {
-      label: "Task failed",
-      icon: X,
-      cls: "border-destructive/30 bg-destructive/12 text-destructive",
-      iconCls: "bg-destructive/18",
-    },
-    dropped: {
-      label: "Task dropped",
-      icon: MinusCircle,
-      cls: "border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
-      iconCls: "bg-[hsl(var(--status-warn)/0.18)]",
-    },
+  // The outcome's words, icon and tone on the notice surface.
+  const VARIANTS: Record<TaskEventType, { label: string; icon: typeof Check; tone: NoticeTone }> = {
+    completed: { label: "Task completed", icon: Check, tone: "success" },
+    failed: { label: "Task failed", icon: X, tone: "danger" },
+    dropped: { label: "Task dropped", icon: MinusCircle, tone: "warning" },
   };
 
   const variant = VARIANTS[type];
@@ -61,26 +41,26 @@ export function TaskEventCard({ type, taskId, jobId, taskTitle, reason }: TaskEv
 
   return (
     <div className="flex w-full justify-start">
-      <div className={`inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${variant.cls}`}>
-        <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${variant.iconCls}`}>
-          <Icon className="h-3 w-3" strokeWidth={3} />
-        </span>
-        <span className="font-medium shrink-0">{variant.label}</span>
-        <span className="truncate opacity-80">— {taskTitle}</span>
-        {reason && (
-          <span className="hidden md:inline truncate opacity-60" title={reason}>
-            · {reason}
-          </span>
-        )}
-        <button
-          onClick={() => navigate(`/jobs/${jobId}/team/${encodeURIComponent(taskId)}`)}
-          className="ml-1 inline-flex shrink-0 items-center gap-1 underline opacity-80 hover:opacity-100"
-          title="Open this task in the Team tab"
-        >
-          <ExternalLink className="h-3 w-3" />
-          Open
-        </button>
-      </div>
+      <Notice compact tone={variant.tone}>
+        <Icon aria-hidden="true" strokeWidth={3} />
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="font-semibold shrink-0">{variant.label}</span>
+          <span className="truncate text-muted-foreground">— {taskTitle}</span>
+          {reason && (
+            <span className="hidden md:inline truncate text-muted-foreground" title={reason}>
+              · {reason}
+            </span>
+          )}
+          <button
+            onClick={() => navigate(`/jobs/${jobId}/team/${encodeURIComponent(taskId)}`)}
+            className="ml-1 inline-flex shrink-0 items-center gap-1 text-muted-foreground underline hover:text-foreground"
+            title="Open this task in the Team tab"
+          >
+            <ExternalLink className="h-3 w-3" />
+            Open
+          </button>
+        </div>
+      </Notice>
     </div>
   );
 }

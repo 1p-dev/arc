@@ -92,7 +92,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
     expect(
       screen
         .getByText("The runtime restarted mid-response, the agent is aware of the situation")
-        .closest("div.my-2"),
+        .closest("[data-notice]"),
     ).not.toBeNull();
     expect(screen.queryByText(modelFacingText)).not.toBeInTheDocument();
   });
@@ -104,7 +104,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       <SystemNoticeCard system={{ type: "resource-pressure", severity: "warn" }} text={text} />,
     );
 
-    expect(screen.getByText(text).closest("div.my-2")).not.toBeNull();
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
   });
 
   it.each([
@@ -143,7 +143,7 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       <SystemNoticeCard system={{ type: "system-notice", severity: "info", data }} text={text} />,
     );
 
-    expect(screen.getByText(text).closest("div.my-2")).not.toBeNull();
+    expect(screen.getByText(text).closest("[data-notice]")).not.toBeNull();
   });
 
   it.each([
