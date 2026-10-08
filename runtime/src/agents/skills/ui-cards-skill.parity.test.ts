@@ -9,7 +9,7 @@
  * required mark, enum and list cap the skill lists is the canon's `COMPONENTS`;
  * every limit it states is `LIMITS`; its tones, icons and functions are the
  * canon's lists; it tables no template (a template is taught by `ui_show`);
- * the tool signatures are the tools' own schemas; and its worked example goes
+ * the tool signatures are the tools' own schemas; and its two worked examples go
  * through the real `ui_show` tool over the canon's validator and the real
  * store.
  *
@@ -302,8 +302,9 @@ describe("the ui-cards skill", () => {
     }
   });
 
-  it("runs its example through the real ui_show, and the answer carries the paths the skill says", async () => {
+  it("runs its examples through the real ui_show: the choice waits and answers with the paths the skill says, the tiles are shown with their head", async () => {
     const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    let ids = 0;
     const tools = createUiTools({
       validate: validateCardStructure,
       validateDataModel,
@@ -312,13 +313,18 @@ describe("the ui-cards skill", () => {
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
       store,
       now: () => 0,
-      newId: () => `ui_${"a".repeat(20)}`,
+      newId: () => `ui_${String(ids++).padStart(20, "a")}`,
     });
     const run = async (tool: UiTool, args: Record<string, unknown>) =>
       JSON.parse((await tool.execute("call", args)).content[0]?.text ?? "{}") as Record<string, unknown>;
 
     const blocks = jsonBlocks();
-    expect(blocks).toHaveLength(1);
+    expect(blocks).toHaveLength(2);
+    for (const block of blocks) {
+      // The Head line says every card has one: the examples carry it too.
+      expect(block.title, "an example's title").toEqual(expect.stringMatching(/\S/));
+      expect(block.summary, `${String(block.title)}'s summary`).toEqual(expect.stringMatching(/\S/));
+    }
     const shownChoice = await run(tools.uiShow({ sessionKey: "agent:main:main" }), blocks[0]!);
     expect(shownChoice).toMatchObject({ status: "waiting", final: ["choose"], message: UI_SHOW_WAITING_MESSAGE });
     const choiceCard = store.get(shownChoice.uiId as string)!;
@@ -327,5 +333,48 @@ describe("the ui-cards skill", () => {
     for (const field of fields) {
       expect(section("Examples")).toContain(`\`${field}: `);
     }
+
+    const tiles = blocks[1]!;
+    const shownTiles = await run(tools.uiShow({ sessionKey: "agent:main:main" }), tiles);
+    expect(shownTiles).toMatchObject({ status: "shown", final: [] });
+    const tilesCard = store.get(shownTiles.uiId as string)!;
+    // The head is the tool's own title and summary, which the chat and the channels draw.
+    expect(tilesCard.title).toBe(tiles.title);
+    expect(tilesCard.summary).toBe(tiles.summary);
+  });
+
+  it("teaches several things as tiles with a strip under a head, and leaves an unknown value off the card", () => {
+    const building = section("Building from components");
+    for (const lead of ["- **Head**:", "- **Tiles**:", "- **Strip**:", "- **One thing**"]) {
+      lineStarting(building, lead);
+    }
+    lineStarting(section("Easy's rules"), "- **Unknown values**");
+
+    // The second example is the shape the Tiles and Strip lines name, so the words and the card cannot part.
+    type Component = Record<string, unknown> & { id: string; component: string };
+    const tiles = jsonBlocks()[1]! as { components: Component[]; data: { stays: Array<Record<string, unknown>> } };
+    const byId = new Map(tiles.components.map((component) => [component.id, component]));
+    const repeated = (component: Component | undefined) => byId.get((component?.children as { componentId: string }).componentId);
+    const grid = byId.get("root")!;
+    expect(grid).toMatchObject({ component: "Grid", columns: 2 });
+    const tile = repeated(grid)!;
+    expect(tile.component).toBe("Card");
+    const body = byId.get(tile.child as string)!;
+    expect(body.component).toBe("Column");
+    expect(byId.get((body.children as string[])[0]!)?.component, "the picture comes first").toBe("Image");
+    const strip = tiles.components.find((component) => component.component === "List")!;
+    expect(strip).toMatchObject({ direction: "horizontal" });
+    expect(repeated(strip)).toMatchObject({ component: "Image", variant: "smallFeature" });
+    expect((body.children as string[]).filter((id) => byId.get(id)?.component === "Image"), "one large picture per tile").toHaveLength(1);
+
+    // A strip holds three to six pictures; a value nobody checked is absent, never a word in its place.
+    for (const stay of tiles.data.stays) {
+      const images = (stay.images as unknown[] | undefined) ?? [];
+      expect(images.length === 0 || (images.length >= 3 && images.length <= 6), `${String(stay.name)}'s strip`).toBe(true);
+      for (const fact of stay.facts as Array<{ value: string }>) {
+        expect(fact.value, `${String(stay.name)}'s facts are values`).toMatch(/\d/);
+      }
+    }
+    expect(tiles.data.stays.some((stay) => (stay.facts as Array<{ label: string }>).every((fact) => fact.label !== "Total"))).toBe(true);
   });
 });

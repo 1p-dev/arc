@@ -39,6 +39,13 @@ A ChoiceCards with `columns: 1` draws its options as rows.
 - Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
 - Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: required, length, numeric, email, formatString, formatNumber, formatCurrency, formatDate, pluralize, and, or, not.
 
+A card of several things (stays, places, products, people) takes the shapes the templates draw:
+
+- **Head**: every card has one. `title` says what the card is in a few words ("Three nights in Valletta"); `summary` is the line under it, the one fact that frames the rest: dates, place, how many ("Fri 13 to Mon 16 Nov · 2 adults · 2 stays"). The chat draws the two as the card's head and a channel such as Telegram sends them first, so no `Text` repeats them at the top or the foot, and a caveat goes in your reply, not in the summary.
+- **Tiles**: several things sit two-up, never one full-width picture after another. A `Grid` with `columns: 2` of `Card`s, each a `Column` with its `Image` first, then the name with a `Badge`, the facts and a `Link`, as in the second example. A `ChoiceCards` with `columns: 2` draws the same tiles with the picture on top and the badge in the corner: `readOnly: true` to read, an `action` to pick one.
+- **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
+- **One thing** shown on its own may have one large picture above its facts (`variant: "header"`); its other pictures still go in a strip.
+
 `*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes `accessibility` (`{ label?, description? }`) and `weight`.
 
 - `Text` text*, variant h1|h2|h3|h4|h5|caption|body|overline, tone, maxLines
@@ -87,6 +94,7 @@ These are what cards fail on.
 - **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
 - **Links**: only `Link`, with an `https:` or `mailto:` href.
 - **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
+- **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked"). Template price fields refuse such words; a card from components keeps the same rule.
 - **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
 
 ## Examples
@@ -94,10 +102,31 @@ These are what cards fail on.
 A choice card; the answer reads `Pick a plan: choose`, `billing: yearly`, `plan: team`.
 
 ```json
-{"title": "Pick a plan", "finalActions": ["choose"], "data": {"billing": "monthly"}, "components": [
+{"title": "Pick a plan", "summary": "Three plans · monthly or yearly", "finalActions": ["choose"], "data": {"billing": "monthly"}, "components": [
   {"id": "root", "component": "Column", "children": ["billing", "plans"]},
   {"id": "billing", "component": "Segmented", "value": {"path": "/billing"}, "options": [{"label": "Monthly", "value": "monthly"}, {"label": "Yearly", "value": "yearly"}]},
   {"id": "plans", "component": "ChoiceCards", "value": {"path": "/plan"}, "action": {"event": {"name": "choose"}}, "chooseLabel": "Start trial", "options": [
     {"value": "starter", "title": "Starter", "price": "£9", "description": "One seat"},
     {"value": "team", "title": "Team", "price": "£29", "badge": "Popular", "tone": "brand"}]}]}
+```
+
+Two stays to read, as tiles under the head. The Rosselli's other pictures are its strip; nobody could check the Phoenicia's price, so its tile simply has none.
+
+```json
+{"title": "Three nights in Valletta", "summary": "Fri 13 to Mon 16 Nov · 2 adults · 2 stays", "data": {"stays": [
+  {"name": "Rosselli", "area": "Merchant Street, in the centre", "perk": "Rooftop pool", "image": "https://images.example.com/rosselli-pool.jpg", "alt": "The rooftop pool", "url": "https://www.rosselli.example/", "facts": [{"label": "Rating", "value": "4.8 (512)"}, {"label": "Total", "value": "€1,240"}],
+   "images": [{"image": "https://images.example.com/rosselli-suite.jpg", "alt": "A suite"}, {"image": "https://images.example.com/rosselli-bar.jpg", "alt": "The bar"}, {"image": "https://images.example.com/rosselli-street.jpg", "alt": "Merchant Street"}]},
+  {"name": "The Phoenicia", "area": "Floriana, by the city gate", "perk": "Gardens", "image": "https://images.example.com/phoenicia-garden.jpg", "alt": "The gardens", "url": "https://www.phoenicia.example/", "facts": [{"label": "Rating", "value": "4.6 (3,900)"}]}]}, "components": [
+  {"id": "root", "component": "Grid", "columns": 2, "children": {"componentId": "stay", "path": "/stays"}},
+  {"id": "stay", "component": "Card", "child": "stay-body"},
+  {"id": "stay-body", "component": "Column", "children": ["stay-image", "stay-head", "stay-area", "stay-facts", "stay-strip", "stay-link"]},
+  {"id": "stay-image", "component": "Image", "url": {"path": "image"}, "description": {"path": "alt"}},
+  {"id": "stay-head", "component": "Row", "justify": "spaceBetween", "align": "center", "children": ["stay-name", "stay-perk"]},
+  {"id": "stay-name", "component": "Text", "variant": "h4", "text": {"path": "name"}},
+  {"id": "stay-perk", "component": "Badge", "label": {"path": "perk"}, "tone": "success"},
+  {"id": "stay-area", "component": "Text", "variant": "caption", "text": {"path": "area"}},
+  {"id": "stay-facts", "component": "FactList", "facts": {"path": "facts"}},
+  {"id": "stay-strip", "component": "List", "direction": "horizontal", "children": {"componentId": "stay-shot", "path": "images"}},
+  {"id": "stay-shot", "component": "Image", "url": {"path": "image"}, "description": {"path": "alt"}, "variant": "smallFeature"},
+  {"id": "stay-link", "component": "Link", "href": {"path": "url"}, "label": "See rooms", "icon": "external-link"}]}
 ```
