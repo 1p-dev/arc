@@ -1,0 +1,116 @@
+{
+  "input": {
+    "name": "choice-cards",
+    "data": {
+      "title": "Pick a hosting plan",
+      "prompt": "Monthly, cancel any time.",
+      "options": [
+        {
+          "value": "starter",
+          "title": "Starter",
+          "meta": "For one site",
+          "price": "£5 a month",
+          "description": "1 website, daily backups, email support."
+        },
+        {
+          "value": "pro",
+          "title": "Pro",
+          "meta": "Most picked",
+          "price": "£15 a month",
+          "description": "Up to 10 websites, staging, priority support."
+        },
+        {
+          "value": "business",
+          "title": "Business",
+          "meta": "For teams",
+          "price": "£40 a month",
+          "description": "Unlimited websites, SSO, 99.9% uptime."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "prompt",
+            "choices"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "prompt",
+          "component": "Text",
+          "text": {
+            "path": "/prompt"
+          }
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "action": {
+            "event": {
+              "name": "choose"
+            }
+          },
+          "chooseLabel": {
+            "path": "/chooseLabel"
+          },
+          "variant": "mutuallyExclusive"
+        }
+      ]
+    },
+    "data": {
+      "title": "Pick a hosting plan",
+      "prompt": "Monthly, cancel any time.",
+      "options": [
+        {
+          "value": "starter",
+          "title": "Starter",
+          "meta": "For one site",
+          "price": "£5 a month",
+          "description": "1 website, daily backups, email support."
+        },
+        {
+          "value": "pro",
+          "title": "Pro",
+          "meta": "Most picked",
+          "price": "£15 a month",
+          "description": "Up to 10 websites, staging, priority support."
+        },
+        {
+          "value": "business",
+          "title": "Business",
+          "meta": "For teams",
+          "price": "£40 a month",
+          "description": "Unlimited websites, SSO, 99.9% uptime."
+        }
+      ],
+      "multiple": false,
+      "chooseLabel": "Choose"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Pick a hosting plan"
+  }
+}

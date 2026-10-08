@@ -1,0 +1,269 @@
+{
+  "input": {
+    "name": "hotels",
+    "data": {
+      "title": "Three nights in Munich",
+      "description": "Fri 17 to Mon 20 Oct · 1 room",
+      "nights": 3,
+      "hotels": [
+        {
+          "id": "lindenhof",
+          "name": "The Lindenhof",
+          "image": "https://images.example.com/demo/room-at-the-lindenhof.png",
+          "images": [
+            "https://images.example.com/demo/food-at-ember-rye.png",
+            "https://images.example.com/demo/food-at-little-saffron.png",
+            "https://images.example.com/demo/food-at-harbour-noodle-bar.png"
+          ],
+          "address": "Altstadt · 0.3 mi from Marienplatz",
+          "ratingValue": 4.6,
+          "totalPrice": 612,
+          "nightlyPrice": 204,
+          "priceCurrency": "GBP",
+          "badge": {
+            "text": "Free cancellation",
+            "tone": "success"
+          }
+        },
+        {
+          "id": "isarblick",
+          "name": "Hotel Isarblick",
+          "image": "https://images.example.com/demo/room-at-hotel-isarblick.png",
+          "images": [
+            "https://images.example.com/demo/charred-leeks-romesco.png",
+            "https://images.example.com/demo/lamb-shoulder.png",
+            "https://images.example.com/demo/burnt-honey-tart.png"
+          ],
+          "address": "Au-Haidhausen · riverside",
+          "ratingValue": 4.4,
+          "totalPrice": 489,
+          "nightlyPrice": 163,
+          "priceCurrency": "GBP",
+          "badge": {
+            "text": "Breakfast included",
+            "tone": "info"
+          }
+        }
+      ],
+      "choose": false
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "hotel-list"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "hotel-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "hotel-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "hotel-head",
+          "component": "Row",
+          "children": [
+            "hotel-title",
+            "hotel-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "hotel-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "hotel-images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "hotel-images",
+          "component": "Row",
+          "children": {
+            "componentId": "hotel-images-image",
+            "path": "images"
+          }
+        },
+        {
+          "id": "hotel-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "hotel-main",
+          "component": "Column",
+          "children": [
+            "hotel-head",
+            "hotel-meta",
+            "hotel-images"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "hotel-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "hotel-price-note",
+          "component": "Text",
+          "text": {
+            "path": "priceNote"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "hotel-side",
+          "component": "Column",
+          "children": [
+            "hotel-price",
+            "hotel-price-note"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "hotel-row",
+          "component": "Row",
+          "children": [
+            "hotel-image",
+            "hotel-main",
+            "hotel-side"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "hotel-card",
+          "component": "Card",
+          "child": "hotel-row"
+        },
+        {
+          "id": "hotel-list",
+          "component": "List",
+          "children": {
+            "componentId": "hotel-card",
+            "path": "/hotels"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Three nights in Munich",
+      "description": "Fri 17 to Mon 20 Oct · 1 room",
+      "nights": 3,
+      "hotels": [
+        {
+          "value": "lindenhof",
+          "title": "The Lindenhof",
+          "meta": "Altstadt · 0.3 mi from Marienplatz · 4.6 ★",
+          "price": "£612",
+          "priceNote": "total · £204 a night",
+          "badge": {
+            "label": "Free cancellation",
+            "tone": "success"
+          },
+          "image": "https://images.example.com/demo/room-at-the-lindenhof.png",
+          "alt": "The Lindenhof",
+          "images": [
+            {
+              "image": "https://images.example.com/demo/food-at-ember-rye.png",
+              "alt": "The Lindenhof (2)"
+            },
+            {
+              "image": "https://images.example.com/demo/food-at-little-saffron.png",
+              "alt": "The Lindenhof (3)"
+            },
+            {
+              "image": "https://images.example.com/demo/food-at-harbour-noodle-bar.png",
+              "alt": "The Lindenhof (4)"
+            }
+          ]
+        },
+        {
+          "value": "isarblick",
+          "title": "Hotel Isarblick",
+          "meta": "Au-Haidhausen · riverside · 4.4 ★",
+          "price": "£489",
+          "priceNote": "total · £163 a night",
+          "badge": {
+            "label": "Breakfast included",
+            "tone": "info"
+          },
+          "image": "https://images.example.com/demo/room-at-hotel-isarblick.png",
+          "alt": "Hotel Isarblick",
+          "images": [
+            {
+              "image": "https://images.example.com/demo/charred-leeks-romesco.png",
+              "alt": "Hotel Isarblick (2)"
+            },
+            {
+              "image": "https://images.example.com/demo/lamb-shoulder.png",
+              "alt": "Hotel Isarblick (3)"
+            },
+            {
+              "image": "https://images.example.com/demo/burnt-honey-tart.png",
+              "alt": "Hotel Isarblick (4)"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Three nights in Munich"
+  }
+}
