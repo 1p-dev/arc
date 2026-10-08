@@ -32,7 +32,7 @@ const Field = ({ value, onChange, readOnly }: ComponentProps<{ value?: string }>
 );
 /** Reports what the host lent it, and sends an event the card never declared. */
 const Probe = ({ id, readOnly, density, live, onAction }: ComponentProps<Record<string, never>>) => (
-  <button type="button" data-view="Probe" data-id={id} data-read-only={readOnly} data-density={density} data-live={live} onClick={() => onAction({ name: "synthesised", context: { from: id } })}>
+  <button type="button" data-view="Probe" data-id={id} data-read-only={readOnly} data-density={density} data-live={live} onClick={() => onAction({ name: "synthesised", context: { from: id, who: { path: "/name" } } })}>
     probe
   </button>
 );
@@ -133,19 +133,43 @@ describe("the binding over the node layer", () => {
     expect(hostAction).not.toHaveBeenCalled();
   });
 
-  it("hands an event the card did not declare to the host as the component sent it", async () => {
+  it("hands an event the card did not declare to the host as the component sent it, with its bindings resolved", async () => {
     const { onAction, hostAction } = mount(
       [
         { id: "root", component: "Column", children: ["p"] },
         { id: "p", component: "Probe" },
       ],
-      {},
+      { name: "Ada" },
     );
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "probe" }));
     });
-    expect(hostAction).toHaveBeenCalledWith({ name: "synthesised", context: { from: "p" } });
+    expect(hostAction).toHaveBeenCalledWith({ name: "synthesised", context: { from: "p", who: "Ada" } });
     expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("hands a component-built event that adds to the declared context to the host with the selection it carries", async () => {
+    // A selection footer builds `{ ...declared, value }` rather than handing the declared event back.
+    const Footer = ({ action, onAction }: ComponentProps<{ action?: { event: UiEvent } }>) => (
+      <button type="button" onClick={() => action && onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: ["a", "b"] } })}>
+        choose
+      </button>
+    );
+    const footerViews = buildViews({ ...catalogue, Footer: { props: { action: { kind: "action", required: true } }, children: "none" } }, { Text, Column, Button, Field, Probe, Footer });
+    const hostAction = vi.fn<(event: UiEvent) => void>();
+    const engineAction = vi.fn<(action: UiAction) => void>();
+    const engine = new Engine({ catalogueId: "easy-chat", views: footerViews, onAction: engineAction });
+    engine.process(messages([{ id: "root", component: "Footer", action: { event: { name: "choose", context: { label: { path: "/label" } } } } }], { label: "Pick" }));
+    render(
+      <HostProvider value={{ onAction: hostAction, readOnly: false, density: "comfortable", live: true }}>
+        <SurfaceView surface={engine.surface(SURFACE)!} />
+      </HostProvider>,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "choose" }));
+    });
+    expect(hostAction).toHaveBeenCalledWith({ name: "choose", context: { label: "Pick", value: ["a", "b"] } });
+    expect(engineAction).not.toHaveBeenCalled();
   });
 
   it("writes a field's value back through onChange, and a sibling bound to the same path follows", () => {

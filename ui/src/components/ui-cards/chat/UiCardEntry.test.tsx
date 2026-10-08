@@ -9,8 +9,10 @@
 // reopens the inputs, only the owning chat may answer, the reopen cross and a
 // dismiss travel the same path, and a card new to the person moves in while
 // one from history, or any card under reduced motion, sits still.
+import fs from "node:fs";
+import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
@@ -147,6 +149,10 @@ function Harness({ children }: { children: ReactNode }) {
   return sync.isLoadingHistory ? null : <>{children}</>;
 }
 
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; title?: string };
+const fixture = (file: string): Fixture => (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: Fixture }).expected;
+
 const OLD = new Date(CHAT_LOADED_AT - 60_000);
 const NEW = new Date(CHAT_LOADED_AT + 60_000);
 
@@ -239,6 +245,68 @@ describe("the chat mount", () => {
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
     expect(screen.getByText("Delete the draft?: confirm")).toHaveAttribute("data-ui-cards", "sending");
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("carries the selection made through the real ChoiceCards view in the envelope's values, keyed as the acceptor keys them", async () => {
+    // The merged choice-cards template: ChoiceCards with value bound to /selection and the footer action choose.
+    const cards = fixture("choice-cards.maximal.json");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: cards.title ?? "Which hotel?", spec: cards.spec, data: cards.data, finalActions: cards.finalActions });
+    mount(gateway);
+    const footer = await screen.findByRole("button", { name: "Shortlist" });
+    const picks = screen.queryAllByRole("checkbox").length ? screen.getAllByRole("checkbox") : screen.getAllByRole("radio");
+    expect(picks.length).toBeGreaterThanOrEqual(3);
+    await act(async () => {
+      picks[0].click();
+    });
+    await act(async () => {
+      picks[2].click();
+    });
+    await act(async () => {
+      footer.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    const sent = gateway.calls("agent")[0];
+    expect(sent.uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "choose", values: { selection: ["opt-0", "opt-2"] }, idempotencyKey: expect.any(String) });
+    expect(String(sent.message).split("\n")[0]).toBe("Which hotel?: choose");
+  });
+
+  it("carries a FormFlow submit's fields, chosen and typed through the real ChoicePicker and TextField views", async () => {
+    // Composed from the user-prompt fixtures: the choice fixture's ChoicePicker and the text fixture's TextField under one FormFlow.
+    const choice = fixture("user-prompt.choice.json");
+    const text = fixture("user-prompt.text.json");
+    const picker = choice.spec.components.find((c) => c.component === "ChoicePicker")!;
+    const field = { ...text.spec.components.find((c) => c.component === "TextField")!, id: "field-1" };
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: [picker.id, field.id], submitLabel: "Submit", allowSkip: true },
+        picker,
+        field,
+      ],
+    };
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Connect Gmail", spec, data: { answers: { account: "", address: "" } }, finalActions: ["submit"] });
+    mount(gateway);
+    const radios = await screen.findAllByRole("radio");
+    await act(async () => {
+      radios[0].click();
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "Continue" }).click();
+    });
+    const input = await screen.findByRole("textbox", { name: /Gmail/ });
+    act(() => {
+      fireEvent.change(input, { target: { value: "me@example.com" } });
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "Submit" }).click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    const values = (gateway.calls("agent")[0].uiResponse as { values: Record<string, unknown> }).values;
+    expect(values["answers/address"]).toBe("me@example.com");
+    // The merged ChoicePicker writes a list for a single choice too; the acceptor types a value by the template's seed.
+    expect(values["answers/account"]).toEqual(["admin"]);
+    expect(Object.keys(values).sort()).toEqual(["answers/account", "answers/address"]);
   });
 
   it("sends a dismiss without values", async () => {

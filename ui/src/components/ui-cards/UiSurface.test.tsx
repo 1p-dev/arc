@@ -103,7 +103,22 @@ describe("UiSurface over the templates lane's fixtures", () => {
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     });
     expect(onAction).toHaveBeenCalledTimes(1);
-    expect(onAction).toHaveBeenCalledWith({ name: "confirm", context: {} });
+    expect(onAction).toHaveBeenCalledWith({ name: "confirm", context: {}, values: {} });
+  });
+
+  it("carries the declared fields' values with every press, read from the data model at that moment", async () => {
+    const onAction = vi.fn();
+    const data = { ...confirmMaximal.expected.data };
+    const { container } = render(<UiSurface card={card(confirmMaximal.expected.spec, data)} onAction={onAction} readOnly={false} />);
+    const field = container.querySelector('[data-view="TextField"] input, [data-view="TextField"] textarea') as HTMLInputElement;
+    act(() => {
+      fireEvent.change(field, { target: { value: "Looks good" } });
+    });
+    // The primary button's label is bound to the data; the fixture names it.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: String(data.confirmLabel) }));
+    });
+    expect(onAction).toHaveBeenCalledWith({ name: "confirm", context: {}, values: { message: "Looks good" } });
   });
 
   it("locks the views by default: readOnly is true unless the host opts out", () => {

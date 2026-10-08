@@ -92,6 +92,22 @@ function splitProps(raw: Record<string, unknown>) {
   return { props, setters };
 }
 
+/** `{ path }` bindings inside a component-built context, resolved against the data model; a relative path reads from the node's scope. */
+function resolveContext(context: Record<string, unknown> | undefined, surface: EngineSurface | null, scope: string): Record<string, unknown> | undefined {
+  if (!context || !surface) return context;
+  const resolve = (value: unknown, depth: number): unknown => {
+    if (!value || typeof value !== "object" || depth > 8) return value;
+    if (Array.isArray(value)) return value.map((item) => resolve(item, depth + 1));
+    const record = value as Record<string, unknown>;
+    if (typeof record.path === "string" && Object.keys(record).length === 1) {
+      const path = record.path.startsWith("/") ? record.path : `${scope.replace(/\/$/, "")}/${record.path}`;
+      return surface.dataModel.get(path);
+    }
+    return Object.fromEntries(Object.entries(record).map(([key, inner]) => [key, resolve(inner, depth + 1)]));
+  };
+  return resolve(context, 0) as Record<string, unknown>;
+}
+
 const isEvent = (value: unknown): value is UiEvent =>
   typeof value === "object" && value !== null && typeof (value as { name?: unknown }).name === "string";
 
@@ -164,17 +180,21 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
     if (name === "children") children = drawn;
     else rendered[name] = drawn;
   }
-  const closures = new Map<string, () => void>();
+  const closures = new Map<UiEvent, () => void>();
   for (const name of impl.actions) {
     const closure = props[name];
     const action = declaredAction(declared?.[name]);
     rendered[name] = action;
-    if (action && typeof closure === "function") closures.set(action.event.name, closure as () => void);
+    if (action && typeof closure === "function") closures.set(action.event, closure as () => void);
   }
+  // The event handed back is the one the card declared: the engine's closure
+  // resolves its context against the data model. A component that built its
+  // own event (a selection footer, a form submit: the declared context plus
+  // what it adds) has its bindings resolved here and goes to the host as it is.
   const onAction = (event: UiEvent) => {
-    const closure = closures.get(event.name);
+    const closure = closures.get(event);
     if (closure) closure();
-    else host.onAction(event);
+    else host.onAction({ name: event.name, context: resolveContext(event.context, surface, node.dataPath) });
   };
   const setValue = setters.get("value");
   const onChange = setValue ? (value: unknown) => setValue(value) : undefined;

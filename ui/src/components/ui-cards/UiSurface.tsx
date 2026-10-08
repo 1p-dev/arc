@@ -17,14 +17,18 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardMessages, type CardRecord } from "./host/cardRecord";
+import { collectFieldValues } from "./host/fieldValues";
 import { isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
 import "./styles/cards.css";
 
+/** A press as the surface hands it to its host: the event, and the declared fields' values read from the data model at that moment (BUILD.md S5). */
+export type UiPress = UiEvent & { values: Record<string, unknown> };
+
 export type UiSurfaceProps = {
   card: CardRecord;
-  onAction: (event: UiEvent) => void;
+  onAction: (press: UiPress) => void;
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;
   readOnly?: boolean;
@@ -38,16 +42,25 @@ export type UiSurfaceProps = {
 type Mounted = {
   key: string;
   engine: Engine;
+  /** Turns an event into the press the host receives, with the fields' values. */
+  press: (event: UiEvent) => UiPress;
   diagnostics: UiError[];
   listeners: Set<() => void>;
 };
 
-function mountCard(card: CardRecord, views: View[], onAction: (event: UiEvent) => void): Mounted {
-  const mounted: Mounted = { key: `${card.uiId}@${card.revision}`, engine: undefined as never, diagnostics: [], listeners: new Set() };
+function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void): Mounted {
+  const mounted: Mounted = { key: `${card.uiId}@${card.revision}`, engine: undefined as never, press: undefined as never, diagnostics: [], listeners: new Set() };
+  // The declared fields' values at the moment of the press, whichever way the press arrived.
+  const press = (event: UiEvent): UiPress => {
+    const surface = mounted.engine.surface(card.uiId);
+    const values = surface ? collectFieldValues(card.spec, (path) => surface.dataModel.get(path)) : {};
+    return { ...event, values };
+  };
+  mounted.press = press;
   mounted.engine = new Engine({
     catalogueId: card.catalogue,
     views,
-    onAction: (action) => onAction({ name: action.name, context: action.context }),
+    onAction: (action) => onAction(press({ name: action.name, context: action.context })),
     onError: (error) => {
       mounted.diagnostics = [...mounted.diagnostics, error];
       for (const listener of mounted.listeners) listener();
@@ -70,7 +83,7 @@ export default function UiSurface({
   // The latest handler, so a press on a long-lived engine reaches the current host.
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
-  const dispatch = useRef((event: UiEvent) => onActionRef.current(event)).current;
+  const dispatch = useRef((press: UiPress) => onActionRef.current(press)).current;
   // A link opens only where the canon allows (https, mailto), whatever a binding resolved to.
   const openLinkRef = useRef(openLink);
   openLinkRef.current = openLink;
@@ -99,7 +112,7 @@ export default function UiSurface({
 
   return (
     <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
-      <HostProvider value={{ onAction: dispatch, readOnly, density, live, captureSecret, openLink: guardedOpenLink }}>
+      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, captureSecret, openLink: guardedOpenLink }}>
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
       {diagnostics.length > 0 ? (

@@ -20,7 +20,7 @@ import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts"
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useGateway } from "@/gateway/hooks";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
-import type { UiEvent } from "../components/contract";
+import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { arrivedAfterLoad } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
@@ -55,8 +55,8 @@ export function readUiId(result: unknown): string | null {
   return typeof uiId === "string" && uiId.startsWith("ui_") ? uiId : null;
 }
 
-function nonEmpty(context: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  return context && Object.keys(context).length > 0 ? context : undefined;
+function nonEmpty(values: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  return values && Object.keys(values).length > 0 ? values : undefined;
 }
 
 const NO_CARD: CardLoad = { status: "loading" };
@@ -108,9 +108,10 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   const record = load.status === "ready" ? load.record : null;
 
   const send = useCallback(
-    (event: UiEvent) => {
+    (event: UiPress) => {
       if (!record || !uiId) return;
-      const values = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.context);
+      // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
+      const values = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.values);
       const envelope: UiResponseEnvelope = {
         uiId,
         round: record.round,
@@ -194,7 +195,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
                     id="answered"
                     text={record.state === "closed" ? "Closed" : "Answered"}
                     reopenable={record.state === "answered"}
-                    onAction={send}
+                    onAction={(event) => send({ ...event, values: {} })}
                     readOnly={!owner}
                     density={density}
                     live

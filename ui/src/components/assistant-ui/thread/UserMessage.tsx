@@ -29,6 +29,8 @@ import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { CallerEntryBubble } from "@/components/chat/CallerEntryBubble";
 import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndicator";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { UiResponseCard } from "@/components/ui-cards/chat/UiResponseCard";
+import { parseUiResponseEntry } from "@/components/ui-cards/chat/uiResponseEntry";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
@@ -156,6 +158,9 @@ export const UserMessage = memo(function UserMessage() {
   const workerInit = parseWorkerTaskInitMarker(rawText);
   const workerNotice = parseWorkerRuntimeNotice(rawText);
   const userPromptResponse = parseUserPromptResponse(rawText);
+  // A card press's entry (planning/ui-cards/BUILD.md S5): by the metadata the
+  // doors wiring stamps when the converter carries it, else by the marker.
+  const uiResponse = parseUiResponseEntry(rawText, message.metadata?.custom as Record<string, unknown> | undefined);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
 
   // A telephone caller's turn (lib/message-converter.ts lifts the runtime's
@@ -180,6 +185,14 @@ export const UserMessage = memo(function UserMessage() {
   // one (operator, 2026-09-16).
   if (isCompactionRequestText(rawText)) {
     return null;
+  }
+
+  if (uiResponse) {
+    return (
+      <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">
+        <UiResponseCard entry={uiResponse} messageId={message.id} />
+      </MessagePrimitive.Root>
+    );
   }
 
   if (userPromptResponse) {

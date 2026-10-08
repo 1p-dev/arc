@@ -15,6 +15,7 @@ export {
   COMPONENT_NAMES,
   ICONS,
   LIMITS,
+  VAULT_PATH_PATTERN,
   isAllowedLinkHref,
   isAllowedMediaUrl,
 } from "@canon/a2ui-chat-catalogue.mjs";
