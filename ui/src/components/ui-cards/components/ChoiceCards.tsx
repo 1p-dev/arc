@@ -79,6 +79,29 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * instead of its own fields (the flights grid); a key or a click on a control
  * inside a slot (a Fare rules toggle, a link) stays that control's.
  */
+/** A price that opens with its figure ("£5 a month", "£15/month"): the figure, then what follows it. */
+const PRICE_FIGURE = /^\s*([£$€¥]?\s?\d[\d.,]*)(\s.*|\/.*)$/;
+
+/**
+ * A price as the demo's question draws it: the figure at the price's size and what follows it ("a month") small and
+ * muted. A price that does not open with a figure, or is only a figure, is drawn whole.
+ */
+function Price({ text }: { text: string }) {
+  const match = PRICE_FIGURE.exec(text);
+  return (
+    <span className="uc-choice-price uc-tnum">
+      {match ? (
+        <>
+          {match[1]}
+          <small>{match[2]}</small>
+        </>
+      ) : (
+        text
+      )}
+    </span>
+  );
+}
+
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density, weight } = props;
   const multiple = variant === "multipleSelection";
@@ -207,7 +230,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                     {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
                   </span>
-                  {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
+                  {o.price ? <Price text={o.price} /> : null}
                 </>
               ) : (
                 <>
@@ -216,10 +239,18 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                       <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
                     </div>
                   ) : null}
-                  {badge ? <span className="uc-choice-top">{badge}</span> : null}
+                  {o.meta || badge ? (
+                    <span className="uc-choice-top">
+                      {o.meta ? (
+                        <span className="uc-text" data-variant="overline">
+                          {o.meta}
+                        </span>
+                      ) : null}
+                      {badge}
+                    </span>
+                  ) : null}
                   {title}
-                  {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
-                  {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
+                  {o.price ? <Price text={o.price} /> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
                 </>
               )}
@@ -238,6 +269,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               {...childHost(props, "action")}
               variant="primary"
               label={chooseLabel ?? "Continue"}
+              iconEnd="arrow-right"
               busy={busy}
               readOnly={!valid || locked}
               action={action}

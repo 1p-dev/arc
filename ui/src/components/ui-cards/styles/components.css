@@ -275,6 +275,16 @@
   height: 14px;
   vertical-align: 0;
 }
+/* An icon beside a caption in a Row (a pin before a distance) takes the caption's size and colour, and sits as close
+   to its words as the demo's icon inside its line */
+.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-row > .uc-icon + .uc-text[data-variant="caption"] {
+  margin-inline-start: -4px;
+}
 
 /* ── Layout: Row, Column, List, Grid, Divider, FactList ───────────────── */
 .ui-card .uc-row,
@@ -1137,7 +1147,7 @@
 .ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice-slot .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title) {
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.5;
 }
 .ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="caption"], .uc-choice-slot .uc-text[data-variant="caption"], .uc-choice[data-layout="row"] .uc-choice-meta) {
   font-size: 12.5px;
@@ -1236,6 +1246,10 @@
 .ui-card .uc-choices[data-cols] {
   grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));
 }
+/* Choices drawn as rows sit 8 px apart, as the demo's rows; cards keep its 10 px */
+.ui-card .uc-choices:has(> .uc-choice[data-layout="row"]) {
+  gap: 8px;
+}
 @container (max-width: 440px) {
   .ui-card .uc-choices,
   .ui-card .uc-choices[data-cols] {
@@ -1323,12 +1337,16 @@
   flex: 1 1 0%;
   min-width: 0;
 }
-/* A card's badge has a top line of its own, at its right, above the title (never over it) */
+/* A card's top line, the demo's question: its meta as the overline over the title, its badge in the card's corner, so
+   a card with a badge sets its title on the same line as one without */
 .ui-card .uc-choice-top {
   display: flex;
-  justify-content: flex-end;
-  min-height: 22px;
   min-width: 0;
+}
+.ui-card .uc-choice-top > .uc-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
 }
 .ui-card .uc-choice-pic {
   margin: -14px -14px 4px;
@@ -2020,7 +2038,7 @@
 }
 .ui-card .uc-figure[data-variant="smallFeature"] .uc-img-box {
   aspect-ratio: 1;
-  border-radius: 10px;
+  border-radius: var(--uc-radius-sm);
 }
 .ui-card .uc-figure[data-variant="avatar"] {
   flex: none;

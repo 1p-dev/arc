@@ -137,22 +137,49 @@ describe("ChoiceCards", () => {
     expect(container.querySelector('[data-layout="row"]')).toBeNull();
   });
 
-  it("gives a card's badge a top line of its own, then the title and the meta, never a badge over the title", () => {
-    const ideas = [
-      { value: "early", title: "Meet the early shift and the people who turn the ovens on", meta: "5:30 AM", badge: "Behind the scenes", tone: "warning" as const },
-      { value: "loaves", title: "Two loaves, one price", meta: "12:00 PM" },
+  it("opens a card with its meta as the overline over the title and its badge in the corner, as the demo's question (recipes batch 1, item 6)", () => {
+    const plans = [
+      { value: "starter", title: "Starter", meta: "For one site", price: "£5 a month", description: "1 website." },
+      { value: "pro", title: "Pro", meta: "Most picked", price: "£15 a month", badge: "Recommended", tone: "info" as const },
+      { value: "business", title: "Business", price: "£40" },
     ];
-    const { container } = render(<ChoiceCards {...host("ideas")} options={ideas} columns={2} variant="multipleSelection" />);
+    const { container } = render(<ChoiceCards {...host("plans")} options={plans} columns={3} />);
     const cards = [...container.querySelectorAll(".uc-choice")];
-    const top = cards[0]?.querySelector(".uc-choice-top") as HTMLElement;
-    expect(top.children).toHaveLength(1);
-    expect(top.firstElementChild).toHaveClass("uc-badge");
-    expect(cards[0]?.firstElementChild).toBe(top);
+    const top = cards[1]?.querySelector(".uc-choice-top") as HTMLElement;
+    expect(cards[1]?.firstElementChild).toBe(top);
+    expect(top.firstElementChild).toHaveClass("uc-text");
+    expect(top.firstElementChild).toHaveAttribute("data-variant", "overline");
+    expect(top.firstElementChild?.textContent).toBe("Most picked");
+    expect(top.lastElementChild).toHaveClass("uc-badge");
     expect(top.nextElementSibling).toHaveClass("uc-choice-title");
-    expect(top.nextElementSibling?.nextElementSibling).toHaveClass("uc-choice-meta");
-    expect(container.querySelector(".uc-choice-corner")).toBeNull();
-    // A card with no badge draws no empty top line.
-    expect(cards[1]?.querySelector(".uc-choice-top")).toBeNull();
+    expect(container.querySelector(".uc-choice-meta")).toBeNull();
+    // A card with neither draws no empty top line.
+    expect(cards[2]?.querySelector(".uc-choice-top")).toBeNull();
+    // The price's figure at the price's size, what follows it small; a figure alone is drawn whole.
+    const price = cards[0]?.querySelector(".uc-choice-price") as HTMLElement;
+    expect(price.firstChild?.textContent).toBe("£5");
+    expect(price.querySelector("small")?.textContent).toBe(" a month");
+    expect(cards[2]?.querySelector(".uc-choice-price small")).toBeNull();
+    expect(cards[2]?.querySelector(".uc-choice-price")?.textContent).toBe("£40");
+  });
+
+  it("splits a price only after an opening figure: a slash rest splits, a price that opens with words is whole", () => {
+    const options = [
+      { value: "a", title: "A", price: "£15/month" },
+      { value: "b", title: "B", price: "From £120" },
+      { value: "c", title: "C", price: "€1,299" },
+    ];
+    const { container } = render(<ChoiceCards {...host("prices")} options={options} columns={3} />);
+    const prices = [...container.querySelectorAll(".uc-choice-price")];
+    expect(prices[0]?.querySelector("small")?.textContent).toBe("/month");
+    expect(prices[1]?.querySelector("small")).toBeNull();
+    expect(prices[2]?.querySelector("small")).toBeNull();
+  });
+
+  it("ends its footer's action with the demo's trailing arrow (recipes batch 1, item 5)", () => {
+    render(<ChoiceCards {...host("plans")} options={PLANS} columns={3} action={action} chooseLabel="Book a table" />);
+    const button = screen.getByRole("button", { name: /Book a table/ });
+    expect(button.querySelector(".uc-btn-end svg, .uc-btn-end")).not.toBeNull();
   });
 
   it("draws each option's slot of a row template child in place of its own fields, keeping the pick, the ring and the footer", () => {

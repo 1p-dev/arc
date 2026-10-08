@@ -677,3 +677,25 @@ describe("a card composed from components, as finished as the demo's (lane cards
   });
 });
 
+describe("the recipes lane's batch 1 against the demo (lane cards-polish)", () => {
+  const find = (selector: string) => rules().find((r) => r.context === "" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector))?.body ?? "";
+
+  it("draws a row's name on the demo's 21 px line, its thumbnail at the demo's 12 px radius, and choice rows 8 px apart", () => {
+    expect(find('.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice-slot .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title)')).toMatch(/font-size:\s*14px;\s*font-weight:\s*600;\s*line-height:\s*1\.5/);
+    expect(find('.ui-card .uc-figure[data-variant="smallFeature"] .uc-img-box')).toMatch(/border-radius:\s*var\(--uc-radius-sm\)/);
+    expect(find('.ui-card .uc-choices:has(> .uc-choice[data-layout="row"])')).toMatch(/gap:\s*8px/);
+    expect(find(".ui-card .uc-choices")).toMatch(/gap:\s*10px/);
+  });
+
+  it("draws an icon beside a caption in a Row at the caption's 14 px and muted colour, close to its words", () => {
+    expect(find('.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-icon')).toMatch(/width:\s*14px;\s*height:\s*14px;\s*color:\s*var\(--uc-muted-fg\)/);
+    expect(find('.ui-card .uc-row > .uc-icon + .uc-text[data-variant="caption"]')).toMatch(/margin-inline-start:\s*-4px/);
+  });
+
+  it("puts a choice card's badge in its corner, its top line the overline's", () => {
+    expect(find(".ui-card .uc-choice-top")).not.toMatch(/min-height|justify-content/);
+    expect(find(".ui-card .uc-choice-top > .uc-badge")).toMatch(/position:\s*absolute;\s*top:\s*12px;\s*right:\s*12px/);
+    expect(find(".ui-card .uc-choice-price small")).toMatch(/font-size:\s*12px;\s*color:\s*var\(--uc-muted-fg\);\s*font-weight:\s*500/);
+  });
+});
+

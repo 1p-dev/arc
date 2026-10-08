@@ -26,7 +26,7 @@ type Component = { id?: unknown; component?: unknown; children?: unknown; text?:
 /** Whether a component's words are bound to the data model's `pointer`. */
 const boundTo = (component: Component | undefined, pointer: string): boolean => (component?.text as { path?: unknown } | null)?.path === pointer;
 
-/** A heading that opens the card heads it: the variants a template's title and its sections use. */
+/** A heading that opens the card, alone or under an overline, heads it: the variants a title and its sections use. */
 const HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3"]);
 
 /** How many of the root column's first lines are read for words the head would repeat: a title and its line. */
@@ -71,7 +71,9 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template"
       opening.push(child);
     }
   }
-  if (opening[0] && typeof opening[0].variant === "string" && HEADINGS.has(opening[0].variant)) return null;
+  const heading = (line: Component | undefined) => typeof line?.variant === "string" && HEADINGS.has(line.variant);
+  // A heading first, or an eyebrow over a heading (the accommodation card's overline and h1), heads the card.
+  if (heading(opening[0]) || (opening[0]?.variant === "overline" && heading(opening[1]))) return null;
   const said = new Set(opening.map((line) => textOf(line, card.data)).filter((text): text is string => text !== null).map(words));
   const fresh = (text: unknown): string | null => (typeof text === "string" && text.trim() && !said.has(words(text)) ? text.trim() : null);
   if (typeof card.title === "string" && said.has(words(card.title))) return null;
