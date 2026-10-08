@@ -152,7 +152,11 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
     },
     replaceSession(sessionKey, records) {
       store.replaceSession(sessionKey, records);
-      tickets.dropWhere({ sessionKey });
+      // A rebuild keeps the tickets of the cards it still has, as they now stand; the rest go.
+      tickets.dropWhere({ sessionKey, keepUiIds: new Set(records.map((record) => record.uiId)) });
+      for (const record of records) {
+        tickets.settleCard(record);
+      }
     },
     deleteBySession(sessionKey) {
       const removed = store.deleteBySession(sessionKey);

@@ -497,6 +497,20 @@ describe("discarding what was staged", () => {
     runtime.store.deleteBySession(SESSION);
     expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
   });
+
+  it("when a rebuild of its session no longer has the card, and not while the rebuild still has it as it was", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const card = runtime.store.get(uiId)!;
+    runtime.store.replaceSession(SESSION, [card]);
+    expect(tickets.size).toEqual({ tickets: 1, staged: 1 });
+    expect((await ticketFor(uiId)).ticketId).toBe(grant.ticketId);
+    runtime.store.replaceSession(SESSION, [{ ...card, revision: 2 }]);
+    expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
+    runtime.store.replaceSession(SESSION, []);
+    expect(runtime.store.get(uiId)).toBeNull();
+  });
 });
 
 describe("the ticket's binding at the answer", () => {

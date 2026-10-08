@@ -336,13 +336,14 @@ export class CardVaultTickets {
     return dropped;
   }
 
-  /** Drop every ticket of a session, or of one card, with its staged value. */
-  dropWhere(match: { sessionKey?: string; uiId?: string }): number {
+  /** Drop every ticket of a session, or of one card, with its staged value; `keepUiIds` spares the cards named. */
+  dropWhere(match: { sessionKey?: string; uiId?: string; keepUiIds?: ReadonlySet<string> }): number {
     let dropped = 0;
     for (const record of this.#byId.values()) {
       if (
         (match.sessionKey !== undefined && record.sessionKey !== match.sessionKey) ||
-        (match.uiId !== undefined && record.uiId !== match.uiId)
+        (match.uiId !== undefined && record.uiId !== match.uiId) ||
+        match.keepUiIds?.has(record.uiId)
       ) {
         continue;
       }
