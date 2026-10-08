@@ -6,6 +6,8 @@ import {
   ICONS,
   INPUT_COMPONENT_NAMES,
   LIMITS,
+  RATING_DEFAULT_SCALE,
+  RATING_MAX_SCALE,
   readRouteStops,
   validateCardStructure,
 } from "./a2ui-chat-catalogue.mjs";
@@ -164,5 +166,71 @@ describe("readRouteStops: what a route's stops say, for the card and the channel
 
   it("reads a run of more than three digits as a label, never a count", () => {
     expect(readRouteStops("1234")).toEqual({ label: "1234" });
+  });
+});
+
+describe("Rating: stars", () => {
+  const rating = (props: Record<string, unknown>) => one("Rating", { value: 4.6, ...props });
+
+  it("is a display component with no children, taken by no choice, input or collection list", () => {
+    expect(COMPONENTS.Rating.children).toBe("none");
+    expect(Object.keys(COMPONENTS.Rating.props).toSorted()).toEqual(["accessibility", "count", "label", "scale", "value", "weight"]);
+    expect(COMPONENTS.Rating.props.value).toMatchObject({ kind: "number", required: true, bindable: true });
+    expect(COMPONENTS.Rating.props.count).toMatchObject({ kind: "number", bindable: true });
+    expect(COMPONENTS.Rating.props.label).toMatchObject({ kind: "string", bindable: true, max: LIMITS.maxLabelChars });
+    expect(COMPONENTS.Rating.props.scale).toEqual({ kind: "number" });
+    expect([RATING_DEFAULT_SCALE, RATING_MAX_SCALE]).toEqual([5, 10]);
+    for (const list of [CHOICE_COMPONENT_NAMES, INPUT_COMPONENT_NAMES, COLLECTION_COMPONENT_NAMES]) {
+      expect(list).not.toContain("Rating");
+    }
+  });
+
+  it("stores a value on five stars with its count and its word, halves and tenths alike, and a score out of ten", () => {
+    expect(stored(rating({ count: 1204, label: "Excellent" }))).toEqual({ id: "root", component: "Rating", value: 4.6, count: 1204, label: "Excellent" });
+    for (const value of [0, 0.5, 4.5, 4.75, RATING_DEFAULT_SCALE]) {
+      expect(stored(rating({ value })).value).toBe(value);
+    }
+    expect(stored(rating({ value: 8.6, scale: 10, count: 0 }))).toMatchObject({ value: 8.6, scale: 10, count: 0 });
+  });
+
+  it("binds the value, the count and the word per item, never the scale", () => {
+    expect(stored(rating({ value: { path: "rating" }, count: { path: "/stays/0/reviews" }, label: { path: "verdict" } }))).toMatchObject({
+      value: { path: "rating" },
+      count: { path: "/stays/0/reviews" },
+      label: { path: "verdict" },
+    });
+    expect(refusal(rating({ scale: { path: "scale" } }))).toEqual({ path: "/components/0/scale", message: "scale takes a literal number, not a binding" });
+  });
+
+  it("refuses words for the value and the count, saying where the words go (ruling 52)", () => {
+    for (const value of ["Excellent", "4.6", "4.6/5"]) {
+      expect(refusal(rating({ value }))).toEqual({ path: "/components/0/value", message: "expected a number", hint: 'a number such as 4.6; words such as "Excellent" go in label' });
+    }
+    expect(refusal(rating({ count: "1,204 reviews" }))).toEqual({ path: "/components/0/count", message: "expected a number", hint: "the number of reviews, such as 1204; the card formats it" });
+    expect(refusal(one("Rating", { count: 3 }))).toEqual({ path: "/components/0/value", message: "Rating needs value", hint: 'a number such as 4.6; words such as "Excellent" go in label' });
+  });
+
+  it("refuses a value off its scale, with the scale it needs", () => {
+    expect(refusal(rating({ value: 8.6 }))).toEqual({ path: "/components/0/value", message: "value is from 0 to 5 (got 8.6)", hint: 'a score out of 10 sets "scale": 10' });
+    expect(refusal(rating({ value: 86 }))).toEqual({ path: "/components/0/value", message: "value is from 0 to 5 (got 86)", hint: "a score out of more than 10, or a percentage, is a Text" });
+    expect(refusal(rating({ value: 6, scale: 5 }))).toEqual({ path: "/components/0/value", message: "value is from 0 to 5 (got 6)", hint: "set scale to the top of the score's own scale" });
+    expect(refusal(rating({ value: -0.5 }))).toEqual({ path: "/components/0/value", message: "value is from 0 to 5 (got -0.5)", hint: "a rating is 0 or more" });
+  });
+
+  it("refuses a scale that is not a whole number from 1 to 10, and a count that is not a whole number", () => {
+    for (const scale of [0, 4.5, 11, 100, -5]) {
+      expect(refusal(rating({ value: 1, scale }))).toEqual({ path: "/components/0/scale", message: `scale is a whole number from 1 to 10 (got ${scale})`, hint: "leave it out for 5 stars; 10 for a score out of 10" });
+    }
+    for (const count of [1.2, -1]) {
+      expect(refusal(rating({ count }))).toEqual({ path: "/components/0/count", message: `count is a whole number of reviews, 0 or more (got ${count})`, hint: "1204, not 1.2k; the card formats it" });
+    }
+  });
+
+  it("refuses hostile values with a located error and never throws", () => {
+    expect(refusal(rating({ value: Number.POSITIVE_INFINITY }))).toMatchObject({ path: "/components/0/value", message: "expected a number" });
+    expect(refusal(rating({ value: { path: "/__vault/x" } }))).toMatchObject({ path: "/components/0/value/path", message: "only a VaultField may bind under /__vault" });
+    expect(refusal(rating({ label: "x".repeat(LIMITS.maxLabelChars + 1) }))).toMatchObject({ path: "/components/0/label" });
+    expect(refusal(rating({ label: "Good\u0007" }))).toMatchObject({ path: "/components/0/label", message: "control characters are not allowed" });
+    expect(() => validateCardStructure(rating({ value: { call: "formatNumber", args: { value: { path: "x" } } } }))).not.toThrow();
   });
 });

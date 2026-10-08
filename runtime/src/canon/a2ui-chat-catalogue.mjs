@@ -328,9 +328,9 @@ const align = p("enum", { enum: ["start", "center", "end", "stretch"] });
 const COMMON_PROPS = Object.freeze({ accessibility, weight });
 
 /**
- * The 31 components: the 13 standard ones Easy keeps (with its changes), the
- * 10 of its own, the 7 added after the demo reviews, and the one added because
- * a recipe could not be composed without it (DECISIONS 61). For each prop: its
+ * The 32 components: the 13 standard ones Easy keeps (with its changes), the
+ * 10 of its own, the 7 added after the demo reviews, and the 2 added because a
+ * recipe could not be composed without them (DECISIONS 61). For each prop: its
  * kind, whether it is required, whether a `{ "path": ... }` binding may stand
  * in for the literal, its enum, and its cap (characters for a string, items
  * for a list). A standard prop keeps its standard name and enum.
@@ -675,9 +675,27 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
+  Rating: Object.freeze({
+    // Stars: one filled star, the value, an optional word for it and the
+    // number of reviews. The value is a number on `scale` (ruling 52: a
+    // rating refuses words; they go in `label`).
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      value: p("number", { required: true, bindable: true }),
+      count: p("number", { bindable: true }),
+      label,
+      scale: p("number"),
+    }),
+    children: "none",
+  }),
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
+
+/** A Rating's scale when the card names none: five stars. */
+export const RATING_DEFAULT_SCALE = 5;
+/** The largest scale a Rating takes: a score out of ten. A percentage is a Text. */
+export const RATING_MAX_SCALE = 10;
 
 /**
  * What a Route's `stops` says, read the same way by the card and by a channel:
@@ -1635,6 +1653,9 @@ const PROP_HINTS = Object.freeze({
   "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
   "Route.stops": 'a count such as 1, or a short label such as "Direct"',
   "Route.duration": 'a short label such as "1h 50m"',
+  "Rating.value": 'a number such as 4.6; words such as "Excellent" go in label',
+  "Rating.count": "the number of reviews, such as 1204; the card formats it",
+  "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
 });
 
 /**
@@ -1651,6 +1672,37 @@ function normaliseProp(name, key, value, at, ctx) {
     return String(value);
   }
   return value;
+}
+
+/**
+ * A Rating's literals: the scale a whole number from 1 to RATING_MAX_SCALE, the
+ * value on it, the count a whole number. A bound value is the renderer's to
+ * clamp; a literal out of range is a slip the model can fix, so it is refused.
+ */
+function checkRatingLiterals(out, propAt, ctx) {
+  const { scale, value, count } = out;
+  if (typeof scale === "number" && !(Number.isInteger(scale) && scale >= 1 && scale <= RATING_MAX_SCALE)) {
+    ctx.fail(propAt("scale"), `scale is a whole number from 1 to ${RATING_MAX_SCALE} (got ${scale})`, PROP_HINTS["Rating.scale"]);
+    return false;
+  }
+  const top = typeof scale === "number" ? scale : RATING_DEFAULT_SCALE;
+  if (typeof value === "number" && (value < 0 || value > top)) {
+    const hint =
+      value < 0
+        ? "a rating is 0 or more"
+        : value > RATING_MAX_SCALE
+          ? `a score out of more than ${RATING_MAX_SCALE}, or a percentage, is a Text`
+          : typeof scale === "number"
+            ? "set scale to the top of the score's own scale"
+            : `a score out of ${RATING_MAX_SCALE} sets "scale": ${RATING_MAX_SCALE}`;
+    ctx.fail(propAt("value"), `value is from 0 to ${top} (got ${value})`, hint);
+    return false;
+  }
+  if (typeof count === "number" && !(Number.isInteger(count) && count >= 0)) {
+    ctx.fail(propAt("count"), `count is a whole number of reviews, 0 or more (got ${count})`, "1204, not 1.2k; the card formats it");
+    return false;
+  }
+  return true;
 }
 
 /** Props dropped without a word, with the reason in the header. */
@@ -1807,6 +1859,11 @@ function checkProps(component, spec, ctx, actions, generated) {
   }
   if (!failed && (name === "Image" || name === "AudioPlayer") && typeof out.url === "string" && !isAllowedMediaUrl(out.url)) {
     ctx.fail(propAt("url"), `${name === "Image" ? "a picture" : "a sound"} loads from https: only, and never an SVG`);
+    failed = true;
+  }
+
+  // Literal ratings: a scale of whole stars, a value on it, a whole count.
+  if (!failed && name === "Rating" && !checkRatingLiterals(out, propAt, ctx)) {
     failed = true;
   }
 

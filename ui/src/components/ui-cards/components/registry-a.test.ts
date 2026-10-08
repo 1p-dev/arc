@@ -25,6 +25,7 @@ const NAMES = [
   "Segmented",
   // DECISIONS 61 (lane cards-components-3)
   "Route",
+  "Rating",
 ];
 
 describe("registry-a", () => {

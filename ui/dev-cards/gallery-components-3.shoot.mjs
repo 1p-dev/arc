@@ -44,6 +44,9 @@ const PROBE = () => {
       background: cs.backgroundColor,
       fill: cs.fill,
       gap: cs.columnGap,
+      fontFamily: cs.fontFamily.split(",")[0],
+      fontFeatures: cs.fontFeatureSettings,
+      letterSpacing: cs.letterSpacing,
     };
   };
   /** The box of the text run that holds `text` under `root`, glyphs only. */
@@ -123,7 +126,24 @@ for (const theme of THEMES) {
       legOneStop: await legOf(demo, "section.turn#flights .flights > .flight:nth-child(2)", { ...demoSel, start: "09:40", end: "14:55", duration: "4h 15m", stops: "1 stop" }),
       dot: await dotOf(demo, "section.turn#flights .flights > .flight:nth-child(2)", ".bar i"),
     };
-    for (const id of ["flights", "hotels"]) {
+    // The stays rating (`.stars` beside the perk) and a place row's rating with its count, 8 px on.
+    const starsOf = (root, valueText, countText) =>
+      demo.evaluate(
+        ({ root, valueText, countText }) => {
+          const scope = document.querySelector(root);
+          const stars = scope?.querySelector(".stars");
+          if (!stars) return null;
+          const svg = stars.querySelector("svg");
+          const value = window.__text(stars, valueText);
+          const count = countText ? window.__probe(stars.nextElementSibling) : null;
+          const star = window.__probe(svg);
+          return { stars: window.__probe(stars), star: { ...star, fill: svg ? getComputedStyle(svg).fill : null }, value, count, starToValue: star && value ? Math.round((value.x - star.box.right) * 100) / 100 : null, valueToCount: value && count ? Math.round((count.box.x - value.right) * 100) / 100 : null, font: window.__probe(stars) };
+        },
+        { root, valueText, countText },
+      );
+    run.demo.stays = await starsOf("section.turn#hotels .hotel:nth-child(1)", "4.6", null);
+    run.demo.place = await starsOf("section.turn#places .row", "4.7", "(812)");
+    for (const id of ["flights", "hotels", "places"]) {
       const section = demo.locator(`section.turn#${id}`);
       await section.scrollIntoViewIfNeeded();
       await sleep(300);
@@ -136,6 +156,7 @@ for (const theme of THEMES) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text().slice(0, 300)));
+    page.on("response", (response) => response.status() >= 400 && errors.push(`${response.status()} ${response.url()}`));
     await page.goto(`${BASE}/dev-cards/gallery-components-3.html?theme=${theme}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('body[data-gallery-ready="true"]', { timeout: 30000 });
     await page.waitForSelector('[data-view="Route"]', { timeout: 30000 });
@@ -173,6 +194,21 @@ for (const theme of THEMES) {
       }, { sel: gallerySel, text });
     run.gallery.leg = await legAt(0, { start: "07:15", end: "10:05", duration: "1h 50m", stops: "Direct" });
     run.gallery.legOneStop = await legAt(1, { start: "09:40", end: "14:55", duration: "4h 15m", stops: "1 stop" });
+    const ratingAt = (section, index, valueText, countText) =>
+      page.locator(`[data-section="${section}"] [data-view="Rating"]`).nth(index).evaluate(
+        (rating, { valueText, countText }) => {
+          const svg = rating.querySelector("svg");
+          const value = window.__text(rating, valueText);
+          const count = countText ? window.__probe(rating.querySelector(".uc-rating-count")) : null;
+          const star = window.__probe(svg);
+          return { stars: window.__probe(rating), star: { ...star, fill: svg ? getComputedStyle(svg).fill : null }, value, count, starToValue: star && value ? Math.round((value.x - star.box.right) * 100) / 100 : null, valueToCount: value && count ? Math.round((count.box.x - value.right) * 100) / 100 : null, font: window.__probe(rating) };
+        },
+        { valueText, countText },
+      );
+    run.gallery.stays = await ratingAt("stays", 0, "4.6", null);
+    // The place row's rating against "3.5 (0)": a value and its count, no word between.
+    run.gallery.place = await ratingAt("ratings", 2, "3.5", "(0)");
+    run.gallery.withWord = await ratingAt("ratings", 1, "4.6", "(1,204)");
     run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     for (const section of await page.locator("[data-section]").evaluateAll((all) => all.map((el) => el.getAttribute("data-section")))) {
       const locator = page.locator(`[data-section="${section}"]`);
@@ -189,7 +225,7 @@ for (const theme of THEMES) {
 const pairPage = await browser.newPage({ viewport: { width: 3000, height: 2400 }, deviceScaleFactor: 1 });
 const uri = (file) => `data:image/png;base64,${readFileSync(file).toString("base64")}`;
 for (const key of Object.keys(result.runs)) {
-  for (const [demoId, galleryId] of [["flights", "flights"]]) {
+  for (const [demoId, galleryId] of [["flights", "flights"], ["hotels", "stays"]]) {
     const left = path.join(OUT, `demo-${demoId}-${key}.png`);
     const right = path.join(OUT, `gallery-${galleryId}-${key}.png`);
     const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e9e9ee;font:600 13px Inter,system-ui,sans-serif;color:#333}.w{display:inline-flex;gap:16px;padding:16px;align-items:flex-start}.c{background:#fff;padding:10px;border-radius:8px}.c p{margin:0 0 8px}img{display:block;max-width:none}</style><div class="w"><div class="c"><p>demo · ${demoId} · ${key}</p><img src="${uri(left)}"></div><div class="c"><p>gallery · ${galleryId} · ${key}</p><img src="${uri(right)}"></div></div>`;

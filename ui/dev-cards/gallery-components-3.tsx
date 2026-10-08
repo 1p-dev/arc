@@ -5,10 +5,12 @@
  * canon's own `validateCardStructure` (`@canon`), so a refused card shows its errors here instead of drawing.
  *
  * - `legs`: the demo's three flight legs as bare Routes, for the leg's measurements against the demo's `.leg`.
- * - `flights`: the live proof's card, a selector of flights composed from components, each row a Route, its fare
- *   line and its rules, and the price; Rating joins it in the Rating commit.
+ * - `flights`: the live proof's card, a selector of flights composed from components, each row a Route, the
+ *   airline's Rating beside the fare line, the rules, and the price.
  * - `routes`: a Route's states: trains, a ferry, a delivery, counts with no words, a label that starts with its
  *   count, a long place that wraps at a phone's width, and a route that says neither duration nor stops.
+ * - `stays`: the demo's two stays, each Rating beside its perk, for the rating's measurements against `.stars`.
+ * - `ratings`: a Rating's states: a word, a count, a half, a score out of ten, a bound value off its scale.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-components-3.html`;
  * `gallery-components-3.shoot.mjs` shoots it beside the demo and measures both. Nothing here ships.
@@ -56,6 +58,8 @@ export const FLIGHTS = [
     stops: "Direct",
     price: "£142",
     priceNote: "return £263",
+    rating: 4.2,
+    reviews: 8412,
     fine: "Light · cabin bag only · no refunds",
     rules: [
       { label: "Bags", value: "1 cabin bag up to 8 kg; checked bags from £28 each way" },
@@ -70,6 +74,8 @@ export const FLIGHTS = [
     stops: "1 stop",
     price: "£98",
     priceNote: "return £175",
+    rating: 3.9,
+    reviews: 5127,
     fine: "Basic · 1 stop in AMS · cabin bag",
     rules: [
       { label: "Connection", value: "1h 20m in Amsterdam, same terminal" },
@@ -84,6 +90,8 @@ export const FLIGHTS = [
     stops: "Direct",
     price: "£176",
     priceNote: "return £331",
+    rating: 4.2,
+    reviews: 8412,
     fine: "Classic · 23 kg bag · changes allowed",
     rules: [
       { label: "Bags", value: "1 cabin bag and 1 checked bag up to 23 kg" },
@@ -104,10 +112,12 @@ export const FLIGHTS_CARD = {
     { id: "leg-price-note", component: "Text", text: { path: "priceNote" }, variant: "caption" },
     { id: "leg-side", component: "Column", children: ["leg-price", "leg-price-note"], align: "end" },
     { id: "leg-row", component: "Row", children: ["leg-route", "leg-side"], align: "center" },
+    { id: "leg-rating", component: "Rating", value: { path: "rating" }, count: { path: "reviews" } },
     { id: "leg-fine", component: "Text", text: { path: "fine" }, variant: "caption" },
+    { id: "leg-meta", component: "Row", children: ["leg-rating", "leg-fine"], align: "center" },
     { id: "leg-rules-facts", component: "FactList", facts: { path: "rules" } },
     { id: "leg-rules", component: "Disclosure", summary: "Fare rules", child: "leg-rules-facts" },
-    { id: "leg-body", component: "Column", children: ["leg-row", "leg-fine", "leg-rules"] },
+    { id: "leg-body", component: "Column", children: ["leg-row", "leg-meta", "leg-rules"] },
     {
       id: "choices",
       component: "ChoiceCards",
@@ -129,7 +139,14 @@ export const FLIGHTS_CARD = {
   wait: true,
 };
 
+/** The demo's stays (section 8), as an agent would carry them. */
+const STAYS = [
+  { name: "The Lindenhof", area: "Altstadt · 0.3 mi from Marienplatz", total: "£612 total · £204 a night", rating: 4.6, perk: "Free cancellation", tone: "success" },
+  { name: "Hotel Isarblick", area: "Au-Haidhausen · riverside", total: "£489 total · £163 a night", rating: 4.4, perk: "Breakfast included", tone: "info" },
+];
+
 const route = (id: string, props: Record<string, unknown>) => ({ id, component: "Route", ...props });
+const rating = (id: string, props: Record<string, unknown>) => ({ id, component: "Rating", ...props });
 const caption = (id: string, text: string) => ({ id, component: "Text", text, variant: "caption" });
 
 const CASES: Case[] = [
@@ -181,6 +198,49 @@ const CASES: Case[] = [
       caption("c7", "Neither duration nor stops: the rows are kept"),
       route("r7", { from: "Warehouse", to: "Store 12" }),
     ],
+  },
+  {
+    id: "stays",
+    note: "the demo's stays, each rating beside its perk",
+    title: "Three nights in Munich",
+    summary: "Fri 17 to Mon 20 Oct · 1 room",
+    before: "Two well-rated options near the old town. The total is for all three nights.",
+    after: "Both are a short walk from the station; the Lindenhof is on the quieter street.",
+    components: [
+      { id: "root", component: "Grid", columns: 2, children: { componentId: "stay", path: "/stays" } },
+      { id: "stay", component: "Card", child: "stay-body" },
+      { id: "stay-body", component: "Column", children: ["stay-name", "stay-area", "stay-total", "stay-line"] },
+      { id: "stay-name", component: "Text", text: { path: "name" }, variant: "h4" },
+      { id: "stay-area", component: "Text", text: { path: "area" }, variant: "caption" },
+      { id: "stay-total", component: "Text", text: { path: "total" } },
+      rating("stay-rating", { value: { path: "rating" } }),
+      { id: "stay-perk", component: "Badge", label: { path: "perk" }, tone: { path: "tone" } },
+      { id: "stay-line", component: "Row", children: ["stay-rating", "stay-perk"], align: "center" },
+    ],
+    data: { stays: STAYS },
+  },
+  {
+    id: "ratings",
+    note: "a word, a count, halves, a score out of ten, a bound value off its scale",
+    title: "Ratings",
+    before: "Every way a rating can read.",
+    after: "Nothing here moves either.",
+    components: [
+      { id: "root", component: "Column", children: ["k1", "g1", "k2", "g2", "k3", "g3", "k4", "g4", "k5", "g5", "k6", "g6"] },
+      caption("k1", "The demo's stays rating"),
+      rating("g1", { value: 4.6 }),
+      caption("k2", "With its word and its count"),
+      rating("g2", { value: 4.6, count: 1204, label: "Excellent" }),
+      caption("k3", "A half, and no reviews yet"),
+      rating("g3", { value: 3.5, count: 0 }),
+      caption("k4", "A score out of ten"),
+      rating("g4", { value: 8.6, scale: 10, count: 2310, label: "Fabulous" }),
+      caption("k5", "A bound value above its scale is held to it"),
+      rating("g5", { value: { path: "/high" }, count: { path: "/many" } }),
+      caption("k6", "A long word wraps under the value at a phone's width"),
+      rating("g6", { value: 4.9, count: 18250, label: "Exceptional for families with young children" }),
+    ],
+    data: { high: 7.2, many: 1250000 },
   },
 ];
 

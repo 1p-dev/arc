@@ -1,4 +1,9 @@
-import { CHOICE_COMPONENT_NAMES, readRouteStops, VAULT_PATH_PATTERN } from "../../canon/a2ui-chat-catalogue.mjs";
+import {
+  CHOICE_COMPONENT_NAMES,
+  RATING_DEFAULT_SCALE,
+  readRouteStops,
+  VAULT_PATH_PATTERN,
+} from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
 import type { A2UIComponent, CardRecord } from "../types.js";
@@ -215,6 +220,44 @@ function routeLine(component: A2UIComponent, data: Record<string, unknown>, scop
     .join(" · ");
 }
 
+/** A number, from a number or a numeric string (a bound value may be either); NaN otherwise. */
+function numberFrom(value: unknown): number {
+  if (typeof value === "number") {
+    return value;
+  }
+  return typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
+}
+
+/** A rating's value to one decimal and its count grouped, as the card shows them; the channel has no reader locale, so en-GB. */
+const RATING_VALUE = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const RATING_COUNT = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
+
+/**
+ * A Rating as words: "4.6 ★ (1,204)", the card's word before the count when
+ * it has one ("4.6 ★ Excellent (1,204)"), a scale other than five stars said
+ * ("8.6/10 ★"). A value held to its scale, as the card holds it; none, no line.
+ */
+function ratingLine(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string | undefined {
+  const value = numberFrom(resolveValue(component.value, data, scope));
+  if (!Number.isFinite(value)) {
+    return undefined;
+  }
+  const scale =
+    typeof component.scale === "number" && Number.isInteger(component.scale) && component.scale >= 1
+      ? component.scale
+      : RATING_DEFAULT_SCALE;
+  const shown = RATING_VALUE.format(Math.min(Math.max(value, 0), scale));
+  const label = resolveText(component.label, data, scope)?.trim();
+  const count = numberFrom(resolveValue(component.count, data, scope));
+  return [
+    scale === RATING_DEFAULT_SCALE ? `${shown} ★` : `${shown}/${scale} ★`,
+    label ? oneLine(label) : undefined,
+    Number.isFinite(count) && count >= 0 ? `(${RATING_COUNT.format(count)})` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   if (variant === "primary") {
     return "primary";
@@ -260,6 +303,10 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   if (kind === "Route") {
     const line = routeLine(component, data, scope);
+    return line ? [line] : [];
+  }
+  if (kind === "Rating") {
+    const line = ratingLine(component, data, scope);
     return line ? [line] : [];
   }
   if (kind === "Badge") {

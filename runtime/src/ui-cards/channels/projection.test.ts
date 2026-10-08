@@ -318,6 +318,38 @@ describe("a Route (DECISIONS 61)", () => {
   });
 });
 
+describe("a Rating (DECISIONS 61)", () => {
+  it("reads as 4.6 ★ (1,204), the word before the count, per bound item, beside what its row shows", () => {
+    const card = composed(
+      "Three nights in Munich",
+      [
+        { id: "root", component: "List", children: { componentId: "stay", path: "/stays" } },
+        { id: "stay", component: "Row", children: ["name", "rating"] },
+        { id: "name", component: "Text", text: { path: "name" } },
+        { id: "rating", component: "Rating", value: { path: "rating" }, count: { path: "reviews" }, label: { path: "verdict" } },
+      ],
+      {
+        stays: [
+          { name: "The Lindenhof", rating: 4.6, reviews: 1204 },
+          { name: "Hotel Isarblick", rating: 4.4, reviews: 538, verdict: "Very good" },
+          { name: "Pension Rosa", rating: "4" },
+        ],
+      },
+    );
+    expect(projectCard(card).text).toBe(
+      "**Three nights in Munich**\n\n• The Lindenhof · 4.6 ★ (1,204)\n• Hotel Isarblick · 4.4 ★ Very good (538)\n• Pension Rosa · 4.0 ★",
+    );
+  });
+
+  it("says a scale other than five stars, holds a value to its scale, and draws nothing without a number", () => {
+    const rating = (props: Record<string, unknown>, data: Record<string, unknown> = {}) =>
+      projectCard(composed("Score", [{ id: "root", component: "Rating", ...props }], data)).text;
+    expect(rating({ value: 8.6, scale: 10, count: 2310, label: "Fabulous" })).toBe("**Score**\n\n8.6/10 ★ Fabulous (2,310)");
+    expect(rating({ value: { path: "/r" } }, { r: 9 })).toBe("**Score**\n\n5.0 ★");
+    expect(rating({ value: { path: "/r" } }, { r: "Excellent" })).toBe("**Score**");
+  });
+});
+
 describe("the answer's words on a settled message", () => {
   it("names the option or the button that gives the answer, wherever it was made", () => {
     const choice = fromTemplate("choice-cards", {

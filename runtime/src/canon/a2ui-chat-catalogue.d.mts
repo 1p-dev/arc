@@ -133,9 +133,15 @@ export type ComponentName =
   | "Image"
   | "AudioPlayer"
   | "Segmented"
-  | "Route";
+  | "Route"
+  | "Rating";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
+
+/** A Rating's scale when the card names none: five stars. */
+export const RATING_DEFAULT_SCALE: 5;
+/** The largest scale a Rating takes: a score out of ten. */
+export const RATING_MAX_SCALE: 10;
 
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {

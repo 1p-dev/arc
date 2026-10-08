@@ -147,9 +147,9 @@ describe("the exports seam S1 names", () => {
     const easy = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
     const added = ["Disclosure", "SortableList", "CardStack", "Tabs", "Image", "AudioPlayer", "Segmented"];
     // DECISIONS 61; their rules are in a2ui-chat-catalogue.ruling-61.test.ts.
-    const ruling61 = ["Route"];
+    const ruling61 = ["Route", "Rating"];
     expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added, ...ruling61].toSorted());
-    expect(COMPONENT_NAMES).toHaveLength(31);
+    expect(COMPONENT_NAMES).toHaveLength(32);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
       expect(["none", "single", "list"]).toContain(spec.children);

@@ -2221,3 +2221,31 @@
 .ui-card .uc-route-icon[data-icon="plane"] .uc-icon {
   transform: rotate(45deg);
 }
+
+/* Rating: the demo's `.stars`: one 14 px star filled in the warning tone (lifted a tenth towards white, the demo's
+   amber), 3 px to the value at 600 in the text's own size; the word and the review count follow at 400, 8 px on,
+   as the demo's place rows space a rating from its count, the count muted. */
+.ui-card .uc-rating {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  color: var(--uc-fg);
+  font-weight: 600;
+}
+.ui-card .uc-rating-star {
+  color: color-mix(in srgb, var(--uc-warning) 90%, var(--uc-on-tone));
+  fill: currentColor;
+}
+.ui-card .uc-rating-scale {
+  color: var(--uc-muted-fg);
+  font-weight: 500;
+}
+.ui-card :is(.uc-rating-label, .uc-rating-count) {
+  margin-left: 5px;
+  font-weight: 400;
+}
+.ui-card .uc-rating-count {
+  color: var(--uc-muted-fg);
+}

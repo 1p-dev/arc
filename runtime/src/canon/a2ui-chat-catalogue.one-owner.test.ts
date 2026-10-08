@@ -34,7 +34,7 @@ const GENERIC_LIMIT_NAMES = new Set(["maxDepth", "maxComponents"]);
 const limitNames = Object.keys(LIMITS)
   .filter((name) => !GENERIC_LIMIT_NAMES.has(name))
   .join("|");
-const easyOnly = ["ChoiceCards", "FormFlow", "VaultField", "FactList", "CardStack", "SortableList", "KeyValueField", "ConfirmField", "Segmented", "Stepper", "Disclosure", "Route"].join("|");
+const easyOnly = ["ChoiceCards", "FormFlow", "VaultField", "FactList", "CardStack", "SortableList", "KeyValueField", "ConfirmField", "Segmented", "Stepper", "Disclosure", "Route", "Rating"].join("|");
 const anyComponent = COMPONENT_NAMES.join("|");
 
 /** The shapes a hand-rolled copy actually takes. */
