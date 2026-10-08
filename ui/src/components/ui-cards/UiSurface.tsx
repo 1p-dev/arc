@@ -68,6 +68,10 @@ function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) =
   // The declared fields' values at the moment of the press, whichever way the press arrived.
   const press = (event: UiEvent): UiPress => {
     if (CARRIES_NO_VALUES.has(event.name)) return { ...event, values: {} };
+    // A FormFlow skip (`allowSkip`) raises the form's own action with
+    // `skipped: true` in its context: it carries that flag and no answers
+    // (the door's FORM_SKIPPED_KEY, runtime/src/ui-cards/spec-fields.ts).
+    if (event.context?.skipped === true) return { ...event, values: { skipped: true } };
     const surface = mounted.engine.surface(card.uiId);
     const values = surface ? collectFieldValues(card.spec, (path) => surface.dataModel.get(path)) : {};
     return { ...event, values };

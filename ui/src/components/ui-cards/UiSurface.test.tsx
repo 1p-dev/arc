@@ -122,6 +122,21 @@ describe("UiSurface over the templates lane's fixtures", () => {
     expect(onAction).toHaveBeenCalledWith({ name: "confirm", context: {}, values: { message: "Looks good" } });
   });
 
+  it("carries a FormFlow skip as the form's own action with skipped: true and no answers", async () => {
+    const onAction = vi.fn();
+    const text = fixtures.find((f) => f.file === "user-prompt.text.json")!;
+    const { container } = render(<UiSurface card={card(text.expected.spec, text.expected.data, { finalActions: ["submit"] })} onAction={onAction} readOnly={false} />);
+    const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
+    act(() => {
+      fireEvent.change(field, { target: { value: "typed then skipped" } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith({ name: "submit", context: { skipped: true }, values: { skipped: true } });
+  });
+
   it("locks the views by default: readOnly is true unless the host opts out", () => {
     const record = card(confirmMinimal.expected.spec, confirmMinimal.expected.data);
     const { rerender } = render(<UiSurface card={record} onAction={() => {}} />);
