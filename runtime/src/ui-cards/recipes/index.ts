@@ -25,12 +25,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
+import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 
 /** Where the runtime ships its recipes, under `assets/`. */
 export const BUNDLED_RECIPES_DIRNAME = path.join("ui-cards", "recipes");
 
 /** A recipe's name: a lower-case slug, as the nano lists it and `ui_show { recipe }` takes it. */
 export const RECIPE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+
+/**
+ * The recipes a sandboxed agent may start from: the ones that ask (a
+ * confirmation, a form, a short list, a question). A jailed agent asks; it
+ * does not lay out results (planning/ui-cards/lanes/retire-user-prompt.md).
+ */
+export const SANDBOX_RECIPES: readonly string[] = Object.freeze(["confirm", "form", "options", "question"]);
 
 /** The most characters of `when` or `vary`: one line an agent reads before it picks. */
 export const RECIPE_LINE_MAX_CHARS = 240;
@@ -160,15 +168,18 @@ export function loadRecipeDir(dir: string): Map<string, Recipe> {
 }
 
 let loaded: Map<string, Recipe> | null = null;
+let directory: string | undefined;
 
+/** The set, loaded once on first use; a bad file throws here, naming it, and the next call tries again. */
 function recipes(): Map<string, Recipe> {
-  loaded ??= loadRecipeDir(resolveBundledRecipesDir());
+  loaded ??= loadRecipeDir(directory ?? resolveBundledRecipesDir());
   return loaded;
 }
 
-/** Point the set at a directory (tests) or drop it so the next call reloads the bundled recipes. */
+/** Point the set at a directory (tests), read on next use, or back at the bundled recipes. */
 export function resetRecipes(dir?: string): void {
-  loaded = dir === undefined ? null : loadRecipeDir(dir);
+  loaded = null;
+  directory = dir;
 }
 
 /** Every recipe, in name order. */
@@ -185,4 +196,21 @@ export function recipeNames(): string[] {
 export function getRecipe(name: string): Recipe | undefined {
   const recipe = typeof name === "string" ? recipes().get(name.trim()) : undefined;
   return recipe ? structuredClone(recipe) : undefined;
+}
+
+/** The name in `names` nearest to `name` (case and separators aside, at most two edits), for a refusal's hint. */
+export function nearestRecipeName(name: string, names: readonly string[]): string | undefined {
+  const fold = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const folded = fold(typeof name === "string" ? name : "");
+  if (!folded) {
+    return undefined;
+  }
+  let best: { name: string; distance: number } | undefined;
+  for (const candidate of names) {
+    const distance = boundedLevenshteinDistance(folded, fold(candidate), folded.length >= 5 ? 2 : 1);
+    if (distance !== null && (!best || distance < best.distance)) {
+      best = { name: candidate, distance };
+    }
+  }
+  return best?.name;
 }

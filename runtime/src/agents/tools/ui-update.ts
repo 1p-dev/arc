@@ -39,7 +39,7 @@ export const UiUpdateInput = {
           value: { description: "The new value for set, or the object to merge." },
         },
       },
-      description: "Changes to the card's data, applied in order. A template card is filled again from it.",
+      description: "Changes to the card's data, applied in order.",
     },
     close: { type: "boolean", description: "Close the card." },
     reset: { type: "boolean", description: "Reopen the card for another answer." },
@@ -48,7 +48,7 @@ export const UiUpdateInput = {
 
 export const UI_UPDATE_LABEL = "Update Card";
 export const UI_UPDATE_DESCRIPTION =
-  "Change a card you showed earlier, in place: patch the data you gave ui_show (a template card is filled again, so added pictures, prices or rows appear), close it, or reset it for another answer. " +
+  "Change a card you showed earlier, in place: patch the data its components bind, close it, or reset it for another answer. " +
   "Every change makes the card a new revision.";
 
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */

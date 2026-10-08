@@ -10,9 +10,15 @@ import { migration } from "../../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, UI_UPDATE_TEMPLATE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits, CardSpec, ExpandTemplate, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
+import { createCardBuilder } from "../../ui-cards/build.js";
+import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import {
   createUiTools,
   UI_INVALID_HINT,
+  UI_INVALID_HINT_SANDBOXED,
+  UI_SHOW_DESCRIPTION,
+  UI_SHOW_DESCRIPTION_SANDBOXED,
+  UI_SHOW_RECIPE_MESSAGE,
   UI_SHOW_SHOWN_MESSAGE,
   UI_SHOW_WAITING_MESSAGE,
   UI_UNSUPPORTED_CHANNEL_MESSAGE,
@@ -128,11 +134,13 @@ function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
 }
 
 describe("ui_show", () => {
-  it("expands a template, validates it, stores it open and tells the agent to wait", async () => {
+  it("takes components, validates them, stores the card open with no template, and tells the agent to wait", async () => {
     const validate = vi.fn(passThrough);
     const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
 
-    const out = result(await uiShow.execute("call-1", { template: "confirm", data: { body: "Send it?" }, title: "Send the report?" }));
+    const out = result(
+      await uiShow.execute("call-1", { components: confirmSpec.components, data: { body: "Send it?" }, title: "Send the report?", finalActions: ["confirm", "cancel"] }),
+    );
 
     expect(out).toEqual({
       uiId: "ui_aaaaaaaaaaaaaaaaaaaa",
@@ -151,7 +159,6 @@ describe("ui_show", () => {
       title: "Send the report?",
       spec: { ...confirmSpec, version: "v0.9.1" },
       data: { body: "Send it?" },
-      template: { name: "confirm", version: 1, args: { body: "Send it?" } },
       finalActions: ["confirm", "cancel"],
       wait: true,
       round: 1,
@@ -166,23 +173,6 @@ describe("ui_show", () => {
       answeredEntryId: null,
     });
     expect(store.lockInfo("ui_aaaaaaaaaaaaaaaaaaaa")?.transcriptPath).toBe("/tmp/main.jsonl");
-  });
-
-  it("draws a sandboxed agent's template from the built-ins alone, and records that beside the result for the rebuild", async () => {
-    const seen = vi.fn(expand);
-    const jailed = await tools({ expand: seen })
-      .uiShow({ sessionKey: SESSION, agentId: "support", sandboxed: true })
-      .execute("call-1", { template: "confirm", data: { body: "Book it?" }, title: "Book the table?" });
-    expect(seen.mock.calls[0]?.[2]).toMatchObject({ builtinOnly: true, projectId: "proj-1" });
-    expect(result(jailed)).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "waiting" });
-    expect(jailed.details).toEqual({ template: { name: "confirm", version: 1, builtin: true } });
-
-    // Control: an ordinary run asks the registry as before, and records no flag.
-    const open = await tools({ expand: seen })
-      .uiShow({ sessionKey: SESSION, agentId: "main" })
-      .execute("call-2", { template: "confirm", data: { body: "Book it?" }, title: "Book the table?" });
-    expect(seen.mock.calls[1]?.[2]).not.toHaveProperty("builtinOnly");
-    expect(open.details).toEqual({ template: { name: "confirm", version: 1 } });
   });
 
   it("takes components, and a card with no final actions is a display card", async () => {
@@ -223,35 +213,24 @@ describe("ui_show", () => {
     expect(out.errors).toHaveLength(8);
     expect((out.errors as LocatedError[])[0]).toEqual(errors[0]);
     expect(store.listBySession(SESSION)).toEqual([]);
+    // A sandboxed agent cannot load the skill, so its hint does not send it there.
+    const jailed = result(await tools({ validate: () => ({ ok: false, errors }) }).uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", { components: [], title: "x" }));
+    expect(jailed.hint).toBe(UI_INVALID_HINT_SANDBOXED);
   });
 
-  it("refuses the argument slips before touching the expander or the store", async () => {
-    const spy = vi.fn(expand);
-    const uiShow = tools({ expand: spy }).uiShow({ sessionKey: SESSION });
+  it("refuses the argument slips before touching the store", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    const c = confirmSpec.components;
 
     expect(result(await uiShow.execute("c", { title: "x" }))).toMatchObject({
       error: "ui_invalid",
-      errors: [{ path: "/template", message: "pass exactly one of template or components" }],
+      errors: [{ path: "/components", message: "components are required to show a card", hint: expect.stringContaining("only recipe") }],
     });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", components: [] }))).toMatchObject({
-      errors: [{ path: "/components" }],
-    });
-    expect(result(await uiShow.execute("c", { template: "confirm", data: { body: "b" } }))).toMatchObject({ errors: [{ path: "/title", message: "title is required" }] });
-    expect(result(await uiShow.execute("c", { title: "x".repeat(81), template: "confirm" }))).toMatchObject({ errors: [{ path: "/title" }] });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: "body" }))).toMatchObject({ errors: [{ path: "/data" }] });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", finalActions: "confirm" }))).toMatchObject({ errors: [{ path: "/finalActions" }] });
-    expect(spy).not.toHaveBeenCalled();
+    expect(result(await uiShow.execute("c", { components: c }))).toMatchObject({ errors: [{ path: "/title", message: "title is required" }] });
+    expect(result(await uiShow.execute("c", { title: "x".repeat(81), components: c }))).toMatchObject({ errors: [{ path: "/title" }] });
+    expect(result(await uiShow.execute("c", { title: "x", components: c, data: "body" }))).toMatchObject({ errors: [{ path: "/data" }] });
+    expect(result(await uiShow.execute("c", { title: "x", components: c, finalActions: "confirm" }))).toMatchObject({ errors: [{ path: "/finalActions" }] });
     expect(store.listBySession(SESSION)).toEqual([]);
-  });
-
-  it("locates an expander error under /data and an unknown template at /template", async () => {
-    const uiShow = tools().uiShow({ sessionKey: SESSION });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: {} }))).toMatchObject({
-      errors: [{ path: "/data/body", message: "body is required" }],
-    });
-    expect(result(await uiShow.execute("c", { title: "x", template: "nope" }))).toMatchObject({
-      errors: [{ path: "/template", message: 'unknown template "nope"', hint: "Try: confirm" }],
-    });
   });
 
   it("refuses a final action the card never declared, naming the declared ones", async () => {
@@ -264,63 +243,174 @@ describe("ui_show", () => {
   });
 
   it("refuses to show a card on a channel it cannot be projected to", async () => {
+    const card = { title: "x", components: confirmSpec.components, finalActions: ["confirm"] };
     const uiShow = tools().uiShow({ sessionKey: SESSION, messageChannel: "telegram" });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toEqual({
+    expect(result(await uiShow.execute("c", card))).toEqual({
       error: "ui_unsupported_channel",
       message: UI_UNSUPPORTED_CHANNEL_MESSAGE,
     });
     // And where the channel projection has no route for the turn (no buttons, WhatsApp, email).
     const project = vi.fn(async () => {});
     const noRoute = tools({ channels: { routeFor: () => null, project } }).uiShow({ sessionKey: SESSION, messageChannel: "whatsapp" });
-    expect(result(await noRoute.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toMatchObject({
-      error: "ui_unsupported_channel",
-    });
+    expect(result(await noRoute.execute("c", card))).toMatchObject({ error: "ui_unsupported_channel" });
+    // A recipe is not handed out where its card could not be shown.
+    expect(result(await noRoute.execute("c", { recipe: "confirm" }))).toMatchObject({ error: "ui_unsupported_channel" });
     expect(project).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
   });
 
   it("shows a card on a projecting channel: who may answer is on the card and beside the result, and it is sent", async () => {
+    const card = { title: "x", components: confirmSpec.components, data: { body: "b" }, finalActions: ["confirm"] };
     const route = { channel: "telegram", to: "telegram:5550001", allowedSenders: ["operator", "telegram:5550001"] };
     const routeFor = vi.fn(() => route);
     const project = vi.fn(async () => {});
     const ctx = { sessionKey: SESSION, messageChannel: "telegram", messageTo: "telegram:5550001", requesterSenderId: "5550001" };
-    const out = await tools({ channels: { routeFor, project } }).uiShow(ctx).execute("c", { title: "x", template: "confirm", data: { body: "b" } });
+    const out = await tools({ channels: { routeFor, project } }).uiShow(ctx).execute("c", card);
     expect(routeFor).toHaveBeenCalledWith(ctx);
     const shown = result(out);
     expect(shown).toMatchObject({ status: "waiting" });
     const stored = store.get(shown.uiId as string);
     expect(stored?.allowedSenders).toEqual(["operator", "telegram:5550001"]);
     expect(project).toHaveBeenCalledWith(stored, route);
-    expect(out.details).toEqual({
-      template: { name: "confirm", version: 1 },
-      channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] },
-    });
-    // Control: the same card in the web chat asks no route, names no senders and sends nothing.
-    const web = await tools({ channels: { routeFor, project } }).uiShow({ sessionKey: SESSION, messageChannel: "webchat" }).execute("c", { title: "x", template: "confirm", data: { body: "b" } });
+    expect(out.details).toEqual({ channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] } });
+    // Control: the same card in the web chat asks no route, names no senders, sends nothing and records nothing beside.
+    const web = await tools({ channels: { routeFor, project } }).uiShow({ sessionKey: SESSION, messageChannel: "webchat" }).execute("c", card);
     expect(routeFor).toHaveBeenCalledTimes(1);
     expect(project).toHaveBeenCalledTimes(1);
     expect(store.get(result(web).uiId as string)?.allowedSenders).toBeNull();
-    expect(web.details).toEqual({ template: { name: "confirm", version: 1 } });
+    expect(web.details).toBeUndefined();
   });
 
   it("turns a store failure into a named tool error, not a crash", async () => {
     const broken = { ...store, create: () => { throw new Error("no such table: ui_instances"); } };
     const uiShow = tools({ store: broken }).uiShow({ sessionKey: SESSION });
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toEqual({
+    expect(result(await uiShow.execute("c", { title: "x", components: confirmSpec.components }))).toEqual({
       error: "ui_store_unavailable",
       message: "The card could not be stored: no such table: ui_instances",
     });
   });
 });
 
-describe("ui_update", () => {
-  async function shown(): Promise<string> {
+describe("ui_show { recipe }", () => {
+  it("returns the recipe to adapt, as it is in the set, and shows and stores nothing", async () => {
+    const validate = vi.fn(passThrough);
+    const out = await tools({ validate }).uiShow({ sessionKey: SESSION, agentId: "main" }).execute("c", { recipe: "stays" });
+    const recipe = getRecipe("stays")!;
+    expect(result(out)).toEqual({
+      status: "recipe",
+      recipe: "stays",
+      when: recipe.when,
+      vary: recipe.vary,
+      title: recipe.title,
+      summary: recipe.summary,
+      components: recipe.components,
+      finalActions: ["choose"],
+      message: UI_SHOW_RECIPE_MESSAGE,
+    });
+    expect(out.details).toBeUndefined();
+    expect(validate).not.toHaveBeenCalled();
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("carries the sample data when the recipe has some, and leaves out what it does not have", async () => {
+    const out = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: " places ", title: "ignored" }));
+    expect(out).toMatchObject({ status: "recipe", recipe: "places", data: getRecipe("places")!.data });
+    const question = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "question" }));
+    expect(question).not.toHaveProperty("data");
+  });
+
+  it("shows the agent's own card when it names the recipe it started from beside its components", async () => {
+    const out = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "confirm", title: "Go?", components: confirmSpec.components, finalActions: ["confirm"] }));
+    expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "waiting" });
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).not.toHaveProperty("recipe");
+  });
+
+  it("refuses a name that is not a recipe, with the nearest one or the list, and never reads a path", async () => {
     const uiShow = tools().uiShow({ sessionKey: SESSION });
-    const out = result(await uiShow.execute("c", { title: "Go?", template: "confirm", data: { body: "Send it?" } }));
-    return out.uiId as string;
+    expect(result(await uiShow.execute("c", { recipe: "stay" }))).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/recipe", message: 'no recipe "stay"', hint: 'did you mean "stays"?' }],
+    });
+    for (const name of ["../recipes/stays", "stays.json", "/etc/passwd", "__proto__", ""]) {
+      const out = result(await uiShow.execute("c", { recipe: name }));
+      expect(out.error, name).toBe("ui_invalid");
+      expect(JSON.stringify(out), name).not.toContain('"components"');
+    }
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("gives a sandboxed agent the recipes that ask and no other", async () => {
+    const jailed = tools().uiShow({ sessionKey: SESSION, agentId: "support", sandboxed: true });
+    for (const name of SANDBOX_RECIPES) {
+      expect(result(await jailed.execute("c", { recipe: name })), name).toMatchObject({ status: "recipe", recipe: name });
+    }
+    const refused = result(await jailed.execute("c", { recipe: "stays" }));
+    expect(refused).toMatchObject({ error: "ui_invalid", errors: [{ path: "/recipe", message: 'no recipe "stays"' }] });
+    expect(refused.hint).toBe(`Call ui_show with only recipe, one of: ${[...SANDBOX_RECIPES].join(", ")}.`);
+    // Control: the same name for an ordinary agent is a recipe.
+    expect(result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "stays" }))).toMatchObject({ status: "recipe" });
+  });
+
+  it("refuses a call that still passes template, pointing at the recipe to start from, and stores nothing", async () => {
+    const seen = vi.fn(expand);
+    const uiShow = tools({ expand: seen }).uiShow({ sessionKey: SESSION });
+    expect(result(await uiShow.execute("c", { title: "x", template: "hotels", data: { hotels: [] } }))).toEqual({
+      error: "ui_invalid",
+      errors: [
+        {
+          path: "/template",
+          message: "not a ui_show argument: cards start from an a2ui recipe",
+          hint: 'ui_show with only recipe: "stays" returns a finished card to adapt.',
+        },
+      ],
+      hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${getRecipeNames().join(", ")}.`,
+    });
+    expect(result(await uiShow.execute("c", { template: "confirm" }))).toMatchObject({ errors: [{ hint: 'ui_show with only recipe: "confirm" returns a finished card to adapt.' }] });
+    // Even beside components: the old parameter is not quietly dropped.
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", components: confirmSpec.components }))).toMatchObject({ errors: [{ path: "/template" }] });
+    // A sandboxed agent is pointed at a recipe it may use.
+    const jailed = result(await tools().uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", { template: "hotels" }));
+    expect(SANDBOX_RECIPES).toContain(/recipe: "([^"]+)"/.exec(String((jailed.errors as LocatedError[])[0]?.hint))?.[1]);
+    expect(seen).not.toHaveBeenCalled();
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("says recipe in its schema and description and never template", () => {
+    for (const sandboxed of [false, true]) {
+      const tool = tools().uiShow({ sessionKey: SESSION, sandboxed });
+      const text = JSON.stringify(tool.parameters) + tool.description;
+      expect(text).not.toMatch(/template/i);
+      expect(tool.parameters).toMatchObject({ properties: { recipe: { type: "string" } } });
+      expect(tool.description).toBe(sandboxed ? UI_SHOW_DESCRIPTION_SANDBOXED : UI_SHOW_DESCRIPTION);
+    }
+    expect(UI_SHOW_DESCRIPTION).toContain("ui-cards skill");
+    expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toContain("skill");
+  });
+});
+
+describe("ui_update", () => {
+  /**
+   * A card shown from a template before recipes (DECISIONS 60): the builder
+   * still expands one for the rebuild of stored cards, so it is stored here
+   * as the old ui_show stored it.
+   */
+  function storedTemplateCard(args: Record<string, unknown>): string {
+    const built = createCardBuilder({ validate: passThrough, expand, limits: LIMITS, catalogue: "easy-chat@1", resolveProjectId: () => "proj-1" }).build(
+      args,
+      { sessionKey: SESSION, agentId: "main" },
+      { uiId: ids.shift() ?? "ui_zzzzzzzzzzzzzzzzzzzz", at: new Date(T0).toISOString() },
+    );
+    if (!built.ok) throw new Error(JSON.stringify(built.errors));
+    store.create(built.record, { transcriptPath: null });
+    return built.record.uiId;
+  }
+
+  async function shown(): Promise<string> {
+    return storedTemplateCard({ title: "Go?", template: "confirm", data: { body: "Send it?" } });
   }
 
   async function shownFrom(args: Record<string, unknown>): Promise<string> {
+    if (args.template !== undefined) return storedTemplateCard(args);
     const out = result(await tools().uiShow({ sessionKey: SESSION, agentId: "main" }).execute("c", args));
     expect(out.error, JSON.stringify(out)).toBeUndefined();
     return out.uiId as string;

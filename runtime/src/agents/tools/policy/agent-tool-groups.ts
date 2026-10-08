@@ -14,15 +14,11 @@ export const TOOLS_COMMUNICATION = [
   "teammate",
   "teammate_inbox",
   // UI cards (planning/ui-cards): a question, a confirmation, a form or a
-  // result as a card in the chat, and a change to one already shown. A
-  // sandboxed agent holds `ui_show` alone, from SANDBOX_BUILTINS.
+  // result as a card in the chat, started from an a2ui recipe, and a change
+  // to one already shown. A sandboxed agent holds `ui_show` alone, from
+  // SANDBOX_BUILTINS.
   "ui_show",
   "ui_update",
-  // The card registry beside them: find, read and keep templates and saved
-  // views (save and archive refused in-tool outside main and chat agents),
-  // and the project's quick list (main only, refused in-tool otherwise).
-  "ui_templates",
-  "ui_quicklist",
   "oc_vault",
 ];
 

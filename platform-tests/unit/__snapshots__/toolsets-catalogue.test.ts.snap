@@ -294,8 +294,6 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "teammate_inbox",
       "ui_show",
       "ui_update",
-      "ui_templates",
-      "ui_quicklist",
       "oc_vault",
     ],
   },

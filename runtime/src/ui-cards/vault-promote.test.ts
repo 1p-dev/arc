@@ -42,6 +42,7 @@ import type { VaultAuthorizationContext } from "../vault/types.js";
 import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault/user-prompt-vault.js";
 import { easyCatalogueSchema } from "./catalogue-schema.js";
 import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
+import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 import { expandTemplate } from "./templates/index.js";
 import type { CardRecord } from "./types.js";
 import { type CardVaultTicketGrant, CardVaultTickets } from "./vault-tickets.js";
@@ -143,7 +144,10 @@ afterEach(async () => {
 
 type Persist = { name: string; kind?: string; tags?: string[]; aliases?: string[]; title?: string; default?: boolean };
 
-/** `ui_show` with the form template: one text field and one secret field, as an agent would ask. */
+/**
+ * `ui_show` with a form adapted from the form recipe: one text field and one
+ * secret field, as an agent would ask. Not skippable: skip has no secret to carry.
+ */
 async function showStripeCard(
   options: { persist?: Persist | null; agentId?: string; sessionKey?: string; secrets?: string[] } = {},
 ) {
@@ -163,20 +167,26 @@ async function showStripeCard(
     agentId: options.agentId ?? "main",
     messageChannel: "webchat",
   });
-  const fields = [
-    { type: "text", id: "account", label: "Account id" },
-    ...secrets.map((id, index) => ({
-      type: "secret",
-      id,
-      label: index === 0 ? "Secret key" : `Secret ${index}`,
-      ...(index === 0 && persist ? { persist } : {}),
-    })),
-  ];
-  // Not skippable: skip has no secret to carry.
+  const secretFields = secrets.map((id, index) => {
+    const label = index === 0 ? "Secret key" : `Secret ${index}`;
+    return {
+      id: `secret-${index}`,
+      component: "VaultField",
+      label,
+      disablePasswordManager: true,
+      ...(index === 0 && persist ? { persist: { ...persist, title: persist.title ?? label } } : {}),
+      value: { path: `/__vault/${id}` },
+    };
+  });
   const out = await uiShow.execute("call-1", {
-    template: "form",
     title: "Connect Stripe",
-    data: { fields, skippable: false },
+    finalActions: ["submit"],
+    data: { answers: { account: "" } },
+    components: [
+      { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["account", ...secretFields.map((field) => field.id)], title: "Connect Stripe", allowSkip: false },
+      { id: "account", component: "TextField", label: "Account id", value: { path: "/answers/account" } },
+      ...secretFields,
+    ],
   });
   const text = out.content[0]?.text ?? "{}";
   const shown = JSON.parse(text) as { uiId: string; status: string; error?: string };
@@ -288,8 +298,7 @@ describe("the capture ticket", () => {
   it("is not issued for a card without vault fields, or once the card is no longer open", async () => {
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const plain = JSON.parse(
-      (await uiShow.execute("call-3", { template: "confirm", title: "Send?", data: { body: "Send it?" } })).content[0]
-        ?.text ?? "{}",
+      (await uiShow.execute("call-3", recipeShowArgs("confirm", { title: "Send?" }))).content[0]?.text ?? "{}",
     ) as { uiId: string };
     expect((await getCard(plain.uiId))?.vaultTickets).toBeUndefined();
     const { uiId } = await showStripeCard();

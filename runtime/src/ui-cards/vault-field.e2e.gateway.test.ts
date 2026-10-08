@@ -222,24 +222,23 @@ afterEach(() => {
 
 describe("a vault field, end to end, through the gateway", () => {
   it("stages through the capture route, promotes inside the answer, and keeps the secret out of the transcript", async () => {
-    // 1. ui_show with the form template and one secret field.
+    // 1. ui_show with a form adapted from the form recipe: one secret field.
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const toolText =
       (
         await uiShow.execute("call-1", {
-          template: "form",
           title: "Connect Stripe",
-          data: {
-            skippable: false,
-            fields: [
-              {
-                type: "secret",
-                id: "stripe_key",
-                label: "Secret key",
-                persist: { name: "stripe-live", kind: "api-key", default: true },
-              },
-            ],
-          },
+          finalActions: ["submit"],
+          components: [
+            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["key"], title: "Connect Stripe", allowSkip: false },
+            {
+              id: "key",
+              component: "VaultField",
+              label: "Secret key",
+              persist: { name: "stripe-live", kind: "api-key", default: true },
+              value: { path: "/__vault/stripe_key" },
+            },
+          ],
         })
       ).content[0]?.text ?? "{}";
     const shown = JSON.parse(toolText) as { uiId: string; status: string; final: string[]; error?: string };

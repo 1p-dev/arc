@@ -65,8 +65,6 @@ export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
   db?: DatabaseSync;
   /** The vault field's collaborators (lane vault-field): tickets, their TTL and the hardened save. Without them a press carrying a secret is refused. */
   vault?: CardVaultDeps;
-  /** A template taught (the card registry's `guide`), which `ui_show` returns for a template asked for with no data. */
-  templateGuide?: UiToolsDeps["templateGuide"];
 };
 
 export type UiCardsRuntime = {
@@ -210,7 +208,6 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       now,
       locateTranscript: locateSessionTranscript,
       channels,
-      ...(params.templateGuide ? { templateGuide: params.templateGuide } : {}),
       // The pictures this chat's own web_fetch and web_search returned, read
       // from the end of its transcript when a card has an item that needs one.
       sessionPictures: (sessionKey) => {

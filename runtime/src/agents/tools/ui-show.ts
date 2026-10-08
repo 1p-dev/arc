@@ -3,7 +3,7 @@ import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
 import { lazyPictures, type PictureLookup } from "../../ui-cards/pictures.js";
-import type { TemplateGuideView } from "../../ui-cards/registry/guide.js";
+import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { LocatedError, PictureFill } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -25,6 +25,15 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * on. An invalid card returns `ui_invalid` with at most eight located errors
  * and a hint, so the agent fixes it in the same turn.
  *
+ * `ui_show` with only `recipe` shows nothing: it returns that a2ui recipe
+ * (`ui-cards/recipes`, DECISIONS 60), a finished card with when it fits, what
+ * to vary, its title, summary, components, data and final actions, for the
+ * agent to adapt and send as its own components. A sandboxed agent gets the
+ * recipes that ask (`SANDBOX_RECIPES`) and no other. There is no template
+ * parameter: a call that still passes one is refused with the recipe to
+ * start from. The builder keeps expanding a template only for the rebuild of
+ * cards stored before recipes (`ui-cards/rebuild.ts`).
+ *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
  * for its name, and `tools_search` lists what it finds) and resolve the
@@ -39,22 +48,29 @@ export const UI_SHOW_WAITING_MESSAGE = "Card shown. The answer arrives as the ne
 export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
 export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
-export const UI_INVALID_TEMPLATE_HINT =
-  "Fix the listed paths against the template's fields below and call ui_show again in this turn.";
+/** A sandboxed agent cannot load the skill. */
+export const UI_INVALID_HINT_SANDBOXED = "Fix the listed paths and call ui_show again in this turn, keeping to the recipe's components.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, and never ask for a secret in chat.";
 
-export const UI_SHOW_GUIDE_MESSAGE =
-  "Nothing is shown yet: this is how to fill the template. Call ui_show again with template, title and data in this shape, filled with what you found.";
+export const UI_SHOW_RECIPE_MESSAGE =
+  "Nothing is shown yet: this is a finished card to adapt. Call ui_show again with your own title, summary, components, data and finalActions, changed to fit what you found.";
 
 export const UI_SHOW_LABEL = "Show Card";
-export const UI_SHOW_DESCRIPTION =
-  "Show the operator a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
-  "With a lot to show, compose it from components to fit the data (the ui-cards skill), every field you have and several pictures per item. For a simple shape use a template: called with only the template, it returns its fields, what to show and an example; then call it with data. " +
+const UI_SHOW_WAIT_SENTENCES =
   "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
   "A display card returns at once and you carry on.";
+export const UI_SHOW_DESCRIPTION =
+  "Show the person a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
+  "Start from an a2ui recipe when one is close: called with only recipe, it returns a finished card to adapt (title, summary, components, data) and shows nothing. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item. " +
+  UI_SHOW_WAIT_SENTENCES;
+/** A sandboxed agent asks with the asking recipes and cannot load the skill. */
+export const UI_SHOW_DESCRIPTION_SANDBOXED =
+  "Show the person a card in the chat: a question, a confirmation or a form. " +
+  "Start from an a2ui recipe: called with only recipe, it returns a finished card to adapt (title, summary, components, data) and shows nothing. " +
+  UI_SHOW_WAIT_SENTENCES;
 
 /**
  * What the registrar hands a per-run tool factory, the part these tools read:
@@ -64,10 +80,7 @@ export const UI_SHOW_DESCRIPTION =
 export type UiToolContext = CardChannelTurnContext & {
   sessionKey?: string;
   agentId?: string;
-  /**
-   * A sandboxed agent's run: its cards draw built-in templates only, never a
-   * project's own template or a saved view (`ExpandContext.builtinOnly`).
-   */
+  /** A sandboxed agent's run: the asking recipes only, and no skill to point it at. */
   sandboxed?: boolean;
 };
 
@@ -80,11 +93,6 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
-  /**
-   * A template as the chat's project resolves it, taught (`ui-cards/registry/guide.ts`); null for an unknown name.
-   * `builtinOnly` for a sandboxed agent: the built-ins alone.
-   */
-  templateGuide?: (name: string, sessionKey: string, options?: { builtinOnly?: boolean }) => TemplateGuideView | null;
   /**
    * The pictures this chat's own tools returned, by page (`ui-cards/pictures.ts`
    * `readSessionPictures` over its transcript), for the items of a template
@@ -107,22 +115,24 @@ export type UiTool = {
 
 export const UiShowInput = {
   type: "object",
-  required: ["title"],
+  // Nothing is required by the schema: `recipe` alone asks for a recipe, and
+  // showing a card needs `title` and `components`, checked inside execute.
+  required: [],
   properties: {
-    title: { type: "string", description: "The card's head: what the card is, in a few words." },
-    summary: { type: "string", description: "The line under the title: the fact that frames the rest (dates, place, how many)." },
-    template: {
+    recipe: {
       type: "string",
-      description: "A template name from the quick list (confirm, choice-cards, form, ...). Exactly one of template or components.",
+      description: "An a2ui recipe's name from the Recipes list. Alone, it returns that finished card to adapt and shows nothing.",
     },
-    data: {
-      type: "object",
-      description: "The data model: the template's input, or the values the components bind. A JSON object.",
-    },
+    title: { type: "string", description: "The card's head: what the card is, in a few words. Required to show a card." },
+    summary: { type: "string", description: "The line under the title: the fact that frames the rest (dates, place, how many)." },
     components: {
       type: "array",
       items: { type: "object" },
-      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components.",
+      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}.",
+    },
+    data: {
+      type: "object",
+      description: "The data model: the values the components bind. A JSON object.",
     },
     wait: {
       type: "boolean",
@@ -136,13 +146,82 @@ export const UiShowInput = {
   },
 } as const;
 
-/** A `ui_show` that names a template and passes no data, or an empty object. */
-function templateAskedWithoutData(params: Record<string, unknown>): boolean {
-  if (typeof params.template !== "string" || !params.template.trim() || params.components !== undefined) {
-    return false;
+/**
+ * The recipe each retired template's cards are closest to, for the refusal of
+ * a call that still passes `template` (an old chat's history can show one).
+ * A template whose name is a recipe's needs no entry.
+ */
+const RECIPE_FOR_RETIRED: Readonly<Record<string, string>> = Object.freeze({
+  "choice-cards": "question",
+  "option-list": "options",
+  hotels: "stays",
+  restaurants: "places",
+  events: "places",
+  items: "results",
+  people: "results",
+  recipe: "cooking",
+});
+
+/** The recipes this agent may start from: the asking ones for a sandboxed agent, every one otherwise. */
+function recipesFor(ctx: UiToolContext): string[] {
+  const names = recipeNames();
+  return ctx.sandboxed ? names.filter((name) => SANDBOX_RECIPES.includes(name)) : names;
+}
+
+/** A recipe as `ui_show { recipe }` returns it: the card to adapt, and what to do with it. */
+export function recipeResult(recipe: Recipe): UiToolResult {
+  return toolText({
+    status: "recipe",
+    recipe: recipe.name,
+    when: recipe.when,
+    vary: recipe.vary,
+    title: recipe.title,
+    ...(recipe.summary ? { summary: recipe.summary } : {}),
+    components: recipe.components,
+    ...(recipe.data ? { data: recipe.data } : {}),
+    ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
+    message: UI_SHOW_RECIPE_MESSAGE,
+  });
+}
+
+/** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */
+function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
+  const allowed = recipesFor(ctx);
+  const recipe = allowed.includes(name.trim()) ? getRecipe(name) : undefined;
+  if (recipe) {
+    return recipeResult(recipe);
   }
-  const data = params.data;
-  return data === undefined || data === null || (typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 0);
+  const suggestion = nearestName(name, allowed);
+  return toolText({
+    error: "ui_invalid",
+    errors: [
+      {
+        path: "/recipe",
+        message: `no recipe "${name}"`,
+        hint: suggestion ? `did you mean "${suggestion}"?` : `Recipes: ${allowed.join(", ")}.`,
+      },
+    ],
+    hint: `Call ui_show with only recipe, one of: ${allowed.join(", ")}.`,
+  });
+}
+
+/** A call that still passes `template`: refused with the recipe to start from. */
+function templateRefused(name: unknown, ctx: UiToolContext): UiToolResult {
+  const allowed = recipesFor(ctx);
+  const asked = typeof name === "string" ? name.trim() : "";
+  const mapped = RECIPE_FOR_RETIRED[asked] ?? asked;
+  const start = allowed.includes(mapped) ? mapped : (nearestName(asked, allowed) ?? allowed[0]);
+  return toolText({
+    error: "ui_invalid",
+    errors: [
+      {
+        path: "/template",
+        message: "not a ui_show argument: cards start from an a2ui recipe",
+        ...(start ? { hint: `ui_show with only recipe: "${start}" returns a finished card to adapt.` } : {}),
+      },
+    ],
+    hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${allowed.join(", ")}.`,
+  });
 }
 
 export function toolText(payload: unknown): UiToolResult {
@@ -154,18 +233,12 @@ export function filledPaths(filled: readonly PictureFill[] | undefined): string[
   return (filled ?? []).map((fill) => `/data${fill.path}`);
 }
 
-/**
- * A refused card: at most eight located errors and what to do. A refused
- * template fill carries the template taught (its fields, what to show and an
- * example), so the next call is made knowing the shape rather than guessing
- * it again (DECISIONS 49: the teaching arrives at the moment of use).
- */
-export function invalidResult(errors: LocatedError[], guide?: TemplateGuideView | null): UiToolResult {
+/** A refused card: at most eight located errors and what to do. */
+export function invalidResult(errors: LocatedError[], sandboxed = false): UiToolResult {
   return toolText({
     error: "ui_invalid",
     errors: errors.slice(0, MAX_LOCATED_ERRORS),
-    hint: guide ? UI_INVALID_TEMPLATE_HINT : UI_INVALID_HINT,
-    ...(guide ? { guide } : {}),
+    hint: sandboxed ? UI_INVALID_HINT_SANDBOXED : UI_INVALID_HINT,
   });
 }
 
@@ -183,49 +256,46 @@ export function createUiTools(deps: UiToolsDeps): {
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
     label: UI_SHOW_LABEL,
-    description: UI_SHOW_DESCRIPTION,
+    description: ctx.sandboxed ? UI_SHOW_DESCRIPTION_SANDBOXED : UI_SHOW_DESCRIPTION,
     parameters: UiShowInput,
     async execute(_id, params) {
       // A turn on a channel shows its card there too when the channel can
       // answer it (Telegram first, `ui-cards/channels`); any other channel is
-      // refused as before.
+      // refused as before, and is handed no recipe for a card it cannot show.
       const onChannel = Boolean(ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL);
       const route = onChannel ? (deps.channels?.routeFor(ctx) ?? null) : null;
       if (onChannel && !route) {
         return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
       }
+      if (params.template !== undefined) {
+        return templateRefused(params.template, ctx);
+      }
+      // A recipe asked for on its own is the agent reaching for a card to
+      // start from: it is returned, and nothing is shown or stored.
+      if (typeof params.recipe === "string" && params.components === undefined) {
+        return answerRecipe(params.recipe, ctx);
+      }
       const sessionKey = ctx.sessionKey ?? "";
-      const builtinTemplatesOnly = ctx.sandboxed === true;
-      const pictures = picturesFor(sessionKey);
-      const built = builder.build(
-        params,
-        {
-          sessionKey,
-          agentId: ctx.agentId,
-          ...(builtinTemplatesOnly ? { builtinTemplatesOnly } : {}),
-          ...(pictures ? { pictures } : {}),
-        },
-        { uiId: newId(), at: new Date(deps.now()).toISOString() },
-      );
+      // The recipe it started from is the agent's own business: the card is its components.
+      const card = { ...params };
+      delete card.recipe;
+      if (card.components === undefined) {
+        return invalidResult(
+          [
+            {
+              path: "/components",
+              message: "components are required to show a card",
+              hint: `Start from a recipe: ui_show with only recipe (${recipesFor(ctx).slice(0, 6).join(", ")}, ...).`,
+            },
+          ],
+          ctx.sandboxed === true,
+        );
+      }
+      const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
       if (!built.ok) {
-        // A template asked for with no data is the agent reaching for it before
-        // it knows it (DECISIONS 49): the template taught, in place of the
-        // refusal. A template that needs no data was shown above.
-        const templateName = typeof params.template === "string" ? params.template.trim() : "";
-        const guide =
-          templateName && params.components === undefined
-            ? (deps.templateGuide?.(templateName, sessionKey, builtinTemplatesOnly ? { builtinOnly: true } : undefined) ?? null)
-            : null;
-        if (guide && templateAskedWithoutData(params)) {
-          return toolText({ status: "guide", ...guide, message: UI_SHOW_GUIDE_MESSAGE });
-        }
-        return invalidResult(built.errors, guide);
+        return invalidResult(built.errors, ctx.sandboxed === true);
       }
       const { declaredActions } = built;
-      if (built.droppedPictures) {
-        deps.onPicturesDropped?.({ sessionKey, tool: UI_SHOW_TOOL_NAME, dropped: built.droppedPictures });
-      }
-      const filled = built.record.template?.filled ?? [];
       // Who may answer it from the channel, stored on the card for the press
       // path and recorded beside the result so a rebuild keeps it.
       const record = route ? { ...built.record, allowedSenders: route.allowedSenders } : built.record;
@@ -242,35 +312,15 @@ export function createUiTools(deps: UiToolsDeps): {
         status: record.wait ? "waiting" : "shown",
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
-        // The pictures put in from pages this chat fetched or searched, so the
-        // agent does not go and find them again.
-        ...(filled.length > 0 ? { filled: filledPaths(filled) } : {}),
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
       });
       if (route) {
         void deps.channels?.project(record, route);
       }
-      // The template version this card was drawn from (and that it was drawn
-      // from the built-ins alone), who may answer it on a channel, and the
-      // pictures filled in, kept in the transcript beside the result (never
-      // sent to the model, left out of the chat's history), so the rebuild
-      // draws the same card and not one saved since, keeps its allowed senders
-      // and fills the same pictures without reading anything else
-      // (`ui-cards/rebuild.ts`).
-      const details = {
-        ...(record.template
-          ? {
-              template: {
-                name: record.template.name,
-                version: record.template.version,
-                ...(builtinTemplatesOnly ? { builtin: true } : {}),
-              },
-            }
-          : {}),
-        ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
-        ...(filled.length > 0 ? { filled } : {}),
-      };
-      return Object.keys(details).length > 0 ? { ...shown, details } : shown;
+      // Who may answer it on a channel, kept in the transcript beside the
+      // result (never sent to the model, left out of the chat's history), so
+      // the rebuild keeps its allowed senders (`ui-cards/rebuild.ts`).
+      return route ? { ...shown, details: { channel: { name: route.channel, allowedSenders: route.allowedSenders } } } : shown;
     },
   });
 
@@ -303,7 +353,7 @@ export function createUiShowTool(ctx: UiToolContext, resolveDeps: UiToolsSource)
   return {
     name: UI_SHOW_TOOL_NAME,
     label: UI_SHOW_LABEL,
-    description: UI_SHOW_DESCRIPTION,
+    description: ctx.sandboxed ? UI_SHOW_DESCRIPTION_SANDBOXED : UI_SHOW_DESCRIPTION,
     parameters: UiShowInput,
     async execute(id, params) {
       const tools = resolveDeps();

@@ -81,6 +81,33 @@ const { claimCardChoiceInbound, registerCardChoiceHandlers } = await import("./p
 const { clearCoreInteractiveHandlersForTests, dispatchPluginInteractiveHandler } =
   await import("../../plugins/interactive.js");
 const { onUiCardsChanged } = await import("../events.js");
+const { recipeShowArgs } = await import("../recipes/recipes.test-helpers.js");
+
+/** The confirm recipe as an agent adapts it for a channel: its own title and line, no preview field, its own labels. */
+function confirmCard(title: string, summary?: string, labels: { cancel?: string; confirm?: string } = {}) {
+  const base = recipeShowArgs("confirm");
+  const components = (base.components as Array<Record<string, unknown>>)
+    .filter((component) => component.id !== "message")
+    .map((component) =>
+      component.id === "root"
+        ? { ...component, children: ["actions"] }
+        : component.id === "cancel"
+          ? { ...component, label: labels.cancel ?? "Cancel" }
+          : component.id === "confirm"
+            ? { ...component, label: labels.confirm ?? "Confirm" }
+            : component,
+    );
+  return { title, ...(summary ? { summary } : {}), components, finalActions: base.finalActions };
+}
+
+/** The question recipe as an agent adapts it: its own title and options. */
+function questionCard(title: string, options: Array<{ value: string; title: string }>) {
+  const base = recipeShowArgs("question");
+  const components = (base.components as Array<Record<string, unknown>>).map((component) =>
+    component.component === "ChoiceCards" ? { ...component, options } : component,
+  );
+  return { title, components, finalActions: base.finalActions };
+}
 
 const SESSION = "agent:main:main";
 /** The operator's Telegram id, which is also their direct chat's id. */
@@ -273,17 +300,13 @@ afterEach(() => {
 
 describe("a card shown in a Telegram turn", () => {
   it("goes to the chat as one message with its buttons, and a press there answers it through the agent door", async () => {
-    const { uiId, details, message } = await showOnTelegram({
-      template: "confirm",
-      title: "Send the report?",
-      data: { body: "To the board, now." },
-    });
+    const { uiId, details, message } = await showOnTelegram(confirmCard("Send the report?", "To the board, now."));
 
-    // The projection: the title and body as text, Cancel and Confirm as crd buttons, to the turn's chat.
+    // The projection: the head (title, then its line) as text, Cancel and Confirm as crd buttons, to the turn's chat.
     expect(message).toEqual({
       channel: "telegram",
       to: `telegram:${CHAT}`,
-      text: "**Send the report?**\n\nTo the board, now.",
+      text: "**Send the report?**\nTo the board, now.",
       interactive: {
         blocks: [
           {
@@ -337,7 +360,7 @@ describe("a card shown in a Telegram turn", () => {
       channel: "telegram",
       conversationId: CHAT,
       messageId: "100",
-      text: "**Send the report?**\n\nTo the board, now.\n\n✅ Confirm",
+      text: "**Send the report?**\nTo the board, now.\n\n✅ Confirm",
     });
 
     // A second press is one answer too many: told how the card ended, nothing dispatched or edited.
@@ -349,16 +372,12 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("re-draws the message when the agent updates the card, and refuses the button the presser saw before", async () => {
-    const { uiId } = await showOnTelegram({
-      template: "choice-cards",
-      title: "Which room?",
-      data: {
-        options: [
-          { value: "harbour", title: "Harbour view" },
-          { value: "garden", title: "Garden room" },
-        ],
-      },
-    });
+    const { uiId } = await showOnTelegram(
+      questionCard("Which room?", [
+        { value: "harbour", title: "Harbour view" },
+        { value: "garden", title: "Garden room" },
+      ]),
+    );
     const update = runtime.tools.uiUpdate({ sessionKey: SESSION, agentId: "main", messageChannel: "telegram" });
     const updated = JSON.parse(
       (await update.execute("call-update", { uiId, patches: [{ op: "set", path: "/prompt", value: "Two nights." }] }))
@@ -390,7 +409,7 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("refuses a presser who may not answer, and a press on a message the card was not sent to", async () => {
-    const { uiId } = await showOnTelegram({ template: "confirm", title: "Go?" });
+    const { uiId } = await showOnTelegram(confirmCard("Go?"));
 
     const stranger = await telegramPress(`crd:${uiId}:1:1`, { senderId: "999" });
     expect(stranger.notices()).toEqual(["⛔"]);
@@ -410,7 +429,7 @@ describe("a card shown in a Telegram turn", () => {
 
   it("lets only the operator answer in a group", async () => {
     const { uiId } = await showOnTelegram(
-      { template: "confirm", title: "Deploy?" },
+      confirmCard("Deploy?"),
       { requesterSenderId: "7770001", messageTo: "telegram:-100555", groupId: "-100555" },
     );
     expect(card(uiId)?.allowedSenders).toEqual(["operator"]);
@@ -423,11 +442,7 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("is settled by an answer made in the web card, which wins", async () => {
-    const { uiId } = await showOnTelegram({
-      template: "confirm",
-      title: "Send the report?",
-      data: { cancelLabel: "Not now" },
-    });
+    const { uiId } = await showOnTelegram(confirmCard("Send the report?", undefined, { cancel: "Not now" }));
 
     const respond = vi.fn();
     await agentHandlers.agent({
@@ -462,7 +477,7 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("answers a value that arrives as the chat's text, as a channel without a press handler sends it", async () => {
-    const { uiId } = await showOnTelegram({ template: "confirm", title: "Go?" });
+    const { uiId } = await showOnTelegram(confirmCard("Go?"));
     expect(
       await claimCardChoiceInbound({
         channel: "telegram",
@@ -509,7 +524,7 @@ describe("a card shown in a Telegram turn", () => {
   });
 
   it("refuses a press on a backend connection unless the runtime marked it for that very card", async () => {
-    const { uiId } = await showOnTelegram({ template: "confirm", title: "Go?" });
+    const { uiId } = await showOnTelegram(confirmCard("Go?"));
     const backend = (internal?: unknown) => ({
       connect: {
         role: "operator",
@@ -543,7 +558,7 @@ describe("a card shown in a Telegram turn", () => {
   it("lets the direct chat's own peer answer, as who they are, never with the session's owner authority", async () => {
     const PEER = "7770001";
     const { uiId } = await showOnTelegram(
-      { template: "confirm", title: "Book it?" },
+      confirmCard("Book it?"),
       { requesterSenderId: PEER, messageTo: `telegram:${PEER}` },
     );
     expect(card(uiId)?.allowedSenders).toEqual(["operator", `telegram:${PEER}`]);
