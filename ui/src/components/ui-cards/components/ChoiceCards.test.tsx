@@ -137,21 +137,21 @@ describe("ChoiceCards", () => {
     expect(container.querySelector('[data-layout="row"]')).toBeNull();
   });
 
-  it("opens a card with its meta and its badge on one top line, never a badge over the title", () => {
+  it("gives a card's badge a top line of its own, then the title and the meta, never a badge over the title", () => {
     const ideas = [
       { value: "early", title: "Meet the early shift and the people who turn the ovens on", meta: "5:30 AM", badge: "Behind the scenes", tone: "warning" as const },
-      { value: "loaves", title: "Two loaves, one price" },
+      { value: "loaves", title: "Two loaves, one price", meta: "12:00 PM" },
     ];
     const { container } = render(<ChoiceCards {...host("ideas")} options={ideas} columns={2} variant="multipleSelection" />);
     const cards = [...container.querySelectorAll(".uc-choice")];
     const top = cards[0]?.querySelector(".uc-choice-top") as HTMLElement;
-    expect(top.firstElementChild).toHaveClass("uc-choice-meta");
-    expect(top.lastElementChild).toHaveClass("uc-badge");
-    // The top line comes first, the title after it.
+    expect(top.children).toHaveLength(1);
+    expect(top.firstElementChild).toHaveClass("uc-badge");
     expect(cards[0]?.firstElementChild).toBe(top);
     expect(top.nextElementSibling).toHaveClass("uc-choice-title");
+    expect(top.nextElementSibling?.nextElementSibling).toHaveClass("uc-choice-meta");
     expect(container.querySelector(".uc-choice-corner")).toBeNull();
-    // A card with neither draws no empty top line.
+    // A card with no badge draws no empty top line.
     expect(cards[1]?.querySelector(".uc-choice-top")).toBeNull();
   });
 

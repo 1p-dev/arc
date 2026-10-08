@@ -1174,16 +1174,11 @@
   flex: 1 1 0%;
   min-width: 0;
 }
-/* A card's top line: its meta on the left and its badge on the right, above the title (never over it) */
+/* A card's badge has a top line of its own, at its right, above the title (never over it) */
 .ui-card .uc-choice-top {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
   min-height: 22px;
-  min-width: 0;
-}
-.ui-card .uc-choice-top > .uc-choice-meta {
   min-width: 0;
 }
 .ui-card .uc-choice-pic {

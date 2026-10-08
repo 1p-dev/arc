@@ -72,10 +72,10 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * end; every row keeps the thumbnail's box when any option has a picture, so
  * the rows line up; when several may be picked, each row starts with a tick
  * circle, filled when the row is picked (a checklist: the demo's status
- * rows). As cards, an option opens with its meta line and its badge on one
- * top line (the demo's "Most picked" and Recommended, an idea's time and its
- * kind), then the title, the price and the description; the badge never sits
- * over the title. With a row template child each option draws its slot of it
+ * rows). As cards, an option's badge has a top line of its own (the demo's
+ * Recommended, an idea's kind), then the title, the meta line (a stay's area,
+ * an idea's time), the price and the description; the badge never sits over
+ * the title, where the corner badge ran over long ones. With a row template child each option draws its slot of it
  * instead of its own fields (the flights grid); a key or a click on a control
  * inside a slot (a Fare rules toggle, a link) stays that control's.
  */
@@ -211,13 +211,9 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                       <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
                     </div>
                   ) : null}
-                  {o.meta || badge ? (
-                    <span className="uc-choice-top">
-                      {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : <span />}
-                      {badge}
-                    </span>
-                  ) : null}
+                  {badge ? <span className="uc-choice-top">{badge}</span> : null}
                   {title}
+                  {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                   {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
                 </>
