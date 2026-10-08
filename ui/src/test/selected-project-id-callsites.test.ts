@@ -10,7 +10,6 @@ const EXCLUDED_FILES = new Set([
 ]);
 
 const APPROVED_SELECTED_PROJECT_ID_READERS = [
-  "components/assistant-ui/thread/activity.tsx",
   "components/flowdown/useFlowdownLintAndCaps.ts",
   "components/settings/VaultAccessPanels.tsx",
   "components/settings/VaultItemDetails.tsx",

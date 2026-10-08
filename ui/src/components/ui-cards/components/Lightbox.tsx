@@ -18,7 +18,8 @@
  * own images can use `Lightbox` the same way: give it the pictures, the index
  * and the element that opened it.
  */
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { createPortal } from "react-dom";
 import { animate } from "framer-motion";
 import { ChromeIcon } from "./icons";
@@ -41,7 +42,7 @@ export interface LightboxProps {
 /** What the zoom layer reports and takes: the scale, and the calls the buttons and keys make. */
 export type ZoomApi = { zoomIn: () => void; zoomOut: () => void; reset: () => void };
 
-const Zoom = lazy(() => import("./lightbox-zoom"));
+const Zoom = lazyWithRetry(() => import("./lightbox-zoom"));
 
 /**
  * Moves the figure between its thumbnail and its fitted rect on the main thread
