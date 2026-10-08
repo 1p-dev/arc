@@ -17,6 +17,7 @@ import { createCardBuilder } from "../build.js";
 import { projectCard } from "../channels/projection.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
+import { RETIRED_CARD_KEY } from "../types.js";
 import {
   RECIPE_LINE_MAX_CHARS,
   RecipeLoadError,
@@ -33,7 +34,7 @@ import {
  * is a finished card. Each passes the canon validator with its sample data,
  * stays under the rendered-node cap, and builds through `ui_show`'s own build
  * (the boot's validator, data model rules, limits and A2UI schemas) into a
- * record with no template behind it, waiting exactly when it has final
+ * record with nothing behind it but its components, waiting exactly when it has final
  * actions. The ids read as an example an agent adapts.
  */
 
@@ -72,8 +73,8 @@ const FIRST_SET = [
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
 const SHOWN_AS_LINK = new Set(["form", "plan-review", "steps"]);
 
-/** Id prefixes the retired template expanders used internally, which an example to adapt should not carry. */
-const TEMPLATE_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
+/** Id prefixes the retired expanders used internally (DECISIONS 60), which an example to adapt should not carry. */
+const EXPANDER_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
 
 afterEach(() => resetRecipes());
 
@@ -89,7 +90,7 @@ describe("the recipe set", () => {
         for (const line of [recipe.when, recipe.vary]) {
           expect(line).not.toMatch(/[\r\n]/);
           expect(line.length).toBeLessThanOrEqual(RECIPE_LINE_MAX_CHARS);
-          expect(line).not.toMatch(/template/i);
+          expect(line).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
         }
         expect(recipe.title.length).toBeLessThanOrEqual(LIMITS.maxLabelChars);
       });
@@ -102,7 +103,7 @@ describe("the recipe set", () => {
         }
       });
 
-      it("builds through ui_show's own build into a card with no template", () => {
+      it("builds through ui_show's own build into a card that is its components alone", () => {
         const built = builder.build(
           {
             title: recipe.title,
@@ -128,14 +129,14 @@ describe("the recipe set", () => {
         }
       });
 
-      it("reads as an example: short ids with no template-internal prefixes, components top down from the root", () => {
+      it("reads as an example: short ids with no expander-internal prefixes, components top down from the root", () => {
         expect(recipe.components[0]?.id).toBe("root");
         const ids = recipe.components.map((component) => component.id);
         expect(new Set(ids).size).toBe(ids.length);
         for (const id of ids) {
           expect(id, id).toMatch(ID_PATTERN);
           expect(id.length, id).toBeLessThanOrEqual(24);
-          expect(id, id).not.toMatch(TEMPLATE_PREFIXES);
+          expect(id, id).not.toMatch(EXPANDER_PREFIXES);
         }
       });
 
@@ -222,7 +223,7 @@ describe("loading a recipe directory", () => {
       [{ ...good, name: "other" }, /\/name: must equal the file name "hello"/],
       [{ ...good, when: "two\nlines" }, /\/when: must be one line/],
       [{ ...good, vary: "x".repeat(RECIPE_LINE_MAX_CHARS + 1) }, /\/vary: must be one line/],
-      [{ ...good, template: "confirm" }, /\/template: not a recipe field/],
+      [{ ...good, spec: { components: [] } }, /\/spec: not a recipe field/],
       [{ ...good, components: [{ id: "a", component: "Text", text: "Hi" }] }, /exactly one component has id root/],
       [{ ...good, data: [] }, /\/data: must be an object/],
       [{ ...good, finalActions: [] }, /\/finalActions: must be a list/],

@@ -4,7 +4,7 @@ import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channe
 import { newUiId } from "../../ui-cards/ids.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import type { LocatedError } from "../../ui-cards/types.js";
+import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -28,9 +28,9 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * (`ui-cards/recipes`, DECISIONS 60), a finished card with when it fits, what
  * to vary, its title, summary, components, data and final actions, for the
  * agent to adapt and send as its own components. A sandboxed agent gets the
- * recipes that ask (`SANDBOX_RECIPES`) and no other. There is no template
- * parameter: a call that still passes one (an old chat's history can show
- * one) is refused with the recipe to start from.
+ * recipes that ask (`SANDBOX_RECIPES`) and no other. A call that still names
+ * its card under the key recipes retired (`RETIRED_CARD_KEY`; an old chat's
+ * history can show one) is refused with the recipe to start from.
  *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
@@ -136,9 +136,9 @@ export const UiShowInput = {
 } as const;
 
 /**
- * The recipe each retired template's cards are closest to, for the refusal of
- * a call that still passes `template` (an old chat's history can show one).
- * A template whose name is a recipe's needs no entry.
+ * The recipe each card name retired with DECISIONS 60 is closest to, for the
+ * refusal of a call that still passes the retired key (an old chat's history
+ * can show one). A name that is a recipe's needs no entry.
  */
 const RECIPE_FOR_RETIRED: Readonly<Record<string, string>> = Object.freeze({
   "choice-cards": "question",
@@ -195,10 +195,10 @@ function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
 }
 
 /**
- * What `ui_show` answers a call that still passes `template`: the error at `/template` with the recipe to start
+ * What `ui_show` answers a call that still passes the retired key: the error at that key with the recipe to start
  * from, among `allowed`. Exported for the fluency harness, which judges a reply the way the tool does.
  */
-export function templateRefusal(
+export function retiredKeyRefusal(
   name: unknown,
   allowed: readonly string[],
 ): { errors: Array<{ path: string; message: string; hint?: string }>; hint: string } {
@@ -208,7 +208,7 @@ export function templateRefusal(
   return {
     errors: [
       {
-        path: "/template",
+        path: `/${RETIRED_CARD_KEY}`,
         message: "not a ui_show argument: cards start from an a2ui recipe",
         ...(start ? { hint: `ui_show with only recipe: "${start}" returns a finished card to adapt.` } : {}),
       },
@@ -217,9 +217,9 @@ export function templateRefusal(
   };
 }
 
-/** A call that still passes `template`: refused with the recipe to start from. */
-function templateRefused(name: unknown, ctx: UiToolContext): UiToolResult {
-  return toolText({ error: "ui_invalid", ...templateRefusal(name, recipesFor(ctx)) });
+/** A call that still passes the retired key: refused with the recipe to start from. */
+function retiredKeyRefused(name: unknown, ctx: UiToolContext): UiToolResult {
+  return toolText({ error: "ui_invalid", ...retiredKeyRefusal(name, recipesFor(ctx)) });
 }
 
 export function toolText(payload: unknown): UiToolResult {
@@ -256,8 +256,8 @@ export function createUiTools(deps: UiToolsDeps): {
       if (onChannel && !route) {
         return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
       }
-      if (params.template !== undefined) {
-        return templateRefused(params.template, ctx);
+      if (params[RETIRED_CARD_KEY] !== undefined) {
+        return retiredKeyRefused(params[RETIRED_CARD_KEY], ctx);
       }
       // A recipe asked for on its own is the agent reaching for a card to
       // start from: it is returned, and nothing is shown or stored.

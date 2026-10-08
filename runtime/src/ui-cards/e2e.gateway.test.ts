@@ -319,7 +319,7 @@ describe("changing an answer, end to end", () => {
       const update = async (params: Record<string, unknown>) => JSON.parse((await uiUpdate.execute("u", { uiId, ...params })).content[0]?.text ?? "{}") as Record<string, unknown>;
       expect(await update({ reset: true })).toEqual({ uiId, state: "open", round: 3, revision: 3 });
       expect(await update({ patches: [{ op: "set", path: "/prompt", value: "One more look?" }] })).toEqual({ uiId, state: "open", round: 3, revision: 4 });
-      // The patch filled the template again from its data; the reopened card still has the answer chosen.
+      // The patch set the prompt in the card's data; the reopened card still has the answer chosen.
       expect(await getCard(uiId)).toMatchObject({ revision: 4, data: { prompt: "One more look?", selection: ["lisboa"] } });
       expect(await update({ close: true })).toEqual({ uiId, state: "closed", round: 3, revision: 5 });
 

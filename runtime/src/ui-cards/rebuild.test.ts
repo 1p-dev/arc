@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import type { CardBuildDeps } from "./build.js";
 import { buildUiResponseMarker } from "./compose.js";
 import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
-import type { CardRecord, CardSpec, ValidateCardStructure } from "./types.js";
+import { type CardRecord, type CardSpec, RETIRED_CARD_KEY, type ValidateCardStructure } from "./types.js";
 
 const SESSION = "agent:main:main";
 const UI_ID = "ui_abcdefghijklmnopqrst";
@@ -264,11 +264,11 @@ describe("rebuildSessionCards", () => {
     ]);
   });
 
-  describe("a card shown from a template before recipes (DECISIONS 60)", () => {
-    /** The old call, which no expander can draw any more, its answer and an agent's update after it. */
+  describe("a card shown before recipes (DECISIONS 60)", () => {
+    /** The old call, named under the retired key, which nothing can draw any more, its answer and an agent's update after it. */
     const oldCall = () => [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
-      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", details: { template: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } }),
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { [RETIRED_CARD_KEY]: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
+      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", details: { [RETIRED_CARD_KEY]: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } }),
       userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`),
       entry({ id: "a2", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] } }] } }),
       entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "answered", round: 1, revision: 2 }) }] } }),
@@ -290,7 +290,7 @@ describe("rebuildSessionCards", () => {
       expect(rebuilt).toEqual([row]);
     });
 
-    it("names its recipe on the fly when the row was written before the migration, from the call's template", () => {
+    it("names its recipe on the fly when the row was written before the migration, from the name the call gave", () => {
       seq = 0;
       const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow() });
       expect(rebuilt).toEqual([{ ...storedRow(), recipe: { name: "confirm" } }]);
@@ -317,7 +317,7 @@ describe("rebuildSessionCards", () => {
   it("skips a ui_show whose result was an error or whose arguments no longer build", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", template: "nope" } }] } }),
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", [RETIRED_CARD_KEY]: "nope" } }] } }),
       entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }] } }),
     ];
     expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })).toEqual([]);

@@ -453,10 +453,10 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     if (!Array.isArray(items)) {
       return [];
     }
-    const template = walk.byId.get(children.componentId);
+    const child = walk.byId.get(children.componentId);
     const lines: string[] = [];
     for (const item of items.slice(0, MAX_LIST_ITEMS)) {
-      const parts = renderComponent(walk, template, isPlainObject(item) ? item : undefined, depth + 1);
+      const parts = renderComponent(walk, child, isPlainObject(item) ? item : undefined, depth + 1);
       if (parts.length > 0) {
         lines.push(`• ${parts.map(oneLine).join(" · ")}`);
       }
@@ -481,7 +481,7 @@ function readableText(card: CardProjectionInput, limit: number, buttonChoiceId?:
   }
   const titleLine = `**${title}**`;
   const body = renderComponent({ byId, data: card.data, buttonChoiceId }, root, undefined, 0)
-    // The heading the template binds to the title is the title said again; a heading row keeps what sits beside it.
+    // A heading bound to the title is the title said again; a heading row keeps what sits beside it.
     .map((line) => (line.startsWith(`${titleLine} · `) ? line.slice(titleLine.length + 3) : line))
     .filter((line) => line !== titleLine && line !== title)
     // One blank line at most between paragraphs, and none at either end.

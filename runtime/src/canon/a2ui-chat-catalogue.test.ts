@@ -394,7 +394,7 @@ describe("rule: enums enforced", () => {
   });
 
   it("takes a bound Badge tone (the status pill moves through ui_update), a literal still from TONES, and no call", () => {
-    // Coordinator ruling, 2026-10-08. The templates bind it under relative and absolute paths.
+    // Coordinator ruling, 2026-10-08. Cards bind it under absolute paths, and in a template child's row under relative ones.
     expect(stored(card({ id: "root", component: "Badge", label: { path: "/state/label" }, tone: { path: "/state/tone" } }), "root").tone).toEqual({ path: "/state/tone" });
     expect(stored(card({ id: "root", component: "Badge", label: "x", tone: { path: "badge/tone" } }), "root").tone).toEqual({ path: "badge/tone" });
     expect(COMPONENTS.Badge.props.tone).toMatchObject({ kind: "enum", bindable: true, enum: TONES });

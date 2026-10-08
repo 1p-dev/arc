@@ -20,7 +20,7 @@ import { getCardVaultTickets } from "./vault-tickets.js";
  * catalogue's validator, data model rules and limits, the vendored A2UI
  * v0.9.1 schemas, and the project a chat is filed under. Called once from
  * `installEasyRegistrations`, after the migrations (among them the one that
- * froze the cards shown from templates, DECISIONS 60) and before the first
+ * froze the cards shown before recipes, DECISIONS 60) and before the first
  * run. Everything the install needs is named here and nowhere else, so the
  * one-owner sweep has one call to read. Agents start from a2ui recipes
  * (`ui-cards/recipes`), which `ui_show` and the prompt section read

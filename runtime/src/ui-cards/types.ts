@@ -34,11 +34,19 @@ export type PictureHandle = { src: string };
 
 /**
  * The a2ui recipe a stored card was first shown from, by name. Only a card
- * shown from a template before recipes carries one (DECISIONS 60): the
- * migration kept the template's name here, and the card is its stored
- * components, frozen; a card an agent sends carries none.
+ * shown before recipes carries one (DECISIONS 60): the migration kept the
+ * name it was shown by here, and the card is its stored components, frozen;
+ * a card an agent sends carries none.
  */
 export type CardRecipeRef = { name: string };
+
+/**
+ * The key `ui_show` took a card's name under before recipes (DECISIONS 60), the one place it is spelt. It lives on
+ * only in transcripts written before them: the rebuild reads it to carry a migrated card through as stored
+ * (`rebuild.ts`), and `ui_show` refuses a call that still passes it with the recipe to start from. It goes with
+ * the `template_json` column, a release after migration `2026-10-09-ui-cards-recipes`.
+ */
+export const RETIRED_CARD_KEY = "template";
 
 /**
  * The stored card, one row of `ui_instances`. A cache and a lock rebuilt from

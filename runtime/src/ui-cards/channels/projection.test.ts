@@ -3,14 +3,15 @@
  * 64-byte check on every button value, the mapping from a button back to the
  * card's own answer, and the three shapes (buttons, display, link).
  *
- * The cards come from the real template expander, so a template change that
- * would change what a channel shows fails here.
+ * The cards are the recipes and the cards shown before recipes as the store
+ * keeps them, so a change to either that would change what a channel shows
+ * fails here.
  */
 
 import { describe, expect, it } from "vitest";
 import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import { getRecipe } from "../recipes/index.js";
-import TEMPLATE_CARDS from "./projection.template-cards.json" with { type: "json" };
+import MIGRATED_CARDS from "./projection.migrated-cards.json" with { type: "json" };
 import type { CardSpec } from "../types.js";
 import {
   CARD_BUTTON_LABEL_MAX_CHARS,
@@ -27,19 +28,19 @@ import { CARD_CHOICE_VALUE_MAX_BYTES, cardChoiceValue, parseCardChoiceValue } fr
 const UI_ID = "ui_abcdefghijklmnopqrst";
 
 /**
- * A card shown from a template before recipes, as the store keeps it: the components the retired expander drew
- * for that template and data (`projection.template-cards.json`), frozen. The projection reads it like any card.
+ * A card shown before recipes, as the store keeps it: the components the retired expander drew for that name and
+ * data (`projection.migrated-cards.json`), frozen. The projection reads it like any card.
  */
 function frozenCard(
   name: string,
   data: Record<string, unknown>,
   extra: Partial<CardProjectionInput> = {},
 ): CardProjectionInput {
-  const result = (TEMPLATE_CARDS.cards as Record<string, { title: string; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean }>)[
+  const result = (MIGRATED_CARDS.cards as Record<string, { title: string; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean }>)[
     JSON.stringify([name, data])
   ];
   if (!result) {
-    throw new Error(`no stored template card for ${name}`);
+    throw new Error(`no stored migrated card for ${name}`);
   }
   // The card as `ui_show` stores it: normalised by the canon (a Button's
   // label shorthand becomes a Text child, and so on).

@@ -80,7 +80,7 @@ describe("ui_instances store", () => {
     expect(store.get(minimal.uiId)).toEqual(minimal);
   });
 
-  it("stores a recipe as its name alone and never writes the old template column", () => {
+  it("stores a recipe as its name alone and never writes the old template_json column", () => {
     store.create(record());
     expect(db.prepare("SELECT recipe_json, template_json FROM ui_instances").get()).toEqual({
       recipe_json: '{"name":"options"}',
@@ -88,8 +88,8 @@ describe("ui_instances store", () => {
     });
   });
 
-  it("reads a card the previous image wrote, in a rollback, by its template's name (DECISIONS 60)", () => {
-    // What 0.3.286 inserted: the template reference, no recipe.
+  it("reads a card the previous image wrote, in a rollback, by the name in its template_json (DECISIONS 60)", () => {
+    // What 0.3.286 inserted: the old reference in template_json, no recipe.
     store.create(record({ recipe: undefined }));
     db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"choice-cards","version":1,"args":{"options":[]}}');
     expect(store.get("ui_abcdefghijklmnopqrst")).toEqual(record({ recipe: { name: "choice-cards" } }));

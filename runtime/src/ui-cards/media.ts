@@ -420,7 +420,7 @@ function bindingPath(value: unknown): string | undefined {
   return typeof value.path === "string" && value.path ? value.path : undefined;
 }
 
-/** A binding path made absolute against a template item's scope, as the canon resolves it. */
+/** A binding path made absolute against the scope of a template child's item, as the canon resolves it. */
 function absolute(path: string, scope: string): string {
   return path.startsWith("/") ? path : `${scope}/${path}`;
 }

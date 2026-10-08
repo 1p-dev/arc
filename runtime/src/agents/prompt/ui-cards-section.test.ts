@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { recipeNames, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
   buildUiCardsSection,
@@ -67,10 +68,10 @@ describe("the nano layer", () => {
     expect(UI_UPDATE_TOOL).toBe(UI_UPDATE_TOOL_NAME);
   });
 
-  it("starts from a recipe, loads the skill only when none is close, and never says template", () => {
+  it("starts from a recipe, loads the skill only when none is close, and never says the retired word", () => {
     expect(NANO.split("\n")[3]).toMatch(/When a recipe is close, start from it.*only `recipe`.*When none is close, load the `ui-cards` skill/);
     for (const text of [UI_CARDS_NANO, UI_CARDS_NANO_SANDBOXED]) {
-      expect(text).not.toMatch(/template|user_prompt|ui_templates|quick list|dataShape|\{/i);
+      expect(text).not.toMatch(new RegExp(`${RETIRED_CARD_KEY}|user_prompt|quick list|dataShape|\\{`, "i"));
     }
     // A recipe when one is close, components otherwise, and nothing calls components the slow or second choice.
     expect(NANO).not.toMatch(/a lot to show|quick, simple ask|only when no recipe/);
@@ -111,7 +112,7 @@ describe("buildUiCardsSection", () => {
     expect(await build()).toBe(first);
   });
 
-  it("stays inside the byte budget the template names had: names only, about a kilobyte", async () => {
+  it("stays inside the byte budget the names before recipes had: names only, about a kilobyte", async () => {
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBeLessThan(260);
     expect(Buffer.byteLength(section)).toBeLessThan(1100);

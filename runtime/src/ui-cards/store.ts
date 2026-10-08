@@ -222,7 +222,7 @@ function parseJson<T>(text: string | null, fallback: T): T {
 }
 
 /**
- * The recipe a stored card was first shown from (`{ name }`), from its own column, or from the old template column of
+ * The recipe a stored card was first shown from (`{ name }`), from its own column, or from the old `template_json` of
  * a row the previous image wrote: only the name is kept, the card being its stored components (DECISIONS 60).
  */
 function recipeOf(row: Row): CardRecord["recipe"] | null {

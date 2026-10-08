@@ -2,7 +2,8 @@
  * `ui.cards.get` and `ui.cards.list` over the real store, with the rebuild
  * injected: a stale session is rebuilt before it answers, a lost row is
  * rebuilt when the caller names the session, a session whose transcript is
- * gone loses its rows, and both methods are READ scope.
+ * gone loses its rows, and both methods are READ scope. A card shown before
+ * recipes goes out as stored: its `recipe` and nothing else (DECISIONS 60).
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -44,12 +45,13 @@ function card(overrides: Partial<CardRecord> = {}): CardRecord {
   };
 }
 
+let db: DatabaseSync;
 let store: UiInstancesStore;
 let rebuild: ReturnType<typeof vi.fn<(sessionKey: string) => CardRecord[] | null>>;
 let clock: number;
 
 beforeEach(() => {
-  const db = new DatabaseSync(":memory:");
+  db = new DatabaseSync(":memory:");
   migrateEasyDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   clock = 0;
@@ -155,6 +157,44 @@ describe("ui.cards.list", () => {
     const [ok, , error] = await call(UI_CARDS_LIST_METHOD, {});
     expect(ok).toBe(false);
     expect(error?.message).toBe("sessionKey is required");
+  });
+});
+
+describe("the wire", () => {
+  // The migration froze a card shown before recipes and kept the old reference beside its recipe for one release
+  // (`2026-10-09-ui-cards-recipes`); the UI reads `recipe` and no other name for it.
+  const OLD_REFERENCE = '{"name":"confirm","version":1,"args":{"title":"Send it?"}}';
+
+  it("sends a migrated card's recipe and no other field for it, from get and list", async () => {
+    store.create(card({ recipe: { name: "confirm" } }));
+    db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
+    const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+    const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
+    for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
+      expect(sent).toEqual(card({ recipe: { name: "confirm" } }));
+      expect(Object.keys(sent).filter((key) => !(key in card({ recipe: { name: "confirm" } })))).toEqual([]);
+    }
+  });
+
+  it("sends a row the previous image wrote in a rollback by its recipe alone", async () => {
+    store.create(card());
+    db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
+    const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+    expect((payload as { card: CardRecord }).card).toEqual(card({ recipe: { name: "confirm" } }));
+  });
+
+  it("sends a rebuilt migrated card the same way", async () => {
+    store.create(card(), { transcriptPath: "/tmp/a.jsonl" });
+    store.markStaleBySession(SESSION);
+    rebuild.mockReturnValue([card({ recipe: { name: "confirm" }, state: "answered", answeredEntryId: "e1" })]);
+    const [, payload] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
+    expect((payload as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "confirm" }, state: "answered", answeredEntryId: "e1" })]);
+  });
+
+  it("sends a card an agent composed with no recipe field at all", async () => {
+    store.create(card());
+    const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+    expect((payload as { card: CardRecord }).card).not.toHaveProperty("recipe");
   });
 });
 

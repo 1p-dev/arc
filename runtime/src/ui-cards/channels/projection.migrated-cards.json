@@ -1,5 +1,5 @@
 {
- "note": "Cards shown from templates before a2ui recipes (DECISIONS 60), as the retired expanders drew them and the store keeps them: frozen components, read by the channel projection like any card. Keyed by the template name and the data it was shown with.",
+ "note": "Cards shown before a2ui recipes (DECISIONS 60), as the retired expanders drew them and the store keeps them: frozen components, read by the channel projection like any card. Keyed by the name the migration kept as the card's recipe and the data it was shown with.",
  "cards": {
   "[\"confirm\",{\"title\":\"Delete the draft?\",\"body\":\"It has **3** unsent replies.\"}]": {
    "title": "Delete the draft?",

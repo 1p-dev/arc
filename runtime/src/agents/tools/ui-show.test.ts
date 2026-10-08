@@ -9,7 +9,7 @@ import { migrateEasyDb } from "../../easy-db/schema.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
-import type { CardLimits, CardRecord, CardSpec, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
+import { type CardLimits, type CardRecord, type CardSpec, type LocatedError, RETIRED_CARD_KEY, type ValidateCardStructure } from "../../ui-cards/types.js";
 import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import {
   createUiTools,
@@ -299,35 +299,38 @@ describe("ui_show { recipe }", () => {
     expect(result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "stays" }))).toMatchObject({ status: "recipe" });
   });
 
-  it("refuses a call that still passes template, pointing at the recipe to start from, and stores nothing", async () => {
+  it("refuses a call that still names its card under the retired key, pointing at the recipe to start from, and stores nothing", async () => {
+    // The key old chats' calls carry (DECISIONS 60), spelt once in `ui-cards/types.ts`.
+    expect(RETIRED_CARD_KEY).toBe("template");
+    const retired = (name: string) => ({ [RETIRED_CARD_KEY]: name });
     const validate = vi.fn(passThrough);
     const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION });
-    expect(result(await uiShow.execute("c", { title: "x", template: "hotels", data: { hotels: [] } }))).toEqual({
+    expect(result(await uiShow.execute("c", { title: "x", ...retired("hotels"), data: { hotels: [] } }))).toEqual({
       error: "ui_invalid",
       errors: [
         {
-          path: "/template",
+          path: `/${RETIRED_CARD_KEY}`,
           message: "not a ui_show argument: cards start from an a2ui recipe",
           hint: 'ui_show with only recipe: "stays" returns a finished card to adapt.',
         },
       ],
       hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${getRecipeNames().join(", ")}.`,
     });
-    expect(result(await uiShow.execute("c", { template: "confirm" }))).toMatchObject({ errors: [{ hint: 'ui_show with only recipe: "confirm" returns a finished card to adapt.' }] });
+    expect(result(await uiShow.execute("c", retired("confirm")))).toMatchObject({ errors: [{ hint: 'ui_show with only recipe: "confirm" returns a finished card to adapt.' }] });
     // Even beside components: the old parameter is not quietly dropped.
-    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", components: confirmSpec.components }))).toMatchObject({ errors: [{ path: "/template" }] });
+    expect(result(await uiShow.execute("c", { title: "x", ...retired("confirm"), components: confirmSpec.components }))).toMatchObject({ errors: [{ path: `/${RETIRED_CARD_KEY}` }] });
     // A sandboxed agent is pointed at a recipe it may use.
-    const jailed = result(await tools().uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", { template: "hotels" }));
+    const jailed = result(await tools().uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", retired("hotels")));
     expect(SANDBOX_RECIPES).toContain(/recipe: "([^"]+)"/.exec(String((jailed.errors as LocatedError[])[0]?.hint))?.[1]);
     expect(validate).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
   });
 
-  it("says recipe in its schema and description and never template", () => {
+  it("says recipe in its schema and description and never the retired word", () => {
     for (const sandboxed of [false, true]) {
       const tool = tools().uiShow({ sessionKey: SESSION, sandboxed });
       const text = JSON.stringify(tool.parameters) + tool.description;
-      expect(text).not.toMatch(/template/i);
+      expect(text).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
       expect(tool.parameters).toMatchObject({ properties: { recipe: { type: "string" } } });
       expect(tool.description).toBe(sandboxed ? UI_SHOW_DESCRIPTION_SANDBOXED : UI_SHOW_DESCRIPTION);
     }
@@ -347,7 +350,7 @@ describe("ui_update", () => {
     return shownFrom({ title: "Go?", components: confirmSpec.components, data: { body: "Send it?" }, finalActions: ["confirm", "cancel"] });
   }
 
-  /** A card shown from a template before recipes, as the migration left it: its components, frozen, and the template's name as its recipe. */
+  /** A card shown before recipes, as the migration left it: its components, frozen, and the name it was shown by as its recipe. */
   function storedFrozenCard(): string {
     const uiId = "ui_ffffffffffffffffffff";
     const record: CardRecord = {
@@ -402,7 +405,7 @@ describe("ui_update", () => {
     expect(store.get(uiId)).toMatchObject({ data: { body: "Done", meta: { urgent: true, tags: ["b"] } }, revision: 2 });
   });
 
-  it("patches a card shown from a template before recipes as the components it is: no refill, its recipe kept", async () => {
+  it("patches a card shown before recipes as the components it is: no refill, its recipe kept", async () => {
     const uiId = storedFrozenCard();
     const before = store.get(uiId);
     const out = result(await tools().uiUpdate({ sessionKey: SESSION }).execute("u", { uiId, patches: [{ op: "set", path: "/rows/1/title", value: "Nine Lives · St Paul's Bay" }] }));

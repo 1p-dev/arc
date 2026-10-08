@@ -3,7 +3,7 @@ import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js"
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
-import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
+import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from "./types.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
@@ -12,10 +12,11 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
  * every answering user entry through the same marker parser, in transcript
  * order along the active branch.
  *
- * A `ui_show` call that passed a template is a card shown before recipes
- * (DECISIONS 60). Its arguments cannot be drawn again, as nothing expands a
- * template any more; the stored row is that card, its components frozen by
- * the migration with the template's name kept as `recipe`. So the rebuild
+ * A `ui_show` call that named its card under the retired key
+ * (`RETIRED_CARD_KEY`) is a card shown before recipes (DECISIONS 60). Its
+ * arguments cannot be drawn again, as nothing expands a name into components
+ * any more; the stored row is that card, its components frozen by the
+ * migration with the old name kept as `recipe`. So the rebuild
  * carries the stored row through as it is (`stored`), with `recipe` named on
  * the fly for a row the previous image wrote, and replays nothing onto it: the
  * row already holds every update and answer. A row that is gone cannot be
@@ -141,9 +142,10 @@ function toolResultPayload(message: Record<string, unknown>): Record<string, unk
   }
 }
 
-/** The template a `ui_show` call named, for a card shown before recipes; null for a card sent as components. */
-function retiredTemplateName(args: Record<string, unknown>): string | null {
-  return typeof args.template === "string" && args.template.trim() && args.components === undefined ? args.template.trim() : null;
+/** The name a `ui_show` call gave a card shown before recipes, under the retired key; null for a card sent as components. */
+function migratedCardName(args: Record<string, unknown>): string | null {
+  const name = args[RETIRED_CARD_KEY];
+  return typeof name === "string" && name.trim() && args.components === undefined ? name.trim() : null;
 }
 
 export function rebuildSessionCards(params: {
@@ -151,12 +153,12 @@ export function rebuildSessionCards(params: {
   sessionKey: string;
   agentId?: string;
   deps: CardBuildDeps;
-  /** The stored row for a card, read before the rebuild replaces the session's rows: a card shown from a template is that row. */
+  /** The stored row for a card, read before the rebuild replaces the session's rows: a card shown before recipes is that row. */
   stored?: (uiId: string) => CardRecord | null;
 }): CardRecord[] {
   const builder = createCardBuilder(params.deps);
   const cards = new Map<string, CardRecord>();
-  // Cards shown from a template before recipes: carried through as stored, nothing replayed onto them.
+  // Cards shown before recipes: carried through as stored, nothing replayed onto them.
   const frozen = new Set<string>();
   const shows = new Map<string, { args: Record<string, unknown> }>();
   const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
@@ -233,11 +235,11 @@ export function rebuildSessionCards(params: {
         if (!uiId || (payload && typeof payload.error === "string")) {
           continue;
         }
-        const template = retiredTemplateName(show.args);
-        if (template) {
+        const migrated = migratedCardName(show.args);
+        if (migrated) {
           const row = params.stored?.(uiId) ?? null;
           if (row && row.sessionKey === params.sessionKey) {
-            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: template } });
+            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: migrated } });
             frozen.add(uiId);
           }
           continue;

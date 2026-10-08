@@ -13,6 +13,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
+import { RETIRED_REGISTRY_TABLES } from "../migrations/2026-10-09-ui-cards-recipes.js";
 import { EASY_MIGRATIONS } from "../migrations/registry.js";
 import { resolveConfigDir } from "../utils.js";
 import {
@@ -332,8 +333,8 @@ describe("the census owns every table of the row-dump databases", () => {
 
   /**
    * What boot adds to easy.db beyond easy-db's own schema: the tables the
-   * schema migrations create (the cards' `ui_instances` and the template
-   * registry). Without them a table made by a migration is never seen here,
+   * schema migrations create (the cards' `ui_instances`, and the registry's
+   * tables the recipes migration drops). Without them a table made by a migration is never seen here,
    * which is how those six went uncensused.
    */
   function bootSchemaMigrations(database: RowDumpDatabase): void {
@@ -382,12 +383,13 @@ describe("the census owns every table of the row-dump databases", () => {
     },
   );
 
-  it("sees the cards' table the boot migrations make, and no template registry (ui-cards DECISIONS 60)", () => {
+  it("sees the cards' table the boot migrations make, and none of the registry's tables the recipes migration drops (ui-cards DECISIONS 60)", () => {
     const tables = tablesOf("easy.db");
     expect(tables).toContain("ui_instances");
     expect(censusTableEntry("easy.db", "ui_instances")).toMatchObject({ owner: "rebuild" });
-    expect(tables.filter((table) => /^ui_(templates?|quicklists)/.test(table))).toEqual([]);
-    expect(CENSUS.filter((entry) => entry.store.kind === "table" && /^ui_(templates?|quicklists)/.test(entry.store.table))).toEqual([]);
+    const retired = new Set<string>(RETIRED_REGISTRY_TABLES);
+    expect(tables.filter((table) => retired.has(table))).toEqual([]);
+    expect(CENSUS.filter((entry) => entry.store.kind === "table" && retired.has(entry.store.table))).toEqual([]);
   });
 
   it("names as a boot default every row a new orchestration.db seeds where a packer lists", () => {

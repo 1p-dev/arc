@@ -44,6 +44,7 @@ import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
 import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
 import { listRecipes } from "../../ui-cards/recipes/index.js";
+import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { UI_CARDS_LAYOUT_LINE } from "../prompt/ui-cards-section.js";
 import {
@@ -292,10 +293,10 @@ describe("the ui-cards skill", () => {
     expect(validateDataModel({ __vault: { [persistName]: "x" } }).ok).toBe(false);
   });
 
-  it("starts from a recipe, composes when none is close, tables no recipe and never says template (DECISIONS 60)", () => {
+  it("starts from a recipe, composes when none is close, tables no recipe and never says the retired word (DECISIONS 60)", () => {
     expect(SKILL).toContain("Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card to adapt, and needs no skill. When none is close, compose");
     expect(SKILL).not.toMatch(/^## Recipes$/m);
-    expect(SKILL).not.toMatch(/template/i);
+    expect(SKILL).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
     for (const recipe of listRecipes()) {
       expect(SKILL, `${recipe.name}'s when line`).not.toContain(recipe.when);
     }

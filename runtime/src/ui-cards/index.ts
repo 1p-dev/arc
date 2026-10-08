@@ -155,7 +155,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     } catch {
       agentId = undefined;
     }
-    // A card shown from a template before recipes is its stored row, read before the rows are replaced.
+    // A card shown before recipes is its stored row, read before the rows are replaced.
     return rebuildSessionCards({ entries, sessionKey, agentId, deps, stored: (uiId) => store.get(uiId) });
   };
   const stopWatch = ensureUiCardsTranscriptWatch(store);
