@@ -5,8 +5,11 @@
  * lists lane's `make-cases.mts` under `.local/cards-shots/lists/`), read from
  * `?cases=<url>` (default `./lists-cases.json` beside this page, untracked).
  * `?theme=dark` applies the app's theme class; `?only=<id>,<id>` draws a
- * subset. Served by `vite` from `ui/` at `/dev-cards/gallery-lists.html`.
- * Nothing here ships.
+ * subset. Each card sits between two lines of a mock reply wearing the reply's
+ * prose classes (copied from assistant-ui/thread/markdown.tsx, so they can
+ * drift; the real join is measured on the live chat), with the mount's frame
+ * decided as the chat decides it (chat/frame.ts). Served by `vite` from `ui/`
+ * at `/dev-cards/gallery-lists.html`. Nothing here ships.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useState } from "react";
@@ -15,6 +18,11 @@ import "../src/index.css";
 import "../src/components/ui-cards/styles";
 import UiSurface, { type UiPress } from "../src/components/ui-cards/UiSurface";
 import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
+import { cardFrame } from "../src/components/ui-cards/chat/frame";
+
+/** The reply's prose block, as markdown.tsx draws an agent's text. */
+const PROSE =
+  "prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed";
 
 type Case = { id: string; template: string; record?: CardRecord; errors?: unknown[] };
 
@@ -22,15 +30,29 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const only = params.get("only")?.split(",").filter(Boolean);
 document.documentElement.classList.toggle("dark", theme === "dark");
-document.body.classList.add("bg-page", "text-foreground");
+document.body.classList.add("bg-background", "text-foreground");
 
 function Mount({ record }: { record: CardRecord }) {
   const [log, setLog] = useState<string[]>([]);
   const onAction = (press: UiPress) => setLog((lines) => [...lines, JSON.stringify({ name: press.name, values: press.values })].slice(-3));
   return (
     <>
-      <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} className="ui-card uc-frame">
-        <UiSurface card={record} onAction={onAction} readOnly={false} density="comfortable" live />
+      <div className="text-foreground text-base" data-reply>
+        <div className={PROSE}>
+          <p>Here is what I found, with the details for each.</p>
+        </div>
+        <div
+          data-ui-cards="mount"
+          data-ui-id={record.uiId}
+          data-state={record.state}
+          data-frame={cardFrame(record)}
+          className={cardFrame(record) === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}
+        >
+          <UiSurface card={record} onAction={onAction} readOnly={false} density="comfortable" live />
+        </div>
+        <div className={PROSE}>
+          <p>Want me to look into any of these, or book one?</p>
+        </div>
       </div>
       {log.length ? <pre className="g-log text-muted-foreground">{log.join("\n")}</pre> : null}
     </>

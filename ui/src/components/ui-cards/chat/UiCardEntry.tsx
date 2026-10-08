@@ -27,6 +27,7 @@ import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
+import { cardFrame } from "./frame";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
@@ -92,12 +93,15 @@ const NO_CARD: CardLoad = { status: "loading" };
 const noop = () => {};
 
 /**
- * The surface frame: the card's surface in the chat (a card's root is a Column or a FormFlow,
- * never a Card), on the card tier with its dark hairline (styles/surfaces.css, styles/chat.css).
- * It is a `.ui-card` root, so the footer's answered tag, drawn beside the surface rather than
- * inside it, wears the card tokens and rules too.
+ * The mount is a `.ui-card` root, so the footer's answered tag, drawn beside the surface rather than
+ * inside it, wears the card tokens and rules too. Only a card that is one object with a footer or a
+ * submit (a form, a confirm, a selector: chat/frame.ts) gets the frame, the card's surface in the chat
+ * (a card's root is a Column or a FormFlow, never a Card) on the card tier with its dark hairline
+ * (styles/surfaces.css, styles/chat.css). Every other card, a list, a deck, a display card, is part of
+ * the reply: no outer surface, the reply's left edge and width, a paragraph's gap (DECISIONS 46, 47).
  */
-const FRAME_CLASS = "ui-card uc-frame";
+const MOUNT_CLASS = "ui-card uc-mount";
+const FRAME_CLASS = "ui-card uc-mount uc-frame";
 
 /** Holds the card's place before the record arrives, and while the chunk loads: the same frame, a sensible height. */
 function Skeleton() {
@@ -234,7 +238,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
 
   if (!uiId) {
     return isRunning ? (
-      <div data-ui-cards="mount" data-state="running" className={FRAME_CLASS}>
+      <div data-ui-cards="mount" data-state="running" className={MOUNT_CLASS}>
         <Skeleton />
       </div>
     ) : null;
@@ -257,9 +261,19 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   const answered = record?.state === "answered" ? (answeredBy ?? true) : record?.state === "closed" ? true : undefined;
   // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
+  // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
+  const framing = record ? cardFrame(record) : "bare";
 
   return (
-    <div ref={frame} data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
+    <div
+      ref={frame}
+      data-ui-cards="mount"
+      data-ui-id={uiId}
+      data-state={record?.state ?? "loading"}
+      data-read-only={readOnly}
+      data-frame={framing}
+      className={framing === "frame" ? FRAME_CLASS : MOUNT_CLASS}
+    >
       {record ? (
         <ErrorBoundary
           label="ui-card"

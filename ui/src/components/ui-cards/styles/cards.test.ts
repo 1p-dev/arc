@@ -290,7 +290,23 @@ describe("the faults from the live run on mai", () => {
     expect(tier?.body).toMatch(/box-shadow:\s*var\(--uc-sh-surface\)/);
     expect(appDark).toMatch(/--shadow-surface:\s*0 0 0 1px rgb\(255 255 255 \/ 0\.0\d\)/);
     const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
-    expect(mount).toMatch(/const FRAME_CLASS = "ui-card uc-frame";/);
+    expect(mount).toMatch(/const FRAME_CLASS = "ui-card uc-mount uc-frame";/);
+  });
+
+  it("lets a card with no frame be part of the reply: no surface of its own, a paragraph's gap, the reply's type for its heading and lines", () => {
+    const mount = block(stripped["chat.css"], ".ui-card.uc-mount {");
+    expect(mount).toMatch(/margin:\s*0\.25rem 0/);
+    expect(mount).not.toMatch(/padding|background|box-shadow/);
+    // Only the frame is on a tier: nothing in surfaces.css draws the bare mount.
+    expect(rules().filter((rule) => rule.file === "surfaces.css" && rule.selector.includes(".uc-mount"))).toEqual([]);
+    const heading = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="h3"'));
+    expect(heading?.body).toMatch(/font-size:\s*1rem/);
+    expect(heading?.body).toMatch(/font-weight:\s*600/);
+    const lines = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="body"'));
+    expect(lines?.body).toMatch(/font-size:\s*1rem/);
+    const source = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
+    expect(source).toMatch(/const MOUNT_CLASS = "ui-card uc-mount";/);
+    expect(source).toMatch(/className=\{framing === "frame" \? FRAME_CLASS : MOUNT_CLASS\}/);
   });
 
   it("reads the three tiers from the app's tokens, which carry both themes, and pads the frame as the demo's card", () => {
@@ -306,9 +322,9 @@ describe("the faults from the live run on mai", () => {
   });
 
   it("puts the answered tag in the card's head, top right in the frame, and keeps the head's room for it", () => {
-    expect(block(stripped["chat.css"], ".ui-card.uc-frame {")).toMatch(/position:\s*relative/);
+    expect(block(stripped["chat.css"], ".ui-card.uc-mount {")).toMatch(/position:\s*relative/);
+    expect(block(stripped["chat.css"], ".ui-card.uc-mount > .uc-answered {")).toMatch(/position:\s*absolute/);
     const tag = block(stripped["chat.css"], ".ui-card.uc-frame > .uc-answered {");
-    expect(tag).toMatch(/position:\s*absolute/);
     expect(tag).toMatch(/top:\s*18px/);
     expect(tag).toMatch(/right:\s*18px/);
     const room = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(".uc-form-head") && !rule.selector.includes(":not("));

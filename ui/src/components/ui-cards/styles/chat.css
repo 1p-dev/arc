@@ -1,34 +1,62 @@
 /*
  * Chat chrome: what the chat draws around a card and after it, outside the surface.
  *
- * Owns the mount's frame (chat/UiCardEntry.tsx), which is the card's surface in
- * the chat, since a card's root is a Column or a FormFlow and never a Card, with
- * the answered tag's place in the card's head, and the answer bubble a press
- * leaves (chat/UiResponseCard.tsx): the demo's answer chip, one line with a
- * tick, dimmed and marked "changed" once a later answer replaces it. Their
- * tiers are in surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because both
- * are on screen before the card chunk has loaded, and a bubble may be on screen
- * with no card above it at all.
+ * Owns the mount (chat/UiCardEntry.tsx): a card is part of the agent's reply
+ * (DECISIONS 46 and 47), so the mount sits at the reply's left edge and width
+ * with a paragraph's gap above and below, and a card with no frame (a list, a
+ * deck, a display card: chat/frame.ts) takes the reply's type for its heading
+ * and its lines; only a form, a confirm or a selector gets the frame, which is
+ * the card's surface in the chat (a card's root is a Column or a FormFlow and
+ * never a Card), aligned with the text. Also owns the answered tag's place in
+ * the card's head, and the answer bubble a press leaves
+ * (chat/UiResponseCard.tsx): the demo's answer chip, one line with a tick,
+ * dimmed and marked "changed" once a later answer replaces it. The tiers are
+ * in surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because
+ * both are on screen before the card chunk has loaded, and a bubble may be on
+ * screen with no card above it at all.
  */
 
-/* The frame: holds the card's place while its record and the chunk load, then carries the surface and the footer */
-.ui-card.uc-frame {
+/* The mount: holds the card's place while its record and the chunk load, then carries the surface and the footer.
+   The reply's own paragraph gap (prose-p:my-1) above and below, nothing more */
+.ui-card.uc-mount {
   position: relative;
-  margin: 8px 0;
+  margin: 0.25rem 0;
+}
+/* The frame: a form, a confirm or a selector, one object with its footer or its submit */
+.ui-card.uc-frame {
+  margin: 0.5rem 0;
   padding: 18px;
+}
+/* A card with no frame reads as lines of the reply: its heading at the weight of a heading in the reply,
+   its lines at the reply's size (the reply is prose-base: 1rem, headings 1rem semibold) */
+.ui-card.uc-mount:not(.uc-frame) [data-ui-cards="surface"] > .uc-column > .uc-text[data-variant="h3"] {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.ui-card.uc-mount:not(.uc-frame) [data-ui-cards="surface"] > .uc-column > .uc-text[data-variant="body"] {
+  font-size: 1rem;
+  line-height: 1.625;
 }
 
 /* The answered tag: in the card's head, top right, on the title's line (MOTION-AND-SURFACES, locking) */
-.ui-card.uc-frame > .uc-answered {
+.ui-card.uc-mount > .uc-answered {
   position: absolute;
+  top: 0;
+  right: 0;
+}
+.ui-card.uc-frame > .uc-answered {
   top: 18px;
   right: 18px;
 }
 /* The head keeps room for it, so a long title wraps before the tag */
-.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
+.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
   padding-inline-end: 112px;
 }
 /* A card with no heading gives the tag a line of its own */
+.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head)) {
+  padding-top: 30px;
+}
 .ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head)) {
   padding-top: 48px;
 }
