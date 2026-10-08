@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UI_RESPONSE_MARKER, countCardRows, lastCardAction, rowMentionsCard } from "./transcript";
+import { UI_RESPONSE_MARKER, lastCardAction, rowMentionsCard } from "./transcript";
 
 const ID = "ui_abcdefghijklmnopqrst";
 const marker = (uiId: string) => `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm","round":1,"revision":1}-->`;
@@ -17,13 +17,6 @@ describe("finding the rows about a card", () => {
     expect(rowMentionsCard({ role: "user", content: `the card ${ID} was nice` }, ID)).toBe(false);
     // A longer id that starts with this one is a different card.
     expect(rowMentionsCard({ role: "user", content: `${UI_RESPONSE_MARKER}${ID}x {}-->` }, ID)).toBe(false);
-  });
-
-  it("counts, and counts nothing without a card or rows", () => {
-    const rows = [{ role: "user", content: marker(ID) }, { role: "assistant", content: "ok" }, { role: "user", content: marker(ID) }];
-    expect(countCardRows(rows, ID)).toBe(2);
-    expect(countCardRows(rows, null)).toBe(0);
-    expect(countCardRows(undefined, ID)).toBe(0);
   });
 });
 

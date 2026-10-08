@@ -106,7 +106,7 @@ describe("the answer bubble", () => {
     expect(bubble.textContent).not.toContain("<!--");
     expect(screen.getByText("Selection: opt-0, opt-1")).toBeInTheDocument();
 
-    ensureCardRecord(gateway, ID, "agent:main:aa:test", 0);
+    ensureCardRecord(gateway, ID, "agent:main:aa:test");
     await waitFor(() => expect(screen.getByText("Chose: Harbour House, The Old Mill")).toBeInTheDocument());
     expect(screen.getByText("Your name: Ada")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Shortlist");

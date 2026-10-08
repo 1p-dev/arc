@@ -4,11 +4,12 @@
  * in `AssistantMessage.tsx`'s segments. It reads the card id from the tool
  * result, reads the record once per card per page (chat/cardRecords.ts), and
  * draws the surface from the lazy chunk inside a frame whose height is
- * reserved before the record arrives. The transcript is the truth: a user row
- * about the card (an answer, a reopen, a dismiss) makes the mount read the
- * record again, so a reload or a second tab shows the same state with
- * nothing stored locally, and a streaming reply, a new entry or a parent
- * re-render never remounts or re-reads the card. Only the chat whose session
+ * reserved before the record arrives. The runtime says when the card moves
+ * (`ui.cards.changed`: an answer, a reopen, a dismiss, the agent's
+ * `ui_update`), and the page reads the record again once, so an open page, a
+ * reload and a second tab all show the same state with nothing stored
+ * locally, and a streaming reply, a new entry or a parent re-render never
+ * remounts or re-reads the card. Only the chat whose session
  * owns the card may answer; everywhere else the card is read-only. A card
  * new to the person enters with one short move; one already in the
  * transcript at load is drawn at rest. A locked card carries the answered
@@ -26,10 +27,10 @@ import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
-import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, type CardLoad } from "./cardRecords";
+import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
-import { countCardRows, lastCardAction } from "./transcript";
+import { lastCardAction } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -96,14 +97,13 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
     useCallback((listener: () => void) => (uiId ? subscribeCardRecord(uiId, listener) : noop), [uiId]),
     useCallback(() => (uiId ? readCardLoad(uiId) : NO_CARD), [uiId]),
   );
-  // The transcript drives the record: the rows about this card are a count,
-  // so a streaming reply or a new entry elsewhere changes nothing here.
-  const cardRows = useAuiState((s) => countCardRows(s.thread.messages as never, uiId));
-  // Which action answered the card, from the same rows: its button shows Done once the card locks.
+  // Which action answered the card, from the chat's rows about it: its button shows Done once the card locks.
   const answeredBy = useAuiState((s) => lastCardAction(s.thread.messages as never, uiId));
+  // Read once per page; after that the runtime's `ui.cards.changed` says when the card moved (chat/cardRecords.ts).
   useEffect(() => {
-    if (uiId) ensureCardRecord(gateway, uiId, sessionKey, cardRows);
-  }, [gateway, uiId, sessionKey, cardRows]);
+    if (uiId) ensureCardRecord(gateway, uiId, sessionKey);
+  }, [gateway, uiId, sessionKey]);
+  useEffect(() => (uiId ? watchCardChanges(gateway) : undefined), [gateway, uiId]);
   const refresh = useCallback(() => {
     if (uiId) refreshCardRecord(gateway, uiId, sessionKey);
   }, [gateway, uiId, sessionKey]);
@@ -162,13 +162,14 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
         unsubscribe.current?.();
         unsubscribe.current = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
           if (!alive.current) return;
+          // Accepted, the card's moves arrive as `ui.cards.changed`. Refused, the card was found to have moved
+          // (not_open, not_answered, a stale revision): show why and read it again.
           if (outcome.ok === false) {
             const { reason } = outcome;
             setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
             if (carriesSecrets) setSurfaceEpoch((epoch) => epoch + 1);
+            refresh();
           }
-          // Accepted or refused, the card moved or was found to have moved (not_open): read it again.
-          refresh();
         });
         void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
       })();

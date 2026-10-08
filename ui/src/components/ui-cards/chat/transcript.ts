@@ -34,14 +34,6 @@ export function rowMentionsCard(row: ThreadRow, uiId: string): boolean {
   return textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId} `) || textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId}\n`);
 }
 
-/** How many rows answer, reopen or dismiss this card: when it grows, the card's record has moved. */
-export function countCardRows(rows: readonly ThreadRow[] | undefined, uiId: string | null): number {
-  if (!uiId || !rows) return 0;
-  let count = 0;
-  for (const row of rows) if (rowMentionsCard(row, uiId)) count += 1;
-  return count;
-}
-
 /**
  * The action of the latest row that answered this card (a reopen is not an
  * answer), or null when no row in the thread says: the button that answered

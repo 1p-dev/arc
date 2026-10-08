@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
 // The chat mount end to end against a fake gateway and the real `useChatSync`:
 // the record is read once by the `uiId` in the tool result and shared by the
-// page, answered state comes from the record and follows the transcript (a
-// row about the card makes the mount read it again; a streaming reply, a new
-// entry or a parent re-render changes nothing), a press sends the S5 envelope
+// page, answered state comes from the record and follows the runtime's
+// `ui.cards.changed` (a move the page has not drawn makes it read the card
+// once; a streaming reply, a new entry, a row in the chat or a parent
+// re-render changes nothing), a press sends the S5 envelope
 // through the real `sendMessage` to `gateway.request("agent", ...)` beside the
 // runtime's own readable lines, a refused press shows the door's sentence and
 // reopens the inputs, only the owning chat may answer, the reopen cross and a
@@ -134,8 +135,21 @@ class FakeGateway {
   subscribe(event: string, cb: (payload: unknown) => void) {
     return this.on(event, cb);
   }
-  onStatus() {
-    return () => {};
+  /** Sends an event to the page, as the runtime's broadcaster does. */
+  emit(event: string, payload: unknown) {
+    for (const cb of [...(this.subs.get(event) ?? [])]) cb(payload);
+  }
+  listeners(event: string): number {
+    return this.subs.get(event)?.size ?? 0;
+  }
+  private statusSubs = new Set<(status: string) => void>();
+  onStatus(cb: (status: string) => void) {
+    this.statusSubs.add(cb);
+    return () => this.statusSubs.delete(cb);
+  }
+  setStatus(status: string) {
+    this.status = status;
+    for (const cb of [...this.statusSubs]) cb(status);
   }
   calls(method: string): Record<string, unknown>[] {
     return this.request.mock.calls.filter(([name]) => name === method).map(([, params]) => params as Record<string, unknown>);
@@ -378,16 +392,22 @@ describe("the chat mount", () => {
     );
   });
 
-  it("locks the card when the transcript carries its answer: the row makes the mount re-read the record", async () => {
+  it("locks the card when the runtime announces its answer: the event makes the mount read the record once", async () => {
     const gateway = new FakeGateway();
     mount(gateway);
     expect(await confirmButton()).toBeEnabled();
     expect(gateway.calls("ui.cards.get")).toHaveLength(1);
 
-    // Another tab answered: the runtime's row arrives on the thread, the record is answered.
+    // Another tab answered: the runtime's row arrives on the thread and the card's move is announced.
     gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
     act(() => {
       aui.set({ messages: [answerRow()] });
+    });
+    // The row alone reads nothing: the runtime's word is what moves the card.
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "answered", round: 1, revision: 1 });
     });
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);
@@ -545,5 +565,146 @@ describe("the chat mount", () => {
     gateway.cardsGetFails = true;
     mount(gateway);
     expect(await screen.findByText("This card could not be loaded.")).toHaveAttribute("role", "note");
+  });
+});
+
+/**
+ * Holds every later `ui.cards.get` open, as a slow link would: each answers with
+ * the card as it was when the read reached the runtime, once released in turn.
+ */
+function holdReads(gateway: FakeGateway): () => Promise<void> {
+  const held: Array<() => void> = [];
+  const original = gateway.request.getMockImplementation()!;
+  gateway.request.mockImplementation(async (method, params) => {
+    const res = await original(method, params);
+    if (method === "ui.cards.get") await new Promise<void>((resolve) => held.push(resolve));
+    return res;
+  });
+  return async () => {
+    await act(async () => {});
+    await act(async () => held.shift()?.());
+  };
+}
+
+describe("the runtime's word on a card: ui.cards.changed", () => {
+  const changed = (numbers: { state: string; round: number; revision: number }, uiId = UI_ID) => ({ uiId, sessionKey: SESSION_KEY, ...numbers });
+
+  it("brings an agent's reset to an open page: one read, the card unlocked in place, nothing remounted", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    const mountNode = document.querySelector('[data-ui-cards="mount"]');
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+
+    // The agent's `ui_update { reset }`: open again at the next round and revision, the answer kept in the data.
+    gateway.card = record({ state: "open", round: 2, revision: 2, data: { title: "Delete the draft?", name: "Grace" } });
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "open", round: 2, revision: 2 }));
+    });
+    expect(await confirmButton()).toBeEnabled();
+    expect(screen.queryByText("Answered")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue("Grace");
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBe(mountNode);
+    expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-state", "open");
+
+    // The answer goes at the numbers the record now holds.
+    await act(async () => {
+      screen.getByRole("button", { name: "Confirm" }).click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(gateway.calls("agent")[0].uiResponse).toMatchObject({ round: 2, revision: 2, action: "confirm" });
+  });
+
+  it("reads nothing for the numbers already drawn, another card, or a payload that is not a card move", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "open", round: 1, revision: 1 }));
+      gateway.emit("ui.cards.changed", changed({ state: "answered", round: 1, revision: 1 }, "ui_someothercard000000"));
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, state: "answered" });
+      gateway.emit("ui.cards.changed", changed({ state: "eaten", round: 1, revision: 1 }));
+      gateway.emit("ui.cards.changed", null);
+    });
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+  });
+
+  it("reads once per change: moves announced during a read are settled by at most one more read", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    // Hold the next reads open, as a slow link would.
+    const release = holdReads(gateway);
+    gateway.card = record({ state: "pending" });
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "pending", round: 1, revision: 1 }));
+    });
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+    // Two more moves while that read is out: the answer lands, then the agent patches the card.
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "answered", round: 1, revision: 1 }));
+      gateway.emit("ui.cards.changed", changed({ state: "answered", round: 1, revision: 2 }));
+    });
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+    // The read settles behind the last move (it still says pending): one more read, no more.
+    gateway.card = record({ state: "answered", revision: 2 });
+    await release();
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(3));
+    await release();
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(3);
+  });
+
+  it("skips the follow-up when the read in flight already found the last move announced", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    const release = holdReads(gateway);
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    act(() => {
+      gateway.emit("ui.cards.changed", changed({ state: "pending", round: 1, revision: 1 }));
+      gateway.emit("ui.cards.changed", changed({ state: "answered", round: 1, revision: 1 }));
+    });
+    await release();
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+  });
+
+  it("reads each card on the page once after a reconnect, since the moves made meanwhile were not heard", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    // A status that is not a reconnect reads nothing.
+    act(() => gateway.setStatus("connected"));
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+
+    gateway.card = record({ state: "closed" });
+    act(() => gateway.setStatus("reconnecting"));
+    act(() => gateway.setStatus("connected"));
+    expect(await screen.findByText("Closed")).toBeInTheDocument();
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+  });
+
+  it("listens once per page however many cards it shows, and stops with the last card", async () => {
+    const gateway = new FakeGateway();
+    const other = "ui_bcdefghijklmnopqrst";
+    const view = render(
+      <GatewayContext.Provider value={gateway as never}>
+        <Harness>
+          <UiCardEntry args={{}} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID })} isRunning={false} createdAt={OLD} />
+          <UiCardEntry args={{}} toolCallId="call-2" result={JSON.stringify({ uiId: other })} isRunning={false} createdAt={OLD} />
+        </Harness>
+      </GatewayContext.Provider>,
+    );
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
+    expect(gateway.listeners("ui.cards.changed")).toBe(1);
+    view.unmount();
+    expect(gateway.listeners("ui.cards.changed")).toBe(0);
   });
 });
