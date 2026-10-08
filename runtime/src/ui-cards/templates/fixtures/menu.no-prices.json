@@ -35,15 +35,7 @@
           "text": {
             "path": "title"
           },
-          "variant": "h5"
-        },
-        {
-          "id": "dish-head",
-          "component": "Row",
-          "children": [
-            "dish-name"
-          ],
-          "justify": "spaceBetween"
+          "variant": "h4"
         },
         {
           "id": "dish-description",
@@ -56,16 +48,23 @@
           "id": "dish-main",
           "component": "Column",
           "children": [
-            "dish-head",
+            "dish-name",
             "dish-description"
-          ]
+          ],
+          "weight": 1
         },
         {
-          "id": "dish",
+          "id": "dish-row",
           "component": "Row",
           "children": [
             "dish-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "dish",
+          "component": "Card",
+          "child": "dish-row"
         },
         {
           "id": "section-name",
@@ -93,7 +92,7 @@
         },
         {
           "id": "sections",
-          "component": "List",
+          "component": "Column",
           "children": {
             "componentId": "section",
             "path": "/sections"

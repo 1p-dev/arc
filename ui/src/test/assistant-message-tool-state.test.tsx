@@ -74,7 +74,7 @@ vi.mock("@/components/chat/TeamChatMessageCard", () => ({
 
 vi.mock("@/components/ui-cards/chat/UiCardEntry", () => ({
   UiCardEntry: () => <div data-testid="ui-card" />,
-  readUiId: () => null,
+  readUiId: (result: unknown) => (result as { uiId?: string } | null)?.uiId ?? null,
 }));
 
 vi.mock("@/components/chat/AudioMessagePart", () => ({

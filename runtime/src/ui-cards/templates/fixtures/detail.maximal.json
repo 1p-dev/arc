@@ -5,6 +5,10 @@
       "name": "Sony WH-1000XM6",
       "description": "Over-ear noise-cancelling headphones with a folding design.",
       "image": "https://images.example.com/audio/xm6.jpg",
+      "images": [
+        "https://images.example.com/audio/xm6-folded.jpg",
+        "https://images.example.com/audio/xm6-case.jpg"
+      ],
       "alt": "Black over-ear headphones on a desk",
       "ratingValue": 4.7,
       "reviewCount": 2140,
@@ -69,6 +73,7 @@
             "name",
             "summary",
             "image",
+            "images",
             "description",
             "facts",
             "verdict",
@@ -103,6 +108,25 @@
             "path": "/alt"
           },
           "variant": "mediumFeature"
+        },
+        {
+          "id": "images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "images",
+          "component": "Grid",
+          "children": {
+            "componentId": "images-image",
+            "path": "/images"
+          }
         },
         {
           "id": "description",
@@ -295,6 +319,16 @@
       "summary": "4.7 ★ (2,140) · £399",
       "image": "https://images.example.com/audio/xm6.jpg",
       "alt": "Black over-ear headphones on a desk",
+      "images": [
+        {
+          "image": "https://images.example.com/audio/xm6-folded.jpg",
+          "alt": "Black over-ear headphones on a desk (2)"
+        },
+        {
+          "image": "https://images.example.com/audio/xm6-case.jpg",
+          "alt": "Black over-ear headphones on a desk (3)"
+        }
+      ],
       "description": "Over-ear noise-cancelling headphones with a folding design.",
       "facts": [
         {
