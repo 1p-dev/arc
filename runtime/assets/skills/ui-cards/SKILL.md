@@ -30,8 +30,6 @@ Use `layout: "deck"` only when the person asks for a deck; a list is the default
 A sentence about an item goes in `description`; a badge is two or three words; a category is one.
 A ChoiceCards with `columns: 1` draws its options as rows.
 
-Ask with a template: `confirm` for a yes or no, `choice-cards` for one pick, `form` for several answers or a secret. A `form` field of type `secret` goes straight to the vault; the answer carries its native reference on a `__vault/<field id>` line, never the value. Add `persist: { "name": "stripe-api-key", "kind": "api-key" }` so it is kept under a name it can be found by.
-
 ## Building from components
 
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
