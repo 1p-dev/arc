@@ -191,3 +191,33 @@ describe("the rhythm inside a Card's body (item 1)", () => {
     for (const part of column.children) expect(matchesAny(part, [...PULL_LINE, ...PULL_WORDS])).toBe(false);
   });
 });
+
+const HEADLINE = selectorsOf(/font-size:\s*19px;\s*font-weight:\s*700/);
+
+describe("the type scale (item 2)", () => {
+  it("draws the operator's name, an h4 leading the Row under the header picture, as the card's headline", () => {
+    const { container } = draw(card(OPERATOR));
+    const name = container.querySelector(".uc-card > .uc-column > .uc-row > .uc-text") as Element;
+    expect(name.getAttribute("data-variant")).toBe("h4");
+    expect(matchesAny(name, HEADLINE)).toBe(true);
+    // The place line and the badge are not headlines.
+    for (const other of container.querySelectorAll('.uc-badge, .uc-text[data-variant="caption"]')) expect(matchesAny(other, HEADLINE)).toBe(false);
+  });
+
+  it("makes a heading the headline after a header picture alone or after its badge, never an h1 and never in a tile", () => {
+    const shapes: Array<[CardSpec["components"], boolean]> = [
+      [[{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["p", "h"] }, { id: "p", component: "Image", url: "https://example.org/a.jpg", variant: "header" }, { id: "h", component: "Text", variant: "h3", text: "Name" }], true],
+      [[{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["p", "t", "h"] }, { id: "p", component: "Image", url: "https://example.org/a.jpg", variant: "header" }, { id: "t", component: "Badge", label: "Pick" }, { id: "h", component: "Text", variant: "h4", text: "Name" }], true],
+      [[{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["p", "h"] }, { id: "p", component: "Image", url: "https://example.org/a.jpg", variant: "header" }, { id: "h", component: "Text", variant: "h1", text: "Name" }], false],
+      [[{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["p", "h"] }, { id: "p", component: "Image", url: "https://example.org/a.jpg", variant: "mediumFeature" }, { id: "h", component: "Text", variant: "h4", text: "Name" }], false],
+      [[{ id: "root", component: "Grid", columns: 2, children: ["c"] }, { id: "c", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["p", "h"] }, { id: "p", component: "Image", url: "https://example.org/a.jpg", variant: "header" }, { id: "h", component: "Text", variant: "h4", text: "Name" }], false],
+    ];
+    for (const [components, headline] of shapes) {
+      const { container, unmount } = draw(card({ components }));
+      const heading = [...container.querySelectorAll(".uc-text")].find((el) => el.textContent === "Name") as Element;
+      expect(matchesAny(heading, HEADLINE), JSON.stringify(components.map((c) => c.variant ?? c.component))).toBe(headline);
+      unmount();
+    }
+  });
+});
+

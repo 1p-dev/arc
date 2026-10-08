@@ -91,6 +91,8 @@
   font-family: var(--uc-font);
   font-size: 14px;
   line-height: 1.5;
+  /* The demo's tracking: body and caption runs at normal, only headings tightened (the app's body sets -0.011em) */
+  letter-spacing: normal;
   color: var(--uc-fg);
   min-width: 0;
   container-type: inline-size;

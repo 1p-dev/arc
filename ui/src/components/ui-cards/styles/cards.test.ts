@@ -311,11 +311,12 @@ describe("the faults from the live run on mai", () => {
       .flatMap((rule) => rule.selector.split(",").map((part) => part.trim()))
       .filter((part) => /\.uc-mount(\)|:not\(\.uc-frame\))*$/.test(part));
     expect(subjects).toEqual([]);
-    const heading = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="h3"'));
+    // The title is an h3, which is the reply's line everywhere (15 px, 600, the demo's card title): chat.css restates nothing.
+    const heading = rules().find((rule) => rule.file === "components.css" && rule.selector === '.ui-card .uc-text[data-variant="h3"]');
     expect(heading?.body).toMatch(/font-size:\s*15px/);
     expect(heading?.body).toMatch(/font-weight:\s*600/);
-    // The title also sits in a head row beside a pill (the status card's live state, the demo's card-head).
-    expect(heading?.selector).toContain('.uc-row:first-child > .uc-column:first-child');
+    expect(heading?.body).toMatch(/line-height:\s*1\.5/);
+    expect(rules().filter((rule) => rule.file === "chat.css" && /font-size:\s*15px/.test(rule.body) && rule.selector.includes(".uc-text"))).toEqual([]);
     // The line under the title is muted, framed or not (the question's "Monthly, cancel any time.").
     const sub = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes('[data-variant="h3"] + .uc-text[data-variant="body"]'));
     expect(sub?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
@@ -607,5 +608,14 @@ describe("a card composed from components, as finished as the demo's (lane cards
     expect(rule('.ui-card .uc-card[data-tier="tile"]')).toMatch(/padding:\s*12px 14px/);
     const phone = rules().filter((r) => r.context.includes("max-width") && /\.uc-card\b/.test(r.selector) && /padding/.test(r.body) && !/data-tier="row"/.test(r.selector));
     expect(phone).toEqual([]);
+  });
+
+  it("draws the demo's type scale: h2 its 19 px panel headline, h3 its card title, h4 a name, h5 a deck card's title, body and caption at its reading sizes", () => {
+    expect(rule('.ui-card .uc-text[data-variant="h2"]')).toMatch(/font-size:\s*19px;\s*font-weight:\s*700;\s*line-height:\s*1\.5;\s*letter-spacing:\s*-0\.015em/);
+    expect(rule('.ui-card .uc-text[data-variant="h3"]')).toMatch(/font-size:\s*15px;\s*font-weight:\s*600;\s*line-height:\s*1\.5;\s*letter-spacing:\s*-0\.01em/);
+    expect(rule('.ui-card .uc-text[data-variant="h4"]')).toMatch(/font-size:\s*14px;\s*font-weight:\s*600;\s*line-height:\s*1\.5/);
+    expect(rule('.ui-card .uc-text[data-variant="h5"]')).toMatch(/font-size:\s*13\.5px;\s*font-weight:\s*600;\s*line-height:\s*1\.3/);
+    expect(rule('.ui-card .uc-text[data-variant="caption"]')).toMatch(/font-size:\s*12\.5px;\s*color:\s*var\(--uc-muted-fg\)/);
+    expect(light).toMatch(/font-size:\s*14px;\s*line-height:\s*1\.5;\s*letter-spacing:\s*normal/);
   });
 });

@@ -26,15 +26,6 @@
 .ui-card.uc-frame {
   padding: 18px;
 }
-/* A card with no frame reads as lines of the reply: its title a line at the reply's size and weight 600 (15px, the
-   chat's reply size). The title sits in the root column, or in a head row beside a pill (the status card's live
-   state: the demo's card-head) */
-.ui-card.uc-mount:not(.uc-frame) :is([data-ui-cards="surface"] > .uc-column, [data-ui-cards="surface"] > .uc-column > .uc-row:first-child > .uc-column:first-child) > .uc-text[data-variant="h3"] {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: -0.01em;
-}
 /* The line under the title, framed or not: muted and smaller, close under it (the demo's card-sub; the question's
    "Monthly, cancel any time.") */
 .ui-card.uc-mount :is([data-ui-cards="surface"] > .uc-column, [data-ui-cards="surface"] > .uc-column > .uc-row:first-child > .uc-column:first-child) > .uc-text[data-variant="h3"] + .uc-text[data-variant="body"] {

@@ -100,6 +100,11 @@
   overflow-wrap: anywhere;
   font-weight: 400;
 }
+/* The demo's type scale (ruling 59, measured from planning/ui-cards/demo/easy-cards-v2.html): h2 its panel headline
+   (the plan's week, 19 px bold), h3 its card title (15 px, 600), h4 a row's or a stay's name (14 px, 600), h5 a deck
+   card's title (13.5 px, 600), each at the demo's line height; h1 stays the capped display line in Newsreader. A
+   heading straight under a header picture in a card (alone, after a badge or an overline, or leading a Row) is that
+   card's headline and takes h2's size; a tile's keeps its own (the demo's stays name at 14 px). */
 .ui-card .uc-text[data-variant="h1"] {
   font-family: var(--uc-display);
   font-weight: 500;
@@ -107,27 +112,30 @@
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
-.ui-card .uc-text[data-variant="h2"] {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+.ui-card .uc-text[data-variant="h2"],
+.ui-card .uc-card[data-tier="surface"] > .uc-column > .uc-figure[data-variant="header"] + .uc-text[data-variant^="h"]:not([data-variant="h1"]),
+.ui-card .uc-card[data-tier="surface"] > .uc-column > .uc-figure[data-variant="header"] + :is(.uc-badge, .uc-text[data-variant="overline"]) + .uc-text[data-variant^="h"]:not([data-variant="h1"]),
+.ui-card .uc-card[data-tier="surface"] > .uc-column > .uc-figure[data-variant="header"] + .uc-row > .uc-text[data-variant^="h"]:first-child:not([data-variant="h1"]) {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
 }
 .ui-card .uc-text[data-variant="h3"] {
   font-size: 15px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.5;
   letter-spacing: -0.01em;
 }
 .ui-card .uc-text[data-variant="h4"] {
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .ui-card .uc-text[data-variant="h5"] {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.3;
 }
 .ui-card .uc-text[data-variant="caption"] {
   font-size: 12.5px;
