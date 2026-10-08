@@ -19,7 +19,7 @@ import type { ComponentProps } from "../components/contract";
 import type { View } from "./binding";
 import { COMPONENTS, ICONS, type ComponentSpec, type PropSpec } from "./canon";
 import { prop } from "./engine";
-import { registryA } from "../registry-a";
+import { registryA } from "../components/registry-a";
 import { registryB } from "../registry-b";
 
 export type Catalogue = Readonly<Record<string, ComponentSpec>>;
@@ -32,7 +32,7 @@ export type AnyComponent = FC<ComponentProps<any>>;
 // Both components lanes are in (2026-10-08): registry-a holds the twenty
 // primitives (its Text, Column, Row, Button and TextField replaced the
 // renderer's placeholders one for one), registry-b the eleven interactive ones.
-export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
+export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...(registryB as Record<string, AnyComponent>) };
 
 /** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding, for an enum too. */
 function schemaFor(spec: PropSpec): z.ZodTypeAny {
