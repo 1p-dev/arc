@@ -16,14 +16,10 @@
 import type { FC } from "react";
 import { z } from "zod";
 import type { ComponentProps } from "../components/contract";
-import Button from "../components/Button";
-import Column from "../components/Column";
-import Row from "../components/Row";
-import Text from "../components/Text";
-import TextField from "../components/TextField";
 import type { View } from "./binding";
 import { COMPONENTS, ICONS, type ComponentSpec, type PropSpec } from "./canon";
 import { prop } from "./engine";
+import { registryA } from "../registry-a";
 import { registryB } from "../registry-b";
 
 export type Catalogue = Readonly<Record<string, ComponentSpec>>;
@@ -33,10 +29,10 @@ export type AnyComponent = FC<ComponentProps<any>>;
 
 // IMPORT SLOT (coordinator, at the components merge): the placeholders go and
 // the two lanes' registries come in their place:
-//   import { registryA } from "../registry-a";
-//   export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
-// components-b is in (2026-10-08); the five placeholders stand in for components-a until it merges.
-export const VIEW_COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField, ...registryB };
+// Both components lanes are in (2026-10-08): registry-a holds the twenty
+// primitives (its Text, Column, Row, Button and TextField replaced the
+// renderer's placeholders one for one), registry-b the eleven interactive ones.
+export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
 
 /** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding, for an enum too. */
 function schemaFor(spec: PropSpec): z.ZodTypeAny {

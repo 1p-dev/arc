@@ -117,7 +117,7 @@ describe("UiSurface over the templates lane's fixtures", () => {
   it("keeps what was typed across a refetch of the same revision, and rebuilds on a new one", () => {
     const record = card(confirmMaximal.expected.spec, confirmMaximal.expected.data);
     const { rerender, container } = render(<UiSurface card={record} onAction={() => {}} readOnly={false} />);
-    const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
+    const field = container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement;
     expect(field).not.toBeNull();
     act(() => {
       fireEvent.change(field, { target: { value: "typed by hand" } });
@@ -125,10 +125,10 @@ describe("UiSurface over the templates lane's fixtures", () => {
     expect(field.value).toBe("typed by hand");
 
     rerender(<UiSurface card={{ ...record }} onAction={() => {}} readOnly={false} />);
-    expect((container.querySelector('[data-view="TextField"] input') as HTMLInputElement).value).toBe("typed by hand");
+    expect((container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement).value).toBe("typed by hand");
 
     rerender(<UiSurface card={{ ...record, revision: 2 }} onAction={() => {}} readOnly={false} />);
-    expect((container.querySelector('[data-view="TextField"] input') as HTMLInputElement).value).not.toBe("typed by hand");
+    expect((container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement).value).not.toBe("typed by hand");
   });
 
   it("draws an unknown component as a local diagnostic and lists the engine's report, without throwing", () => {
@@ -149,7 +149,7 @@ describe("UiSurface over the templates lane's fixtures", () => {
     const data = { ...confirmMaximal.expected.data };
     const record = card(confirmMaximal.expected.spec, data);
     const { container } = render(<UiSurface card={record} onAction={() => {}} readOnly={false} />);
-    const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
+    const field = container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement;
     act(() => {
       fireEvent.change(field, { target: { value: "typed by hand" } });
     });

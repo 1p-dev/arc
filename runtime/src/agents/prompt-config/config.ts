@@ -751,7 +751,13 @@ export function getEffectiveToolsConfig(
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
     (name) => !((isSandbox || agentId === "passthrough") && (name === "oc_vault" || name === "oc_vault_manage")),
   );
-  const universallyRequired = agentId === "passthrough" ? [] : ["todo", "timer"];
+  // Cards (planning/ui-cards, DECISIONS 5 and 6): every ordinary agent shows
+  // choices, confirmations and forms as cards, so `ui_show` and `ui_update`
+  // ride every turn the way `todo` and `timer` do. A discoverable card tool
+  // was found by tools_search and then passed over for user_prompt on the
+  // first live run (2026-10-08). Sandboxed agents keep user_prompt only.
+  const universallyRequired =
+    agentId === "passthrough" ? [] : isSandbox ? ["todo", "timer"] : ["todo", "timer", "ui_show", "ui_update"];
   const universallyRequiredVault = !isSandbox && agentId !== "passthrough" ? ["oc_vault"] : [];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
