@@ -1,8 +1,8 @@
-import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate } from "framer-motion";
 
 import Button from "./Button";
-import { type FormField, FormFlowContext, type FormFlowApi, RevealScope } from "./form-context-b";
+import { FormDraftContext, type FormField, FormFlowContext, type FormFlowApi, RevealScope } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { SPRING_STEP, useReduce } from "./motion";
 import { Measured } from "./shared-b";
@@ -155,6 +155,8 @@ function FormStep({
  * height at once, and when the key was pressed inside the step, focus lands
  * on the arriving step's first control in the same commit, so nothing typed
  * after Enter is lost. Continue and Back, pressed with the pointer, slide.
+ * While the card is open its step is kept in the card's draft (FormDraftContext),
+ * so a remount or a reload opens the form where it was.
  * Once the host says the
  * card is answered, Back and Skip leave and the primary turns into Done when
  * the form's own action answered it; the answered tag is the frame's
@@ -169,8 +171,10 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const reduce = useReduce();
   const pages = Children.toArray(children);
   const n = Math.max(pages.length, 1);
-  // Answered before it was first drawn: show the step it was submitted from, with its Done.
-  const [page, setPage] = useState(() => (answered !== undefined ? n - 1 : 0));
+  // Answered before it was first drawn: show the step it was submitted from, with its Done. Open, the step the
+  // card's draft holds (a remount when the layout crossed the phone width, a reload), else the first.
+  const draft = useContext(FormDraftContext);
+  const [page, setPage] = useState(() => (answered !== undefined ? n - 1 : Math.min(draft?.step(id) ?? 0, n - 1)));
   const [dir, setDir] = useState(1);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const current = Math.min(page, n - 1);
@@ -200,6 +204,11 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     }),
     [locked, autoSubmit, n],
   );
+
+  // The step goes into the card's draft as it changes, while the form can still be answered.
+  useEffect(() => {
+    if (!locked) draft?.saveStep(id, current);
+  }, [draft, id, current, locked]);
 
   const formEl = useRef<HTMLDivElement>(null);
   const stepEls = useRef<(HTMLDivElement | null)[]>([]);
@@ -276,11 +285,13 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         if (v !== undefined) values[fieldId] = v;
       }
     }
+    draft?.clear();
     props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), values } });
   };
   submitRef.current = doSubmit;
   const doSkip = () => {
     if (!allowSkip || locked || busy) return;
+    draft?.clear();
     props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), skipped: true } });
   };
   /** Continue, or submit on the last step; a field on this step that holds keeps the form here. */

@@ -15,13 +15,22 @@
  * no view is drawn again, and component state such as a form's step survives
  * (DECISIONS 27 and 41). A refetch of the same revision keeps the engine and
  * the typing. A different spec, which no update makes, gets a fresh engine.
+ *
+ * What a person types into an open card is also kept as the card's draft
+ * (host/draft.ts): a remount of the surface (the thread drawn again when the
+ * layout crosses the phone width, a later turn) or a reload starts the new
+ * engine from the record's data with the draft's values laid over its
+ * declared fields, and a form back on the step it was on. A dismiss, a press
+ * that settles the card, a form's submit or skip and a new revision clear it.
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
+import { FormDraftContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
-import { collectFieldValues } from "./host/fieldValues";
-import { DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
+import { clearDraft, readDraft, updateDraft } from "./host/draft";
+import { collectFieldValues, declaredFieldPaths } from "./host/fieldValues";
+import { A2UI_VERSION, DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
 import "./styles";
@@ -55,6 +64,10 @@ type Mounted = {
   press: (event: UiEvent) => UiPress;
   diagnostics: UiError[];
   listeners: Set<() => void>;
+  /** The card it was mounted for: whose fields its draft holds. */
+  card: CardRecord;
+  /** Whether a change in the data model is the person's typing on an open card, to be kept in its draft. */
+  drafting: boolean;
 };
 
 /** What decides the engine: the card and its spec. The revision only moves the data. */
@@ -63,10 +76,58 @@ const engineKey = (card: CardRecord): string => `${card.uiId}\n${JSON.stringify(
 /** The reserved presses carry no values: a dismiss closes without an answer, a reopen withdraws one (BUILD.md S5). */
 const CARRIES_NO_VALUES: ReadonlySet<string> = new Set([DISMISS_ACTION, REOPEN_ACTION]);
 
-function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void, key: string): Mounted {
-  const mounted: Mounted = { key, revision: card.revision, engine: undefined as never, press: undefined as never, diagnostics: [], listeners: new Set() };
+/** The card's declared field paths (never a `/__vault/` binding): what its draft may hold. */
+const draftFields = (card: CardRecord): string[] => [...declaredFieldPaths(card.spec).values()];
+
+/**
+ * The draft typed before a remount or a reload, laid over the new engine's declared fields (and nothing else the
+ * storage may hold), before the card is first drawn. An earlier revision's draft is void and goes.
+ */
+function restoreDraft(card: CardRecord, engine: Engine): void {
+  clearDraft(card.uiId, card.revision);
+  const draft = readDraft(card.uiId, card.revision);
+  if (!draft) return;
+  for (const path of draftFields(card)) {
+    if (!Object.prototype.hasOwnProperty.call(draft.values, path)) continue;
+    engine.process([{ version: A2UI_VERSION, updateDataModel: { surfaceId: card.uiId, path, value: draft.values[path] } }]);
+  }
+}
+
+/** Writes every change to the card's declared fields into its draft while the card is open; returns the stop. */
+function writeDraft(card: CardRecord, mounted: Mounted): () => void {
+  const surface = mounted.engine.surface(card.uiId);
+  if (!surface) return () => {};
+  const fields = draftFields(card);
+  const write = () => {
+    if (!mounted.drafting) return;
+    const values: Record<string, unknown> = {};
+    for (const path of fields) {
+      const value = surface.dataModel.get(path);
+      if (value !== undefined) values[path] = value;
+    }
+    updateDraft(card.uiId, mounted.revision, (current) => ({ ...current, values }));
+  };
+  const subscriptions = fields.map((path) => surface.dataModel.subscribe(path, write));
+  return () => {
+    for (const subscription of subscriptions) subscription.unsubscribe();
+  };
+}
+
+function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void, key: string, restore: boolean): Mounted {
+  const mounted: Mounted = {
+    key,
+    revision: card.revision,
+    engine: undefined as never,
+    press: undefined as never,
+    diagnostics: [],
+    listeners: new Set(),
+    card,
+    drafting: false,
+  };
   // The declared fields' values at the moment of the press, whichever way the press arrived.
   const press = (event: UiEvent): UiPress => {
+    // A dismiss, or a press that settles the card, ends what was being typed into it.
+    if (event.name === DISMISS_ACTION || card.finalActions.includes(event.name)) clearDraft(card.uiId);
     if (CARRIES_NO_VALUES.has(event.name)) return { ...event, values: {} };
     // A FormFlow skip (`allowSkip`) raises the form's own action with
     // `skipped: true` in its context: it carries that flag and no answers
@@ -87,6 +148,7 @@ function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) =
     },
   });
   mounted.engine.process(cardMessages(card));
+  if (restore) restoreDraft(card, mounted.engine);
   return mounted;
 }
 
@@ -117,20 +179,49 @@ export default function UiSurface({
   const specKey = useRef<{ spec: CardRecord["spec"]; uiId: string; key: string } | null>(null);
   if (specKey.current?.spec !== card.spec || specKey.current.uiId !== card.uiId) specKey.current = { spec: card.spec, uiId: card.uiId, key: engineKey(card) };
   const key = specKey.current.key;
-  const [mounted, setMounted] = useState(() => mountCard(card, views, dispatch, key));
+  // The card may take a draft only where it can be answered: open, and in the chat that may answer it.
+  const drafting = card.state === "open" && !readOnly;
+  const [mounted, setMounted] = useState(() => mountCard(card, views, dispatch, key, drafting));
   let current = mounted;
   if (mounted.key !== key) {
     // A different card or spec: a fresh engine in the same commit (ui/AGENTS.md, derived state at render time).
-    current = mountCard(card, views, dispatch, key);
+    current = mountCard(card, views, dispatch, key, drafting);
     setMounted(current);
   }
   useEffect(() => () => current.engine.dispose(), [current]);
+  // Subscribed in an effect, so a remount (and React's own rehearsal of one) subscribes again.
+  useEffect(() => writeDraft(current.card, current), [current]);
+  useLayoutEffect(() => {
+    current.drafting = drafting;
+  }, [current, drafting]);
   // A new revision of the same card: its data replaces the data model before the browser paints, in the same engine.
+  // What was typed into the earlier revision is not carried across it, in the engine or in the draft.
   useLayoutEffect(() => {
     if (current.revision === card.revision) return;
     current.revision = card.revision;
+    const was = current.drafting;
+    current.drafting = false;
     current.engine.process([cardData(card)]);
+    current.drafting = was;
+    clearDraft(card.uiId);
   }, [current, card]);
+  // A form keeps its step in the same draft while the card can be answered.
+  const uiId = card.uiId;
+  const revision = card.revision;
+  const formDraft = useMemo<FormDraftApi | null>(
+    () =>
+      drafting
+        ? {
+            step: (formId) => readDraft(uiId, revision)?.steps[formId],
+            saveStep: (formId, step) => {
+              if ((readDraft(uiId, revision)?.steps[formId] ?? 0) === step) return;
+              updateDraft(uiId, revision, (draft) => ({ ...draft, steps: { ...draft.steps, [formId]: step } }));
+            },
+            clear: () => clearDraft(uiId),
+          }
+        : null,
+    [drafting, uiId, revision],
+  );
 
   const diagnostics = useSyncExternalStore(
     (listener) => {
@@ -156,7 +247,7 @@ export default function UiSurface({
           openLink: openLink ? guardedOpenLink : undefined,
         }}
       >
-        {surface ? <SurfaceView surface={surface} /> : null}
+        <FormDraftContext.Provider value={formDraft}>{surface ? <SurfaceView surface={surface} /> : null}</FormDraftContext.Provider>
       </HostProvider>
       {diagnostics.length > 0 ? (
         <ul role="note" data-ui-cards="diagnostics" className="m-0 mt-2 list-none p-0 text-xs text-muted-foreground">

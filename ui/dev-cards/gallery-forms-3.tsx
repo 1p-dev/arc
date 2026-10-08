@@ -6,6 +6,10 @@
  *
  * - `enter`: the live three-step form (chat 355b0c4b, `ui_gnojzcyj2rjxidkfvclj`); Enter moves it on and focus
  *   lands in the next field (DECISIONS 43, 51). The line under it names the focused element after every key.
+ * - `draft`: the same form and a Connect Stripe form with a VaultField, inside a wrapper that draws a different
+ *   parent tree at the phone width (as ChatArtifactWorkspace draws a different Thread), so crossing the width
+ *   remounts the cards as it does in the chat. The line under them shows the mounts and what sessionStorage
+ *   holds under `uc-draft:`.
  *
  * `?only=<section>`, `?theme=dark`.
  */
@@ -63,6 +67,9 @@ function record(uiId: string, spec: CardSpec, data: Record<string, unknown>, ove
   };
 }
 
+/** The vault capture stands in for the host's: the secret goes nowhere, the field says it was stored. */
+const stageSecret = async () => ({ ok: true });
+
 const narrow = () => window.matchMedia("(max-width: 767px)").matches;
 
 /** The card as the chat frames a form (chat/UiCardEntry.tsx: `ui-card uc-mount uc-frame`), compact on a phone. */
@@ -76,7 +83,7 @@ function Framed({ card, onAction }: { card: CardRecord; onAction: (press: UiPres
   }, []);
   return (
     <div className="ui-card uc-mount uc-frame" data-ui-cards="mount" data-ui-id={card.uiId} data-state={card.state} data-frame="frame">
-      <UiSurface card={card} onAction={onAction} readOnly={card.state !== "open"} density={compact ? "compact" : "comfortable"} live />
+      <UiSurface card={card} onAction={onAction} readOnly={card.state !== "open"} density={compact ? "compact" : "comfortable"} captureSecret={stageSecret /* secret-scan-ok: the host service, not a value */} live />
     </div>
   );
 }
@@ -133,6 +140,82 @@ function EnterSection() {
   );
 }
 
+const VAULT_SPEC: CardSpec = {
+  root: "root",
+  components: [
+    { id: "root", component: "FormFlow", action: { event: { name: "connect" } }, children: ["body"], title: "Connect Stripe", submitLabel: "Connect" },
+    { id: "body", component: "Column", children: ["who", "secret"] },
+    { id: "who", component: "TextField", label: "Account name", required: true, placeholder: "Acme Ltd", variant: "shortText", value: { path: "/account" } },
+    { id: "secret", component: "VaultField", label: "Secret key", kind: "api-key", required: true, value: { path: "/__vault/stripe_secret" } },
+  ],
+};
+
+/** As ChatArtifactWorkspace: a phone draws the thread inside its tabs, a desktop inside its panels, so crossing the width remounts it. */
+function WidthSwitchedTree({ children }: { children: ReactNode }) {
+  const [phone, setPhone] = useState(narrow);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 767px)");
+    const change = () => setPhone(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  return phone ? (
+    <div data-tree="phone">
+      <div>{children}</div>
+    </div>
+  ) : (
+    <section data-tree="desktop">{children}</section>
+  );
+}
+
+let mounts = 0;
+function MountCount() {
+  useEffect(() => {
+    mounts += 1;
+    window.dispatchEvent(new Event("gallery-mount"));
+  }, []);
+  return null;
+}
+
+function DraftLog() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const read = () => {
+      const keys = Object.keys(sessionStorage).filter((key) => key.startsWith("uc-draft:")).sort();
+      setText(`mounts: ${mounts}\n` + (keys.length ? keys.map((key) => `${key} = ${sessionStorage.getItem(key)}`).join("\n") : "uc-draft: (none)"));
+    };
+    read();
+    const timer = setInterval(read, 150);
+    window.addEventListener("gallery-mount", read);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("gallery-mount", read);
+    };
+  }, []);
+  return (
+    <p className="g-log" data-draft-log>
+      {text}
+    </p>
+  );
+}
+
+function DraftSection() {
+  const [presses, setPresses] = useState<UiPress[]>([]);
+  const keep = (press: UiPress) => setPresses((all) => [...all, press]);
+  return (
+    <Section name="draft" note="a half-filled form across the phone width and a reload; the secret is never kept">
+      <WidthSwitchedTree>
+        <MountCount />
+        <Framed card={record("ui_draftgalleryform0001", FORM_SPEC, { answers: { name: "", city: "", favourite_colour: "" } })} onAction={keep} />
+        <div style={{ height: 16 }} />
+        <Framed card={record("ui_draftgalleryvault001", VAULT_SPEC, { account: "" }, { title: "Connect Stripe", finalActions: ["connect"] })} onAction={keep} />
+      </WidthSwitchedTree>
+      <DraftLog />
+      {presses.length ? <p className="g-log">sent: {presses.map((press) => `${press.name} ${JSON.stringify(press.values)}`).join("\n")}</p> : null}
+    </Section>
+  );
+}
+
 function Gallery() {
   useEffect(() => {
     document.body.dataset.galleryReady = "true";
@@ -143,6 +226,7 @@ function Gallery() {
         <h1>Cards gallery: forms-3</h1>
       </div>
       {shows("enter") ? <EnterSection /> : null}
+      {shows("draft") ? <DraftSection /> : null}
     </div>
   );
 }

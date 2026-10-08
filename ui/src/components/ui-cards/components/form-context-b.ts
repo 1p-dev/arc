@@ -40,6 +40,20 @@ export type FormFlowApi = {
 
 export const FormFlowContext = createContext<FormFlowApi | null>(null);
 
+/**
+ * Where a form is, kept for its card while the card is open (the host's draft, host/draft.ts), so a remount or a
+ * reload brings a half-filled form back to the same step. The typed values are kept by the host from the data
+ * model; a form keeps its step here, by its component id, and clears the draft on its own submit and skip.
+ * Absent outside a live, open card (a gallery, a test, an answered card): the form then starts on its first step.
+ */
+export type FormDraftApi = {
+  step: (formId: string) => number | undefined;
+  saveStep: (formId: string, step: number) => void;
+  clear: () => void;
+};
+
+export const FormDraftContext = createContext<FormDraftApi | null>(null);
+
 /** The panels between a field and its form, outermost first; each brings its own panel forward. */
 const RevealContext = createContext<readonly (() => void)[]>([]);
 

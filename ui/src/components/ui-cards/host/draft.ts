@@ -1,0 +1,77 @@
+/**
+ * A card's draft (live check 2, fault 2): what a person has typed into an open card and, for a form, the step it
+ * is on, kept in this tab's sessionStorage under `uc-draft:<uiId>:<revision>`, so that a remount of the card (the
+ * thread drawn again when the layout crosses the phone width, a later turn) or a reload brings it back exactly.
+ * UiSurface writes it on change and clears it on a dismiss or a press that settles the card; FormFlow clears it on
+ * its own submit and skip; a new revision starts clean. Only the card's declared field paths are written or read
+ * back (`declaredFieldPaths`, which leaves out every `/__vault/` binding). A secret typed into a VaultField lives
+ * only in its input and never reaches the data model, so it is never written here. Storage that is missing, full
+ * or blocked (a private window) leaves the card working as before, without a draft.
+ */
+
+export type CardDraft = {
+  /** Values by the field's absolute bound path (`/answers/name`). */
+  values: Record<string, unknown>;
+  /** The step each FormFlow is on, by the FormFlow's component id. */
+  steps: Record<string, number>;
+};
+
+const PREFIX = "uc-draft:";
+
+const keyOf = (uiId: string, revision: number) => `${PREFIX}${uiId}:${revision}`;
+
+function store(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The draft for this card and revision, or null when there is none or what is stored is not a draft. */
+export function readDraft(uiId: string, revision: number): CardDraft | null {
+  try {
+    const raw = store()?.getItem(keyOf(uiId, revision));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || !isRecord(parsed.values) || !isRecord(parsed.steps)) return null;
+    const steps: Record<string, number> = {};
+    for (const [formId, step] of Object.entries(parsed.steps)) {
+      if (typeof step === "number" && Number.isInteger(step) && step >= 0) steps[formId] = step;
+    }
+    return { values: parsed.values, steps };
+  } catch {
+    return null;
+  }
+}
+
+/** Change the draft for this card and revision (starting from an empty one). */
+export function updateDraft(uiId: string, revision: number, change: (draft: CardDraft) => CardDraft): void {
+  const storage = store();
+  if (!storage) return;
+  try {
+    storage.setItem(keyOf(uiId, revision), JSON.stringify(change(readDraft(uiId, revision) ?? { values: {}, steps: {} })));
+  } catch {
+    // Full or blocked: the card goes on without a draft.
+  }
+}
+
+/** Remove every draft of the card, whatever its revision, or every one but `keep`'s. */
+export function clearDraft(uiId: string, keep?: number): void {
+  const storage = store();
+  if (!storage) return;
+  try {
+    const prefix = `${PREFIX}${uiId}:`;
+    const kept = keep === undefined ? null : keyOf(uiId, keep);
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (key?.startsWith(prefix) && key !== kept) keys.push(key);
+    }
+    for (const key of keys) storage.removeItem(key);
+  } catch {
+    // Blocked: nothing was written either.
+  }
+}

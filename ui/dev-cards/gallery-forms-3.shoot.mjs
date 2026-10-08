@@ -9,6 +9,11 @@
  *   records, in the same task as the key, where focus is and whether the step that holds it is in place (no
  *   transform, opacity 1), and shoots the card.
  *
+ * - `draft`: at 1280, the name, Enter, half the city, an account name and a secret; then the viewport crosses to
+ *   390 (the page's tree swaps and remounts the cards, as the chat's does), the page reloads, and the viewport goes
+ *   back to 1280; each time it records the step, the values and what sessionStorage holds, and shoots the section.
+ *   Then the form is finished and sent, and the storage is read again.
+ *
  * Writes result.json and PNGs into the out directory. Chrome is the keyring-free launch the repo requires
  * (DECISIONS 34).
  */
@@ -21,7 +26,7 @@ const { chromium } = require("playwright-core");
 
 const base = process.argv[2] ?? "http://127.0.0.1:3293";
 const out = path.resolve(process.argv[3] ?? ".local/cards-shots/forms-3/after");
-const sections = (process.argv[4] ?? "enter").split(",");
+const sections = (process.argv[4] ?? "enter,draft").split(",");
 const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(out, { recursive: true });
 
@@ -55,7 +60,7 @@ const focusNow = () =>
   });
 
 const result = { base, sizes: {} };
-for (const [name, width, height] of SIZES) {
+for (const [name, width, height] of sections.includes("enter") ? SIZES : []) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, colorScheme: "light" });
   const page = await context.newPage();
   const errors = [];
@@ -80,6 +85,68 @@ for (const [name, width, height] of SIZES) {
     }
     r.enter = { steps, log: await page.locator("[data-focus-log]").innerText() };
   }
+  await context.close();
+}
+
+if (sections.includes("draft")) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 1, colorScheme: "light" });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error).slice(0, 300)));
+  const r = (result.draft = { errors, frames: [] });
+  const section = page.locator('[data-section="draft"]');
+  const look = async (label) => {
+    const state = await page.evaluate(() => {
+      const forms = [...document.querySelectorAll('[data-section="draft"] .uc-form')];
+      return {
+        tree: document.querySelector("[data-tree]")?.getAttribute("data-tree"),
+        forms: forms.map((form) => ({
+          sub: form.querySelector(".uc-form-sub")?.textContent ?? null,
+          values: [...form.querySelectorAll("input")].map((input) => (input.type === "password" ? `password:${input.value.length}` : input.value)),
+        })),
+        log: document.querySelector("[data-draft-log]")?.textContent ?? null,
+      };
+    });
+    r.frames.push({ label, width: page.viewportSize().width, ...state });
+    await section.screenshot({ path: path.join(out, `draft-${r.frames.length}-${label}.png`) });
+  };
+  await open(page, url("draft"));
+  await page.locator('input[placeholder="What should I call you?"]').click();
+  await page.keyboard.type("Ada Lovelace");
+  await page.keyboard.press("Enter");
+  await page.locator('input[placeholder="City"]').click();
+  await page.keyboard.type("Vall");
+  await page.locator('input[placeholder="Acme Ltd"]').click();
+  await page.keyboard.type("Acme Ltd");
+  await page.locator('input[type="password"]').click();
+  await page.keyboard.type("sk_live_gallery_never_stored");
+  await page.waitForTimeout(300);
+  await look("typed-1280");
+  await page.setViewportSize({ width: 390, height: 1100 });
+  await page.waitForTimeout(700);
+  await look("crossed-to-390");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector("body[data-gallery-ready]");
+  await page.waitForTimeout(500);
+  await look("reloaded-390");
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.waitForTimeout(700);
+  await look("back-to-1280");
+  // Finished from where the draft left it; a form that went back to step 1 (main) is recorded as reset.
+  const city = page.locator('input[placeholder="City"]');
+  if (await city.isVisible()) {
+    await city.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type("etta");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Blue");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    await look("sent");
+  } else {
+    r.reset = true;
+  }
+  r.secretInStorage = await page.evaluate(() => Object.keys(sessionStorage).some((key) => (sessionStorage.getItem(key) ?? "").includes("sk_live_gallery_never_stored")));
   await context.close();
 }
 await browser.close();
