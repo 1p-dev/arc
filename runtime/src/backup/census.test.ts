@@ -13,6 +13,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
+import { EASY_MIGRATIONS } from "../migrations/registry.js";
 import { resolveConfigDir } from "../utils.js";
 import {
   CENSUS,
@@ -329,15 +330,38 @@ describe("the census owns every table of the row-dump databases", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  /**
+   * What boot adds to easy.db beyond easy-db's own schema: the tables the
+   * schema migrations create (the cards' `ui_instances` and the template
+   * registry). Without them a table made by a migration is never seen here,
+   * which is how those six went uncensused.
+   */
+  function bootSchemaMigrations(database: RowDumpDatabase): void {
+    if (database !== "easy.db") {
+      return;
+    }
+    const db = getEasyDb();
+    for (const migration of EASY_MIGRATIONS) {
+      if (migration.kind === "schema") {
+        migration.run({ db, log: { info() {}, warn() {} } });
+      }
+    }
+  }
+
   function tablesOf(database: RowDumpDatabase): string[] {
+    bootSchemaMigrations(database);
     const db = database === "easy.db" ? getEasyDb() : getOrchestrationDb();
-    return (
-      db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
-        )
-        .all() as Array<{ name: string }>
-    ).map((row) => row.name);
+    const rows = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
+      )
+      .all() as Array<{ name: string; sql: string | null }>;
+    // A virtual table's shadow tables (`<name>_data`, `<name>_idx`, ...) are its
+    // index's internals: the census names the virtual table, never them.
+    const virtual = rows.filter((row) => /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(row.sql ?? "")).map((row) => row.name);
+    return rows
+      .filter((row) => !virtual.some((name) => row.name !== name && row.name.startsWith(`${name}_`)))
+      .map((row) => row.name);
   }
 
   it.each(["easy.db", "orchestration.db"] as const)(
@@ -357,6 +381,62 @@ describe("the census owns every table of the row-dump databases", () => {
       expect(named.filter((table) => !tables.includes(table))).toEqual([]);
     },
   );
+
+  it("sees the tables boot migrations make: the cards' and the template registry's", () => {
+    const tables = tablesOf("easy.db");
+    for (const table of ["ui_instances", "ui_templates", "ui_template_versions", "ui_template_dependencies", "ui_templates_fts", "ui_quicklists"]) {
+      expect(tables, table).toContain(table);
+      expect(censusTableEntry("easy.db", table), table).toBeTruthy();
+    }
+    // The index's internals are not tables of their own to the census.
+    expect(tables.filter((table) => table.startsWith("ui_templates_fts_"))).toEqual([]);
+  });
+
+  it("carries the saved card templates and the agents' quick lists, never what the target's own build seeds", () => {
+    tablesOf("easy.db");
+    const db = getEasyDb();
+    const at = "2026-10-08T00:00:00.000Z";
+    const item = db.prepare(
+      "INSERT INTO ui_templates (item_id, slug, kind, project_id, origin, owner_agent_id, notes, archived, current_version, created_at, updated_at) VALUES (?, ?, 'template', NULL, ?, NULL, NULL, 0, 1, ?, ?)",
+    );
+    const version = db.prepare(
+      `INSERT INTO ui_template_versions (version_id, item_id, version, use_for, data_shape, spec_json, schema_json, defaults_json, final_actions_json, wait, base_template, a2ui_version, catalogue, platform_version, content_hash, source_ui_id, based_on_version_id, created_by_agent_id, created_at)
+       VALUES (?, ?, 1, 'u', 'd', '{}', '{}', '{}', '[]', 0, NULL, 'v0.9.1', 'easy-chat@1', '0.0.0', 'h', NULL, NULL, NULL, ?)`,
+    );
+    const dependency = db.prepare("INSERT INTO ui_template_dependencies (version_id, kind, name) VALUES (?, 'method', 'sessions.list')");
+    const list = db.prepare(
+      "INSERT INTO ui_quicklists (list_id, project_id, version, slugs_json, origin, created_by_agent_id, created_at) VALUES (?, NULL, ?, '[]', ?, NULL, ?)",
+    );
+    item.run("item-builtin", "confirm", "builtin", at, at);
+    item.run("item-saved", "hotel-pick", "saved", at, at);
+    version.run("version-builtin", "item-builtin", at);
+    version.run("version-saved", "item-saved", at);
+    dependency.run("version-builtin");
+    dependency.run("version-saved");
+    list.run("list-builtin", 1, "builtin", at);
+    list.run("list-agent", 2, "agent", at);
+
+    const carried = (table: string, column: string) => {
+      const entry = censusTableEntry("easy.db", table);
+      expect(entry, table).toMatchObject({ owner: "instance", secret: false });
+      const filter = entry && "filter" in entry ? entry.filter : undefined;
+      expect(filter, table).toBeTruthy();
+      return (db.prepare(`SELECT ${column} AS id FROM ${table} WHERE ${filter}`).all() as Array<{ id: string }>).map((row) => row.id);
+    };
+    expect(carried("ui_templates", "item_id")).toEqual(["item-saved"]);
+    expect(carried("ui_template_versions", "version_id")).toEqual(["version-saved"]);
+    expect(carried("ui_template_dependencies", "version_id")).toEqual(["version-saved"]);
+    expect(carried("ui_quicklists", "list_id")).toEqual(["list-agent"]);
+
+    // A restore inserts each table in its own transaction, in census order,
+    // with foreign keys on: a parent comes before what references it.
+    const order = (table: string) => CENSUS.findIndex((entry) => entry.store.kind === "table" && entry.store.table === table);
+    expect(order("ui_templates")).toBeLessThan(order("ui_template_versions"));
+    expect(order("ui_template_versions")).toBeLessThan(order("ui_template_dependencies"));
+    // The cache and the index are made again on the target.
+    expect(censusTableEntry("easy.db", "ui_instances")).toMatchObject({ owner: "rebuild" });
+    expect(censusTableEntry("easy.db", "ui_templates_fts")).toMatchObject({ owner: "rebuild" });
+  });
 
   it("names as a boot default every row a new orchestration.db seeds where a packer lists", () => {
     // The fresh check calls an instance in use for anything beyond the boot

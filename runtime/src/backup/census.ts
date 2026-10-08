@@ -188,6 +188,22 @@ export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replac
 /** A2A peers a backup carries: the paired instances, never this instance's own identity row. */
 export const A2A_PEERS_CARRIED = "is_self = 0";
 
+/**
+ * Card templates and views a backup carries: the ones saved in the instance,
+ * never the built-ins, which every instance seeds from its own build at boot
+ * under ids of its own (`ui-cards/registry/store.ts` `syncBuiltins`); a
+ * source's built-in rows restored over a target's would collide with them on
+ * the scope-and-slug index. Their versions and dependencies follow the same
+ * items. The census lists the three parents first: a restore inserts each
+ * table in its own transaction, in census order, with foreign keys on.
+ */
+export const UI_TEMPLATES_CARRIED = "origin = 'saved'";
+export const UI_TEMPLATE_VERSIONS_CARRIED = `item_id IN (SELECT item_id FROM ui_templates WHERE ${UI_TEMPLATES_CARRIED})`;
+export const UI_TEMPLATE_DEPENDENCIES_CARRIED = `version_id IN (SELECT version_id FROM ui_template_versions WHERE ${UI_TEMPLATE_VERSIONS_CARRIED})`;
+
+/** Quick lists a backup carries: the ones agents set for their projects, never the global default each build seeds. */
+export const UI_QUICKLISTS_CARRIED = "origin = 'agent'";
+
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   // state/: the config file and its ring
@@ -600,6 +616,44 @@ export const CENSUS: readonly CensusEntry[] = [
   table("easy.db", "session_locator_state", { owner: "rebuild" }, "Session locator state."),
   table("easy.db", "session_turn_state", { owner: "rebuild" }, "Turn state."),
   table("easy.db", "media_audio_transcript_checkpoints", { owner: "rebuild" }, "Audio transcription checkpoints."),
+  // Cards in chats (planning/ui-cards). Created by boot migrations, not by
+  // easy-db's own schema; the census test runs those migrations to see them.
+  table(
+    "easy.db",
+    "ui_instances",
+    { owner: "rebuild" },
+    "Cards shown in chats: a cache and an answer lock, rebuilt from each chat's transcript when a card is read.",
+  ),
+  table(
+    "easy.db",
+    "ui_templates",
+    { owner: "instance", filter: UI_TEMPLATES_CARRIED },
+    "Card templates and views saved in the instance; the built-ins come with the target's own build.",
+  ),
+  table(
+    "easy.db",
+    "ui_template_versions",
+    { owner: "instance", filter: UI_TEMPLATE_VERSIONS_CARRIED },
+    "The versions of the saved card templates and views.",
+  ),
+  table(
+    "easy.db",
+    "ui_template_dependencies",
+    { owner: "instance", filter: UI_TEMPLATE_DEPENDENCIES_CARRIED },
+    "The methods a saved card template's version calls.",
+  ),
+  table(
+    "easy.db",
+    "ui_templates_fts",
+    { owner: "rebuild" },
+    "The card template search index, filled by its triggers as templates arrive.",
+  ),
+  table(
+    "easy.db",
+    "ui_quicklists",
+    { owner: "instance", filter: UI_QUICKLISTS_CARRIED },
+    "The quick lists agents set for their projects; the global default comes with the target's own build.",
+  ),
   table("easy.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("easy.db", "easy_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 
