@@ -17,7 +17,7 @@ import {
   UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
 } from "../sessions/remote-author.js";
 import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
-import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
+import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import {
   buildTeamChatGuidanceSystemEntry,
   buildTeamChatModelMarker,
@@ -331,6 +331,8 @@ export function steerIntoActiveRun(
     remoteSpeaker?: RemoteSpeakerContact;
     /** Hold the steer for the next run rather than refusing it between turns. */
     nextRun?: SteerNextRunOptions;
+    /** Model-only notes written right after this message (a user_prompt answer it could not verify). */
+    notes?: readonly InboundSystemEntry[];
   },
 ): boolean {
   const source = opts?.source ?? "user";
@@ -374,6 +376,13 @@ export function steerIntoActiveRun(
     messages: [
       { kind: "custom", message: midTurnMessage },
       ...(guidance ? [{ kind: "agent" as const, message: guidance }] : []),
+      ...(opts?.notes ?? []).map((note) => ({
+        kind: "agent" as const,
+        message: buildSystemEntryMessage({
+          ...note,
+          idempotencyKey: `${opts?.clientMessageId ?? steerId}:${note.idempotencyKey}`,
+        }),
+      })),
     ],
     steerOptions,
     ...(steerId ? { steerId } : {}),

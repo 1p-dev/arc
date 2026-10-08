@@ -4477,3 +4477,110 @@ describe("agentCommand with no model to run on", () => {
     });
   });
 });
+
+// A legacy user_prompt answer is verified by its door and provenance where the
+// `agent` command builds its turn, warn-only (planning/ui-cards, DECISIONS 37):
+// the note rides the turn's inbound entries and the message is the prompt as sent.
+describe("agentCommand: a user_prompt answer", () => {
+  const promptId = "3f2b8c1e-5d4a-4c7b-9e21-0a6f5b3d2c19";
+  const formAnswer = (id = promptId) =>
+    `**Deploy now?:** Yes\n\n<!-- user_prompt_response:${id} ${JSON.stringify({ skipped: false, answers: { deploy: "yes" } })} -->`;
+  const issuedLine = JSON.stringify({
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolCallId: "call_1",
+      toolName: "user_prompt",
+      content: [{ type: "text", text: JSON.stringify({ promptId, status: "waiting", fieldCount: 1 }) }],
+      isError: false,
+    },
+  });
+  // What the `agent` door hands the command for a message typed in the web chat by the operator.
+  const webChatOperator = {
+    senderIsOwner: true,
+    allowModelOverride: true,
+    ownerAuthoritySource: "connection" as const,
+    messageChannel: "webchat",
+    inputProvenance: { kind: "external_user" as const, sourceChannel: "webchat" },
+  };
+
+  async function inChatWithPendingPrompt(fn: (sessionKey: string) => Promise<void>) {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:main";
+      const transcript = path.join(home, "sessions", "user-prompt-session.jsonl");
+      fs.mkdirSync(path.dirname(transcript), { recursive: true });
+      fs.writeFileSync(transcript, `${issuedLine}\n`);
+      writeSessionStoreSeed(store, {
+        [sessionKey]: { sessionId: "user-prompt-session", sessionFile: transcript, updatedAt: Date.now() },
+      });
+      mockConfig(home, store);
+      await fn(sessionKey);
+    });
+  }
+
+  const notes = () =>
+    (getLastEmbeddedCall()?.inboundSystemEntries ?? []).filter(
+      (entry) => entry.type === "user-prompt-answer-unverified",
+    );
+
+  it("passes the operator's answer to the chat's pending prompt, and hands it on as sent", async () => {
+    await inChatWithPendingPrompt(async (sessionKey) => {
+      await agentCommandFromIngress({ message: formAnswer(), sessionKey, ...webChatOperator }, runtime);
+      expect(getLastEmbeddedCall()?.sessionFile).toContain("user-prompt-session.jsonl");
+      expect(notes()).toEqual([]);
+      expect(getLastEmbeddedCall()?.prompt).toBe(formAnswer());
+    });
+  });
+
+  it("notes an answer a connected instance sends, and still delivers it", async () => {
+    await inChatWithPendingPrompt(async (sessionKey) => {
+      await agentCommandFromIngress(
+        {
+          message: formAnswer(),
+          sessionKey,
+          senderIsOwner: false,
+          allowModelOverride: false,
+          inputProvenance: { kind: "remote_peer", sourceChannel: "a2a" },
+        },
+        runtime,
+      );
+      expect(notes()).toEqual([
+        expect.objectContaining({
+          type: "user-prompt-answer-unverified",
+          idempotencyKey: "user-prompt-answer-unverified",
+          data: { reason: "door_not_operator", door: "a2a", path: "agent-command", promptId },
+        }),
+      ]);
+      expect(notes()[0]?.text).toContain("it came from a connected instance, not from the operator's own form");
+      expect(getLastEmbeddedCall()?.prompt).toBe(formAnswer());
+    });
+  });
+
+  it("notes a platform re-entry that only inherits the session's authority", async () => {
+    await inChatWithPendingPrompt(async (sessionKey) => {
+      await agentCommandFromIngress(
+        { message: formAnswer(), sessionKey, ...webChatOperator, ownerAuthoritySource: "session-stamp" },
+        runtime,
+      );
+      expect(notes().map((note) => note.data)).toEqual([
+        { reason: "sender_not_operator", door: "agent", path: "agent-command", promptId },
+      ]);
+    });
+  });
+
+  it("changes nothing for a message without a marker: the prompt as sent and no entry", async () => {
+    await inChatWithPendingPrompt(async (sessionKey) => {
+      const plain = "what is a user_prompt_response, exactly?";
+      await agentCommandFromIngress({ message: plain, sessionKey, ...webChatOperator }, runtime);
+      expect(getLastEmbeddedCall()?.prompt).toBe(plain);
+      expect(getLastEmbeddedCall()?.inboundSystemEntries).toBeUndefined();
+      // The control on the same chat: an answer to a prompt it never issued is noted.
+      await agentCommandFromIngress(
+        { message: formAnswer("9a1c7e44-2b6d-4f0a-8c35-7d2e1b9f6a08"), sessionKey, ...webChatOperator },
+        runtime,
+      );
+      expect(notes().map((note) => note.data?.reason)).toEqual(["prompt_unknown"]);
+    });
+  });
+});

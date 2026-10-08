@@ -36,6 +36,7 @@ import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
 import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
+import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import {
   createSessionInputDeliveryService,
   SessionInputPersistenceRepairError,
@@ -44,6 +45,7 @@ import {
 import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
 import {
   type SessionInputRouting,
+  hasTrustedOwnerTurnAuthorization,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -270,6 +272,13 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       }
     : undefined;
   if (input.kind === "user") {
+    // A user_prompt answer it cannot verify is noted after it, warn-only (planning/ui-cards, DECISIONS 37).
+    const userPromptNote = checkQueuedSteerUserPromptAnswer({
+      input,
+      senderIsOperator: hasTrustedOwnerTurnAuthorization(item.payload),
+      transcriptPath: () => resolveTranscriptPath(params.sessionKey),
+      sessionKey: params.sessionKey,
+    });
     return steerIntoActiveRun(sessionId, input.text, {
       // Three sources, from the one vocabulary that already says where an input
       // came from. Mapping anything-but-inter_session to "user" is what made a
@@ -301,6 +310,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
       onLost: callbacks.onLost,
       ...(item.payload.origin ? { origin: item.payload.origin } : {}),
       ...(nextRun ? { nextRun } : {}),
+      ...(userPromptNote ? { notes: [userPromptNote] } : {}),
     });
   }
   return steerSystemEntryIntoActiveRun(sessionId, toInputSystemEntry(input, item.idempotencyKey), {

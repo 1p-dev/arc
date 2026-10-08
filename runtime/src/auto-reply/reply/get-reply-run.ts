@@ -5,6 +5,7 @@ import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import { checkReplyPipelineUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import type { EasyConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../config/sessions/paths.js";
@@ -378,8 +379,20 @@ export async function runPreparedReply(
   const inboundMediaEntry = buildInboundMediaSystemEntry(ctx, inboundFiles);
   // The queued system events first, then this message's own entry: both are
   // model-only, each its own typed entry, written before the turn.
-  const inboundEntryList = [systemEventsEntry, inboundMediaEntry].filter((entry): entry is InboundSystemEntry =>
-    Boolean(entry),
+  // A user_prompt answer it cannot verify gets a note, last, warn-only (planning/ui-cards, DECISIONS 37).
+  const userPromptNote = checkReplyPipelineUserPromptAnswer({
+    text: baseBodyTrimmedRaw,
+    ctx,
+    sessionCtx,
+    ownerAuthoritySource: command.ownerAuthoritySource,
+    transcriptPath: () =>
+      sessionId
+        ? resolveSessionFilePath(sessionId, sessionEntry, resolveSessionFilePathOptions({ agentId, storePath }))
+        : undefined,
+    sessionKey,
+  });
+  const inboundEntryList = [systemEventsEntry, inboundMediaEntry, userPromptNote].filter(
+    (entry): entry is InboundSystemEntry => Boolean(entry),
   );
   const inboundSystemEntries = inboundEntryList.length > 0 ? inboundEntryList : undefined;
   const prefixedCommandBody = appendAttachmentManifestToText(prefixedBody, inboundAttachments);

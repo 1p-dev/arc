@@ -145,6 +145,7 @@ function routeDroppedTraceSteps(
   });
 }
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
+import { checkAgentCommandUserPromptAnswer } from "../agents/tools/user-prompt-answer-check.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { resolveCommandSecretRefsViaGateway } from "../cli/command-secret-gateway.js";
 import { getAgentRuntimeCommandSecretTargetIds } from "../cli/command-secret-targets.js";
@@ -2094,7 +2095,10 @@ async function agentCommandInternalAdmitted(
           isNewSession,
         })
       : undefined;
-    const turnSystemEntries: InboundSystemEntry[] | undefined = systemEventsEntry ? [systemEventsEntry] : undefined;
+    // A user_prompt answer this turn cannot verify is noted beside it, warn-only (planning/ui-cards, DECISIONS 37).
+    const userPromptNote = checkAgentCommandUserPromptAnswer({ body, opts, sessionFile, sessionKey });
+    const turnEntryList = [systemEventsEntry, userPromptNote].filter((entry): entry is InboundSystemEntry => !!entry);
+    const turnSystemEntries: InboundSystemEntry[] | undefined = turnEntryList.length > 0 ? turnEntryList : undefined;
 
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
     let postRunExpectedSelection = fallbackPromotionExpectedSelection;
