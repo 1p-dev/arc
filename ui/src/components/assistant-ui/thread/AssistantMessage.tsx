@@ -141,11 +141,13 @@ function useMessageSegments(message: MessageState) {
   const mediaSegmentKey = makeMediaKeyer();
   // A further message of the same reply is separated from what is already
   // on screen by a light rule, drawn before its first visible content (a
-  // message of steps alone puts nothing on screen and draws none).
+  // message of steps alone puts nothing on screen and draws none). After a
+  // card the words run on with no rule: the card is part of the reply
+  // (planning/ui-cards/DECISIONS.md 47).
   let dividerPending = false;
   const push = (segment: Segment) => {
     if (dividerPending) {
-      segments.push({ kind: "divider", key: `divider:${dividerIndex}` });
+      if (segments[segments.length - 1]?.kind !== "ui-card") segments.push({ kind: "divider", key: `divider:${dividerIndex}` });
       dividerIndex += 1;
       dividerPending = false;
     }

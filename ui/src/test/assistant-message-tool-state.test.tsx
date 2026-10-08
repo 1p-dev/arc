@@ -72,6 +72,11 @@ vi.mock("@/components/chat/TeamChatMessageCard", () => ({
   extractTeammateReplyFromToolResult: () => null,
 }));
 
+vi.mock("@/components/ui-cards/chat/UiCardEntry", () => ({
+  UiCardEntry: () => <div data-testid="ui-card" />,
+  readUiId: () => null,
+}));
+
 vi.mock("@/components/chat/AudioMessagePart", () => ({
   AudioMessagePart: () => null,
 }));
@@ -722,6 +727,22 @@ describe("a rule between the messages of one reply", () => {
       ],
       "assistant-two-messages",
     );
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+  });
+
+  it("draws none under a card: the words after it run on as part of the reply (DECISIONS 47)", () => {
+    renderParts(
+      [
+        { type: "text", text: "Three good options with a table tonight." },
+        { type: "tool-call", toolCallId: "card-1", toolName: "ui_show", args: { template: "restaurants" }, result: { ok: true, uiId: "ui_1" } },
+        { type: "text", text: "All three can take four at 19:30.", messageStart: true },
+        search("tool-2", { messageStart: true }),
+        { type: "text", text: "Booked.", messageStart: true },
+      ],
+      "assistant-card-then-words",
+    );
+    expect(screen.getByTestId("ui-card")).toBeInTheDocument();
+    // The message after the card runs on; a later message after words still gets its rule.
     expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 
