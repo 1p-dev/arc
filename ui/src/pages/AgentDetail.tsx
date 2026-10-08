@@ -56,6 +56,7 @@ import {
 } from "./agents/agent-advanced-tabs";
 import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -605,17 +606,22 @@ function AgentDetailContent({
       <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
         {remoteControls.reason ? (
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border border-l-4 border-l-blue-400 bg-card px-3 py-2 dark:border-l-blue-500"
+          <Notice
+            tone="info"
+            accent
             role="status"
             data-remote-agent-notice="true"
           >
-            <p className="min-w-0 text-xs text-muted-foreground">{remoteControls.reason}</p>
+            <NoticeText>{remoteControls.reason}</NoticeText>
             {/* Only for an agent the roster SAID runs elsewhere. An undescribed
                 one takes the same withheld tabs and the same banner, but there
                 is no other installation to ask, so there is no button. */}
-            {remoteControls.remote && agent?.id ? <ImportedProfileRefresh localAgentId={agent.id} /> : null}
-          </div>
+            {remoteControls.remote && agent?.id ? (
+              <NoticeEnd>
+                <ImportedProfileRefresh localAgentId={agent.id} />
+              </NoticeEnd>
+            ) : null}
+          </Notice>
         ) : null}
         {tabBarJSX(false)}
       </div>
@@ -795,23 +801,23 @@ function AgentDetailContent({
               )}
 
               {agent && !agent.isDefault ? (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-5">
-                  <div className="flex items-center gap-2 mb-2">
-                    <AlertTriangle className="w-4 h-4 text-destructive" />
-                    <h3 className="text-sm font-bold text-destructive">Danger zone</h3>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-4">
+                <Notice tone="danger" accent>
+                  <AlertTriangle aria-hidden="true" />
+                  <NoticeTitle><h3>Danger zone</h3></NoticeTitle>
+                  <NoticeText>
                     Permanently delete this agent, its workspaces, sessions, Fold project, and connected cloud storage. This action cannot be undone.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteStep(1)}
-                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-destructive text-destructive text-sm font-semibold hover:bg-destructive hover:text-destructive-foreground transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete this agent
-                  </button>
-                </div>
+                  </NoticeText>
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteStep(1)}
+                      className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-destructive text-destructive text-sm font-semibold hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete this agent
+                    </button>
+                  </div>
+                </Notice>
               ) : (
                 <p className="text-sm text-muted-foreground py-12 text-center">
                   This is the default agent. To make a different agent the default, open that agent's Advanced → Dangerous tab.
@@ -1973,17 +1979,17 @@ export function InfoTab({ workspaceId, showOperatorNotesLink = true, initialSubT
       </div>
 
       {fileWarnings[activeTab] ? (
-        <div
+        <Notice
+          tone="warning"
+          accent
           role="alert"
           data-instruction-cut-warning="true"
-          className="mb-4 flex items-start gap-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card p-4 text-sm"
+          className="mb-4"
         >
-          <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]" />
-          <div className="space-y-1">
-            <p className="text-foreground">{fileWarnings[activeTab]}</p>
-            <p className="text-muted-foreground">Shorten it so the agent reads all of it.</p>
-          </div>
-        </div>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>{fileWarnings[activeTab]}</NoticeText>
+          <NoticeText className="text-muted-foreground">Shorten it so the agent reads all of it.</NoticeText>
+        </Notice>
       ) : null}
 
       <FilePane

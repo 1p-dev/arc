@@ -13,6 +13,7 @@ import {
   type HarnessId,
 } from "@/lib/harnessConnect";
 import { heldKeySecret, type HeldHarnessKey, type KeySecret } from "@/lib/harnessKeys";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 
 /**
  * Connecting a harness, drawn the same way everywhere it is shown: the MCP
@@ -114,21 +115,20 @@ export function HarnessConnect({
   return (
     <div className="space-y-3" data-harness-connect>
       {key ? null : (
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-md border border-l-4 border-border border-l-amber-400 px-3 py-2 text-xs text-muted-foreground"
-          data-harness-no-key
-        >
-          <span className="min-w-0 flex-1">
+        <Notice tone="warning" accent data-harness-no-key>
+          <NoticeText>
             No key yet, so everything below says <code className="font-mono text-foreground">{HARNESS_KEY_PLACEHOLDER}</code>
             . Choose or create one in step 1 and it fills in.
-          </span>
+          </NoticeText>
           {onNeedKey ? (
-            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onNeedKey}>
-              <KeyRound aria-hidden="true" />
-              Choose a key
-            </Button>
+            <NoticeEnd>
+              <Button variant="outline" size="sm" className="h-8 text-xs" onClick={onNeedKey}>
+                <KeyRound aria-hidden="true" />
+                Choose a key
+              </Button>
+            </NoticeEnd>
           ) : null}
-        </div>
+        </Notice>
       )}
 
       <Tabs value={harness} onValueChange={(value) => setHarness(value as HarnessId)}>

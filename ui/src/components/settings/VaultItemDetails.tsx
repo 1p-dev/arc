@@ -60,6 +60,7 @@ import {
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 const VAULT_ITEM_ASSIST_DEFS = [
   defineAssist({
@@ -781,10 +782,12 @@ export function VaultItemDetails({
               className="min-w-0"
             >
               {highlightGrantId && !grants.some((grantRecord) => grantRecord.id === highlightGrantId) ? (
-                <p className="mb-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground" role="status">
-                  Grant <code className="break-all font-mono" translate="no">{highlightGrantId}</code> is no longer
-                  active. Its removal remains in Activity.
-                </p>
+                <Notice className="mb-2" role="status">
+                  <NoticeText>
+                    Grant <code className="break-all font-mono" translate="no">{highlightGrantId}</code> is no longer
+                    active. Its removal remains in Activity.
+                  </NoticeText>
+                </Notice>
               ) : null}
               {grants.length === 0 ? (
                 <p className="py-1 text-sm text-muted-foreground">No current grants.</p>

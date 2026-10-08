@@ -30,6 +30,7 @@ import {
 } from "@/gateway/vaultApi";
 import { cn } from "@/lib/utils";
 import { useAgentsMonitor } from "@/monitors/hooks";
+import { Notice, NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -417,7 +418,7 @@ export function AccessRequestsPanel({
   }
   return (
     <>
-      <div ref={panelRef} tabIndex={-1} className="divide-y divide-border/40 outline-none">
+      <div ref={panelRef} tabIndex={-1} className="space-y-2 outline-none">
         {requests.map((request, index) => {
           const target = resolveVaultPrincipal(request.target, directory);
           const requester = resolveVaultPrincipal(request.requester, directory);
@@ -426,11 +427,10 @@ export function AccessRequestsPanel({
             <div
               key={request.id}
               className={cn(
-                "flex flex-col gap-3 rounded-r-md border-l-4 py-3 pl-3 sm:flex-row sm:items-center sm:justify-between",
-                request.effect === "deny"
-                  ? "border-l-destructive"
-                  : "border-l-amber-400 dark:border-l-amber-500",
-                request.id === highlightId && "rounded-md bg-amber-500/10 px-3",
+                noticeClassName({ tone: request.effect === "deny" ? "danger" : "warning", accent: true }, false),
+                "flex flex-col gap-3 px-[14px] py-3 sm:flex-row sm:items-center sm:justify-between",
+                // The raised tier, through the surface's own shadow so the accent bar stays
+                request.id === highlightId && "[--notice-shadow:var(--shadow-raised)]",
               )}
             >
               <div id={contextId} className="min-w-0 space-y-2">
@@ -566,27 +566,29 @@ export function AccessRequestsPanel({
                   </section>
                 ) : null}
                 {highRisk ? (
-                  <p className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-amber-800 dark:text-amber-200">
-                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>This request has broad or sensitive rights. Check the recipient and scope carefully.</span>
-                  </p>
+                  <Notice tone="warning" accent>
+                    <AlertTriangle aria-hidden="true" />
+                    <NoticeText>This request has broad or sensitive rights. Check the recipient and scope carefully.</NoticeText>
+                  </Notice>
                 ) : null}
                 {problems.length > 0 ? (
-                  <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-destructive" role="status">
-                    <p className="font-medium">Approval is unavailable</p>
+                  <Notice tone="danger" accent role="status">
+                    <NoticeTitle>Approval is unavailable</NoticeTitle>
                     <ul className="mt-1 list-disc space-y-1 pl-5">
                       {problems.map((problem) => <li key={problem}>{problem}</li>)}
                     </ul>
-                  </div>
+                  </Notice>
                 ) : !directoriesReady ? (
                   <p className="flex items-center gap-2 text-muted-foreground" role="status">
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Checking identities…
                   </p>
                 ) : null}
-                <p className="rounded-md bg-muted/50 p-3 text-muted-foreground">
-                  If approved, this access stays active until an operator removes it. The stated reason is context,
-                  not proof of identity.
-                </p>
+                <Notice>
+                  <NoticeText>
+                    If approved, this access stays active until an operator removes it. The stated reason is context,
+                    not proof of identity.
+                  </NoticeText>
+                </Notice>
                 <AlertDialogFooter>
                   <AlertDialogCancel disabled={busyId !== null}>Keep reviewing</AlertDialogCancel>
                   <Button
@@ -771,8 +773,10 @@ export function CapabilityAccessPanel({ highlightId }: { highlightId?: string | 
           <div
             key={request.id}
             className={cn(
-              "flex flex-wrap items-center justify-between gap-3 rounded-md border border-border border-l-4 border-l-amber-400 p-3 dark:border-l-amber-500",
-              request.id === highlightId && "bg-amber-500/10",
+              noticeClassName({ tone: "warning", accent: true }, false),
+              "flex flex-wrap items-center justify-between gap-3 px-[14px] py-3",
+              // The raised tier, through the surface's own shadow so the accent bar stays
+              request.id === highlightId && "[--notice-shadow:var(--shadow-raised)]",
             )}
           >
             <div className="min-w-0 space-y-1">
@@ -927,18 +931,16 @@ export function SettledRequestNotice({
   activityPath?: string;
 }) {
   return (
-    <p
-      className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
-      role="status"
-      aria-label="Request no longer pending"
-    >
-      Request <code className="break-all font-mono" translate="no">{requestId}</code> is no longer pending: it was
-      already approved, denied or expired. Its outcome is in{" "}
-      <Link to={activityPath} className="text-brand-icon underline-offset-2 hover:underline">
-        Activity
-      </Link>
-      .
-    </p>
+    <Notice role="status" aria-label="Request no longer pending">
+      <NoticeText>
+        Request <code className="break-all font-mono" translate="no">{requestId}</code> is no longer pending: it was
+        already approved, denied or expired. Its outcome is in{" "}
+        <Link to={activityPath} className="text-brand-icon underline-offset-2 hover:underline">
+          Activity
+        </Link>
+        .
+      </NoticeText>
+    </Notice>
   );
 }
 

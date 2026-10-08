@@ -8,6 +8,7 @@ import {
   describeA2aOpenBusinessLimits,
   type A2aOpenBusinessCaps,
 } from "@/lib/a2a-open";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * The three questions an operator is asked before a link is opened, and the
@@ -113,13 +114,13 @@ export function OpenLinkLimitsForm({
           owns, so this reads the same as the notice the operator gets in their
           chat and the answer their agent gets from the tool. The "off" half is
           the half that matters: it is where the retention sentence appears. */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 text-[11px] text-muted-foreground" role="status">
-        <p className="text-foreground">
+      <Notice role="status">
+        <NoticeText>
           {summary.on.length > 0 ? `Limits you chose: ${summary.on.join("; ")}.` : "You chose no limits."}
-        </p>
-        {summary.off.length > 0 ? <p className="mt-1">Off: {summary.off.join("; ")}.</p> : null}
-        <p className="mt-1">{A2A_OPEN_GUARDS_BEFORE_OPENING}</p>
-      </div>
+        </NoticeText>
+        {summary.off.length > 0 ? <NoticeText className="text-muted-foreground">Off: {summary.off.join("; ")}.</NoticeText> : null}
+        <NoticeText className="text-muted-foreground">{A2A_OPEN_GUARDS_BEFORE_OPENING}</NoticeText>
+      </Notice>
 
       {children}
 

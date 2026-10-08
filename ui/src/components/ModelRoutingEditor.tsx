@@ -29,6 +29,7 @@ import {
   resolveChainEntryState,
   UNAVAILABLE_CONFIG_ROW_CLASSES,
 } from "@/lib/modelAvailability";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -483,17 +484,14 @@ export function ModelRoutingEditor({
         )}
 
         {modelList.length === 1 && (
-          <div
-            role="alert"
-            className="flex items-start gap-3 px-4 py-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-          >
-            <RouteWarnIcon className="w-5 h-5 shrink-0 mt-0.5" />
-            <p className="text-sm leading-relaxed">
-              <span className="font-semibold">This route has no automatic failover.</span>{" "}
+          <Notice tone="warning" accent role="alert">
+            <RouteWarnIcon aria-hidden="true" />
+            <NoticeTitle>This route has no automatic failover.</NoticeTitle>
+            <NoticeText>
               If this model reaches a quota or fails, the turn stops. No other model chain is
               appended automatically; add another model here to continue on failure.
-            </p>
-          </div>
+            </NoticeText>
+          </Notice>
         )}
 
         {/* Standing warning whenever the chain contains a non-agentic model:
@@ -502,13 +500,13 @@ export function ModelRoutingEditor({
           const caps = resolveModel(id)?.capabilities;
           return caps?.agentic === "limited" || caps?.agentic === "unsupported";
         }) && (
-          <div className="flex items-start gap-3.5 px-4 py-3.5 rounded-lg bg-red-600 text-white shadow-sm">
-            <RouteWarnIcon className="w-8 h-8 shrink-0 mt-0.5" strokeWidth={2.25} />
-            <p className="text-sm leading-relaxed">
+          <Notice tone="danger" accent>
+            <RouteWarnIcon aria-hidden="true" />
+            <NoticeText>
               <span className="font-bold">You have selected a non-agentic LLM</span>, so runs
               routed here may fail to drive tools or multi-step work. {NOT_AGENTIC_INFO}
-            </p>
-          </div>
+            </NoticeText>
+          </Notice>
         )}
 
         <div className="flex items-center gap-2">

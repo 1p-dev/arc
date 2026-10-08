@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import type { DeclaredSkillSource, UnresolvedSkill } from "@/monitors/hooks";
+import { NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 const SOURCE_LABEL: Record<DeclaredSkillSource, string> = {
   "force-loaded": "Force-loaded",
@@ -30,14 +31,17 @@ export default function UnresolvedSkillsNotice({
   return (
     <section
       aria-labelledby="unresolved-skills-heading"
-      className="rounded-xl border border-border border-l-4 border-l-amber-400 bg-card px-4 py-3"
+      data-notice="warning"
+      className={noticeClassName({ tone: "warning", accent: true })}
     >
-      <h3 id="unresolved-skills-heading" className="text-sm font-medium text-foreground">
-        Not found ({unresolved.length})
-      </h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">
+      <NoticeTitle>
+        <h3 id="unresolved-skills-heading">
+          Not found ({unresolved.length})
+        </h3>
+      </NoticeTitle>
+      <NoticeText>
         This agent is set up with these skills, but no skill by that name exists, so it works without them.
-      </p>
+      </NoticeText>
       <ul className="mt-2 divide-y divide-border/50">
         {unresolved.map((skill) => {
           const removable = skill.declaredIn.some((source) => source === "force-loaded" || source === "hinted");

@@ -40,6 +40,7 @@ import {
 import { relativeTime } from "@/lib/relativeTime";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * The one place a harness key is chosen, on the MCP page and on the API keys
@@ -468,8 +469,10 @@ function HeldKey({
   }, [takeFocus, onFocusTaken]);
 
   return (
-    <div
-      className="space-y-1.5 rounded-lg border border-l-4 border-border border-l-primary p-3"
+    <Notice
+      tone="info"
+      accent
+      className="space-y-1.5"
       data-harness-key-held={held.how}
     >
       <div className="flex flex-wrap items-center gap-1">
@@ -505,7 +508,7 @@ function HeldKey({
           Copy
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{HELD_LINES[held.how]}</p>
-    </div>
+      <NoticeText className="text-muted-foreground">{HELD_LINES[held.how]}</NoticeText>
+    </Notice>
   );
 }

@@ -77,6 +77,7 @@ import {
 } from "@/gateway/vaultApi";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions, type AssistSurface } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 
 const VAULT_ASSIST_DEFS = [
   defineAssist({
@@ -876,17 +877,19 @@ export function VaultSection({
 
         <TabsContent value="items" className="space-y-5">
           {access.requests.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span>{access.requests.length} sharing request{access.requests.length === 1 ? "" : "s"} waiting for a decision.</span>
-              <button
-                type="button"
-                className="font-medium underline underline-offset-2"
-                onClick={() => setTab("requests")}
-              >
-                Review
-              </button>
-            </div>
+            <Notice tone="warning" accent>
+              <AlertTriangle aria-hidden="true" />
+              <NoticeText>{access.requests.length} sharing request{access.requests.length === 1 ? "" : "s"} waiting for a decision.</NoticeText>
+              <NoticeEnd>
+                <button
+                  type="button"
+                  className="font-medium underline underline-offset-2"
+                  onClick={() => setTab("requests")}
+                >
+                  Review
+                </button>
+              </NoticeEnd>
+            </Notice>
           )}
 
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -1094,30 +1097,26 @@ function VaultDeleteReferences({
   }
   if (failed) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-3 text-sm text-destructive">
-        <div className="flex gap-2">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>We couldn't check everything that uses this item, so normal deletion is blocked. Force deleting may break integrations or leave stale settings behind.</p>
-        </div>
-      </div>
+      <Notice tone="danger" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>We couldn't check everything that uses this item, so normal deletion is blocked. Force deleting may break integrations or leave stale settings behind.</NoticeText>
+      </Notice>
     );
   }
   if (!references?.length) {
     return (
-      <div className="rounded-lg border border-border bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
-        Nothing is using this item.
-      </div>
+      <Notice>
+        <NoticeText>Nothing is using this item.</NoticeText>
+      </Notice>
     );
   }
   return (
-    <div className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-3">
-      <div className="flex gap-2 text-sm text-destructive">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          {references.length === 1 ? "1 thing still uses" : `${references.length} things still use`} this item and will break.
-          Remove them first, or force delete if that breakage is intentional.
-        </p>
-      </div>
+    <Notice tone="danger" accent>
+      <AlertTriangle aria-hidden="true" />
+      <NoticeText>
+        {references.length === 1 ? "1 thing still uses" : `${references.length} things still use`} this item and will break.
+        Remove them first, or force delete if that breakage is intentional.
+      </NoticeText>
       <div className="mt-3 max-h-48 space-y-2 overflow-y-auto pr-1">
         {references.map((reference) => (
           <div key={`${reference.source}:${reference.referenceId}`} className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
@@ -1127,6 +1126,6 @@ function VaultDeleteReferences({
           </div>
         ))}
       </div>
-    </div>
+    </Notice>
   );
 }

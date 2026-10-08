@@ -3,6 +3,7 @@ import { AlertTriangle, FileText, Loader2, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { useGateway } from "@/gateway/hooks";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * Editor for one persistent instruction file (`ALL-AGENTS.md` or a project's
@@ -157,21 +158,14 @@ export default function InstructionsEditor({
 
   return (
     <div className="space-y-4" data-assist-surface={surfaceLabel}>
-      <div className="rounded-lg border-l-4 border-l-amber-400 border border-border bg-card p-4">
-        <div className="flex items-start gap-2">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]"
-          />
-          <div className="space-y-1 text-sm">
-            <p className="text-foreground">{description}</p>
-            <p className="text-muted-foreground">
-              Keep them short: every line adds recurring prompt tokens to every
-              turn in this scope.
-            </p>
-          </div>
-        </div>
-      </div>
+      <Notice tone="warning" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>{description}</NoticeText>
+        <NoticeText className="text-muted-foreground">
+          Keep them short: every line adds recurring prompt tokens to every
+          turn in this scope.
+        </NoticeText>
+      </Notice>
 
       <div className="flex flex-wrap items-center gap-2">
         <FileText aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
@@ -197,23 +191,19 @@ export default function InstructionsEditor({
       </div>
 
       {file?.promptWarning ? (
-        <div
+        <Notice
+          tone="warning"
+          accent
           role="alert"
           data-instruction-cut-warning="true"
-          className="flex items-start gap-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card p-4 text-sm"
         >
-          <AlertTriangle
-            aria-hidden="true"
-            className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-warn))]"
-          />
-          <div className="space-y-1">
-            <p className="text-foreground">{file.promptWarning}</p>
-            <p className="text-muted-foreground">
-              Shorten it so every agent reads all of it. A save over the
-              limit is refused until it fits.
-            </p>
-          </div>
-        </div>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>{file.promptWarning}</NoticeText>
+          <NoticeText className="text-muted-foreground">
+            Shorten it so every agent reads all of it. A save over the
+            limit is refused until it fits.
+          </NoticeText>
+        </Notice>
       ) : null}
 
       {loading ? (
@@ -233,9 +223,9 @@ export default function InstructionsEditor({
           {file.content}
         </pre>
       ) : (
-        <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No instructions yet. Saving here creates the file.
-        </div>
+        <Notice className="text-center">
+          <NoticeText>No instructions yet. Saving here creates the file.</NoticeText>
+        </Notice>
       )}
 
       {editing && file ? (

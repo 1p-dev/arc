@@ -67,6 +67,7 @@ import {
   SURFACE_LABELS,
   TASK_LABELS,
 } from "./routing-scenarios";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // Settings -> Models: the Model Router. "Default" holds the catch-all chain
 // (the familiar primary + fallbacks editor); "Advanced Routing" holds the
@@ -1258,82 +1259,73 @@ export function RoutingSection() {
       {subTab === "default" && (
         <div className="space-y-4">
           {(defaultBlocked.length > 0 || defaultCooling.length > 0) && (
-            <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10">
-              <TriangleAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0 space-y-1">
-                {defaultBlocked.length > 0 && (
-                  <p className="text-sm text-foreground">
-                    <span className="font-semibold">
-                      {defaultBlocked.length === 1
-                        ? "One model in this chain won't serve"
-                        : `${defaultBlocked.length} models in this chain won't serve`}
-                    </span>
-                    {` — ${defaultBlockedBreakdown}: `}
-                    <span className="font-mono">
-                      {defaultBlocked.map((entry) => entry.ref).join(", ")}
-                    </span>
-                    .
-                  </p>
-                )}
-                {defaultCooling.length > 0 && (
-                  <p className="text-sm text-foreground">
-                    {defaultCooling.length === 1
-                      ? "One model is cooling down and should come back on its own: "
-                      : `${defaultCooling.length} models are cooling down and should come back on their own: `}
-                    <span className="font-mono">
-                      {defaultCooling.map((entry) => entry.ref).join(", ")}
-                    </span>
-                    .
-                  </p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
-                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."
-                    : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."}
-                </p>
-              </div>
-            </div>
+            <Notice tone="warning" accent>
+              <TriangleAlert aria-hidden="true" />
+              {defaultBlocked.length > 0 && (
+                <NoticeText>
+                  <span className="font-semibold">
+                    {defaultBlocked.length === 1
+                      ? "One model in this chain won't serve"
+                      : `${defaultBlocked.length} models in this chain won't serve`}
+                  </span>
+                  {` — ${defaultBlockedBreakdown}: `}
+                  <span className="font-mono">
+                    {defaultBlocked.map((entry) => entry.ref).join(", ")}
+                  </span>
+                  .
+                </NoticeText>
+              )}
+              {defaultCooling.length > 0 && (
+                <NoticeText>
+                  {defaultCooling.length === 1
+                    ? "One model is cooling down and should come back on its own: "
+                    : `${defaultCooling.length} models are cooling down and should come back on their own: `}
+                  <span className="font-mono">
+                    {defaultCooling.map((entry) => entry.ref).join(", ")}
+                  </span>
+                  .
+                </NoticeText>
+              )}
+              <NoticeText className="text-muted-foreground">
+                {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
+                  ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."
+                  : "Each entry above says why it is off — unignore it in model information, turn its accounts back on under Settings → Providers, or replace it."}
+              </NoticeText>
+            </Notice>
           )}
           {!loading && defaultNeed && (
-            <div
-              data-routing-default-need={defaultNeed}
-              className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5"
-            >
-              <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0 space-y-1">
-                <p className="text-sm text-foreground">
-                  The default picks the {defaultNeed} model: the best graded model among your connected providers,
-                  chosen on every call. Now:
-                  {implicitDefault ? (
-                    <span className="font-mono font-semibold"> {implicitDefault}</span>
-                  ) : (
-                    " resolving…"
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Add a model below to replace it with an explicit chain.
-                </p>
-              </div>
-            </div>
+            <Notice tone="info" accent data-routing-default-need={defaultNeed}>
+              <Info aria-hidden="true" />
+              <NoticeText>
+                The default picks the {defaultNeed} model: the best graded model among your connected providers,
+                chosen on every call. Now:
+                {implicitDefault ? (
+                  <span className="font-mono font-semibold"> {implicitDefault}</span>
+                ) : (
+                  " resolving…"
+                )}
+              </NoticeText>
+              <NoticeText className="text-muted-foreground">
+                Add a model below to replace it with an explicit chain.
+              </NoticeText>
+            </Notice>
           )}
           {noDefaultConfigured && (
-            <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
-              <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0 space-y-1">
-                <p className="text-sm text-foreground">
-                  Nothing selected — your first provider's first model is used:
-                  {implicitDefault ? (
-                    <span className="font-mono font-semibold"> {implicitDefault}</span>
-                  ) : (
-                    " resolving…"
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  This follows the provider order (drag it under Settings → Providers). Add a
-                  model below if you want an explicit default instead.
-                </p>
-              </div>
-            </div>
+            <Notice tone="info" accent>
+              <Info aria-hidden="true" />
+              <NoticeText>
+                Nothing selected — your first provider's first model is used:
+                {implicitDefault ? (
+                  <span className="font-mono font-semibold"> {implicitDefault}</span>
+                ) : (
+                  " resolving…"
+                )}
+              </NoticeText>
+              <NoticeText className="text-muted-foreground">
+                This follows the provider order (drag it under Settings → Providers). Add a
+                model below if you want an explicit default instead.
+              </NoticeText>
+            </Notice>
           )}
           <ModelRoutingEditor
             label=""

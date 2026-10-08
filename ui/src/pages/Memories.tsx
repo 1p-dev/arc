@@ -102,6 +102,7 @@ import {
   type MemorySystemSettings,
   type TrashedMemorySystem,
 } from "@/monitors/memory-systems";
+import { Notice, NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 const CREATE_PROMPT = "I'd like to create a new memory system";
 
@@ -851,18 +852,18 @@ function TrashView({ onBack }: { onBack: () => void }) {
               </DialogDescription>
             </DialogHeader>
             {purgeTarget && (
-              <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-                <div className="font-medium">About to delete</div>
-                <div className="text-xs mt-1 text-destructive/90 break-all">
+              <Notice tone="danger" accent>
+                <NoticeTitle>About to delete</NoticeTitle>
+                <NoticeText className="break-all">
                   <code>{purgeTarget.path}</code>
-                </div>
-                <div className="text-xs mt-1 text-destructive/80">
+                </NoticeText>
+                <NoticeText>
                   {purgeTarget.file_count.toLocaleString()} file(s), {formatBytes(purgeTarget.size_bytes)}.
                   {purgeTarget.trashed_at && (
                     <> Originally trashed {formatTrashedAt(purgeTarget.trashed_at)}.</>
                   )}
-                </div>
-              </div>
+                </NoticeText>
+              </Notice>
             )}
             <DialogFooter>
               <Button variant="ghost" disabled={purging} onClick={() => setPurgeTarget(null)}>
@@ -1852,9 +1853,9 @@ function MemoryDetail({
         )}
 
         {error && (
-          <Card className="p-5 border-destructive/40 bg-destructive/5">
-            <p className="text-sm text-destructive">{error}</p>
-          </Card>
+          <Notice tone="danger" accent>
+            <NoticeText>{error}</NoticeText>
+          </Notice>
         )}
 
         {detail && (
@@ -2018,14 +2019,14 @@ export function RemoveSpaceDialog({
         )}
 
         {removeFiles && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
-            <div className="font-medium">Heads up</div>
-            <div className="text-xs mt-0.5 text-destructive/90">
+          <Notice tone="danger" accent>
+            <NoticeTitle>Heads up</NoticeTitle>
+            <NoticeText>
               All inbox entries, concept files, events, and contract files (README, READ, WRITE, access.json)
               under this memory system will move to the workspace&apos;s <code>.trash/</code> folder. Anything an
               agent saved here that hasn&apos;t been consolidated yet goes with it.
-            </div>
-          </div>
+            </NoticeText>
+          </Notice>
         )}
 
         <DialogFooter>
@@ -2376,12 +2377,12 @@ export function SleepEditor({
       </blockquote>
 
       {sleepRunning && (
-        <div className="flex flex-col gap-3 rounded-md bg-primary/5 border border-primary/30 px-4 py-3 mb-5 sm:flex-row sm:items-center">
+        <div className={cn(noticeClassName({ tone: "info", accent: true }, false), "flex flex-col gap-3 px-[14px] py-3 mb-5 sm:flex-row sm:items-center")}>
           <div className="flex min-w-0 flex-1 items-start gap-3">
-            <Loader2 className="mt-0.5 w-4 h-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
-            <div className="min-w-0 text-sm">
-              <div className="font-medium text-foreground">Sleeping…</div>
-              <div className="text-xs text-muted-foreground">Reading the inbox, preserving useful detail and organising the Memory Space through Engram.</div>
+            <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[hsl(var(--notice-icon))] motion-reduce:animate-none" />
+            <div className="min-w-0">
+              <NoticeTitle>Sleeping…</NoticeTitle>
+              <NoticeText>Reading the inbox, preserving useful detail and organising the Memory Space through Engram.</NoticeText>
             </div>
           </div>
           {sleepSessionPath ? (
@@ -2396,14 +2397,12 @@ export function SleepEditor({
       )}
 
       {sleepFaultAt ? (
-        <div className="mb-5 flex items-start gap-3 rounded-md border border-amber-400/50 border-l-4 border-l-amber-400 bg-amber-500/10 px-4 py-3 text-sm">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <div className="min-w-0">
-            <div className="font-medium text-foreground">Automatic sleep needs attention</div>
-            <p className="mt-1 text-xs text-muted-foreground">{sleepFaultReason ?? "The last run could not safely finish."}</p>
-            <p className="mt-1 text-xs text-muted-foreground">Fix the problem, then queue another pass when the global safety controls allow it. A later verified run clears this warning.</p>
-          </div>
-        </div>
+        <Notice tone="warning" accent className="mb-5">
+          <AlertTriangle aria-hidden="true" />
+          <NoticeTitle>Automatic sleep needs attention</NoticeTitle>
+          <NoticeText>{sleepFaultReason ?? "The last run could not safely finish."}</NoticeText>
+          <NoticeText>Fix the problem, then queue another pass when the global safety controls allow it. A later verified run clears this warning.</NoticeText>
+        </Notice>
       ) : null}
 
       <div className="grid grid-cols-3 gap-4 mb-5 text-sm">
@@ -2872,17 +2871,19 @@ export function MemoryAccessPanel({
             Loading Global Memory access…
           </div>
         ) : globalError ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-            <p className="text-sm text-destructive">{globalError}</p>
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-3 min-h-11"
-              onClick={() => setReloadGlobal((current) => current + 1)}
-            >
-              Try again
-            </Button>
-          </div>
+          <Notice tone="danger" accent>
+            <NoticeText>{globalError}</NoticeText>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 min-h-11"
+                onClick={() => setReloadGlobal((current) => current + 1)}
+              >
+                Try again
+              </Button>
+            </div>
+          </Notice>
         ) : globalDraft ? (
           <div className="space-y-4">
             <div className="flex min-h-14 items-center justify-between gap-4 rounded-lg border px-4 py-2">
@@ -2970,15 +2971,15 @@ export function MemoryAccessPanel({
                 </RadioGroup>
 
                 {writeNeedsConfirmation ? (
-                  <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-                    <p className="text-sm font-semibold text-destructive">
+                  <Notice tone="danger" accent>
+                    <NoticeTitle>
                       Global write access affects every agent
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    </NoticeTitle>
+                    <NoticeText>
                       {audience === "public"
                         ? "This is a public Memory Space. Global writes can move untrusted content across the trust boundary."
                         : "Only use this for knowledge that every agent is trusted to change."}
-                    </p>
+                    </NoticeText>
                     <Label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
                       <Checkbox
                         checked={confirmGlobalWrite}
@@ -2988,7 +2989,7 @@ export function MemoryAccessPanel({
                       />
                       I understand that every agent can update this Memory Space.
                     </Label>
-                  </div>
+                  </Notice>
                 ) : null}
               </fieldset>
             ) : null}
