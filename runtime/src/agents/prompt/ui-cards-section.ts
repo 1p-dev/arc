@@ -46,7 +46,7 @@ export const UI_CARDS_SKILL = "ui-cards";
  * components" with the same sentence, pinned to this one by its parity test.
  */
 export const UI_CARDS_LAYOUT_LINE =
-  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.";
+  "Give the person a great visual and UX, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how do websites serving these customers usually show it. Make a choice between tabs, grids, lists and cards sensibly. A small set might just be a few horizontal cards, but products, food, venues and travel usually need big pictures. The UI is expressive, use it to layout data so its easily consumed. Big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.";
 
 /**
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,

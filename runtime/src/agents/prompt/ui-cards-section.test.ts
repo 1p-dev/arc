@@ -25,7 +25,7 @@ import {
 const NANO = [
   "## Cards",
   "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
-  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
+  "Give the person a great visual and UX, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how do websites serving these customers usually show it. Make a choice between tabs, grids, lists and cards sensibly. A small set might just be a few horizontal cards, but products, food, venues and travel usually need big pictures. The UI is expressive, use it to layout data so its easily consumed. Big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. Load the `ui-cards` skill only to compose with no recipe. `ui_update` changes a shown card.",
 ].join("\n");
 
@@ -64,11 +64,13 @@ describe("the nano layer", () => {
     expect(UI_CARDS_NANO.split("\n")).toHaveLength(4);
   });
 
-  it("asks for the data and the layout to be thought through in one line, naming no shape of its own (DECISIONS 57)", () => {
+  it("asks for the data and the layout to be thought through in one line, in the operator's words (DECISIONS 57, edited by hand 2026-10-09)", () => {
     expect(UI_CARDS_NANO.split("\n")[2]).toBe(UI_CARDS_LAYOUT_LINE);
-    expect(UI_CARDS_LAYOUT_LINE).toMatch(/gather what a reader expects.*think about the layout.*how many items.*picture-heavy.*tabs.*how websites usually show.*then build/);
-    // The model knows how the web shows hotels or products; a named shape is what pushed ten hotels into tiles.
-    expect(UI_CARDS_LAYOUT_LINE).not.toMatch(/\b(Grid|List|Row|Column|tiles?|two-up|thumbnails?|showcase|rows)\b/i);
+    expect(UI_CARDS_LAYOUT_LINE).toMatch(
+      /gather what a reader expects.*think about the layout.*how many items.*picture-heavy.*tabs or not.*websites serving these customers.*tabs, grids, lists and cards.*big pictures.*compressed spaces.*then build/,
+    );
+    // The operator names the shapes to choose between; the line never names a component.
+    expect(UI_CARDS_LAYOUT_LINE).not.toMatch(/\b(Grid|List|Row|Column|CardStack|two-up|thumbnails?|showcase)\b/);
   });
 
   it("keys on the tools' own names", () => {
@@ -158,11 +160,12 @@ describe("buildUiCardsSection", () => {
   });
 
   it("stays inside its byte budget: the grouped names and the three lines, a little over a kilobyte", async () => {
-    // 1,066 bytes before lane cards-teach-4 (the list 182); 1,133 after (the list 212).
+    // 1,066 bytes before lane cards-teach-4 (the list 182); 1,133 after (the list 212); 1,400 after the operator's
+    // own layout line (497 to 764 bytes, 2026-10-09).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(212);
-    expect(Buffer.byteLength(section)).toBe(1133);
-    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(497);
+    expect(Buffer.byteLength(section)).toBe(1400);
+    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(764);
   });
 
   it("gives a sandboxed agent its own two lines and the recipes that ask", async () => {
