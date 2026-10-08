@@ -215,7 +215,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       // from the end of its transcript when a card has an item that needs one.
       sessionPictures: (sessionKey) => {
         const path = locateSessionTranscript(sessionKey);
-        return path ? readSessionPictures(path) : () => undefined;
+        return path ? readSessionPictures(path) : () => [];
       },
       onPicturesDropped: ({ sessionKey, tool, dropped }) =>
         log().info("filled pictures left out: the card did not build with them", {

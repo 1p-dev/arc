@@ -10,6 +10,9 @@
           "name": "Brompton Electric C Line",
           "description": "Folds in 20 seconds; 30 to 45 miles a charge.",
           "image": "https://images.example.com/bikes/brompton.jpg",
+          "images": [
+            "https://images.example.com/bikes/brompton-folded.jpg"
+          ],
           "alt": "A folded green Brompton",
           "price": 1995,
           "priceCurrency": "GBP",

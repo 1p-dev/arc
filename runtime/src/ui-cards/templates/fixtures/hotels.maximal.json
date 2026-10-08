@@ -10,6 +10,10 @@
           "id": "lindenhof",
           "name": "The Lindenhof",
           "image": "https://images.example.com/rooms/lindenhof.jpg",
+          "images": [
+            "https://images.example.com/rooms/lindenhof-bath.jpg",
+            "https://images.example.com/rooms/lindenhof-view.jpg"
+          ],
           "alt": "A bright double room",
           "address": "Altstadt, 0.3 mi from Marienplatz",
           "ratingValue": 4.6,

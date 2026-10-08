@@ -8,6 +8,10 @@
           "id": "tate",
           "name": "Tate Modern",
           "image": "https://images.example.com/places/tate.jpg",
+          "images": [
+            "https://images.example.com/places/tate-turbine-hall.jpg",
+            "https://images.example.com/places/tate-view.jpg"
+          ],
           "category": "Art museum",
           "ratingValue": 4.6,
           "reviewCount": 98000,
@@ -121,6 +125,25 @@
           "variant": "caption"
         },
         {
+          "id": "place-images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "place-images",
+          "component": "Row",
+          "children": {
+            "componentId": "place-images-image",
+            "path": "images"
+          }
+        },
+        {
           "id": "place-image",
           "component": "Image",
           "url": {
@@ -137,6 +160,7 @@
           "children": [
             "place-head",
             "place-meta",
+            "place-images",
             "place-more"
           ],
           "weight": 1
@@ -206,6 +230,16 @@
           },
           "image": "https://images.example.com/places/tate.jpg",
           "alt": "Tate Modern",
+          "images": [
+            {
+              "image": "https://images.example.com/places/tate-turbine-hall.jpg",
+              "alt": "Tate Modern (2)"
+            },
+            {
+              "image": "https://images.example.com/places/tate-view.jpg",
+              "alt": "Tate Modern (3)"
+            }
+          ],
           "links": [
             {
               "label": "Map",
