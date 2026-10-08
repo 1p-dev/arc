@@ -153,7 +153,7 @@ export type CardLockInfo = {
 };
 
 export type CardTransitionPatch = Partial<
-  Pick<CardRecord, "round" | "revision" | "data" | "spec" | "answeredEntryId" | "title" | "summary">
+  Pick<CardRecord, "round" | "revision" | "data" | "spec" | "template" | "answeredEntryId" | "title" | "summary">
 > &
   Partial<Pick<CardLockInfo, "transcriptPath" | "pressKey" | "pendingSince">> & {
     /** Only move when the row's revision is this one; a stale press loses. */
@@ -387,6 +387,7 @@ export function createUiInstancesStore(params: {
         revision: (v) => ["revision", v],
         data: (v) => ["data_json", JSON.stringify(v)],
         spec: (v) => ["spec_json", JSON.stringify(v)],
+        template: (v) => ["template_json", JSON.stringify(v)],
         answeredEntryId: (v) => ["answered_entry_id", v],
         title: (v) => ["title", v],
         summary: (v) => ["summary", v ?? null],

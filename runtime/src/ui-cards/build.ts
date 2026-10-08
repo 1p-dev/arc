@@ -1,6 +1,15 @@
 import { checkCardMedia } from "./media.js";
-import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
-import type { CardLimits, CardRecord, CardSpec, CardState, ExpandTemplate, LocatedError, ValidateCardStructure } from "./types.js";
+import { collectDeclaredActions, collectDeclaredFields, collectValueFieldKeys, readDataPath } from "./spec-fields.js";
+import type {
+  CardLimits,
+  CardRecord,
+  CardSpec,
+  CardState,
+  CardTemplateRef,
+  ExpandTemplate,
+  LocatedError,
+  ValidateCardStructure,
+} from "./types.js";
 import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
 
 /**
@@ -51,9 +60,18 @@ function readStringList(value: unknown, path: string, errors: LocatedError[]): s
   return value.map((item: string) => item.trim());
 }
 
+/**
+ * A template card filled again from new template data: `ui_show`'s own build
+ * at the card's id, title, summary, final actions, wait and template version,
+ * so the spec follows the data (pictures turn an items list into a picture
+ * list, a new row draws) and every check `ui_show` makes runs again.
+ */
+export type RefillTemplateCard = (card: CardRecord, templateData: Record<string, unknown>) => CardBuildResult;
+
 export function createCardBuilder(deps: CardBuildDeps): {
   validator: CardValidator;
   build: (args: ShowArgs, ctx: CardBuildContext, identity: { uiId: string; at: string }) => CardBuildResult;
+  refill: RefillTemplateCard;
 } {
   const validator = createCardValidator({
     validateCardStructure: deps.validate,
@@ -185,7 +203,29 @@ export function createCardBuilder(deps: CardBuildDeps): {
     return { ok: true, record, declaredActions: [...declared] };
   };
 
-  return { validator, build };
+  const refill: RefillTemplateCard = (card, templateData) => {
+    if (!card.template) {
+      return { ok: false, errors: [{ path: "/uiId", message: "this card was not shown from a template" }] };
+    }
+    return build(
+      {
+        title: card.title,
+        ...(card.summary ? { summary: card.summary } : {}),
+        template: card.template.name,
+        data: templateData,
+        wait: card.wait,
+        finalActions: card.finalActions,
+      },
+      {
+        sessionKey: card.sessionKey,
+        ...(card.ownerAgentId ? { agentId: card.ownerAgentId } : {}),
+        templateVersion: card.template.version,
+      },
+      { uiId: card.uiId, at: card.createdAt },
+    );
+  };
+
+  return { validator, build, refill };
 }
 
 export type DataPatch = { op: "set" | "merge" | "delete"; path: string; value?: unknown };
@@ -295,11 +335,29 @@ export function reopenedNumbers(card: Pick<CardRecord, "round" | "revision">): {
 }
 
 export type UpdatePlan =
-  | { ok: true; data: Record<string, unknown>; state: CardState; round: number; revision: number; reset: boolean }
+  | {
+      ok: true;
+      data: Record<string, unknown>;
+      state: CardState;
+      round: number;
+      revision: number;
+      reset: boolean;
+      /** A template card filled again: the spec and the template data that drew it, to store with the data. */
+      refilled?: { spec: CardSpec; template: CardTemplateRef };
+    }
   | { ok: false; message: string; errors?: LocatedError[] };
 
 export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
+
+export const UI_UPDATE_TEMPLATE_MESSAGE =
+  "The template data after these patches does not make a card, so the card is unchanged. Patches address the data you gave ui_show; fix the listed paths and call ui_update again.";
+
+export type UpdatePlanDeps = {
+  limits: Pick<CardLimits, "maxDataBytes">;
+  /** Fills a template card again from its patched template data (the builder's `refill`). */
+  refill: RefillTemplateCard;
+};
 
 /**
  * Where a media error in the patched data model sits in `ui_update`'s own
@@ -321,12 +379,80 @@ function locateInPatches(path: string, patches: readonly DataPatch[]): string {
   return path;
 }
 
-/** What `ui_update`'s arguments do to a card, decided without touching the store. */
+/**
+ * Where a refill's error sits in `ui_update`'s own arguments: a data error
+ * under the patch that wrote it (as a media error is), and a final action the
+ * patched card no longer offers on the patches as a whole.
+ */
+function locateRefillError(error: LocatedError, patches: readonly DataPatch[]): LocatedError {
+  if (error.path === "/finalActions" || error.path.startsWith("/finalActions/")) {
+    return {
+      path: "/patches",
+      message: `${error.message} after these patches`,
+      hint: "Keep what answers the card, or show a new card with ui_show.",
+    };
+  }
+  return { ...error, path: locateInPatches(error.path, patches) };
+}
+
+/** Whether a value a press wrote still fits the refilled card's field: the seed's shape when it seeds one, and among its options when it has them. */
+function stillFits(previous: unknown, seed: unknown, options: readonly string[] | undefined): boolean {
+  if (previous === undefined || previous === null) {
+    return false;
+  }
+  if (seed !== undefined && seed !== null) {
+    if (Array.isArray(previous) !== Array.isArray(seed) || (!Array.isArray(seed) && typeof seed !== typeof previous)) {
+      return false;
+    }
+  }
+  if (!options) {
+    return true;
+  }
+  const values: unknown[] = Array.isArray(previous) ? previous : [previous];
+  return values.every((value) => value === "" || (typeof value === "string" && options.includes(value)));
+}
+
+/**
+ * A refilled card keeps what was chosen or typed on it: the template's new
+ * data model is its seed, so each field a press writes in both the old and
+ * the new card takes its old value back while it still fits. An answered or
+ * reopened card patched by the agent still shows its answer.
+ */
+function keepFieldValues(card: Pick<CardRecord, "spec" | "data">, next: Pick<CardRecord, "spec" | "data">): Record<string, unknown> {
+  const before = collectValueFieldKeys(card.spec);
+  const fields = collectDeclaredFields(next.spec, next.data);
+  let data = next.data;
+  for (const key of collectValueFieldKeys(next.spec)) {
+    if (!before.has(key)) {
+      continue;
+    }
+    const previous = readDataPath(card.data, `/${key}`);
+    if (stillFits(previous, readDataPath(data, `/${key}`), fields.get(key)?.options)) {
+      data = applyDataPatch(data, { op: "set", path: `/${key}`, value: previous });
+    }
+  }
+  return data;
+}
+
+/**
+ * What `ui_update`'s arguments do to a card, decided without touching the store.
+ *
+ * Patches address the data the agent gave `ui_show`, the only shape it has
+ * seen. For a card built from components that is the data model itself. For
+ * a template card it is the template's data, which the expander turns into a
+ * spec and a data model of its own (an item's `name` becomes a row's `title`,
+ * its `url` a list of links, and pictures change the layout), so the patched
+ * template data fills the template again: the spec follows the data, and
+ * every check `ui_show` makes runs again. Patching the expanded data model
+ * instead left the spec as it was and wrote names it never reads, a revision
+ * the page drew as nothing new (operator report, 2026-10-08).
+ */
 export function planCardUpdate(
-  card: Pick<CardRecord, "spec" | "data" | "state" | "round" | "revision">,
+  card: CardRecord,
   args: Record<string, unknown>,
-  limits: Pick<CardLimits, "maxDataBytes">,
+  deps: UpdatePlanDeps,
 ): UpdatePlan {
+  const limits = deps.limits;
   if (args.close === true && args.reset === true) {
     return { ok: false, message: "close and reset are exclusive" };
   }
@@ -338,8 +464,26 @@ export function planCardUpdate(
     return { ok: false, message: "nothing to do: pass patches, close or reset" };
   }
   let data = card.data;
-  for (const patch of parsed.patches) {
-    data = applyDataPatch(data, patch);
+  let refilled: { spec: CardSpec; template: CardTemplateRef } | undefined;
+  if (card.template && parsed.patches.length > 0) {
+    let templateData = card.template.args;
+    for (const patch of parsed.patches) {
+      templateData = applyDataPatch(templateData, patch);
+    }
+    const built = deps.refill(card, templateData);
+    if (!built.ok) {
+      return {
+        ok: false,
+        message: UI_UPDATE_TEMPLATE_MESSAGE,
+        errors: built.errors.map((error) => locateRefillError(error, parsed.patches)),
+      };
+    }
+    data = keepFieldValues(card, built.record);
+    refilled = { spec: built.record.spec, template: built.record.template ?? { ...card.template, args: templateData } };
+  } else {
+    for (const patch of parsed.patches) {
+      data = applyDataPatch(data, patch);
+    }
   }
   const bytes = Buffer.byteLength(JSON.stringify(data), "utf8");
   if (bytes > limits.maxDataBytes) {
@@ -350,8 +494,9 @@ export function planCardUpdate(
   }
   // Every picture and sound the patched card can draw, as `ui_show` checks
   // them (seam S10): a bad handle is refused here, not nulled when the card is
-  // read, and the per-card cap counts what the patches added.
-  if (parsed.patches.length > 0) {
+  // read, and the per-card cap counts what the patches added. A refilled
+  // template card had them checked by the build.
+  if (parsed.patches.length > 0 && !refilled) {
     const media = checkCardMedia(card.spec, data);
     if (!media.ok) {
       return {
@@ -373,5 +518,5 @@ export function planCardUpdate(
   if (args.close === true) {
     state = "closed";
   }
-  return { ok: true, data, state, round, revision: card.revision + 1, reset };
+  return { ok: true, data, state, round, revision: card.revision + 1, reset, ...(refilled ? { refilled } : {}) };
 }

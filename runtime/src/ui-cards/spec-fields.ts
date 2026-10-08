@@ -74,6 +74,35 @@ function optionValues(raw: unknown, data: Record<string, unknown>): string[] | u
   return values;
 }
 
+/**
+ * The props through which an input writes its value back to the data model.
+ * The UI reads a press's values through the same three
+ * (`ui/src/components/ui-cards/host/fieldValues.ts`).
+ */
+export const VALUE_PROPS: ReadonlySet<string> = new Set(["value", "selections", "selected"]);
+
+/**
+ * The keys a press writes: a component's value prop bound to the model, a
+ * vault capture never. A narrower set than {@link collectDeclaredFields},
+ * which also lists display bindings such as a Text's `text`.
+ */
+export function collectValueFieldKeys(spec: CardSpec): Set<string> {
+  const keys = new Set<string>();
+  for (const component of spec.components ?? []) {
+    if (!isPlainObject(component)) {
+      continue;
+    }
+    for (const prop of VALUE_PROPS) {
+      const path = readBinding(component[prop]);
+      const key = path && !VAULT_PATH_PATTERN.test(path) ? pathKey(path) : "";
+      if (key) {
+        keys.add(key);
+      }
+    }
+  }
+  return keys;
+}
+
 export function collectDeclaredFields(spec: CardSpec, data: Record<string, unknown>): Map<string, DeclaredField> {
   const fields = new Map<string, DeclaredField>();
   for (const component of spec.components ?? []) {
@@ -99,7 +128,7 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
       const existing = fields.get(key) ?? { key };
       // Options belong to the field the component writes, which is its
       // `value`-like prop; a Text bound to the same path lists none.
-      if (options && (prop === "value" || prop === "selections" || prop === "selected")) {
+      if (options && VALUE_PROPS.has(prop)) {
         existing.options = options;
       }
       fields.set(key, existing);

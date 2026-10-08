@@ -184,7 +184,7 @@ export function createUiTools(deps: UiToolsDeps): {
     },
   });
 
-  const uiUpdate = (ctx: UiToolContext): UiTool => buildUiUpdateTool(ctx, deps);
+  const uiUpdate = (ctx: UiToolContext): UiTool => buildUiUpdateTool(ctx, { ...deps, refill: builder.refill });
 
   return { uiShow, uiUpdate };
 }

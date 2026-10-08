@@ -22,7 +22,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
 - `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
 
-`ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the data model, in order, never under `/__vault`. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
+`ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the `data` you gave `ui_show`, in order, never under `/__vault`; a template card is filled again from it, so a picture, price or row you add appears. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
 

@@ -264,13 +264,14 @@ export function rebuildSessionCards(params: {
         if (!card || !payload || typeof payload.error === "string") {
           continue;
         }
-        const plan = planCardUpdate(card, update.args, params.deps.limits);
+        const plan = planCardUpdate(card, update.args, { limits: params.deps.limits, refill: builder.refill });
         if (!plan.ok) {
           continue;
         }
         cards.set(card.uiId, {
           ...card,
           data: plan.data,
+          ...(plan.refilled ? { spec: plan.refilled.spec, template: plan.refilled.template } : {}),
           state: plan.state,
           round: plan.round,
           revision: plan.revision,

@@ -1,4 +1,4 @@
-import { planCardUpdate } from "../../ui-cards/build.js";
+import { planCardUpdate, type RefillTemplateCard } from "../../ui-cards/build.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -7,7 +7,10 @@ import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
 /**
  * `ui_update { uiId, patches, close?, reset? }` (seam S3), owner session only.
  *
- * Patches change the data model by JSON pointer (`set`, `merge`, `delete`).
+ * Patches change, by JSON pointer (`set`, `merge`, `delete`), the data the
+ * agent gave `ui_show`: a components card's data model, or a template card's
+ * template data, which then fills the template again so the card's layout
+ * follows (`ui-cards/build.ts` `planCardUpdate`).
  * Every change bumps the revision, so a press prepared against the old card
  * is refused as stale and the operator presses again on what they now see.
  * `reset` reopens an answered or closed card for another answer: the round
@@ -27,11 +30,14 @@ export const UiUpdateInput = {
         required: ["op", "path"],
         properties: {
           op: { type: "string", enum: ["set", "merge", "delete"] },
-          path: { type: "string", description: "A JSON pointer into the data model, e.g. /items/2/status." },
+          path: {
+            type: "string",
+            description: "A JSON pointer into the data you gave ui_show (a template's data for a template card), e.g. /items/2/image.",
+          },
           value: { description: "The new value for set, or the object to merge." },
         },
       },
-      description: "Changes to the data model, applied in order.",
+      description: "Changes to the card's data, applied in order. A template card is filled again from it.",
     },
     close: { type: "boolean", description: "Close the card." },
     reset: { type: "boolean", description: "Reopen the card for another answer." },
@@ -40,13 +46,13 @@ export const UiUpdateInput = {
 
 export const UI_UPDATE_LABEL = "Update Card";
 export const UI_UPDATE_DESCRIPTION =
-  "Change a card you showed earlier: patch its data model, close it, or reset it for another answer. " +
+  "Change a card you showed earlier, in place: patch the data you gave ui_show (a template card is filled again, so added pictures, prices or rows appear), close it, or reset it for another answer. " +
   "Every change makes the card a new revision.";
 
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
 export function buildUiUpdateTool(
   ctx: UiToolContext,
-  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes"> },
+  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes">; refill: RefillTemplateCard },
 ): UiTool {
   return {
     name: "ui_update",
@@ -62,7 +68,7 @@ export function buildUiUpdateTool(
       if (card.sessionKey !== (ctx.sessionKey ?? "")) {
         return toolText({ error: "ui_not_owner", message: "Only the chat that showed a card can change it." });
       }
-      const plan = planCardUpdate(card, params, deps.limits);
+      const plan = planCardUpdate(card, params, deps);
       if (!plan.ok) {
         return toolText(
           plan.errors
@@ -73,6 +79,7 @@ export function buildUiUpdateTool(
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
         expectRevision: card.revision,
         data: plan.data,
+        ...(plan.refilled ? { spec: plan.refilled.spec, template: plan.refilled.template } : {}),
         round: plan.round,
         revision: plan.revision,
         ...(plan.reset ? { pressKey: null, pendingSince: null, answeredEntryId: null } : {}),

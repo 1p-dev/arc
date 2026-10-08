@@ -219,33 +219,33 @@ describe("a card, end to end, through the gateway", () => {
   });
 });
 
+type Pushed = { uiId: string; sessionKey: string; state: string; round: number; revision: number };
+
+/** The chat's one open tab, an operator who may read, subscribed to the chat. */
+function subscribeTab(): { pushed: () => Pushed[]; stop: () => void } {
+  const socket = { bufferedAmount: 0, send: vi.fn(), close: vi.fn() };
+  const tab = { socket, connect: { role: "operator", scopes: ["operator.read"] }, connId: "tab-1" };
+  const { broadcastToConnIds } = createGatewayBroadcaster({ clients: new Set([tab as never]) });
+  const stop = wireUiCardsChangedEvents({
+    subscribersOf: (sessionKey) => (sessionKey === SESSION ? new Set(["tab-1"]) : new Set<string>()),
+    broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+  });
+  const pushed = () =>
+    socket.send.mock.calls
+      .map((call) => JSON.parse(call[0] as string) as { event: string; payload: Pushed })
+      .filter((frame) => frame.event === "ui.cards.changed")
+      .map((frame) => frame.payload);
+  return { pushed, stop };
+}
+
+/** The tool call and its result as the run persists them, so the rebuild has the card to replay. */
+function persistToolCall(callId: string, name: string, args: Record<string, unknown>, resultText: string) {
+  const manager = SessionManager.open(session.transcriptPath);
+  manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: callId, name, arguments: args }], timestamp: Date.now() } as never);
+  manager.appendMessage({ role: "toolResult", toolCallId: callId, toolName: name, content: [{ type: "text", text: resultText }], isError: false, timestamp: Date.now() } as never);
+}
+
 describe("changing an answer, end to end", () => {
-  type Pushed = { uiId: string; sessionKey: string; state: string; round: number; revision: number };
-
-  /** The chat's one open tab, an operator who may read, subscribed to the chat. */
-  function subscribeTab(): { pushed: () => Pushed[]; stop: () => void } {
-    const socket = { bufferedAmount: 0, send: vi.fn(), close: vi.fn() };
-    const tab = { socket, connect: { role: "operator", scopes: ["operator.read"] }, connId: "tab-1" };
-    const { broadcastToConnIds } = createGatewayBroadcaster({ clients: new Set([tab as never]) });
-    const stop = wireUiCardsChangedEvents({
-      subscribersOf: (sessionKey) => (sessionKey === SESSION ? new Set(["tab-1"]) : new Set<string>()),
-      broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
-    });
-    const pushed = () =>
-      socket.send.mock.calls
-        .map((call) => JSON.parse(call[0] as string) as { event: string; payload: Pushed })
-        .filter((frame) => frame.event === "ui.cards.changed")
-        .map((frame) => frame.payload);
-    return { pushed, stop };
-  }
-
-  /** The tool call and its result as the run persists them, so the rebuild has the card to replay. */
-  function persistToolCall(callId: string, name: string, args: Record<string, unknown>, resultText: string) {
-    const manager = SessionManager.open(session.transcriptPath);
-    manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: callId, name, arguments: args }], timestamp: Date.now() } as never);
-    manager.appendMessage({ role: "toolResult", toolCallId: callId, toolName: name, content: [{ type: "text", text: resultText }], isError: false, timestamp: Date.now() } as never);
-  }
-
   function userRows() {
     return (readTranscriptEntries(session.transcriptPath) ?? []).filter(
       (entry) => entry.type === "message" && (entry.message as { role?: string })?.role === "user",
@@ -314,6 +314,8 @@ describe("changing an answer, end to end", () => {
       const update = async (params: Record<string, unknown>) => JSON.parse((await uiUpdate.execute("u", { uiId, ...params })).content[0]?.text ?? "{}") as Record<string, unknown>;
       expect(await update({ reset: true })).toEqual({ uiId, state: "open", round: 3, revision: 3 });
       expect(await update({ patches: [{ op: "set", path: "/prompt", value: "One more look?" }] })).toEqual({ uiId, state: "open", round: 3, revision: 4 });
+      // The patch filled the template again from its data; the reopened card still has the answer chosen.
+      expect(await getCard(uiId)).toMatchObject({ revision: 4, data: { prompt: "One more look?", selection: ["lisboa"] } });
       expect(await update({ close: true })).toEqual({ uiId, state: "closed", round: 3, revision: 5 });
 
       // 6. Every move reached the chat's tab, in order, with the card's numbers.
@@ -345,6 +347,86 @@ describe("changing an answer, end to end", () => {
         return parseUiResponseMarkers(text).map((marker) => marker.body.action);
       });
       expect(markersPerRow).toEqual([["choose"], ["reopen"], ["choose"], []]);
+    } finally {
+      tab.stop();
+    }
+  });
+});
+
+describe("an agent's ui_update, end to end", () => {
+  // The operator's report from mai (2026-10-08, build 39addcd25): an items card
+  // shown without pictures, then the agent's patch of the list in the shape it
+  // gave ui_show with pictures added. It returned revision 2 and the page drew
+  // nothing new: the patch was written into the expanded data model (rows read
+  // `title` and `links`, the patch wrote `name` and `url`) under a spec the
+  // template had drawn without an Image.
+  const ITEMS = [
+    { name: "Villa Bologna · Attard", description: "A relaxed dinner in the villa gardens.", url: "https://www.thevillabolognarestaurant.com/" },
+    { name: "Nine Lives · St Paul's Bay", description: "Beachfront, sea views, sunset drinks.", url: "https://ninelivesmalta.com/reservation/" },
+    { name: "The Rooftop · Valletta", description: "Mediterranean dinner above the city.", url: "https://embassyvallettahotel.com/the-rooftop/" },
+    { name: "Coogi's · Mdina", description: "Casual tea-garden dining.", url: "https://www.coogis.co/" },
+  ];
+  const PICTURES = [
+    "https://www.thevillabolognarestaurant.com/wp-content/uploads/2025/01/40-copy-2.jpeg",
+    "https://ninelivesmalta.com/wp-content/uploads/2025/06/Nine-Lives-March-2024-_-Joel-Gueller-Photography-31.jpg",
+    "https://embassyvallettahotel.com/wp-content/uploads/2026/06/Embassy-hotel-Feb-2026-_-Joel-Gueller-Photography-39-scaled.jpg",
+    "https://static1.squarespace.com/static/5193c4f9e4b0f3c8853b0f5f/t/5745dc401bbee04737edc0bc/1464196163581/FullSizeRender+10.jpg?format=1500w",
+  ];
+  const images = (card: import("./types.js").CardRecord | null) => (card?.spec.components ?? []).filter((component) => component.component === "Image");
+
+  it("fills the template again from the patched data: the tab is told the new revision and reads the pictures, the names and the links", async () => {
+    const tab = subscribeTab();
+    try {
+      const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const showArgs = { title: "Eat outside in Malta", template: "items", data: { items: ITEMS }, wait: false };
+      const shownText = (await uiShow.execute("call-1", showArgs)).content[0]?.text ?? "{}";
+      persistToolCall("call-1", "ui_show", showArgs, shownText);
+      const shown = JSON.parse(shownText) as { uiId: string; status: string; error?: string };
+      expect(shown.error, shownText).toBeUndefined();
+      expect(shown.status).toBe("shown");
+      const uiId = shown.uiId;
+      expect(images(await getCard(uiId))).toEqual([]);
+
+      const uiUpdate = runtime.tools.uiUpdate({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const updateArgs = { uiId, patches: [{ op: "set", path: "/items", value: ITEMS.map((item, index) => ({ name: item.name, image: PICTURES[index], description: item.description, url: item.url })) }] };
+      const updatedText = (await uiUpdate.execute("call-2", updateArgs)).content[0]?.text ?? "{}";
+      persistToolCall("call-2", "ui_update", updateArgs, updatedText);
+      expect(JSON.parse(updatedText)).toEqual({ uiId, state: "open", round: 1, revision: 2 });
+
+      // The open page is told, with numbers that differ from the ones it drew, so it reads the card again.
+      expect(tab.pushed()).toEqual([{ uiId, sessionKey: SESSION, state: "open", round: 1, revision: 2 }]);
+      const after = await getCard(uiId);
+      expect(after).toMatchObject({ state: "open", round: 1, revision: 2 });
+      // What it reads now draws a picture per item, and keeps every item's name and link.
+      expect(images(after).length).toBeGreaterThan(0);
+      const rows = (after?.data.items ?? []) as Array<{ title?: unknown; image?: unknown; links?: unknown }>;
+      expect(rows.map((row) => row.title)).toEqual(ITEMS.map((item) => item.name));
+      expect(rows.map((row) => row.image)).toEqual(PICTURES);
+      expect(rows.map((row) => row.links)).toEqual(ITEMS.map((item) => [{ label: "Open", href: item.url }]));
+      expect(after?.template?.args).toEqual(updateArgs.patches[0]?.value ? { items: updateArgs.patches[0].value } : undefined);
+
+      // The transcript is the truth: the rebuild replays the update to the same card.
+      expect(runtime.store.markStaleBySession(SESSION)).toBe(1);
+      const rebuilt = await getCard(uiId);
+      expect({ revision: rebuilt?.revision, spec: rebuilt?.spec, data: rebuilt?.data }).toEqual({ revision: 2, spec: after?.spec, data: after?.data });
+    } finally {
+      tab.stop();
+    }
+  });
+
+  it("refuses a patch the template refuses, names the place in the patch, and tells the tab nothing", async () => {
+    const tab = subscribeTab();
+    try {
+      const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const shown = JSON.parse((await uiShow.execute("call-1", { title: "Eat outside", template: "items", data: { items: ITEMS } })).content[0]?.text ?? "{}") as { uiId: string };
+      const uiUpdate = runtime.tools.uiUpdate({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const refused = JSON.parse(
+        (await uiUpdate.execute("call-2", { uiId: shown.uiId, patches: [{ op: "set", path: "/items/1/image", value: "http://insecure.example.org/a.jpg" }] })).content[0]?.text ?? "{}",
+      ) as { error?: string; errors?: Array<{ path: string }> };
+      expect(refused.error).toBe("ui_invalid");
+      expect(refused.errors?.[0]?.path).toBe("/patches/0/value");
+      expect((await getCard(shown.uiId))?.revision).toBe(1);
+      expect(tab.pushed()).toEqual([]);
     } finally {
       tab.stop();
     }
