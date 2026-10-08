@@ -6,6 +6,7 @@ import Image from "./Image";
 import { type ActionRef, type CardState, childHost, type ComponentProps, type Tone } from "./props-b";
 import Icon from "./Icon";
 import { useRovingGroup } from "./roving";
+import { weightStyle } from "./types";
 
 /** The canon's CHOICE_CARD_FIELDS. */
 export type ChoiceCardOption = {
@@ -42,6 +43,8 @@ export type ChoiceCardsProps = {
   /** Fewest and most picks, with multipleSelection. */
   min?: number;
   max?: number;
+  /** The common share of a Row (the compare's pick under its option columns). */
+  weight?: number;
 } & CardState;
 
 const MAX_OPTIONS = 12;
@@ -63,7 +66,7 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * the rows line up.
  */
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
-  const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density } = props;
+  const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density, weight } = props;
   const multiple = variant === "multipleSelection";
   const options = (Array.isArray(props.options) ? props.options : []).slice(0, MAX_OPTIONS);
   const controlled = props.value !== undefined;
@@ -121,7 +124,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const pictured = options.some((o) => Boolean(o.image));
   const style = cols ? ({ "--uc-cols": cols } as React.CSSProperties) : undefined;
   return (
-    <div ref={fieldRef} className="uc-choices-wrap">
+    <div ref={fieldRef} className="uc-choices-wrap" style={weightStyle(weight)}>
       <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={cols ? "" : undefined} style={style}>
         {options.map((o) => {
           const selected = sel.includes(o.value);

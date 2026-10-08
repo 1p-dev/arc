@@ -69,9 +69,9 @@
           "children": [
             "title",
             "description",
-            "columns",
-            "verdict-block",
-            "choices"
+            "table",
+            "pick",
+            "verdict"
           ]
         },
         {
@@ -90,79 +90,306 @@
           }
         },
         {
-          "id": "column-image",
+          "id": "head-corner",
+          "component": "Column",
+          "children": [],
+          "weight": 1
+        },
+        {
+          "id": "head-0-image",
           "component": "Image",
           "url": {
-            "path": "image"
+            "path": "/columns/0/image"
           },
           "description": {
-            "path": "alt"
+            "path": "/columns/0/alt"
           },
           "variant": "mediumFeature"
         },
         {
-          "id": "column-name",
+          "id": "head-0-name",
           "component": "Text",
           "text": {
-            "path": "title"
-          },
-          "variant": "h4"
-        },
-        {
-          "id": "column-price",
-          "component": "Text",
-          "text": {
-            "path": "price"
+            "path": "/columns/0/title"
           },
           "variant": "h5"
         },
         {
-          "id": "column-facts",
-          "component": "FactList",
-          "facts": {
-            "path": "facts"
-          }
-        },
-        {
-          "id": "column",
+          "id": "head-0",
           "component": "Column",
           "children": [
-            "column-image",
-            "column-name",
-            "column-price",
-            "column-facts"
-          ]
+            "head-0-image",
+            "head-0-name"
+          ],
+          "weight": 1
         },
         {
-          "id": "columns",
-          "component": "Grid",
-          "children": {
-            "componentId": "column",
-            "path": "/columns"
-          }
-        },
-        {
-          "id": "verdict-label",
-          "component": "Text",
-          "text": {
-            "path": "/verdictLabel"
+          "id": "head-1-image",
+          "component": "Image",
+          "url": {
+            "path": "/columns/1/image"
           },
-          "variant": "overline"
+          "description": {
+            "path": "/columns/1/alt"
+          },
+          "variant": "mediumFeature"
         },
         {
-          "id": "verdict",
+          "id": "head-1-name",
           "component": "Text",
           "text": {
-            "path": "/verdict"
-          }
+            "path": "/columns/1/title"
+          },
+          "variant": "h5"
         },
         {
-          "id": "verdict-block",
+          "id": "head-1",
           "component": "Column",
           "children": [
-            "verdict-label",
-            "verdict"
+            "head-1-image",
+            "head-1-name"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "head-2-image",
+          "component": "Image",
+          "url": {
+            "path": "/columns/2/image"
+          },
+          "description": {
+            "path": "/columns/2/alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "head-2-name",
+          "component": "Text",
+          "text": {
+            "path": "/columns/2/title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "head-2",
+          "component": "Column",
+          "children": [
+            "head-2-image",
+            "head-2-name"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "table-head",
+          "component": "Row",
+          "children": [
+            "head-corner",
+            "head-0",
+            "head-1",
+            "head-2"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "row-0-label",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/label"
+          },
+          "variant": "caption",
+          "weight": 1
+        },
+        {
+          "id": "row-0-0",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/values/0"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-0-1",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/values/1"
+          },
+          "variant": "h5",
+          "tone": "success",
+          "weight": 1
+        },
+        {
+          "id": "row-0-2",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/values/2"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-0",
+          "component": "Row",
+          "children": [
+            "row-0-label",
+            "row-0-0",
+            "row-0-1",
+            "row-0-2"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "row-1-label",
+          "component": "Text",
+          "text": {
+            "path": "/rows/1/label"
+          },
+          "variant": "caption",
+          "weight": 1
+        },
+        {
+          "id": "row-1-0",
+          "component": "Text",
+          "text": {
+            "path": "/rows/1/values/0"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-1-1",
+          "component": "Text",
+          "text": {
+            "path": "/rows/1/values/1"
+          },
+          "variant": "h5",
+          "tone": "success",
+          "weight": 1
+        },
+        {
+          "id": "row-1-2",
+          "component": "Text",
+          "text": {
+            "path": "/rows/1/values/2"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-1",
+          "component": "Row",
+          "children": [
+            "row-1-label",
+            "row-1-0",
+            "row-1-1",
+            "row-1-2"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "row-2-label",
+          "component": "Text",
+          "text": {
+            "path": "/rows/2/label"
+          },
+          "variant": "caption",
+          "weight": 1
+        },
+        {
+          "id": "row-2-0",
+          "component": "Text",
+          "text": {
+            "path": "/rows/2/values/0"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-2-1",
+          "component": "Text",
+          "text": {
+            "path": "/rows/2/values/1"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-2-2",
+          "component": "Text",
+          "text": {
+            "path": "/rows/2/values/2"
+          },
+          "variant": "h5",
+          "tone": "success",
+          "weight": 1
+        },
+        {
+          "id": "row-2",
+          "component": "Row",
+          "children": [
+            "row-2-label",
+            "row-2-0",
+            "row-2-1",
+            "row-2-2"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "row-3-label",
+          "component": "Text",
+          "text": {
+            "path": "/rows/3/label"
+          },
+          "variant": "caption",
+          "weight": 1
+        },
+        {
+          "id": "row-3-0",
+          "component": "Text",
+          "text": {
+            "path": "/rows/3/values/0"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-3-1",
+          "component": "Text",
+          "text": {
+            "path": "/rows/3/values/1"
+          },
+          "variant": "h5",
+          "tone": "success",
+          "weight": 1
+        },
+        {
+          "id": "row-3-2",
+          "component": "Text",
+          "text": {
+            "path": "/rows/3/values/2"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-3",
+          "component": "Row",
+          "children": [
+            "row-3-label",
+            "row-3-0",
+            "row-3-1",
+            "row-3-2"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "table",
+          "component": "List",
+          "children": [
+            "table-head",
+            "row-0",
+            "row-1",
+            "row-2",
+            "row-3"
           ]
+        },
+        {
+          "id": "pick-corner",
+          "component": "Column",
+          "children": [],
+          "weight": 1
         },
         {
           "id": "choices",
@@ -174,12 +401,30 @@
             "path": "/selection"
           },
           "variant": "mutuallyExclusive",
+          "columns": 3,
           "action": {
             "event": {
               "name": "choose"
             }
           },
-          "chooseLabel": "Choose"
+          "chooseLabel": "Choose",
+          "weight": 3
+        },
+        {
+          "id": "pick",
+          "component": "Row",
+          "children": [
+            "pick-corner",
+            "choices"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "verdict",
+          "component": "Text",
+          "text": {
+            "path": "/verdict"
+          }
         }
       ]
     },
@@ -187,74 +432,6 @@
       "title": "Your shortlist",
       "description": "On-the-road prices from the makers' sites today.",
       "columns": [
-        {
-          "value": "kestrel",
-          "title": "Kestrel EV",
-          "image": "https://images.example.com/cars/kestrel.jpg",
-          "alt": "Kestrel EV",
-          "price": "£31,400",
-          "facts": [
-            {
-              "label": "Range",
-              "value": "312 mi"
-            },
-            {
-              "label": "0 to 62 mph",
-              "value": "6.9 s"
-            },
-            {
-              "label": "Boot",
-              "value": "470 L"
-            }
-          ]
-        },
-        {
-          "value": "arden",
-          "title": "Arden Hybrid",
-          "image": "https://images.example.com/cars/arden.jpg",
-          "alt": "Arden Hybrid",
-          "price": "£28,950",
-          "facts": [
-            {
-              "label": "Range",
-              "value": "640 mi",
-              "tone": "success"
-            },
-            {
-              "label": "0 to 62 mph",
-              "value": "8.4 s"
-            },
-            {
-              "label": "Boot",
-              "value": "510 L",
-              "tone": "success"
-            }
-          ]
-        },
-        {
-          "value": "vela",
-          "title": "Vela Sport",
-          "price": "£36,200",
-          "facts": [
-            {
-              "label": "Range",
-              "value": "280 mi"
-            },
-            {
-              "label": "0 to 62 mph",
-              "value": "5.2 s",
-              "tone": "success"
-            },
-            {
-              "label": "Boot",
-              "value": "395 L"
-            }
-          ]
-        }
-      ],
-      "verdict": "The Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town.",
-      "verdictLabel": "Verdict",
-      "options": [
         {
           "value": "kestrel",
           "title": "Kestrel EV",
@@ -274,7 +451,56 @@
           "title": "Vela Sport",
           "price": "£36,200"
         }
-      ]
+      ],
+      "rows": [
+        {
+          "label": "Price",
+          "values": [
+            "£31,400",
+            "£28,950",
+            "£36,200"
+          ]
+        },
+        {
+          "label": "Range",
+          "values": [
+            "312 mi",
+            "640 mi",
+            "280 mi"
+          ]
+        },
+        {
+          "label": "0 to 62 mph",
+          "values": [
+            "6.9 s",
+            "8.4 s",
+            "5.2 s"
+          ]
+        },
+        {
+          "label": "Boot",
+          "values": [
+            "470 L",
+            "510 L",
+            "395 L"
+          ]
+        }
+      ],
+      "options": [
+        {
+          "value": "kestrel",
+          "title": "Kestrel EV"
+        },
+        {
+          "value": "arden",
+          "title": "Arden Hybrid"
+        },
+        {
+          "value": "vela",
+          "title": "Vela Sport"
+        }
+      ],
+      "verdict": "**Verdict:** The Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town."
     },
     "finalActions": [
       "choose"

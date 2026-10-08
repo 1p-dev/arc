@@ -29,39 +29,99 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "columns"
+            "table"
           ]
         },
         {
-          "id": "column-name",
+          "id": "head-corner",
+          "component": "Column",
+          "children": [],
+          "weight": 1
+        },
+        {
+          "id": "head-0-name",
           "component": "Text",
           "text": {
-            "path": "title"
+            "path": "/columns/0/title"
           },
-          "variant": "h4"
+          "variant": "h5"
         },
         {
-          "id": "column-facts",
-          "component": "FactList",
-          "facts": {
-            "path": "facts"
-          }
-        },
-        {
-          "id": "column",
+          "id": "head-0",
           "component": "Column",
           "children": [
-            "column-name",
-            "column-facts"
-          ]
+            "head-0-name"
+          ],
+          "weight": 1
         },
         {
-          "id": "columns",
-          "component": "Grid",
-          "children": {
-            "componentId": "column",
-            "path": "/columns"
-          }
+          "id": "head-1-name",
+          "component": "Text",
+          "text": {
+            "path": "/columns/1/title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "head-1",
+          "component": "Column",
+          "children": [
+            "head-1-name"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "table-head",
+          "component": "Row",
+          "children": [
+            "head-corner",
+            "head-0",
+            "head-1"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "row-0-label",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/label"
+          },
+          "variant": "caption",
+          "weight": 1
+        },
+        {
+          "id": "row-0-0",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/values/0"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-0-1",
+          "component": "Text",
+          "text": {
+            "path": "/rows/0/values/1"
+          },
+          "weight": 1
+        },
+        {
+          "id": "row-0",
+          "component": "Row",
+          "children": [
+            "row-0-label",
+            "row-0-0",
+            "row-0-1"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "table",
+          "component": "List",
+          "children": [
+            "table-head",
+            "row-0"
+          ]
         }
       ]
     },
@@ -69,22 +129,19 @@
       "columns": [
         {
           "value": "Plan A",
-          "title": "Plan A",
-          "facts": [
-            {
-              "label": "Price",
-              "value": "£10"
-            }
-          ]
+          "title": "Plan A"
         },
         {
           "value": "Plan B",
-          "title": "Plan B",
-          "facts": [
-            {
-              "label": "Price",
-              "value": "£15"
-            }
+          "title": "Plan B"
+        }
+      ],
+      "rows": [
+        {
+          "label": "Price",
+          "values": [
+            "£10",
+            "£15"
           ]
         }
       ]
