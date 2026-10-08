@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
-import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
+import { createUiTools, type UiToolContext, type UiTool, type UiToolsDeps } from "../agents/tools/ui-show.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
@@ -64,6 +64,8 @@ export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
   db?: DatabaseSync;
   /** The vault field's collaborators (lane vault-field): tickets, their TTL and the hardened save. Without them a press carrying a secret is refused. */
   vault?: CardVaultDeps;
+  /** A template taught (the card registry's `guide`), which `ui_show` returns for a template asked for with no data. */
+  templateGuide?: UiToolsDeps["templateGuide"];
 };
 
 export type UiCardsRuntime = {
@@ -194,7 +196,14 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
         canWrite: operatorScopesSatisfy(reader.client?.connect?.scopes ?? [], WRITE_SCOPE),
         sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
       }),
-    tools: createUiTools({ ...deps, store, now, locateTranscript: locateSessionTranscript, channels }),
+    tools: createUiTools({
+      ...deps,
+      store,
+      now,
+      locateTranscript: locateSessionTranscript,
+      channels,
+      ...(params.templateGuide ? { templateGuide: params.templateGuide } : {}),
+    }),
     rebuild,
     dispose: () => {
       stopWatch();

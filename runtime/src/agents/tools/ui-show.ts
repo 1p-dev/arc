@@ -2,6 +2,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
+import type { TemplateGuideView } from "../../ui-cards/registry/guide.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -42,10 +43,13 @@ export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, or use user_prompt.";
 
+export const UI_SHOW_GUIDE_MESSAGE =
+  "Nothing is shown yet: this is how to fill the template. Call ui_show again with template, title and data in this shape, filled with what you found.";
+
 export const UI_SHOW_LABEL = "Show Card";
 export const UI_SHOW_DESCRIPTION =
   "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
-  "Pass a template with its data, or components you built. " +
+  "Pass a template with its data, or components you built; a template with no data returns how to fill it. " +
   "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
   "A display card returns at once and you carry on.";
 
@@ -68,6 +72,8 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
+  /** A template as the chat's project resolves it, taught (`ui-cards/registry/guide.ts`); null for an unknown name. */
+  templateGuide?: (name: string, sessionKey: string) => TemplateGuideView | null;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -111,6 +117,15 @@ export const UiShowInput = {
   },
 } as const;
 
+/** A `ui_show` that names a template and passes no data, or an empty object. */
+function templateAskedWithoutData(params: Record<string, unknown>): boolean {
+  if (typeof params.template !== "string" || !params.template.trim() || params.components !== undefined) {
+    return false;
+  }
+  const data = params.data;
+  return data === undefined || data === null || (typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 0);
+}
+
 export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
@@ -147,7 +162,11 @@ export function createUiTools(deps: UiToolsDeps): {
         { uiId: newId(), at: new Date(deps.now()).toISOString() },
       );
       if (!built.ok) {
-        return invalidResult(built.errors);
+        // A template asked for with no data is the agent reaching for it before
+        // it knows it (DECISIONS 49): the template taught, in place of the
+        // refusal. A template that needs no data was shown above.
+        const guide = templateAskedWithoutData(params) ? (deps.templateGuide?.(String(params.template).trim(), sessionKey) ?? null) : null;
+        return guide ? toolText({ status: "guide", ...guide, message: UI_SHOW_GUIDE_MESSAGE }) : invalidResult(built.errors);
       }
       const { declaredActions } = built;
       // Who may answer it from the channel, stored on the card for the press
