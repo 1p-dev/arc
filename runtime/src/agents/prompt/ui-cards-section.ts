@@ -71,7 +71,7 @@ export const UI_CARDS_NANO = [
   "## Cards",
   `Show what you or a teammate found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have, several pictures per item, and a link to the original website whenever there is one (a product, a service, a place, a stay).`,
   UI_CARDS_LAYOUT_LINE,
-  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card; change its data and anything that does not fit, then send it with \`${UI_SHOW_TOOL}\`. Load the \`${UI_CARDS_SKILL}\` skill only to compose with no recipe. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
+  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card; change its data and anything that does not fit, then send it with \`${UI_SHOW_TOOL}\`. If it does not fit, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing; the skill is for composing with no recipe. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**

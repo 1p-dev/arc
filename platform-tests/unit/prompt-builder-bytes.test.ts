@@ -2293,7 +2293,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "## Cards",
     "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, several pictures per item, and a link to the original website whenever there is one (a product, a service, a place, a stay).",
     "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
-    "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. Load the `ui-cards` skill only to compose with no recipe. `ui_update` changes a shown card.",
+    "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. If it does not fit, fetch a closer one or load the `ui-cards` skill before composing; the skill is for composing with no recipe. `ui_update` changes a shown card.",
   ].join("\n");
   const RECIPES =
     "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
@@ -2370,7 +2370,7 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
     expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
     // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133.
-    expect(Buffer.byteLength(CARDS)).toBe(1703);
+    expect(Buffer.byteLength(CARDS)).toBe(1774);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(253);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
