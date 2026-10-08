@@ -172,9 +172,10 @@ async function showStripeCard(
       ...(index === 0 && persist ? { persist } : {}),
     })),
   ];
-  // Not skippable: the template's `skip` is being reworked by the composer lane, and skip has no secret to carry.
+  // Not skippable: skip has no secret to carry. The form template, not user-prompt: a user-prompt card
+  // answers in user_prompt's own text (ui-cards slice 2), and this suite pins the card marker.
   const out = await uiShow.execute("call-1", {
-    template: "user-prompt",
+    template: "form",
     title: "Connect Stripe",
     data: { fields, skippable: false },
   });

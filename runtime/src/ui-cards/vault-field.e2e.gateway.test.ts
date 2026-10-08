@@ -7,7 +7,7 @@
  * (`jobsHttpHandler`), the real `agent` door and the real session manager
  * writing the user row.
  *
- *   ui_show (template user-prompt, one secret field) -> waiting, no ticket in the result
+ *   ui_show (template form, one secret field) -> waiting, no ticket in the result
  *   ui.cards.get as the owner -> the field's ticket
  *   PUT /__jobs__/vault/capture/<ticket>?persist=1 -> staged, nothing in the vault
  *   a press through the agent door carrying the ticket id -> promoted, the text
@@ -222,12 +222,13 @@ afterEach(() => {
 
 describe("a vault field, end to end, through the gateway", () => {
   it("stages through the capture route, promotes inside the answer, and keeps the secret out of the transcript", async () => {
-    // 1. ui_show with the user-prompt template and one secret field.
+    // 1. ui_show with the form template (user-prompt's expander answering with the card marker;
+    //    a user-prompt card answers in user_prompt's own text, ui-cards slice 2) and one secret field.
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const toolText =
       (
         await uiShow.execute("call-1", {
-          template: "user-prompt",
+          template: "form",
           title: "Connect Stripe",
           data: {
             skippable: false,
