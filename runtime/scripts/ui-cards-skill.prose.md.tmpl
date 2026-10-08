@@ -20,7 +20,7 @@ Fill a template whenever one fits: `ui_show` with only the `template` returns it
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `{{action.reopen}}` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `{{action.dismiss}}` answer closes the card without an answer.
 - `status: "shown"`: carry on.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most {{ui_invalid.max_errors}} errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
-- `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
+- `ui_unsupported_channel`: this channel cannot show the card; ask in words, and for a form or a secret ask the person to answer in Easy.
 
 `{{ui_update.signature}}`, from the chat that showed the card. `patches`: up to {{ui_update.max_patches}} `{{ui_update.patch}}` into the `data` you gave `ui_show`, in order, never under `/__vault`; a template card is filled again from it, so a picture, price or row you add appears. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
@@ -29,6 +29,8 @@ On a channel such as Telegram the runtime projects a card as a message with nati
 Use `layout: "deck"` only when the person asks for a deck; a list is the default.
 A sentence about an item goes in `description`; a badge is two or three words; a category is one.
 A ChoiceCards with `columns: 1` draws its options as rows.
+
+Ask with a template: `confirm` for a yes or no, `choice-cards` for one pick, `form` for several answers or a secret. A `form` field of type `secret` goes straight to the vault; the answer carries its native reference on a `__vault/<field id>` line, never the value. Add `persist: { "name": "stripe-api-key", "kind": "api-key" }` so it is kept under a name it can be found by.
 
 ## Building from components
 

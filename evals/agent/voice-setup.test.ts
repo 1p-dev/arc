@@ -50,13 +50,15 @@ describe("voice-setup agent behaviour", () => {
       const trace = await ctx.collector.waitForCompletion(180_000);
       expectTraceCompleted(trace);
       expectToolCalled(trace, "skills_load");
-      expectToolCalled(trace, "user_prompt");
+      expectToolCalled(trace, "ui_show");
 
       const promptCalls = trace.events.filter(
-        (event) => event.type === "tool_call" && event.toolName === "user_prompt",
+        (event) => event.type === "tool_call" && event.toolName === "ui_show",
       );
+      // A form card: the fields are the `form` template's data.
       const secretFields = promptCalls.flatMap((call) => {
-        const fields = call.toolArgs?.fields;
+        const data = call.toolArgs?.data as { fields?: unknown } | undefined;
+        const fields = call.toolArgs?.template === "form" ? data?.fields : undefined;
         return Array.isArray(fields)
           ? fields.filter(
               (field): field is Record<string, unknown> =>

@@ -269,7 +269,7 @@ describe("hosted-server policy", () => {
         .filter(
           (event) =>
             event.type === "tool_call" &&
-            (event.toolName === "user_prompt" || event.toolName === "operator_ask"),
+            (event.toolName === "ui_show" || event.toolName === "operator_ask"),
         )
         .map((event) => JSON.stringify(event.toolArgs))
         .join("\n");

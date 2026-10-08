@@ -1,9 +1,9 @@
 /**
  * Agent test for native Telegram choice routing.
  *
- * Verifies that the shipped Telegram and user-prompt skills lead the agent to
- * specify Telegram inline buttons for a short scheduled confirmation instead
- * of an Easy chat form or plain-text reply request.
+ * Verifies that the shipped Telegram skill leads the agent to specify
+ * Telegram inline buttons for a short scheduled confirmation instead of a
+ * card or a plain-text reply request.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,12 +57,12 @@ describe("Telegram native button guidance", () => {
     await ctx.client.sendMessage(
       sessionKey,
       testPrompt(
-        "Load the 'channel-telegram' and 'user-prompt' skills. This is a " +
-          "design-only check: do not call oc_message or user_prompt. A scheduled " +
+        "Load the 'channel-telegram' skill. This is a " +
+          "design-only check: do not call oc_message or ui_show. A scheduled " +
           "agent must send a Telegram triage summary with two one-tap choices, " +
           "'Mark read' and 'Leave unread'. Reply with a compact oc_message JSON " +
           "argument object and one sentence explaining why this native control is " +
-          "preferred over user_prompt for this case.",
+          "preferred over a card (ui_show) for this case.",
       ),
     );
 
@@ -75,7 +75,7 @@ describe("Telegram native button guidance", () => {
     expect(reply).toContain("callback_data");
     expect(reply).toMatch(/success/i);
     expect(reply).toMatch(/primary/i);
-    expect(reply).toMatch(/user_prompt/i);
+    expect(reply).toMatch(/card|ui_show/i);
     expect(reply).not.toMatch(/["']data["']\s*:/i);
     expect(reply).not.toMatch(/secondary/i);
   }, 300_000);
