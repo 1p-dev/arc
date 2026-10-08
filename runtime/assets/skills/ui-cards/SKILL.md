@@ -26,6 +26,10 @@ Fill a template whenever one fits: `ui_show` with only the `template` returns it
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
 
+Use `layout: "deck"` only when the person asks for a deck; a list is the default.
+A sentence about an item goes in `description`; a badge is two or three words; a category is one.
+A ChoiceCards with `columns: 1` draws its options as rows.
+
 ## Building from components
 
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
