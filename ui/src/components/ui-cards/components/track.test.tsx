@@ -1,10 +1,10 @@
 /**
  * The segmented track Segmented and Tabs share (track.tsx): the thumb measured
  * under the chosen item, the fades true to the scroll position, the chosen item
- * brought clear of a fade. jsdom lays
+ * brought clear of a fade, and a tooltip on a label cut short. jsdom lays
  * nothing out, so each test gives the elements the geometry a browser would.
  */
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { useState } from "react";
 import { useTrack, type ThumbBox } from "./track";
 
@@ -111,6 +111,26 @@ describe("the segmented track", () => {
     } finally {
       HTMLElement.prototype.scrollBy = original;
       HTMLElement.prototype.getBoundingClientRect = rect;
+      if (scrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+    }
+  });
+
+  it("gives an item whose label is cut short its whole label as a tooltip, and takes it away once it fits", () => {
+    const widths = { scroll: 240, client: 180 };
+    const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => widths.scroll });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => widths.client });
+    try {
+      const { getAllByRole } = render(<Harness geometry={(key) => WIDE[key]} />);
+      expect(getAllByRole("button")[0]).toHaveAttribute("title", "a");
+      widths.scroll = 180;
+      act(() => {
+        fireEvent.click(getAllByRole("button")[1]);
+      });
+      expect(getAllByRole("button")[0]).not.toHaveAttribute("title");
+    } finally {
       if (scrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
       if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
     }

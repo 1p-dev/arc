@@ -89,7 +89,7 @@ describe("Segmented", () => {
     expect(thumb).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("draws its segments as the shared track's items, each word in its label", () => {
+  it("draws its segments as the shared track's items, each word in a label that is cut short at its end", () => {
     render(<Controlled />);
     for (const radio of screen.getAllByRole("radio")) {
       expect(radio).toHaveClass("uc-track-item");

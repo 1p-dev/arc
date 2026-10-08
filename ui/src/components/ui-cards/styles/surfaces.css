@@ -112,6 +112,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
+  max-width: 16em;
   height: 28px;
   padding: 0 12px;
   border: 0;
@@ -121,9 +122,17 @@
   color: var(--uc-muted-fg);
   font-size: 13px;
   font-weight: 500;
-  line-height: 1;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
+}
+/* A label is cut short at its end, so a step number at its start always shows; the item then carries it whole as a tooltip */
+.ui-card .uc-track-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
 }
 .ui-card .uc-track-item:is(:hover, [data-state="on"], [aria-selected="true"]) {
   background: transparent;

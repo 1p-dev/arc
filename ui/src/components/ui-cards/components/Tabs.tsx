@@ -8,7 +8,8 @@
  * sized to the titles and never wider than the card, one thumb owned by the
  * track sliding to the chosen tab below the labels, labels that only change
  * colour, and a row that scrolls sideways with a fade when the titles do not
- * fit. A title never wraps. Keyboard focus is the
+ * fit. A title never wraps, so a step number stays with its name, and a long
+ * one is cut short at its end, never at its number. Keyboard focus is the
  * site's soft ring around the track (styles/surfaces.css), shown on keyboard
  * focus only and kept apart from the thumb, which is the selection. The panel
  * below is flat on the card; the panel brought forward fades in with a 10 px

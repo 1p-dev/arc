@@ -9,7 +9,8 @@
  * measures the chosen item and the thumb slides to its position and width with a
  * bounce-0 spring on a layer below the labels, so it never passes over or behind
  * a neighbour. When the items do not fit, the row scrolls sideways and the pill
- * fades the side that has more, and the chosen item is scrolled into view.
+ * fades the side that has more, the chosen item is scrolled into view, and an
+ * item whose label is cut short carries the whole label as its tooltip.
  *
  * The rules are in styles/surfaces.css, written once for both components.
  */
@@ -70,8 +71,14 @@ export function useTrack(keys: readonly string[], chosen: string): Track {
     frame.toggleAttribute("data-fade-right", right);
   }, []);
 
-  /** The thumb under the chosen item. */
+  /** The thumb under the chosen item, and a tooltip on every item whose label is cut short. */
   const measure = useCallback(() => {
+    for (const element of Object.values(items.current)) {
+      if (!element) continue;
+      const label = element.querySelector<HTMLElement>(".uc-track-label") ?? element;
+      if (label.scrollWidth > label.clientWidth + 1) element.setAttribute("title", label.textContent ?? "");
+      else element.removeAttribute("title");
+    }
     const element = items.current[chosen];
     if (element && rowEl.current) {
       const next = { x: element.offsetLeft, width: element.offsetWidth };

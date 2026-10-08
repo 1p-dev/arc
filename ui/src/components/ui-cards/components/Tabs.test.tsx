@@ -93,6 +93,19 @@ describe("Tabs", () => {
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([-1, -1, 0]);
   });
 
+  it("keeps a step number with its name: the title is one label, whole, and the tab is named by all of it", () => {
+    render(
+      <Tabs {...host()} tabs={[{ title: "1. Your name" }, { title: "2. Favourite city" }]}>
+        <p>Name</p>
+        <p>City</p>
+      </Tabs>,
+    );
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.querySelectorAll(".uc-track-label").length)).toEqual([1, 1]);
+    expect(screen.getByRole("tab", { name: "1. Your name" })).toBe(tabs[0]);
+    expect(screen.getByRole("tab", { name: "2. Favourite city" })).toBe(tabs[1]);
+  });
+
   it("keeps a read-only card's tabs for reading: they still switch and stay one tab stop", async () => {
     render(
       <Tabs {...host({ readOnly: true })} tabs={TABS}>

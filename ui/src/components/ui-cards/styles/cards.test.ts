@@ -387,7 +387,7 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
       const source = readFileSync(path.join(uiCardsDir, "components", file), "utf8");
       expect(source, file).toMatch(/useTrack\(/);
       expect(source, file).toMatch(/\{track\.thumb\}/);
-      for (const name of ["uc-track", "uc-track-row", "uc-track-item"]) expect(source, `${file} ${name}`).toMatch(new RegExp(`"(?:[a-z- ]* )?${name}(?: [a-z- ]*)?"`));
+      for (const name of ["uc-track", "uc-track-row", "uc-track-item", "uc-track-label"]) expect(source, `${file} ${name}`).toMatch(new RegExp(`"(?:[a-z- ]* )?${name}(?: [a-z- ]*)?"`));
     }
   });
 
@@ -413,6 +413,11 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
     expect(item).toMatch(/height:\s*28px/);
     expect(item).toMatch(/white-space:\s*nowrap/);
     expect(item).toMatch(/flex:\s*none/);
+    expect(item).toMatch(/max-width:\s*\d+em/);
+    // A long title is cut short at its end, so a step number at its start always shows.
+    const label = body(".ui-card .uc-track-label");
+    expect(label).toMatch(/text-overflow:\s*ellipsis/);
+    expect(label).toMatch(/overflow:\s*hidden/);
   });
 
   it("changes only the label's colour on hover and selection: no fill, no lift, no ring on an item", () => {
