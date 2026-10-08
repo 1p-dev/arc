@@ -63,6 +63,11 @@ export const UI_SHOW_DESCRIPTION =
 export type UiToolContext = CardChannelTurnContext & {
   sessionKey?: string;
   agentId?: string;
+  /**
+   * A sandboxed agent's run: its cards draw built-in templates only, never a
+   * project's own template or a saved view (`ExpandContext.builtinOnly`).
+   */
+  sandboxed?: boolean;
 };
 
 export type UiToolsDeps = CardBuildDeps & {
@@ -74,8 +79,11 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
-  /** A template as the chat's project resolves it, taught (`ui-cards/registry/guide.ts`); null for an unknown name. */
-  templateGuide?: (name: string, sessionKey: string) => TemplateGuideView | null;
+  /**
+   * A template as the chat's project resolves it, taught (`ui-cards/registry/guide.ts`); null for an unknown name.
+   * `builtinOnly` for a sandboxed agent: the built-ins alone.
+   */
+  templateGuide?: (name: string, sessionKey: string, options?: { builtinOnly?: boolean }) => TemplateGuideView | null;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -169,9 +177,10 @@ export function createUiTools(deps: UiToolsDeps): {
         return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
       }
       const sessionKey = ctx.sessionKey ?? "";
+      const builtinTemplatesOnly = ctx.sandboxed === true;
       const built = builder.build(
         params,
-        { sessionKey, agentId: ctx.agentId },
+        { sessionKey, agentId: ctx.agentId, ...(builtinTemplatesOnly ? { builtinTemplatesOnly } : {}) },
         { uiId: newId(), at: new Date(deps.now()).toISOString() },
       );
       if (!built.ok) {
@@ -179,7 +188,10 @@ export function createUiTools(deps: UiToolsDeps): {
         // it knows it (DECISIONS 49): the template taught, in place of the
         // refusal. A template that needs no data was shown above.
         const templateName = typeof params.template === "string" ? params.template.trim() : "";
-        const guide = templateName && params.components === undefined ? (deps.templateGuide?.(templateName, sessionKey) ?? null) : null;
+        const guide =
+          templateName && params.components === undefined
+            ? (deps.templateGuide?.(templateName, sessionKey, builtinTemplatesOnly ? { builtinOnly: true } : undefined) ?? null)
+            : null;
         if (guide && templateAskedWithoutData(params)) {
           return toolText({ status: "guide", ...guide, message: UI_SHOW_GUIDE_MESSAGE });
         }
@@ -207,13 +219,21 @@ export function createUiTools(deps: UiToolsDeps): {
       if (route) {
         void deps.channels?.project(record, route);
       }
-      // The template version this card was drawn from, and who may answer it
-      // on a channel, kept in the transcript beside the result (never sent to
-      // the model, left out of the chat's history), so the rebuild draws the
-      // card from that version and not from one saved since, and keeps its
-      // allowed senders (`ui-cards/rebuild.ts`).
+      // The template version this card was drawn from (and that it was drawn
+      // from the built-ins alone), and who may answer it on a channel, kept in
+      // the transcript beside the result (never sent to the model, left out of
+      // the chat's history), so the rebuild draws the same card and not one
+      // saved since, and keeps its allowed senders (`ui-cards/rebuild.ts`).
       const details = {
-        ...(record.template ? { template: { name: record.template.name, version: record.template.version } } : {}),
+        ...(record.template
+          ? {
+              template: {
+                name: record.template.name,
+                version: record.template.version,
+                ...(builtinTemplatesOnly ? { builtin: true } : {}),
+              },
+            }
+          : {}),
         ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
       };
       return Object.keys(details).length > 0 ? { ...shown, details } : shown;

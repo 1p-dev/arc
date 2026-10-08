@@ -440,7 +440,7 @@ export type A2aOpenPublication = {
   /**
    * Whether the tools an open turn is denied by default are restored.
    *
-   * `timer`, `operator_notify`, `user_prompt`, `onboarding_complete`,
+   * `timer`, `operator_notify`, `ui_show`, `onboarding_complete`,
    * `suggestion_record`, `todo` and `call_say`, together, for an operator who
    * genuinely wants visitor suggestions or visitor-triggered notifications.
    * Read by chunk B's allow-list; the column is here so it needs no migration.

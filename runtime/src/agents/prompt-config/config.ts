@@ -342,7 +342,7 @@ const NANO_CONFIG = ["nano-config-safety"];
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
 const NANO_MAIN_EXTRAS = [
-  "nano-main-router", // main-specific loop extensions (user_prompt, Fold, engram, tech level)
+  "nano-main-router", // main-specific loop extensions (cards, Fold, engram, tech level)
   "nano-main-responsibilities", // main owns restricted platform administration -- points at `responsibilities` for the full list
   "nano-config-safety", // config-change gate
   "nano-services", // services.json registry
@@ -751,13 +751,18 @@ export function getEffectiveToolsConfig(
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded).filter(
     (name) => !((isSandbox || agentId === "passthrough") && (name === "oc_vault" || name === "oc_vault_manage")),
   );
-  // Cards (planning/ui-cards, DECISIONS 5 and 6): every ordinary agent shows
-  // choices, confirmations and forms as cards, so `ui_show` and `ui_update`
-  // ride every turn the way `todo` and `timer` do. A discoverable card tool
-  // was found by tools_search and then passed over for user_prompt on the
-  // first live run (2026-10-08). Sandboxed agents keep user_prompt only.
+  // Cards (planning/ui-cards, DECISIONS 5 and 48): every agent asks with a
+  // card, so `ui_show` rides every turn the way `todo` and `timer` do, and an
+  // ordinary agent also holds `ui_update`. A discoverable card tool was found
+  // by tools_search and then passed over on the first live run (2026-10-08).
+  // A sandboxed agent holds `ui_show` alone (SANDBOX_BUILTINS), named here too
+  // so an agent whose stored list predates it still gets it.
   const universallyRequired =
-    agentId === "passthrough" ? [] : isSandbox ? ["todo", "timer"] : ["todo", "timer", "ui_show", "ui_update"];
+    agentId === "passthrough"
+      ? []
+      : isSandbox
+        ? ["todo", "timer", "ui_show"]
+        : ["todo", "timer", "ui_show", "ui_update"];
   const universallyRequiredVault = !isSandbox && agentId !== "passthrough" ? ["oc_vault"] : [];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");

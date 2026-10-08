@@ -88,6 +88,12 @@ export type ExpandContext = {
    * template keeps its earlier versions; a built-in expands from this build.
    */
   version?: number;
+  /**
+   * Expand a built-in template only, never a project's or a saved one: a
+   * sandboxed agent's card. A saved view carries the operator's data, and a
+   * card in a channel turn is sent to that chat.
+   */
+  builtinOnly?: boolean;
 };
 
 /** Seam S4: the templates lane's expander. Deterministic for a template version. */

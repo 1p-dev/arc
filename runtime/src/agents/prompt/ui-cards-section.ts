@@ -6,9 +6,15 @@
  * template and no data, or `ui_templates get <name>`, returns its fields,
  * what to show for its kind of data and an example
  * (`ui-cards/registry/guide.ts`); building a card from components is the
- * `ui-cards` skill's. An agent that does not hold the tool, and every
- * sandboxed agent, is told nothing and pays nothing: the section is empty
- * and nothing is read.
+ * `ui-cards` skill's. An agent that does not hold the tool is told nothing
+ * and pays nothing: the section is empty and nothing is read.
+ *
+ * A SANDBOXED AGENT gets its own two lines and the built-in template names
+ * only (`builtinOnly` on the source's scope): its cards and their guides
+ * never draw a project's template or a saved view
+ * (`ui-cards/registry/expand.ts`), it holds no `ui_update`, and it cannot
+ * load the `ui-cards` skill. The built-in list changes only with a release,
+ * so it is rendered each turn and not pinned.
  *
  * WHERE IT SITS. In the terminal block (`appendFinalSystemContext`), after the
  * `## Available Tools` table, never in the shared cached prefix: which agents
@@ -87,6 +93,8 @@ export type QuickListSourceResult = {
  */
 export type QuickListTemplateSource = (scope: {
   projectId: string;
+  /** The built-in templates and the canon's default rows only: a sandboxed agent's list. */
+  builtinOnly?: boolean;
 }) => readonly QuickListTemplate[] | QuickListSourceResult;
 
 /** The rendered quick list as pinned on a session entry, with the stamp it was rendered for. */
@@ -127,6 +135,16 @@ export const UI_CARDS_NANO = [
   "## Cards",
   `Show choices, results, items, forms or progress as a card with \`${UI_SHOW_TOOL}\`, not as text; \`${UI_UPDATE_TOOL}\` changes a shown card in place.`,
   `Fill a template: first call \`${UI_SHOW_TOOL}\` with only \`template\` to learn its fields, then with \`data\`. Build your own (the \`${UI_CARDS_SKILL}\` skill) only when none fits.`,
+].join("\n");
+
+/**
+ * A sandboxed agent's two lines: it asks with built-in templates, holds no
+ * `ui_update`, and cannot load the `ui-cards` skill.
+ */
+export const UI_CARDS_NANO_SANDBOXED = [
+  "## Cards",
+  `Show choices, confirmations and forms as a card with \`${UI_SHOW_TOOL}\`, not as text.`,
+  `Fill a template: first call \`${UI_SHOW_TOOL}\` with only \`template\` to learn its fields, then with \`data\`.`,
 ].join("\n");
 
 /** What the names-only list of templates starts with. */
@@ -213,13 +231,13 @@ export function renderQuickList(
 }
 
 /** The current list from the registered source, or undefined when there is none or it failed. */
-function renderFromSource(projectId: string): string | undefined {
+function renderFromSource(projectId: string, builtinOnly = false): string | undefined {
   const source = sourceState.source;
   if (!source) {
     return undefined;
   }
   try {
-    const listed = source({ projectId });
+    const listed = source(builtinOnly ? { projectId, builtinOnly } : { projectId });
     if (Array.isArray(listed)) {
       return renderQuickList(listed);
     }
@@ -318,11 +336,8 @@ type ToolTiers = {
   discoverable: ReadonlyArray<{ name: string }>;
 };
 
-/** Whether this turn's agent holds `ui_show`. A sandboxed agent never does in stage 1. */
-export function holdsUiShow(tools: ToolTiers, sandboxed: boolean): boolean {
-  if (sandboxed) {
-    return false;
-  }
+/** Whether this turn's agent holds `ui_show`, in any tier it may call or load. */
+export function holdsUiShow(tools: ToolTiers): boolean {
   return [tools.forceLoaded, tools.hinted, tools.discoverable].some((tier) =>
     tier.some((tool) => tool.name === UI_SHOW_TOOL),
   );
@@ -338,8 +353,12 @@ export async function buildUiCardsSection(params: {
   sandboxed: boolean;
   tools: ToolTiers;
 }): Promise<string> {
-  if (!holdsUiShow(params.tools, params.sandboxed)) {
+  if (!holdsUiShow(params.tools)) {
     return "";
+  }
+  if (params.sandboxed) {
+    const builtins = sourceState.source ? (renderFromSource("", true) ?? "") : "";
+    return builtins ? `${UI_CARDS_NANO_SANDBOXED}\n${builtins}` : UI_CARDS_NANO_SANDBOXED;
   }
   const quickList = await resolveSessionQuickList(params.agentId, params.sessionKey);
   return quickList ? `${UI_CARDS_NANO}\n${quickList}` : UI_CARDS_NANO;

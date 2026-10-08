@@ -39,6 +39,8 @@ export type CardBuildContext = {
   agentId?: string;
   /** The template version the card was shown with, when the rebuild replays a `ui_show`; absent, the current one. */
   templateVersion?: number;
+  /** A sandboxed agent's card: built-in templates only (`ExpandContext.builtinOnly`). */
+  builtinTemplatesOnly?: boolean;
 };
 
 export type CardBuildResult =
@@ -133,6 +135,7 @@ export function createCardBuilder(deps: CardBuildDeps): {
         agentId: ctx.agentId,
         projectId,
         ...(ctx.templateVersion !== undefined ? { version: ctx.templateVersion } : {}),
+        ...(ctx.builtinTemplatesOnly ? { builtinOnly: true } : {}),
       });
       if (!expanded.ok) {
         // The expander locates errors in its own data (`/body`); the agent

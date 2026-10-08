@@ -273,14 +273,16 @@ describe("getEffectiveToolsConfig", () => {
     });
   });
 
-  it("a sandboxed agent gets the required pair without the vault", () => {
+  it("a sandboxed agent gets the required tools and ui_show, without the vault or ui_update", () => {
     const resolved = getEffectiveToolsConfig(
       withTools({ forceLoaded: ["read"], hinted: [] }),
       "jailed",
       true,
     );
-    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer"]);
+    // ui_show even when the stored list predates it (DECISIONS 48: cards replace user_prompt).
+    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer", "ui_show"]);
     expect(resolved.forceLoaded).not.toContain("oc_vault");
+    expect(resolved.forceLoaded).not.toContain("ui_update");
   });
 
   it("filters the vault names out of a sandbox or passthrough override", () => {

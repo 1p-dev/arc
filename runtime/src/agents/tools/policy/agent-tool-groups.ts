@@ -13,10 +13,9 @@ export const TOOLS_COMMUNICATION = [
   // The only advertised agent-to-agent messaging surface.
   "teammate",
   "teammate_inbox",
-  "user_prompt",
-  // UI cards (planning/ui-cards): a card in the web chat, and a change to one
-  // already shown. Not in SANDBOX_BUILTINS: a sandboxed agent keeps
-  // user_prompt and nothing else of this in stage 1.
+  // UI cards (planning/ui-cards): a question, a confirmation, a form or a
+  // result as a card in the chat, and a change to one already shown. A
+  // sandboxed agent holds `ui_show` alone, from SANDBOX_BUILTINS.
   "ui_show",
   "ui_update",
   // The card registry beside them: find, read and keep templates and saved

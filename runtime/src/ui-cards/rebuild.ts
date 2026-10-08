@@ -125,6 +125,17 @@ function shownTemplateVersion(message: Record<string, unknown>, args: Record<str
 }
 
 /**
+ * Whether a `ui_show` result says its card was drawn from the built-in
+ * templates alone (`details.template.builtin`, a sandboxed agent's card), so
+ * the rebuild never draws it from a project's template or a saved view.
+ */
+function shownBuiltinOnly(message: Record<string, unknown>): boolean {
+  const details = message.details;
+  const template = isPlainObject(details) ? details.template : undefined;
+  return isPlainObject(template) && template.builtin === true;
+}
+
+/**
  * Who may answer a card from a channel, as its `ui_show` result recorded it
  * (`details.channel.allowedSenders`, slice 6). Null for a card shown only in
  * the web chat, and for transcripts written before it was recorded.
@@ -248,6 +259,7 @@ export function rebuildSessionCards(params: {
             sessionKey: params.sessionKey,
             agentId: params.agentId,
             ...(templateVersion !== undefined ? { templateVersion } : {}),
+            ...(shownBuiltinOnly(message) ? { builtinTemplatesOnly: true } : {}),
           },
           { uiId, at: entry.timestamp },
         );

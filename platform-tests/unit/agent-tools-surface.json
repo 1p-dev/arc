@@ -160,16 +160,5 @@
       "expectedRevision",
       "items"
     ]
-  ],
-  "user_prompt": [
-    "Ask User",
-    "8c130bfed0768367",
-    [
-      "description",
-      "fields",
-      "skippable",
-      "submitLabel",
-      "title"
-    ]
   ]
 }

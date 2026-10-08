@@ -242,7 +242,7 @@ export const SUPPORT_TOOLS = [
   "timer", // schedules a bounded callback into the caller's current chat only
   "todo", // caller-scoped session metadata only
   "oc_context_usage", // zero-param, caller-session-scoped read only
-  "user_prompt",
+  "ui_show", // asks the person with a card: a form, a confirmation, a choice
   "operator_notify", // escalate to the operator without revealing internals
   "onboarding_complete",
   "serve_file",
@@ -294,8 +294,20 @@ export const SANDBOX_BUILTINS = [
   "todo",
   // Zero-param, reads the caller's own session usage.
   "oc_context_usage",
+  // How a jailed agent asks: a card in its own chat (a form, a confirmation,
+  // a choice). The handler writes one card row keyed to the caller's own
+  // session and returns its id; it takes no filesystem argument. Everything a
+  // card can point outside the chat at is gated by the canon before it is
+  // stored (`canon/a2ui-chat-catalogue.mjs`): a link opens https: or mailto:
+  // only, a picture loads from https: (never an SVG) or from the instance's
+  // own routes, signed per reader when the record is read and never stored.
+  // A secret goes through the card vault path, saved under the operator as
+  // the capture route always saved it, and the agent gets only a reference it
+  // cannot use from the jail (no oc_vault, no exec). On a channel only the
+  // operator and the chat's own peer may press, and a peer's press runs as an
+  // external user. Withheld from public links (OPEN_TURN_WITHHELD_TOOLS).
+  "ui_show",
   // Control plane, no filesystem argument.
-  "user_prompt",
   "operator_notify",
   "onboarding_complete",
   // One-way append to the caller's own workspace SUGGESTIONS.md. The jail's

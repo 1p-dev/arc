@@ -32,6 +32,7 @@ import {
   renderQuickList,
   resetQuickListTemplateSourceForTests,
   UI_CARDS_NANO,
+  UI_CARDS_NANO_SANDBOXED,
   UI_SHOW_TOOL,
   UI_UPDATE_TOOL,
 } from "./ui-cards-section.js";
@@ -117,6 +118,13 @@ const NANO = [
   "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`. Build your own (the `ui-cards` skill) only when none fits.",
 ].join("\n");
 
+/** A sandboxed agent's two lines (DECISIONS 48): no ui_update, no ui-cards skill. */
+const NANO_SANDBOXED = [
+  "## Cards",
+  "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
+  "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`.",
+].join("\n");
+
 const HOTELS: QuickListTemplate = {
   name: "hotels",
   version: 1,
@@ -156,6 +164,12 @@ describe("the nano layer", () => {
 
   it("names only ui_show and ui_update among the tools, and teaches no template's data", () => {
     expect(NANO).not.toMatch(/user_prompt|ui_templates|quick list|dataShape|\{/);
+  });
+
+  it("is two other lines for a sandboxed agent: no ui_update, no ui-cards skill, no components", () => {
+    expect(UI_CARDS_NANO_SANDBOXED).toBe(NANO_SANDBOXED);
+    expect(UI_CARDS_NANO_SANDBOXED.split("\n")).toHaveLength(3);
+    expect(UI_CARDS_NANO_SANDBOXED).not.toMatch(/ui_update|ui-cards|ui_templates|Build your own/);
   });
 });
 
@@ -241,13 +255,9 @@ describe("renderQuickList", () => {
 describe("who holds ui_show", () => {
   it("counts the tool in any tier the agent may call or load", () => {
     for (const tier of ["forceLoaded", "hinted", "discoverable"] as const) {
-      expect(holdsUiShow({ ...NO_TOOLS, [tier]: [{ name: "ui_show" }] }, false), tier).toBe(true);
+      expect(holdsUiShow({ ...NO_TOOLS, [tier]: [{ name: "ui_show" }] }), tier).toBe(true);
     }
-    expect(holdsUiShow({ ...NO_TOOLS, hinted: [{ name: "user_prompt" }] }, false)).toBe(false);
-  });
-
-  it("never counts it for a sandboxed agent", () => {
-    expect(holdsUiShow(HOLDS, true)).toBe(false);
+    expect(holdsUiShow({ ...NO_TOOLS, hinted: [{ name: "ui_update" }] })).toBe(false);
   });
 });
 
@@ -261,9 +271,9 @@ describe("buildUiCardsSection", () => {
   let root: string;
   let storePath: string;
   let list: QuickListTemplate[];
-  let calls: Array<{ projectId: string }>;
+  let calls: Array<{ projectId: string; builtinOnly?: boolean }>;
 
-  const source = (scope: { projectId: string }) => {
+  const source = (scope: { projectId: string; builtinOnly?: boolean }) => {
     calls.push(scope);
     return structuredClone(list);
   };
@@ -294,17 +304,33 @@ describe("buildUiCardsSection", () => {
   });
 
   it("is empty for an agent without ui_show, and reads nothing", async () => {
-    expect(await build({ tools: { ...NO_TOOLS, hinted: [{ name: "user_prompt" }] } })).toBe("");
+    expect(await build({ tools: { ...NO_TOOLS, hinted: [{ name: "ui_update" }] } })).toBe("");
     expect(calls).toEqual([]);
     expect(entry()?.uiQuickList).toBeUndefined();
     // Control: the same session with the tool.
     expect(await build()).toBe(`${NANO}\n${TEN_BLOCK}`);
   });
 
-  it("is empty for a sandboxed agent that lists ui_show, and reads nothing", async () => {
-    expect(await build({ sandboxed: true })).toBe("");
-    expect(calls).toEqual([]);
+  it("gives a sandboxed agent its own two lines and the built-in names only, asked for by scope and never pinned", async () => {
+    expect(await build({ sandboxed: true })).toBe(`${NANO_SANDBOXED}\n${TEN_BLOCK}`);
+    // The source is asked for the built-ins, never for the chat's project, so
+    // no project template or saved view of the operator's is named here.
+    expect(calls).toEqual([{ projectId: "", builtinOnly: true }]);
     expect(entry()?.uiQuickList).toBeUndefined();
+    // Control: the same session, not sandboxed, reads its project and pins.
+    expect(await build()).toBe(`${NANO}\n${TEN_BLOCK}`);
+    expect(calls[1]).toEqual({ projectId: DEFAULT_PROJECT_ID });
+    expect(entry()?.uiQuickList?.text).toBe(TEN_BLOCK);
+  });
+
+  it("is empty for a sandboxed agent without ui_show, and reads nothing", async () => {
+    expect(await build({ sandboxed: true, tools: NO_TOOLS })).toBe("");
+    expect(calls).toEqual([]);
+  });
+
+  it("is the sandboxed lines alone when no template source is registered", async () => {
+    resetQuickListTemplateSourceForTests();
+    expect(await build({ sandboxed: true })).toBe(NANO_SANDBOXED);
   });
 
   it("is the nano layer alone when no template source is registered", async () => {

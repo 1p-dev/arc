@@ -168,6 +168,23 @@ describe("ui_show", () => {
     expect(store.lockInfo("ui_aaaaaaaaaaaaaaaaaaaa")?.transcriptPath).toBe("/tmp/main.jsonl");
   });
 
+  it("draws a sandboxed agent's template from the built-ins alone, and records that beside the result for the rebuild", async () => {
+    const seen = vi.fn(expand);
+    const jailed = await tools({ expand: seen })
+      .uiShow({ sessionKey: SESSION, agentId: "support", sandboxed: true })
+      .execute("call-1", { template: "confirm", data: { body: "Book it?" }, title: "Book the table?" });
+    expect(seen.mock.calls[0]?.[2]).toMatchObject({ builtinOnly: true, projectId: "proj-1" });
+    expect(result(jailed)).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "waiting" });
+    expect(jailed.details).toEqual({ template: { name: "confirm", version: 1, builtin: true } });
+
+    // Control: an ordinary run asks the registry as before, and records no flag.
+    const open = await tools({ expand: seen })
+      .uiShow({ sessionKey: SESSION, agentId: "main" })
+      .execute("call-2", { template: "confirm", data: { body: "Book it?" }, title: "Book the table?" });
+    expect(seen.mock.calls[1]?.[2]).not.toHaveProperty("builtinOnly");
+    expect(open.details).toEqual({ template: { name: "confirm", version: 1 } });
+  });
+
   it("takes components, and a card with no final actions is a display card", async () => {
     const uiShow = tools().uiShow({ sessionKey: SESSION });
     const components = [

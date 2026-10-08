@@ -114,9 +114,9 @@ describe("installUiCardsAtBoot", () => {
     }
   });
 
-  it("is in the communication group and never in the sandbox floor", () => {
+  it("is in the communication group; the sandbox floor holds ui_show alone (DECISIONS 48)", () => {
     expect(TOOLS_COMMUNICATION).toEqual(expect.arrayContaining(["ui_show", "ui_update"]));
-    expect(SANDBOX_BUILTINS).not.toContain("ui_show");
+    expect(SANDBOX_BUILTINS).toContain("ui_show");
     expect(SANDBOX_BUILTINS).not.toContain("ui_update");
   });
 });

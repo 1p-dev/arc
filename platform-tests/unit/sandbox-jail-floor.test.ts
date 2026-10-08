@@ -51,7 +51,11 @@ describe("the sandbox jail floor", () => {
       "team_chat_display",
       "timer",
       "todo",
-      "user_prompt",
+      // Added 2026-10-08 (planning/ui-cards DECISIONS 48): how a jailed agent
+      // asks, a card in its own chat. Built-in templates only, so no saved
+      // view of the operator's can be drawn; everything a card points at is
+      // gated by the canon; withheld from public links.
+      "ui_show",
     ].toSorted());
   });
 

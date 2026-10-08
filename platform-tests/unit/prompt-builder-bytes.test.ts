@@ -2318,11 +2318,19 @@ describe("cards: the nano layer and the session's quick list", () => {
   const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;
   const CARDS_WITH_HOTELS = `${CARDS_NANO}\nTemplates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps, hotels.`;
+  // A sandboxed agent's two lines (DECISIONS 48): no ui_update, no ui-cards skill; the built-in names.
+  const CARDS_SANDBOXED = [
+    "## Cards",
+    "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
+    "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`.",
+    QUICK_TEN,
+  ].join("\n");
 
   const COORD = "agent:coordinator:aa:cards";
   let root: string;
   let list: Template[];
   let sourceCalls: number;
+  let sourceScopes: Array<{ projectId: string; builtinOnly?: boolean }>;
 
   const seed = (agentId: string, sessionKey: string, sessionId: string) =>
     SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, { sessionId, updatedAt: 1 } as SessionEntry);
@@ -2362,8 +2370,10 @@ describe("cards: the nano layer and the session's quick list", () => {
     setEasyDbPathForTests(":memory:");
     list = structuredClone(FAKE_TEN);
     sourceCalls = 0;
-    registerQuickListTemplateSource(() => {
+    sourceScopes = [];
+    registerQuickListTemplateSource((scope) => {
       sourceCalls += 1;
+      sourceScopes.push(scope);
       return structuredClone(list);
     });
     await seed("assistant", ASSISTANT_SESSION, "session-1");
@@ -2407,7 +2417,7 @@ describe("cards: the nano layer and the session's quick list", () => {
     expect(pinOf("assistant", ASSISTANT_SESSION)).toBeUndefined();
   });
 
-  it("a sandboxed agent that lists ui_show carries none of it: its bytes are the ones it has without the tool", async () => {
+  it("a sandboxed agent that holds ui_show carries its own layer and the built-ins, in the terminal block only", async () => {
     fullFixture();
     state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
     // The loop warning is consumed by the first build; the two builds compared
@@ -2415,15 +2425,19 @@ describe("cards: the nano layer and the session's quick list", () => {
     state.notFoundWarning = null;
     const session = "agent:jailbot:aa:cards";
     const without = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
+    expect(sourceCalls).toBe(0);
     holdUiShow();
     const withTool = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
 
+    // The cached prefix is untouched; the section rides the terminal block.
     expect(withTool.systemPrompt).toBe(without.systemPrompt);
-    expect(withTool.appendFinalSystemContext).toBe(without.appendFinalSystemContext);
     expect(withTool.appendTrailingModelContext).toBe(without.appendTrailingModelContext);
-    expect(`${withTool.systemPrompt}\n${withTool.appendFinalSystemContext}`).not.toContain("## Cards");
-    expect(sourceCalls).toBe(0);
-    // Control: an ordinary agent with the same tiers does carry it.
+    expect(withTool.appendFinalSystemContext).toContain(CARDS_SANDBOXED);
+    expect(withTool.appendFinalSystemContext).not.toContain(CARDS_NANO);
+    expect(without.appendFinalSystemContext).not.toContain("## Cards");
+    // Asked for the built-ins, never the chat's project.
+    expect(sourceScopes).toEqual([{ projectId: "", builtinOnly: true }]);
+    // Control: an ordinary agent with the same tiers carries the full layer.
     const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(ordinary.appendFinalSystemContext).toContain(CARDS);
   });

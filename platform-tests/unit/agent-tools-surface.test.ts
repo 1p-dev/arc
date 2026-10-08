@@ -31,7 +31,6 @@ import { createSubagentRunsTool } from "../../runtime/src/agents/tools/subagent-
 import { createSuggestionRecordTool } from "../../runtime/src/agents/tools/suggestion-record.js";
 import { createTeamChatDisplayTool } from "../../runtime/src/agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../runtime/src/agents/tools/todo.js";
-import { createUserPromptTool } from "../../runtime/src/agents/tools/user-prompt.js";
 
 const KEY = "agent:main:aa:k";
 
@@ -56,7 +55,6 @@ const FACTORIES: Record<string, () => any> = {
   suggestion_record: () => createSuggestionRecordTool("main", "/tmp/ws", {} as any),
   team_chat_display: () => createTeamChatDisplayTool(),
   todo: () => createTodoTool({ sessionKey: KEY, agentId: "main" }),
-  user_prompt: () => createUserPromptTool(),
 };
 
 function sha(text: string): string {
@@ -103,7 +101,6 @@ describe("the pinned tools' surface", () => {
       "suggestion_record",
       "team_chat_display",
       "todo",
-      "user_prompt",
     ]);
   });
 

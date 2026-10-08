@@ -121,7 +121,6 @@ import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiQuicklistTool } from "../../agents/tools/ui-quicklist.js";
 import { createUiTemplatesTool } from "../../agents/tools/ui-templates.js";
-import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
 import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
 import { uiCardsTools } from "../../ui-cards/index.js";
 import { uiQuicklistToolDeps, uiTemplatesToolDeps } from "../../ui-cards/registry/index.js";
@@ -721,11 +720,9 @@ export function installCoreAgentTools(): void {
   // after an LLM compiler produces an executable artifact.
   api.registerTool((ctx: any) => createListFlowsTool(workspaceCallerContext(ctx)));
 
-  // --- User prompt (interactive UI input) ---
-  // On a web chat turn the form is a card through ui_show (ui-cards slice 2).
-  api.registerTool((ctx: any) => createUserPromptTool(ctx, { uiShow: (toolCtx) => uiCardsTools()?.uiShow(toolCtx) ?? null }));
-  // --- UI cards (planning/ui-cards): the tools exist before the boot install and
-  // run the installed runtime's tools, refusing by name before it ---
+  // --- UI cards (planning/ui-cards): a question, a confirmation or a form is a
+  // card. The tools exist before the boot install and run the installed
+  // runtime's tools, refusing by name before it ---
   api.registerTool((ctx: any) => createUiShowTool(ctx, uiCardsTools));
   api.registerTool((ctx: any) => createUiUpdateTool(ctx, uiCardsTools));
   // The card registry (planning/ui-cards/lanes/registry.md): templates and
