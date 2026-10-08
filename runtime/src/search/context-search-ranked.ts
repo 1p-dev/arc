@@ -199,6 +199,7 @@ export function rankedFanOutProfile(providers?: ContextSearchParams["providers"]
       fold: cap(providers?.fold, RANKED_SOURCE_CAPS.fold),
       forge_templates: cap(providers?.forge_templates, RANKED_SOURCE_CAPS.forge_templates),
       agents: cap(providers?.agents, RANKED_SOURCE_CAPS.agents),
+      ui_templates: cap(providers?.ui_templates, RANKED_SOURCE_CAPS.ui_templates),
     },
     skillsCeiling: RANKED_SOURCE_CAPS.skills,
     foldCeilings: { rawFetch: RANKED_SOURCE_CAPS.fold, hardCeiling: RANKED_SOURCE_CAPS.fold },
@@ -267,7 +268,16 @@ export const NO_RANKER_REASON =
   "no ranker is available: no judgement provider is connected and no chat model was found";
 
 /** The built-in catalogue providers, which the Searched line counts as one. */
-const CATALOGUE_PROVIDERS = new Set(["skills", "tools", "toolsets", "flows", "triggers", "agents", "forge_templates"]);
+const CATALOGUE_PROVIDERS = new Set([
+  "skills",
+  "tools",
+  "toolsets",
+  "flows",
+  "triggers",
+  "agents",
+  "forge_templates",
+  "ui_templates",
+]);
 
 /** Past this many Fold sources, the Searched line names only those with hits. */
 export const SEARCHED_FOLD_LISTED = 8;
@@ -323,7 +333,7 @@ function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]): stri
       counts.set(group, (counts.get(group) ?? 0) + 1);
     }
   }
-  const catalogueRan = ["skills", "tools", "flows", "triggers", "agents", "forge_templates"].some(ran);
+  const catalogueRan = ["skills", "tools", "flows", "triggers", "agents", "forge_templates", "ui_templates"].some(ran);
   return searchedNote({
     fold: fan.foldSources
       .filter((source) => ran(source.id))

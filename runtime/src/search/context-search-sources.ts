@@ -107,6 +107,7 @@ export async function handleSources(agentId: string, projectId?: string): Promis
   lines.push("  triggers  | Stemmed Flowdown runtime matching: registered event providers + trigger subscriptions");
   lines.push("  forge_templates | Token-match over the Forge gallery catalogue (bundled agent packs)");
   lines.push("  agents    | Live agent profile matching (existing team agents)");
+  lines.push("  ui_templates | Card templates and saved views this project can show with ui_show");
   lines.push("");
   lines.push("Standalone Fold sources (semantic/vector) -- this instance's own projects, and any added by hand:");
 

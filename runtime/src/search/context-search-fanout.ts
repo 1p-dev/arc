@@ -53,6 +53,7 @@ import {
   withTimeout,
 } from "./context-search-shared.js";
 import { unreachableSourcesNote } from "./context-search-sources.js";
+import { searchUiTemplatesProvider, UI_TEMPLATES_PROVIDER } from "./context-search-ui-templates.js";
 
 export type ContextSearchCallerPolicy = { kind: "agent" } | { kind: "operator_memory"; sourceId: string };
 
@@ -66,6 +67,8 @@ export type FanOutLimits = {
   fold: number;
   forge_templates: number;
   agents: number;
+  /** Card templates and saved views (`context-search-ui-templates.ts`). */
+  ui_templates: number;
 };
 
 /** How far each strand may reach. Raw mode passes today's numbers; ranked
@@ -328,6 +331,9 @@ export async function runContextSearchFanOut(
     if (limits.agents > 0) {
       skipped.push("agents (no timestamp support)");
     }
+    if (limits.ui_templates > 0) {
+      skipped.push(`${UI_TEMPLATES_PROVIDER} (no timestamp support)`);
+    }
   }
   if (limits.flows > 0 && !hasTimeFilter && !workspaceDir) {
     skipped.push("flows (this session has no workspace)");
@@ -474,6 +480,15 @@ export async function runContextSearchFanOut(
         label: "agents",
         timeoutMs,
         promise: searchAgentsProvider(keywords, limits.agents, projectScope),
+      });
+    }
+
+    if (limits.ui_templates > 0 && keywords && !hasTimeFilter) {
+      searches.push({
+        bucketIdx: idx,
+        label: UI_TEMPLATES_PROVIDER,
+        timeoutMs,
+        promise: searchUiTemplatesProvider(keywords, limits.ui_templates, projectId),
       });
     }
 
