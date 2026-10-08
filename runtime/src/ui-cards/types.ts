@@ -29,10 +29,27 @@ export type CardSpec = {
 
 export type CardState = "open" | "pending" | "answered" | "closed";
 
+/** A picture as the tools hand it out and a card's picture field takes it (seam S10). */
+export type PictureHandle = { src: string };
+
+/** Which handle a filled picture came from: a fetched page's own, or a search result's. */
+export type PictureOrigin = "preview" | "thumbnail" | "logo";
+
+/**
+ * A picture the runtime filled into a template card from the session's own
+ * tool results (`ui-cards/pictures.ts`, DECISIONS 52): the field it went to
+ * (a pointer into the template data), the page it belongs to, the handle and
+ * where it came from.
+ */
+export type PictureFill = { path: string; url: string; picture: PictureHandle; from: PictureOrigin };
+
 export type CardTemplateRef = {
   name: string;
   version: number;
+  /** The template data as the agent gave it (after any patches): never the filled copy. */
   args: Record<string, unknown>;
+  /** The pictures filled in from the session's tool results, so an update and a rebuild fill the same. */
+  filled?: PictureFill[];
 };
 
 /**

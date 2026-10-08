@@ -1,4 +1,5 @@
 import { checkCardMedia } from "./media.js";
+import { eitherPictures, fillPictures, type PictureLookup, picturesFromFills } from "./pictures.js";
 import { collectDeclaredActions, collectDeclaredFields, collectValueFieldKeys, readDataPath } from "./spec-fields.js";
 import type {
   CardLimits,
@@ -8,6 +9,7 @@ import type {
   CardTemplateRef,
   ExpandTemplate,
   LocatedError,
+  PictureFill,
   ValidateCardStructure,
 } from "./types.js";
 import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
@@ -32,6 +34,13 @@ export type CardBuildDeps = {
   catalogue: string;
   schemas?: A2uiSchemas;
   resolveProjectId?: (sessionKey: string) => string | null;
+  /**
+   * The JSON Schema of a template's data as the chat's project resolves it (at
+   * a version, when the rebuild replays a card), so a picture is filled only
+   * into a field the template declares. Absent, or null for a name, no picture
+   * is filled.
+   */
+  templateSchema?: (name: string, ctx: { projectId: string | null; version?: number; builtinOnly?: boolean }) => unknown;
 };
 
 export type CardBuildContext = {
@@ -41,10 +50,23 @@ export type CardBuildContext = {
   templateVersion?: number;
   /** A sandboxed agent's card: built-in templates only (`ExpandContext.builtinOnly`). */
   builtinTemplatesOnly?: boolean;
+  /**
+   * The pictures this chat holds by page (`ui-cards/pictures.ts`): an item of
+   * a template card that names a page and has no picture gets that page's.
+   * The tools read them from the session's tool results; the rebuild, from
+   * what the tool recorded beside its result.
+   */
+  pictures?: PictureLookup;
 };
 
 export type CardBuildResult =
-  | { ok: true; record: CardRecord; declaredActions: string[] }
+  | {
+      ok: true;
+      record: CardRecord;
+      declaredActions: string[];
+      /** Pictures that were filled in but left out again because the filled card did not build. */
+      droppedPictures?: PictureFill[];
+    }
   | { ok: false; errors: LocatedError[] };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -68,7 +90,11 @@ function readStringList(value: unknown, path: string, errors: LocatedError[]): s
  * so the spec follows the data (pictures turn an items list into a picture
  * list, a new row draws) and every check `ui_show` makes runs again.
  */
-export type RefillTemplateCard = (card: CardRecord, templateData: Record<string, unknown>) => CardBuildResult;
+export type RefillTemplateCard = (
+  card: CardRecord,
+  templateData: Record<string, unknown>,
+  pictures?: PictureLookup,
+) => CardBuildResult;
 
 export function createCardBuilder(deps: CardBuildDeps): {
   validator: CardValidator;
@@ -122,13 +148,33 @@ export function createCardBuilder(deps: CardBuildDeps): {
     let wait: boolean | undefined = typeof args.wait === "boolean" ? args.wait : undefined;
     let template: CardRecord["template"] | undefined;
     let resolvedTitle = title;
+    let filled: PictureFill[] = [];
 
     if (hasTemplate) {
       const name = (args.template as string).trim();
+      // Pictures the chat already received, put into the items that name their
+      // page and have none (DECISIONS 52), into a copy: `args` stays the
+      // agent's own data, and what was filled is recorded beside it.
+      let shown = data;
+      if (ctx.pictures && deps.templateSchema) {
+        let schema: unknown = null;
+        try {
+          schema = deps.templateSchema(name, {
+            projectId,
+            ...(ctx.templateVersion !== undefined ? { version: ctx.templateVersion } : {}),
+            ...(ctx.builtinTemplatesOnly ? { builtinOnly: true } : {}),
+          });
+        } catch {
+          schema = null;
+        }
+        if (schema) {
+          ({ data: shown, filled } = fillPictures(data, schema, ctx.pictures));
+        }
+      }
       // The tool's `title` is the card's heading, and so is a template's own
       // `title` field: the agent says it once. Every built-in template admits
       // `title` in its data; the data's own value wins when both are given.
-      const templateData = Object.prototype.hasOwnProperty.call(data, "title") ? data : { title, ...data };
+      const templateData = Object.prototype.hasOwnProperty.call(shown, "title") ? shown : { title, ...shown };
       const expanded = deps.expand(name, templateData, {
         limits: deps.limits,
         sessionKey: ctx.sessionKey,
@@ -137,6 +183,9 @@ export function createCardBuilder(deps: CardBuildDeps): {
         ...(ctx.templateVersion !== undefined ? { version: ctx.templateVersion } : {}),
         ...(ctx.builtinTemplatesOnly ? { builtinOnly: true } : {}),
       });
+      if (!expanded.ok && filled.length > 0) {
+        return withoutPictures(args, ctx, identity, filled);
+      }
       if (!expanded.ok) {
         // The expander locates errors in its own data (`/body`); the agent
         // passed that data as `data`, so it is told `/data/body`. An error on
@@ -153,7 +202,7 @@ export function createCardBuilder(deps: CardBuildDeps): {
       wait = wait ?? expanded.wait;
       // `args` is what the agent passed; the rebuild replays the tool call's
       // own arguments and seeds the title again the same way.
-      template = { name, version: expanded.version ?? 1, args: data };
+      template = { name, version: expanded.version ?? 1, args: data, ...(filled.length > 0 ? { filled } : {}) };
       resolvedTitle = title || expanded.title || title;
     } else {
       if (!Array.isArray(args.components)) {
@@ -164,10 +213,13 @@ export function createCardBuilder(deps: CardBuildDeps): {
 
     const validated = validator.validate({ spec, data: model });
     if (!validated.ok) {
-      return { ok: false, errors: validated.errors };
+      return filled.length > 0 ? withoutPictures(args, ctx, identity, filled) : { ok: false, errors: validated.errors };
     }
     const declared = collectDeclaredActions(validated.card);
     const undeclared = finalActions.filter((action) => !declared.has(action));
+    if (undeclared.length > 0 && filled.length > 0) {
+      return withoutPictures(args, ctx, identity, filled);
+    }
     if (undeclared.length > 0) {
       return {
         ok: false,
@@ -206,7 +258,24 @@ export function createCardBuilder(deps: CardBuildDeps): {
     return { ok: true, record, declaredActions: [...declared] };
   };
 
-  const refill: RefillTemplateCard = (card, templateData) => {
+  /**
+   * A filled picture never refuses a card the agent's own data makes: when
+   * the filled card does not build, the card is built from the agent's data
+   * alone, and the pictures left out are reported so the tool can log them.
+   * Its refusal, if it has one, is the agent's own to fix.
+   */
+  const withoutPictures = (
+    args: ShowArgs,
+    ctx: CardBuildContext,
+    identity: { uiId: string; at: string },
+    dropped: PictureFill[],
+  ): CardBuildResult => {
+    const { pictures: _pictures, ...plain } = ctx;
+    const built = build(args, plain, identity);
+    return built.ok ? { ...built, droppedPictures: dropped } : built;
+  };
+
+  const refill: RefillTemplateCard = (card, templateData, pictures) => {
     if (!card.template) {
       return { ok: false, errors: [{ path: "/uiId", message: "this card was not shown from a template" }] };
     }
@@ -223,6 +292,9 @@ export function createCardBuilder(deps: CardBuildDeps): {
         sessionKey: card.sessionKey,
         ...(card.ownerAgentId ? { agentId: card.ownerAgentId } : {}),
         templateVersion: card.template.version,
+        // The pictures the card was given before come first, so an item keeps
+        // its picture across a patch; a page the patch names anew is looked up.
+        pictures: eitherPictures(picturesFromFills(card.template.filled), pictures),
       },
       { uiId: card.uiId, at: card.createdAt },
     );

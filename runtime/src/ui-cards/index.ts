@@ -4,6 +4,7 @@ import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { createUiTools, type UiToolContext, type UiTool, type UiToolsDeps } from "../agents/tools/ui-show.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
@@ -20,6 +21,7 @@ import type { CardBuildDeps } from "./build.js";
 import { CARD_DELIVERY_RETENTION_MS, type CardChannels, createCardChannels } from "./channels/channels.js";
 import { createUiCardDeliveriesStore } from "./channels/deliveries.js";
 import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
+import { readSessionPictures } from "./pictures.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
@@ -85,6 +87,13 @@ export type UiCardsRuntime = {
 
 let current: UiCardsRuntime | null = null;
 
+let logger: ReturnType<typeof createSubsystemLogger> | null = null;
+/** Created on first use: nothing runs when the doors import this module. */
+function log(): ReturnType<typeof createSubsystemLogger> {
+  logger ??= createSubsystemLogger("ui-cards");
+  return logger;
+}
+
 /** The session's transcript file, resolved the way the chat doors resolve it, or null. */
 export function locateSessionTranscript(sessionKey: string): string | null {
   try {
@@ -146,6 +155,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     catalogue: params.catalogue,
     ...(params.schemas ? { schemas: params.schemas } : {}),
     ...(params.resolveProjectId ? { resolveProjectId: params.resolveProjectId } : {}),
+    ...(params.templateSchema ? { templateSchema: params.templateSchema } : {}),
   };
   const rebuild = (sessionKey: string): CardRecord[] | null => {
     const path = locateSessionTranscript(sessionKey);
@@ -201,6 +211,20 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       locateTranscript: locateSessionTranscript,
       channels,
       ...(params.templateGuide ? { templateGuide: params.templateGuide } : {}),
+      // The pictures this chat's own web_fetch and web_search returned, read
+      // from the end of its transcript when a card has an item that needs one.
+      sessionPictures: (sessionKey) => {
+        const path = locateSessionTranscript(sessionKey);
+        return path ? readSessionPictures(path) : () => undefined;
+      },
+      onPicturesDropped: ({ sessionKey, tool, dropped }) =>
+        log().info("filled pictures left out: the card did not build with them", {
+          evt: "ui_cards.pictures_dropped",
+          tool,
+          sessionKey,
+          count: dropped.length,
+          paths: dropped.map((fill) => fill.path).join(","),
+        }),
     }),
     rebuild,
     dispose: () => {

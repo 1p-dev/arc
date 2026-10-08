@@ -2,7 +2,7 @@ import { planCardUpdate, type RefillTemplateCard } from "../../ui-cards/build.js
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
-import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
+import { filledPaths, toolText, type UiTool, type UiToolContext } from "./ui-show.js";
 
 /**
  * `ui_update { uiId, patches, close?, reset? }` (seam S3), owner session only.
@@ -87,7 +87,17 @@ export function buildUiUpdateTool(
       if (!updated) {
         return toolText({ error: "ui_conflict", message: "The card changed while this update ran. Read it and try again." });
       }
-      return toolText({ uiId: updated.uiId, state: updated.state, round: updated.round, revision: updated.revision });
+      // A refilled template card says which pictures it filled from this chat's
+      // own pages, and keeps them beside the result for the rebuild, as ui_show does.
+      const filled = plan.refilled?.template.filled ?? [];
+      const result = toolText({
+        uiId: updated.uiId,
+        state: updated.state,
+        round: updated.round,
+        revision: updated.revision,
+        ...(filled.length > 0 ? { filled: filledPaths(filled) } : {}),
+      });
+      return filled.length > 0 ? { ...result, details: { filled } } : result;
     },
   };
 }

@@ -2,9 +2,10 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
+import { lazyPictures, type PictureLookup } from "../../ui-cards/pictures.js";
 import type { TemplateGuideView } from "../../ui-cards/registry/guide.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import type { LocatedError } from "../../ui-cards/types.js";
+import type { LocatedError, PictureFill } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -84,6 +85,14 @@ export type UiToolsDeps = CardBuildDeps & {
    * `builtinOnly` for a sandboxed agent: the built-ins alone.
    */
   templateGuide?: (name: string, sessionKey: string, options?: { builtinOnly?: boolean }) => TemplateGuideView | null;
+  /**
+   * The pictures this chat's own tools returned, by page (`ui-cards/pictures.ts`
+   * `readSessionPictures` over its transcript), for the items of a template
+   * card that name a page and have no picture. Read only when a card has one.
+   */
+  sessionPictures?: (sessionKey: string) => PictureLookup;
+  /** Told when filled pictures were left out because the filled card did not build. */
+  onPicturesDropped?: (info: { sessionKey: string; tool: string; dropped: PictureFill[] }) => void;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -140,6 +149,11 @@ export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
+/** Where the filled pictures sit, as the agent addresses its own data (`/data/hotels/0/image`). */
+export function filledPaths(filled: readonly PictureFill[] | undefined): string[] {
+  return (filled ?? []).map((fill) => `/data${fill.path}`);
+}
+
 /**
  * A refused card: at most eight located errors and what to do. A refused
  * template fill carries the template taught (its fields, what to show and an
@@ -161,6 +175,10 @@ export function createUiTools(deps: UiToolsDeps): {
 } {
   const builder = createCardBuilder(deps);
   const newId = deps.newId ?? newUiId;
+  const picturesFor = (sessionKey: string): PictureLookup | undefined => {
+    const read = deps.sessionPictures;
+    return read && sessionKey ? lazyPictures(() => read(sessionKey)) : undefined;
+  };
 
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
@@ -178,9 +196,15 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       const sessionKey = ctx.sessionKey ?? "";
       const builtinTemplatesOnly = ctx.sandboxed === true;
+      const pictures = picturesFor(sessionKey);
       const built = builder.build(
         params,
-        { sessionKey, agentId: ctx.agentId, ...(builtinTemplatesOnly ? { builtinTemplatesOnly } : {}) },
+        {
+          sessionKey,
+          agentId: ctx.agentId,
+          ...(builtinTemplatesOnly ? { builtinTemplatesOnly } : {}),
+          ...(pictures ? { pictures } : {}),
+        },
         { uiId: newId(), at: new Date(deps.now()).toISOString() },
       );
       if (!built.ok) {
@@ -198,6 +222,10 @@ export function createUiTools(deps: UiToolsDeps): {
         return invalidResult(built.errors, guide);
       }
       const { declaredActions } = built;
+      if (built.droppedPictures) {
+        deps.onPicturesDropped?.({ sessionKey, tool: UI_SHOW_TOOL_NAME, dropped: built.droppedPictures });
+      }
+      const filled = built.record.template?.filled ?? [];
       // Who may answer it from the channel, stored on the card for the press
       // path and recorded beside the result so a rebuild keeps it.
       const record = route ? { ...built.record, allowedSenders: route.allowedSenders } : built.record;
@@ -214,16 +242,21 @@ export function createUiTools(deps: UiToolsDeps): {
         status: record.wait ? "waiting" : "shown",
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
+        // The pictures put in from pages this chat fetched or searched, so the
+        // agent does not go and find them again.
+        ...(filled.length > 0 ? { filled: filledPaths(filled) } : {}),
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
       });
       if (route) {
         void deps.channels?.project(record, route);
       }
       // The template version this card was drawn from (and that it was drawn
-      // from the built-ins alone), and who may answer it on a channel, kept in
-      // the transcript beside the result (never sent to the model, left out of
-      // the chat's history), so the rebuild draws the same card and not one
-      // saved since, and keeps its allowed senders (`ui-cards/rebuild.ts`).
+      // from the built-ins alone), who may answer it on a channel, and the
+      // pictures filled in, kept in the transcript beside the result (never
+      // sent to the model, left out of the chat's history), so the rebuild
+      // draws the same card and not one saved since, keeps its allowed senders
+      // and fills the same pictures without reading anything else
+      // (`ui-cards/rebuild.ts`).
       const details = {
         ...(record.template
           ? {
@@ -235,12 +268,25 @@ export function createUiTools(deps: UiToolsDeps): {
             }
           : {}),
         ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
+        ...(filled.length > 0 ? { filled } : {}),
       };
       return Object.keys(details).length > 0 ? { ...shown, details } : shown;
     },
   });
 
-  const uiUpdate = (ctx: UiToolContext): UiTool => buildUiUpdateTool(ctx, { ...deps, refill: builder.refill });
+  const uiUpdate = (ctx: UiToolContext): UiTool => {
+    const pictures = picturesFor(ctx.sessionKey ?? "");
+    return buildUiUpdateTool(ctx, {
+      ...deps,
+      refill: (card, templateData) => {
+        const built = builder.refill(card, templateData, pictures);
+        if (built.ok && built.droppedPictures) {
+          deps.onPicturesDropped?.({ sessionKey: card.sessionKey, tool: UI_UPDATE_TOOL_NAME, dropped: built.droppedPictures });
+        }
+        return built;
+      },
+    });
+  };
 
   return { uiShow, uiUpdate };
 }

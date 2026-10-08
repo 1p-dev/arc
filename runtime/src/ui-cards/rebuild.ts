@@ -2,6 +2,7 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
+import { picturesFromFills, readPictureFills } from "./pictures.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
 
@@ -148,6 +149,18 @@ function shownAllowedSenders(message: Record<string, unknown>): string[] | null 
   return senders as string[];
 }
 
+/**
+ * The pictures a `ui_show` or `ui_update` result says it filled in from the
+ * session's pages (`details.filled`), as a lookup the build fills from again:
+ * the rebuild draws the same pictures without reading anything but this entry.
+ * Undefined when it filled none, or for a transcript written before.
+ */
+function shownPictures(message: Record<string, unknown>) {
+  const details = message.details;
+  const fills = readPictureFills(isPlainObject(details) ? details.filled : undefined);
+  return fills.length > 0 ? picturesFromFills(fills) : undefined;
+}
+
 function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
   const text = textOf(message.content);
   if (!text.trim()) {
@@ -245,6 +258,7 @@ export function rebuildSessionCards(params: {
           continue;
         }
         const templateVersion = shownTemplateVersion(message, show.args);
+        const pictures = shownPictures(message);
         const built = builder.build(
           show.args,
           {
@@ -252,6 +266,7 @@ export function rebuildSessionCards(params: {
             agentId: params.agentId,
             ...(templateVersion !== undefined ? { templateVersion } : {}),
             ...(shownBuiltinOnly(message) ? { builtinTemplatesOnly: true } : {}),
+            ...(pictures ? { pictures } : {}),
           },
           { uiId, at: entry.timestamp },
         );
@@ -268,7 +283,11 @@ export function rebuildSessionCards(params: {
         if (!card || !payload || typeof payload.error === "string") {
           continue;
         }
-        const plan = planCardUpdate(card, update.args, { limits: params.deps.limits, refill: builder.refill });
+        const pictures = shownPictures(message);
+        const plan = planCardUpdate(card, update.args, {
+          limits: params.deps.limits,
+          refill: (target, templateData) => builder.refill(target, templateData, pictures),
+        });
         if (!plan.ok) {
           continue;
         }
