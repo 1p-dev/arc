@@ -14,6 +14,16 @@ describe("Image", () => {
     expect(container.querySelector(".uc-img-box")).toBeInTheDocument();
   });
 
+  it("covers its box as a header picture, whatever fit it was given, and keeps the fit it was given otherwise (ruling 59)", () => {
+    for (const fit of ["contain", "fill", "scaleDown", "none", undefined] as const) {
+      const { container, unmount } = render(<Image {...host("i")} url="https://example.com/logo.jpg" description="Logo" variant="header" fit={fit} />);
+      expect((container.querySelector("img") as HTMLImageElement).style.objectFit, String(fit)).toBe("cover");
+      unmount();
+    }
+    const { container } = render(<Image {...host("i")} url="https://example.com/logo.jpg" description="Logo" variant="mediumFeature" fit="contain" />);
+    expect((container.querySelector("img") as HTMLImageElement).style.objectFit).toBe("contain");
+  });
+
   it("refuses http: and draws nothing for it", () => {
     const { container } = render(<Image {...host("i")} url="http://example.com/room.jpg" description="Room" />);
     expect(container.querySelector("img")).toBeNull();

@@ -36,20 +36,23 @@
   --uc-hair-strong: rgb(0 0 0 / 0.1);
 
   /* Tones: the hue, its text colour and its soft fill. The fill is opaque (the hue mixed into the surface), so the
-     square backing under a pill's text is the same colour as the pill rather than a second, darker tint */
+     square backing under a pill's text is the same colour as the pill rather than a second, darker tint. The text
+     colours are the demo's (ruling 59): the 700 shade of each status hue in light, the 400 shade in dark, which no mix
+     of the app's 500 hue reaches (a mix with black greys the blue and browns the amber), so they are stated as values;
+     the status hues are not a tenant's theme, so nothing a tenant sets is lost */
   --uc-brand: hsl(var(--brand-icon));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 13%, var(--uc-surface));
   --uc-success: hsl(var(--status-done));
-  --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, black);
+  --uc-success-fg: rgb(4 120 87);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 12%, var(--uc-surface));
   --uc-warning: hsl(var(--status-warn));
-  --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 68%, black);
+  --uc-warning-fg: rgb(180 83 9);
   --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 14%, var(--uc-surface));
   --uc-info: hsl(var(--status-running));
-  --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 70%, black);
+  --uc-info-fg: rgb(29 78 216);
   --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 12%, var(--uc-surface));
   --uc-danger: hsl(var(--destructive));
-  --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 72%, black);
+  --uc-danger-fg: rgb(185 28 28);
   --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 12%, var(--uc-surface));
 
   /* The fullscreen scrim and what sits on it: always dark, in both themes */
@@ -109,13 +112,13 @@
   /* Dark brand is the app's dark primary (cyan), as the demo's was: the light accent's indigo reads low on a dark surface */
   --uc-brand: hsl(var(--primary));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--primary)) 20%, var(--uc-surface));
-  --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, white);
+  --uc-success-fg: rgb(52 211 153);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
-  --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 80%, white);
+  --uc-warning-fg: rgb(251 191 36);
   --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 16%, var(--uc-surface));
-  --uc-info-fg: color-mix(in srgb, hsl(var(--status-running)) 76%, white);
+  --uc-info-fg: rgb(96 165 250);
   --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 18%, var(--uc-surface));
-  --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 78%, white);
+  --uc-danger-fg: rgb(248 113 113);
   --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 16%, var(--uc-surface));
   --uc-scrim: rgb(0 0 0 / 0.66);
   --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / 0.06);

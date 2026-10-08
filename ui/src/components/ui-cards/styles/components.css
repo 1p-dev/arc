@@ -407,10 +407,12 @@
   color: var(--uc-muted-fg);
   min-width: 0;
 }
+/* A value in medium weight under its muted label, as the demo's fare rules draw a value against its label */
 .ui-card .uc-facts dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+  font-weight: 500;
 }
 .ui-card .uc-facts dd > .uc-icon {
   margin-right: 6px;
@@ -470,7 +472,7 @@
   color: var(--uc-fg);
   font-size: 11.5px;
   font-weight: 550;
-  line-height: 1;
+  line-height: 1.5;
   white-space: nowrap;
 }
 .ui-card .uc-badge[data-tone="success"] {
@@ -503,8 +505,12 @@
   z-index: 1;
 }
 
-/* ── Button: the Dynamic Island recipe; plain and measured kept apart ── */
-.ui-card .uc-btn {
+/* ── Button: the Dynamic Island recipe; plain and measured kept apart ──
+   A Link that closes a card (the last thing in a Card's body) is the card's call to action and draws as the demo's
+   primary pill, from these same rules: the demo's Book, Choose and Open are pills, and a closing link drawn as an
+   underlined line read as an afterthought (ruling 59). A link anywhere else stays a link. */
+.ui-card .uc-btn,
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -528,15 +534,18 @@
 .ui-card .uc-btn:hover:not(:disabled) {
   box-shadow: var(--uc-sh-inner);
 }
-.ui-card .uc-btn:active:not(:disabled) {
+.ui-card .uc-btn:active:not(:disabled),
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child:active {
   filter: brightness(0.96);
 }
-.ui-card .uc-btn[data-variant="primary"] {
+.ui-card .uc-btn[data-variant="primary"],
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child {
   background: var(--uc-primary);
   color: var(--uc-primary-fg);
   box-shadow: none;
 }
-.ui-card .uc-btn[data-variant="primary"]:hover:not(:disabled) {
+.ui-card .uc-btn[data-variant="primary"]:hover:not(:disabled),
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child:hover {
   background: color-mix(in srgb, var(--uc-primary) 88%, var(--uc-fg));
   box-shadow: none;
 }
@@ -975,6 +984,10 @@
 }
 .ui-card .uc-link:hover {
   text-decoration-color: currentColor;
+}
+/* The call to action (the Button rules draw it) sits 14 px under the block before it, as the demo's footer action */
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child {
+  margin-top: calc(14px - var(--uc-col-gap));
 }
 .ui-card .uc-link-text {
   display: inline-flex;
@@ -2046,8 +2059,25 @@
     max-width: none;
   }
 }
+/* A Row of pictures only in a card's body is a strip: the pictures share the line equally and never wrap (the place
+   card's three medium pictures wrapped two and one). A list row's strip is its own (the small squares above). */
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) {
+  flex-wrap: nowrap;
+}
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure))) > .uc-figure {
+  flex: 1 1 0;
+  width: auto;
+  max-width: none;
+}
+/* A header picture: the full width at 16:9, 3:2 on a phone (the demo's opened card), always covering its box
+   (Image.tsx), at the inner radius */
 .ui-card .uc-figure[data-variant="header"] .uc-img-box {
-  aspect-ratio: 21 / 9;
+  aspect-ratio: 16 / 9;
+}
+@container uic (max-width: 440px) {
+  .ui-card .uc-figure[data-variant="header"] .uc-img-box {
+    aspect-ratio: 3 / 2;
+  }
 }
 /* ── AudioPlayer: a compact 44 px row, play, seek, time; never autoplay ── */
 .ui-card .uc-audio {

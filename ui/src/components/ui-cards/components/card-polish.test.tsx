@@ -11,8 +11,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
@@ -93,8 +93,8 @@ function card(spec: CardSpec, data: Record<string, unknown> = {}): CardRecord {
 }
 let ids = 0;
 /** Draws a card; every element gets a plain id first, as jsdom's selector engine anchors a :has() at the element's id. */
-const draw = (record: CardRecord) => {
-  const view = render(<UiSurface card={record} onAction={() => {}} />);
+const draw = (record: CardRecord, openLink?: (href: string) => void) => {
+  const view = render(<UiSurface card={record} onAction={() => {}} openLink={openLink} />);
   for (const el of view.container.querySelectorAll("*")) el.id = `uc-polish-${(ids += 1)}`;
   return view;
 };
@@ -218,6 +218,56 @@ describe("the type scale (item 2)", () => {
       expect(matchesAny(heading, HEADLINE), JSON.stringify(components.map((c) => c.variant ?? c.component))).toBe(headline);
       unmount();
     }
+  });
+});
+
+/** The selectors that draw a link as the demo's primary pill: those of the rule that gives the primary its fill. */
+const PRIMARY = RULES.filter((rule) => /background:\s*var\(--uc-primary\);/.test(rule.body)).flatMap((rule) => rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim()));
+const PILL = RULES.filter((rule) => /height:\s*34px/.test(rule.body) && /border-radius:\s*999px/.test(rule.body)).flatMap((rule) => rule.selector.split(/,(?![^(]*\))/).map((part) => part.trim()));
+
+describe("the call to action (item 3)", () => {
+  it("draws the link that closes the operator's card as the demo's primary pill, and it still opens through the host", () => {
+    const openLink = vi.fn();
+    const { container } = draw(card(OPERATOR), openLink);
+    const link = container.querySelector(".uc-card > .uc-column > .uc-link") as HTMLAnchorElement;
+    expect(link.textContent).toContain("Explore hotel");
+    expect(matchesAny(link, PRIMARY)).toBe(true);
+    expect(matchesAny(link, PILL)).toBe(true);
+    expect(link.getAttribute("href")).toBe("https://grandhotelmalta.com/");
+    expect(link.getAttribute("target")).toBe("_blank");
+    fireEvent.click(link);
+    expect(openLink).toHaveBeenCalledWith("https://grandhotelmalta.com/");
+  });
+
+  it("keeps a link a link anywhere else: inside a Row, before the card's last part, in a list's row card, and outside a Card", () => {
+    const link = (id: string, label: string) => ({ id, component: "Link", href: "https://example.org/", label });
+    const shapes: CardSpec["components"][] = [
+      [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["r"] }, { id: "r", component: "Row", children: ["t", "l"] }, { id: "t", component: "Text", text: "Words" }, link("l", "Inline")],
+      [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["l", "t"] }, link("l", "Inline"), { id: "t", component: "Text", text: "Words after" }],
+      [{ id: "root", component: "List", direction: "vertical", children: ["c"] }, { id: "c", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["t", "l"] }, { id: "t", component: "Text", text: "Words" }, link("l", "Inline")],
+      [{ id: "root", component: "Column", children: ["t", "l"] }, { id: "t", component: "Text", text: "Words" }, link("l", "Inline")],
+    ];
+    for (const components of shapes) {
+      const { container, unmount } = draw(card({ components }));
+      const anchor = container.querySelector(".uc-link") as Element;
+      expect(anchor.textContent).toContain("Inline");
+      expect(matchesAny(anchor, [...PRIMARY, ...PILL]), JSON.stringify(components.map((c) => c.component))).toBe(false);
+      unmount();
+    }
+  });
+});
+
+describe("pictures in a card (item 3)", () => {
+  it("lays a Row of pictures only in a card's body out as one strip that shares its line, and leaves a list row's strip alone", () => {
+    const strip = selectorsOf(/flex:\s*1 1 0;\s*width:\s*auto;\s*max-width:\s*none/);
+    const pictures = ["p1", "p2", "p3"].map((id) => ({ id, component: "Image", url: `https://example.org/${id}.jpg`, variant: "mediumFeature" }));
+    const inCard = draw(card({ components: [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["s"] }, { id: "s", component: "Row", children: ["p1", "p2", "p3"] }, ...pictures] }));
+    const figures = [...inCard.container.querySelectorAll(".uc-figure")];
+    expect(figures).toHaveLength(3);
+    for (const figure of figures) expect(matchesAny(figure, strip)).toBe(true);
+    inCard.unmount();
+    const inRow = draw(card({ components: [{ id: "root", component: "List", direction: "vertical", children: ["c"] }, { id: "c", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["s"] }, { id: "s", component: "Row", children: ["p1", "p2", "p3"] }, ...pictures] }));
+    for (const figure of inRow.container.querySelectorAll(".uc-figure")) expect(matchesAny(figure, strip)).toBe(false);
   });
 });
 

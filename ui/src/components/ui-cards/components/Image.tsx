@@ -63,7 +63,10 @@ export default function Image({ url, description, fit = "cover", variant = "larg
   // A picture that is refused or fails to load draws nothing: no grey box, no alt text block, no gap in a strip or a
   // grid (a tile keeps its text, a row loses its thumbnail column); the lightbox skips it (live hotels check, 2026-10-08).
   if (!safe || failed) return null;
-  const picture = <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  // A header picture is a banner: it always covers its box, so a picture asked to fit or fill is never letterboxed
+  // on the muted well or stretched (ruling 59); the whole picture is a click away in the lightbox.
+  const objectFit = v === "header" ? "cover" : (FIT[fit] ?? "cover");
+  const picture = <img className="uc-img" style={{ objectFit: objectFit as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
   const openable = open !== "off" && v !== "icon";
   return (
     <figure className="uc-figure" data-variant={v}>

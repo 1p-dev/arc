@@ -169,10 +169,13 @@ describe("tokens", () => {
     expect(css).not.toMatch(/--ucb-/);
   });
 
-  it("derives every colour from the app's semantic variables, never a raw hue", () => {
+  it("derives every colour from the app's semantic variables, never a raw hue, but the demo's tone text shades", () => {
     const declarations = stripped["tokens.css"].match(/^\s*--uc-(bg|surface|fg|muted|muted-fg|primary|primary-fg|ring|brand|success|warning|info|danger)(-fg|-soft)?\s*:[^;]*;/gm) ?? [];
     expect(declarations.length).toBeGreaterThan(20);
-    for (const line of declarations) expect(line).toMatch(/hsl\(var\(--|color-mix\(/);
+    // The text colour of a status tone is the demo's shade of the status hue (lane cards-polish): stated as a value.
+    const shade = /^\s*--uc-(success|warning|info|danger)-fg\s*:/;
+    for (const line of declarations.filter((line) => !shade.test(line))) expect(line).toMatch(/hsl\(var\(--|color-mix\(/);
+    for (const line of declarations.filter((line) => shade.test(line))) expect(line).toMatch(/:\s*rgb\(\d+ \d+ \d+\);/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
@@ -618,4 +621,45 @@ describe("a card composed from components, as finished as the demo's (lane cards
     expect(rule('.ui-card .uc-text[data-variant="caption"]')).toMatch(/font-size:\s*12\.5px;\s*color:\s*var\(--uc-muted-fg\)/);
     expect(light).toMatch(/font-size:\s*14px;\s*line-height:\s*1\.5;\s*letter-spacing:\s*normal/);
   });
+
+  it("draws each status tone's text in the demo's shade: the 700 of its hue in light, the 400 in dark", () => {
+    const dark = block(stripped["tokens.css"], ".dark .ui-card,");
+    const demo = {
+      light: { success: "rgb(4 120 87)", warning: "rgb(180 83 9)", info: "rgb(29 78 216)", danger: "rgb(185 28 28)" },
+      dark: { success: "rgb(52 211 153)", warning: "rgb(251 191 36)", info: "rgb(96 165 250)", danger: "rgb(248 113 113)" },
+    };
+    for (const [tone, value] of Object.entries(demo.light)) expect(light).toContain(`--uc-${tone}-fg: ${value};`);
+    for (const [tone, value] of Object.entries(demo.dark)) expect(dark).toContain(`--uc-${tone}-fg: ${value};`);
+  });
+
+  it("draws a badge as the demo's pill: 22 px, 11.5 px at 550 on the demo's line height, its soft fill in its tone", () => {
+    const badge = rule(".ui-card .uc-badge");
+    expect(badge).toMatch(/height:\s*22px/);
+    expect(badge).toMatch(/font-size:\s*11\.5px;\s*font-weight:\s*550;\s*line-height:\s*1\.5/);
+    expect(rule('.ui-card .uc-badge[data-tone="success"]')).toMatch(/--uc-backing:\s*var\(--uc-success-soft\);\s*color:\s*var\(--uc-success-fg\)/);
+  });
+
+  it("draws a fact's value in medium weight under its muted label, on the demo's 8 by 16 px grid", () => {
+    expect(rule(".ui-card .uc-facts dd")).toMatch(/font-weight:\s*500/);
+    expect(rule(".ui-card .uc-facts dt")).toMatch(/color:\s*var\(--uc-muted-fg\)/);
+    expect(rule(".ui-card .uc-facts")).toMatch(/gap:\s*8px 16px;[\s\S]*font-size:\s*13px/);
+  });
+
+  it("draws the link that closes a card as the demo's primary pill from the Button's own rules, 14 px under the block before it", () => {
+    const cta = '.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-link:last-child';
+    expect(rule(cta)).toContain("height: 34px");
+    const shares = (selector: string) => rules().filter((r) => r.file === "components.css" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector)).map((r) => r.selector.split(/,(?![^(]*\))/)[0].trim());
+    expect(shares(cta)).toEqual([".ui-card .uc-btn", '.ui-card .uc-btn[data-variant="primary"]', cta]);
+    expect(shares(`${cta}:active`)).toEqual([".ui-card .uc-btn:active:not(:disabled)"]);
+    expect(shares(`${cta}:hover`)).toEqual(['.ui-card .uc-btn[data-variant="primary"]:hover:not(:disabled)']);
+    expect(rules().find((r) => r.file === "components.css" && r.selector === cta)?.body).toMatch(/margin-top:\s*calc\(14px - var\(--uc-col-gap\)\)/);
+  });
+
+  it("draws a header picture at 16:9, 3:2 on a phone, at the inner radius", () => {
+    expect(rule('.ui-card .uc-figure[data-variant="header"] .uc-img-box')).toMatch(/aspect-ratio:\s*16 \/ 9/);
+    const phone = rules().find((r) => r.context.includes("max-width: 440px") && r.selector === '.ui-card .uc-figure[data-variant="header"] .uc-img-box');
+    expect(phone?.body).toMatch(/aspect-ratio:\s*3 \/ 2/);
+    expect(rule(".ui-card .uc-img-box")).toMatch(/border-radius:\s*var\(--uc-radius-sm\)/);
+  });
 });
+
