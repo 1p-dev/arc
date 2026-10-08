@@ -149,10 +149,12 @@ export function FoldUnindexedStrip({
 
   return (
     <Alert
-      className={cn("border-l-4 border-l-amber-400 text-left", className)}
+      tone="warning"
+      accent
+      className={cn("text-left", className)}
       data-testid="fold-unindexed-strip"
     >
-      <FileWarning className="h-4 w-4 text-amber-500" aria-hidden="true" />
+      <FileWarning aria-hidden="true" />
       <AlertDescription className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">

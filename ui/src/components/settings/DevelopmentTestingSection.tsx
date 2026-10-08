@@ -252,14 +252,8 @@ export function DevelopmentTestingSection() {
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          <Alert
-            id="disk-test-warning"
-            className="border-[hsl(var(--status-warn)/0.35)] bg-[hsl(var(--status-warn)/0.08)]"
-          >
-            <AlertTriangle
-              className="h-4 w-4 text-[hsl(var(--status-warn))]"
-              aria-hidden="true"
-            />
+          <Alert id="disk-test-warning" tone="warning" accent>
+            <AlertTriangle aria-hidden="true" />
             <AlertTitle>High-impact test</AlertTitle>
             <AlertDescription>
               Values at or below 1% exercise the real stop behaviour: active non-main agent work stops and new non-main work stays blocked until recovery. One main agent remains available.

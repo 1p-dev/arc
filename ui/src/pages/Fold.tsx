@@ -718,21 +718,21 @@ export default function Fold() {
 
         {!foldConnected || configured === false ? (
           <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
+            <AlertCircle aria-hidden="true" />
             <AlertDescription>
               Fold is not connected. Ask your administrator to connect it.
             </AlertDescription>
           </Alert>
         ) : null}
         {refreshError && items.length > 0 ? (
-          <Alert>
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
+          <Alert tone="warning" accent>
+            <AlertCircle aria-hidden="true" />
             <AlertDescription>Could not refresh. Showing the last available information.</AlertDescription>
           </Alert>
         ) : null}
         {requestedProjectId && !loading && !matchedRuntimeId ? (
           <Alert>
-            <AlertCircle className="h-4 w-4" aria-hidden="true" />
+            <AlertCircle aria-hidden="true" />
             <AlertDescription>Project unavailable.</AlertDescription>
           </Alert>
         ) : null}

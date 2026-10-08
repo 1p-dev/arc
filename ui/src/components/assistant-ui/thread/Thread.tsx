@@ -191,8 +191,8 @@ function EntryNavigationNotice({
 
   return (
     <div className="mx-auto w-full max-w-[720px] px-4 pt-3">
-      <Alert className="bg-muted/20">
-        <AlertCircle className="h-4 w-4" />
+      <Alert>
+        <AlertCircle aria-hidden="true" />
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>{description}</AlertDescription>
         {navigation.state === "summarised" && (

@@ -819,8 +819,8 @@ function BulkResultSummary({
 }) {
   const failures = result.results.filter((entry) => entry.status === "failed");
   return (
-    <Alert variant={failures.length > 0 ? "destructive" : "default"}>
-      {failures.length > 0 ? <AlertCircle className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+    <Alert variant={failures.length > 0 ? "destructive" : "default"} tone={failures.length > 0 ? "danger" : "success"} accent>
+      {failures.length > 0 ? <AlertCircle aria-hidden="true" /> : <Check aria-hidden="true" />}
       <AlertTitle>
         {result.summary.updated} updated, {result.summary.unchanged} unchanged
         {result.summary.failed > 0 ? `, ${result.summary.failed} failed` : ""}

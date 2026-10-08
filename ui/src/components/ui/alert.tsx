@@ -1,42 +1,38 @@
 import * as React from "react";
-import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
+import { Notice, type NoticeOptions } from "./notice";
 
-const alertVariants = cva(
-  "relative w-full rounded-lg border p-4 [&>svg~*]:pl-7 [&>svg+div]:translate-y-[-3px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-4 [&>svg]:text-foreground",
-  {
-    variants: {
-      variant: {
-        default: "bg-background text-foreground",
-        destructive: "border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  },
-);
+/**
+ * shadcn's Alert, drawn on the notice surface (components/ui/notice.tsx, planning/ui-cards/DECISIONS.md 65). An alert
+ * is a notice that announces itself (`role="alert"`); `variant="destructive"` is the danger tone with its accent bar.
+ */
+type AlertProps = React.HTMLAttributes<HTMLDivElement> &
+  Pick<NoticeOptions, "tone" | "accent"> & {
+    variant?: "default" | "destructive";
+  };
 
-const Alert = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
->(({ className, variant, ...props }, ref) => (
-  <div ref={ref} role="alert" className={cn(alertVariants({ variant }), className)} {...props} />
-));
+const Alert = React.forwardRef<HTMLDivElement, AlertProps>(({ variant = "default", tone, accent, ...props }, ref) => {
+  const destructive = variant === "destructive";
+  return (
+    <Notice
+      ref={ref}
+      role="alert"
+      tone={tone ?? (destructive ? "danger" : "neutral")}
+      accent={accent ?? destructive}
+      {...props}
+    />
+  );
+});
 Alert.displayName = "Alert";
 
 const AlertTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLHeadingElement>>(
-  ({ className, ...props }, ref) => (
-    <h5 ref={ref} className={cn("mb-1 font-medium leading-none tracking-tight", className)} {...props} />
-  ),
+  ({ className, ...props }, ref) => <h5 ref={ref} className={cn("notice-title", className)} {...props} />,
 );
 AlertTitle.displayName = "AlertTitle";
 
 const AlertDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLParagraphElement>>(
-  ({ className, ...props }, ref) => (
-    <div ref={ref} className={cn("text-sm [&_p]:leading-relaxed", className)} {...props} />
-  ),
+  ({ className, ...props }, ref) => <div ref={ref} className={cn("notice-text", className)} {...props} />,
 );
 AlertDescription.displayName = "AlertDescription";
 

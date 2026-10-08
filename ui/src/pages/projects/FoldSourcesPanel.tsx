@@ -253,7 +253,7 @@ export default function FoldSourcesPanel({ project }: { project: Project }) {
 
       {query.error ? (
         <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
+          <AlertCircle aria-hidden="true" />
           <AlertTitle>Fold sources could not be loaded</AlertTitle>
           <AlertDescription className="space-y-3">
             <p>
@@ -696,7 +696,7 @@ function FoldSourceEditor({
 
             {submitError ? (
               <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
+                <AlertCircle aria-hidden="true" />
                 <AlertTitle>Fold source not saved</AlertTitle>
                 <AlertDescription>{submitError}</AlertDescription>
               </Alert>

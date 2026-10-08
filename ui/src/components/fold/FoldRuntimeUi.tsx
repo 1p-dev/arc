@@ -395,7 +395,7 @@ export function PauseIndexingDialog({
         ) : null}
         {error ? (
           <Alert variant="destructive">
-            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+            <AlertTriangle aria-hidden="true" />
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
@@ -472,8 +472,8 @@ export function FoldPausedNote({
   fullReindexWaiting?: boolean;
 }) {
   return (
-    <Alert>
-      <Clock3 className="h-4 w-4" aria-hidden="true" />
+    <Alert tone="info" accent>
+      <Clock3 aria-hidden="true" />
       <AlertDescription className="space-y-1">
         <p>
           Search and recall still work. New changes will wait here and keep their place until
