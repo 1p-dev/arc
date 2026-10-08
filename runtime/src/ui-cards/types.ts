@@ -142,5 +142,10 @@ export type UiResponseMarkerBody = {
   values: Record<string, unknown>;
 };
 
-/** The reserved action every card answers: closes it without an answer. */
-export const DISMISS_ACTION = "dismiss";
+/**
+ * The two reserved actions every card answers without declaring them: `dismiss`
+ * closes it without an answer, `reopen` opens an answered card again for a new
+ * round. The canon owns the names (its `RESERVED_ACTIONS` refuses a card that
+ * declares either).
+ */
+export { DISMISS_ACTION, REOPEN_ACTION } from "../canon/a2ui-chat-catalogue.mjs";

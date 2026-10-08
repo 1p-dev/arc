@@ -299,6 +299,9 @@ export const GATEWAY_EVENTS = [
   "session.participants.changed",
   // Which contacts changed; ids only, to operators who may read contacts.
   "contacts.changed",
+  // A card in a chat moved (answered, reopened, closed, updated); its numbers
+  // only, to that chat's own subscribers, who read `ui.cards.get` again.
+  "ui.cards.changed",
   "session.tool",
   "sessions.changed",
   "presence",

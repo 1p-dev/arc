@@ -17,7 +17,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { listChannelPlugins } from "../channels/plugins/index.js";
-import { listGatewayMethods, UNADVERTISED_METHODS } from "./server-methods-list.js";
+import { GATEWAY_EVENTS, listGatewayMethods, UNADVERTISED_METHODS } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 
 /** Every method the runtime advertises, from BASE_METHODS and the handlers. */
@@ -598,6 +598,13 @@ describe("the gateway hello frame", () => {
       expect(coreGatewayHandlers[method], method).toBeTypeOf("function");
       expect(advertised.has(method), method).toBe(false);
     }
+  });
+
+  it("advertises the card push beside the two card reads", () => {
+    // planning/ui-cards seam S6: a page that reads `ui.cards.get` hears
+    // `ui.cards.changed` when the card moves (`server/ui-cards-events.ts`).
+    expect(listGatewayMethods()).toEqual(expect.arrayContaining(["ui.cards.get", "ui.cards.list"]));
+    expect(GATEWAY_EVENTS).toContain("ui.cards.changed");
   });
 
   it("keeps the six ws-layer extraHandlers in the frame", () => {

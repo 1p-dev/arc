@@ -256,6 +256,35 @@ export function applyDataPatch(model: Record<string, unknown>, patch: DataPatch)
   return next;
 }
 
+/**
+ * The data model after an answer: each accepted value written at the field it
+ * was bound to (`values` is keyed by the bound path without its slash, as the
+ * acceptor checked it), so a reload, a second tab and `ui.cards.get` show what
+ * was chosen and typed. The live watcher and the rebuild both call this with
+ * the values in the answering entry's own marker, so the two agree. A vault
+ * path is never a value and is skipped.
+ */
+export function answerData(data: Record<string, unknown>, values: Record<string, unknown>): Record<string, unknown> {
+  let next = data;
+  for (const [key, value] of Object.entries(values)) {
+    if (!key || key === VAULT_DATA_KEY || key.startsWith(`${VAULT_DATA_KEY}/`)) {
+      continue;
+    }
+    next = applyDataPatch(next, { op: "set", path: `/${key}`, value });
+  }
+  return next;
+}
+
+/**
+ * Where an answered card goes when it is opened again for a change of mind,
+ * by the operator's reopen or the agent's `ui_update { reset }`: open, the
+ * next round, the next revision, no answering entry. The data model keeps the
+ * previous answer, so the card opens with it still chosen.
+ */
+export function reopenedNumbers(card: Pick<CardRecord, "round" | "revision">): { round: number; revision: number } {
+  return { round: card.round + 1, revision: card.revision + 1 };
+}
+
 export type UpdatePlan =
   | { ok: true; data: Record<string, unknown>; state: CardState; round: number; revision: number; reset: boolean }
   | { ok: false; message: string };
@@ -292,7 +321,7 @@ export function planCardUpdate(
   const reset = args.reset === true;
   if (reset) {
     if (card.state === "answered") {
-      round += 1;
+      round = reopenedNumbers(card).round;
     }
     state = "open";
   }

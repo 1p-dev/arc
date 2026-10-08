@@ -262,11 +262,133 @@ describe("acceptUiResponse", () => {
     expect(store.listPending()).toEqual([]);
   });
 
+  it("refuses a final answer whose values would push the data model past the byte cap", () => {
+    const tight = createUiResponseAcceptor({ store, now: () => clock, limits: { ...LIMITS, maxDataBytes: 60 } });
+    // The values alone fit; the card's data with them does not.
+    const result = tight(input(press({ values: { note: "x".repeat(40) } })));
+    expect(result).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values" } });
+    expect(store.get(UI_ID)?.state).toBe("open");
+    // Control on the same card: a short note fits.
+    expect(tight(input(press({ values: { note: "short" } }))).ok).toBe(true);
+  });
+
   it("changes nothing on a typed message that merely contains a marker, because it never enters here", () => {
     // The plain text door carries no uiResponse, so the acceptor is not called;
     // what this pins is that the store has no other writer: the row is as created.
     const before = store.get(UI_ID);
     expect(before?.state).toBe("open");
     expect(store.lockInfo(UI_ID)?.pressKey).toBeNull();
+  });
+});
+
+describe("reopen: the operator's change of mind", () => {
+  const answeredData = { plan: "pro", seats: 3 };
+
+  function answered() {
+    // As the watcher leaves a card once the answer landed: answered, the
+    // values in the data model, the press's key still on the row.
+    store.transition(UI_ID, "open", "pending", { pressKey: "press-1", pendingSince: new Date(T0).toISOString() });
+    store.transition(UI_ID, "pending", "answered", { answeredEntryId: "entry-1", pendingSince: null, data: answeredData });
+  }
+
+  function reopenPress(overrides: Record<string, unknown> = {}) {
+    return press({ action: "reopen", values: undefined, idempotencyKey: "reopen-1", ...overrides });
+  }
+
+  it("opens an answered card at the next round and revision, keeps the answer chosen, and composes a note, not an answer", () => {
+    answered();
+    const result = accept(input(reopenPress()));
+    expect(result).toMatchObject({ ok: true, final: false, dismissed: false, reopened: true });
+    if (!result.ok) {
+      return;
+    }
+    expect(result.card).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: answeredData });
+    expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: answeredData });
+    // The marker is bound to the answer it withdraws, as every press's is.
+    expect(result.message).toBe(
+      `Choose a plan: reopen\n\n<!-- ui_response:${UI_ID} {"action":"reopen","round":1,"revision":1,"values":{}} -->`,
+    );
+    expect(result.stamp).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen" });
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: null, transcriptPath: "/tmp/main.jsonl" });
+  });
+
+  it("makes the next answer a revision: the old round is stale, the new one takes the lock", () => {
+    answered();
+    expect(accept(input(reopenPress())).ok).toBe(true);
+    expect(accept(input(press({ idempotencyKey: "press-2" })))).toMatchObject({ ok: false, reason: "stale_round", details: { round: 2, revision: 2 } });
+    const revision = accept(input(press({ round: 2, revision: 2, values: { plan: "free" }, idempotencyKey: "press-3" })));
+    expect(revision).toMatchObject({ ok: true, final: true });
+    if (revision.ok) {
+      expect(revision.stamp).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose" });
+      expect(parseUiResponseMarkers(revision.message)[0]?.body).toEqual({ action: "choose", round: 2, revision: 2, values: { plan: "free" } });
+    }
+    expect(store.get(UI_ID)?.state).toBe("pending");
+  });
+
+  it("is never an unknown action, though no card declares it", () => {
+    answered();
+    expect(accept(input(reopenPress())).ok).toBe(true);
+    // Control: an undeclared name that is not reserved is refused.
+    expect(accept(input(press({ action: "reopen_now", round: 2, revision: 2 })))).toMatchObject({ ok: false, reason: "unknown_action" });
+  });
+
+  it("gives the answer back, as it was, when its turn is dropped", () => {
+    answered();
+    const result = accept(input(reopenPress()));
+    if (!result.ok) {
+      throw new Error("expected acceptance");
+    }
+    result.release();
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1, answeredEntryId: "entry-1", data: answeredData });
+    expect(store.lockInfo(UI_ID)?.pressKey).toBe("press-1");
+    // Released twice is a no-op, and the card can be reopened again.
+    result.release();
+    expect(store.get(UI_ID)?.state).toBe("answered");
+    expect(accept(input(reopenPress({ idempotencyKey: "reopen-2" }))).ok).toBe(true);
+  });
+
+  it("does not undo what moved the card after it: a release once the next answer took the lock does nothing", () => {
+    answered();
+    const result = accept(input(reopenPress()));
+    if (!result.ok) {
+      throw new Error("expected acceptance");
+    }
+    expect(accept(input(press({ round: 2, revision: 2, idempotencyKey: "press-3" }))).ok).toBe(true);
+    result.release();
+    expect(store.get(UI_ID)).toMatchObject({ state: "pending", round: 2, revision: 2 });
+  });
+
+  describe("refusals", () => {
+    it("not_answered on an open, a pending or a closed card, which stays as it is", () => {
+      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", message: "This card is open already.", details: { state: "open" } });
+      expect(accept(input(press())).ok).toBe(true);
+      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", details: { state: "pending" } });
+      store.transition(UI_ID, "pending", "closed");
+      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "not_answered", message: "This card is closed.", details: { state: "closed" } });
+      expect(store.get(UI_ID)).toMatchObject({ state: "closed", round: 1, revision: 1 });
+    });
+
+    it("invalid_values: a change of mind carries no values", () => {
+      answered();
+      expect(accept(input(reopenPress({ values: { plan: "free" } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values" } });
+      expect(store.get(UI_ID)?.state).toBe("answered");
+      // An empty values object is no values.
+      expect(accept(input(reopenPress({ values: {} }))).ok).toBe(true);
+    });
+
+    it("stale_round and stale_revision: bound to the answer it changes", () => {
+      answered();
+      store.transition(UI_ID, "answered", "answered", { revision: 2 });
+      expect(accept(input(reopenPress()))).toMatchObject({ ok: false, reason: "stale_revision", details: { round: 1, revision: 2 } });
+      expect(accept(input(reopenPress({ round: 2, revision: 2 })))).toMatchObject({ ok: false, reason: "stale_round" });
+      expect(store.get(UI_ID)?.state).toBe("answered");
+    });
+
+    it("not_operator and wrong_session, as for every press", () => {
+      answered();
+      expect(accept(input(reopenPress(), { operatorConnection: false }))).toMatchObject({ ok: false, reason: "not_operator" });
+      expect(accept(input(reopenPress(), { sessionKey: "agent:main:other" }))).toMatchObject({ ok: false, reason: "wrong_session" });
+      expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1 });
+    });
   });
 });

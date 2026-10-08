@@ -225,6 +225,7 @@ import {
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
+import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -1752,6 +1753,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireContactsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // A card moved: its numbers, to the chat's own subscribers (see the module).
+  const uiCardsUnsub = minimalTestGateway
+    ? null
+    : wireUiCardsChangedEvents({
+        subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+      });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
@@ -2628,6 +2637,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       skillsChangeUnsub();
       participantsUnsub?.();
       contactsUnsub?.();
+      uiCardsUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

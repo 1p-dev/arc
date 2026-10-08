@@ -230,7 +230,18 @@ function rowToLock(row: Row): CardLockInfo {
 
 const STATES: ReadonlySet<CardState> = new Set<CardState>(["open", "pending", "answered", "closed"]);
 
-export function createUiInstancesStore(params: { db: DatabaseSync; now: () => number }): UiInstancesStore {
+export function createUiInstancesStore(params: {
+  db: DatabaseSync;
+  now: () => number;
+  /**
+   * Called with the row after every move `transition` makes, which is every
+   * change of state, round, revision or data a card goes through (the
+   * install turns it into `ui.cards.changed`). Not called for a refused move,
+   * for `create` (the tool call itself reaches the chat) or for a rebuild. A
+   * listener that throws never undoes the move.
+   */
+  onChange?: (card: CardRecord) => void;
+}): UiInstancesStore {
   const { db, now } = params;
   ensureUiInstancesTable(db);
 
@@ -359,7 +370,15 @@ export function createUiInstancesStore(params: { db: DatabaseSync; now: () => nu
       if (Number(result.changes) !== 1) {
         return null;
       }
-      return get(uiId);
+      const moved = get(uiId);
+      if (moved && params.onChange) {
+        try {
+          params.onChange(moved);
+        } catch {
+          // The move is made; a listener's failure is its own.
+        }
+      }
+      return moved;
     },
     pendingByTranscript(transcriptPath) {
       return (selectPendingByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string; pending_since: string }>).map(

@@ -24,6 +24,16 @@ const confirmSpec: CardSpec = {
   ],
 };
 
+/** A card with a field: what an answer writes back into the data model. */
+const pickSpec: CardSpec = {
+  root: "root",
+  components: [
+    { id: "root", component: "Column", children: ["plan", "go"] },
+    { id: "plan", component: "ChoicePicker", value: { path: "/plan" }, options: ["free", "pro"] },
+    { id: "go", component: "Button", label: "Choose", action: { event: { name: "choose" } } },
+  ],
+};
+
 const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
 
 const deps: CardBuildDeps = {
@@ -31,7 +41,9 @@ const deps: CardBuildDeps = {
   expand: (name, data) =>
     name === "confirm"
       ? { ok: true, spec: confirmSpec, data: { body: String(data.body) }, finalActions: ["confirm", "cancel"], wait: true, version: 1 }
-      : { ok: false, errors: [{ path: "/template", message: "unknown" }] },
+      : name === "pick"
+        ? { ok: true, spec: pickSpec, data: {}, finalActions: ["choose"], wait: true, version: 1 }
+        : { ok: false, errors: [{ path: "/template", message: "unknown" }] },
   limits: {
     maxComponents: 120,
     maxDepth: 12,
@@ -206,5 +218,64 @@ describe("rebuildSessionCards", () => {
       entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }] } }),
     ];
     expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })).toEqual([]);
+  });
+});
+
+describe("answers in the data model, and the change of mind", () => {
+  const PICK = "ui_pickpickpickpickpick";
+  const OPERATOR = { provenance: { kind: "external_user", sourceChannel: "webchat" } };
+
+  function pickEntries(): TranscriptEntry[] {
+    return [
+      entry({ id: "pa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tp", name: "ui_show", arguments: { template: "pick", title: "Pick a plan", data: {} } }] } }),
+      entry({ id: "pr", parentId: "pa", message: { role: "toolResult", toolCallId: "tp", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: PICK, status: "waiting" }) }] } }),
+    ];
+  }
+
+  /** A press's row as the door writes it: the composed text with its marker, the stamp beside it. */
+  function pressRow(id: string, parentId: string, action: string, round: number, revision: number, values: Record<string, unknown>, extra: Record<string, unknown> = OPERATOR) {
+    const pressMarker = buildUiResponseMarker(PICK, { action, round, revision, values });
+    return userEntry(id, parentId, `Pick a plan: ${action}\n\n${pressMarker}`, { ...extra, uiResponse: { uiId: PICK, round, revision, action } });
+  }
+
+  it("writes an answer's values into the data model, from the stamped row and from a marker alone", () => {
+    seq = 0;
+    const [stamped] = rebuildSessionCards({ entries: [...pickEntries(), pressRow("u1", "pr", "choose", 1, 1, { plan: "pro" })], sessionKey: SESSION, deps });
+    expect(stamped).toMatchObject({ state: "answered", answeredEntryId: "u1", data: { plan: "pro" } });
+
+    seq = 0;
+    const bare = userEntry("u1", "pr", buildUiResponseMarker(PICK, { action: "choose", round: 1, revision: 1, values: { plan: "free" } }));
+    const [unstamped] = rebuildSessionCards({ entries: [...pickEntries(), bare], sessionKey: SESSION, deps });
+    expect(unstamped).toMatchObject({ state: "answered", data: { plan: "free" } });
+  });
+
+  it("reopens the answered card at the next round with the answer kept, and the revision answers it again", () => {
+    seq = 0;
+    const answeredOnce = [...pickEntries(), pressRow("u1", "pr", "choose", 1, 1, { plan: "pro" })];
+    const reopened = [...answeredOnce, pressRow("u2", "u1", "reopen", 1, 1, {})];
+    const [open] = rebuildSessionCards({ entries: reopened, sessionKey: SESSION, deps });
+    expect(open).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: { plan: "pro" } });
+
+    const revised = [...reopened, pressRow("u3", "u2", "choose", 2, 2, { plan: "free" })];
+    const [card] = rebuildSessionCards({ entries: revised, sessionKey: SESSION, deps });
+    expect(card).toMatchObject({ state: "answered", round: 2, revision: 2, answeredEntryId: "u3", data: { plan: "free" } });
+
+    // The first answer's numbers no longer answer anything.
+    const replayed = [...revised, pressRow("u4", "u3", "choose", 1, 1, { plan: "pro" })];
+    expect(rebuildSessionCards({ entries: replayed, sessionKey: SESSION, deps })[0]).toMatchObject({ answeredEntryId: "u3", data: { plan: "free" } });
+  });
+
+  it("opens nothing for a reopen from another door, bound to a stale answer, or on an open card", () => {
+    seq = 0;
+    const answeredOnce = [...pickEntries(), pressRow("u1", "pr", "choose", 1, 1, { plan: "pro" })];
+    const entries = [
+      ...answeredOnce,
+      { ...pressRow("p1", "u1", "reopen", 1, 1, {}, { provenance: { kind: "remote_peer", sourceChannel: "a2a" } }) },
+      pressRow("p2", "p1", "reopen", 1, 2, {}),
+    ];
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "answered", round: 1, revision: 1 });
+    // Control on the same fixture: the operator's own reopen does open it, once.
+    const opened = [...entries, pressRow("ok", "p2", "reopen", 1, 1, {}), pressRow("again", "ok", "reopen", 2, 2, {})];
+    expect(rebuildSessionCards({ entries: opened, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "open", round: 2, revision: 2 });
   });
 });

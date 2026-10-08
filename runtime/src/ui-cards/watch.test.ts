@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
 import type { SessionTranscriptAppendCertificate, SessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { buildUiResponseMarker } from "./compose.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 import { createUiCardsTranscriptWatch, entryClientMessageId } from "./watch.js";
@@ -136,6 +137,53 @@ describe("the append watcher", () => {
     const remap: SessionTranscriptMutation = { kind: "entry_remap", path: PATH, epoch: "e", generation: 2, remaps: [{ oldEntryId: "a", newEntryId: "b" }] };
     watch().onMutation(remap);
     expect(store.sessionIsStale("agent:main:main")).toBe(true);
+  });
+});
+
+describe("the answer's values in the data model", () => {
+  const OTHER = "ui_bbbbbbbbbbbbbbbbbbbb";
+  const own = (values: Record<string, unknown>, extra: Partial<{ uiId: string; round: number; revision: number }> = {}) =>
+    buildUiResponseMarker(extra.uiId ?? UI_ID, { action: "ok", round: extra.round ?? 1, revision: extra.revision ?? 1, values });
+
+  it("writes the values of the press's own marker at their bound paths when the answer lands", () => {
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u9",
+      message: {
+        role: "user",
+        content: [{ type: "text", text: `T: ok\nselection: b\n\n${own({ selection: ["b"], "form/name": "Ada" })}` }],
+        clientMessageId: "press-1",
+      },
+    };
+    watch().onMutation(append("u9"));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: { selection: ["b"], form: { name: "Ada" } } });
+  });
+
+  it("reads a drained steer's display text the same way", () => {
+    entries[`${PATH}:0:100`] = {
+      type: "custom_message",
+      id: "s1",
+      customType: "openclaw.mid_turn_message",
+      details: { clientMessageId: "press-1", displayText: `T: ok\n\n${own({ plan: "pro" })}` },
+    };
+    watch().onMutation(append("s1"));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: { plan: "pro" } });
+  });
+
+  it("answers but writes nothing from a marker about another card or another round, or from no marker", () => {
+    entries[`${PATH}:0:100`] = {
+      type: "message",
+      id: "u9",
+      message: { role: "user", content: `${own({ plan: "x" }, { uiId: OTHER })} ${own({ plan: "y" }, { round: 2 })}`, clientMessageId: "press-1" },
+    };
+    watch().onMutation(append("u9"));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: {} });
+
+    // Control on the same fixture: the card's own marker is written.
+    store.transition(UI_ID, "answered", "pending", { pressKey: "press-2" });
+    entries[`${PATH}:0:100`] = { type: "message", id: "u10", message: { role: "user", content: own({ plan: "z" }), clientMessageId: "press-2" } };
+    watch().onMutation(append("u10"));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", data: { plan: "z" } });
   });
 });
 

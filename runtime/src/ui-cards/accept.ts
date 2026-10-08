@@ -1,9 +1,10 @@
+import { answerData, reopenedNumbers } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
 import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
 import type { UiInstancesStore } from "./store.js";
-import { type CardLimits, type CardRecord, DISMISS_ACTION, type UiResponse } from "./types.js";
+import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
 
 /**
  * The answer path (seam S5): one acceptance function the `agent` door and the
@@ -19,8 +20,13 @@ import { type CardLimits, type CardRecord, DISMISS_ACTION, type UiResponse } fro
  *
  * Final actions take the lock and are answered once. Non-final actions are
  * repeatable and rate-limited, and do not lock. `dismiss` closes the card
- * without an answer. A dropped turn calls `release()`, which gives the lock
- * back so the answer is not lost with it.
+ * without an answer. `reopen` is the operator's change of mind (DECISIONS 27):
+ * on an answered card, bound to the round and revision that answer was made
+ * on, it opens the card again at the next round and revision in one
+ * statement, carries no values, and its turn tells the agent the earlier
+ * answer is withdrawn; the next answer is a revision. A dropped turn calls
+ * `release()`, which gives the lock back so the answer is not lost with it
+ * (for a reopen: the card is answered again, as it was).
  */
 
 export type UiResponseRefusalReason =
@@ -35,6 +41,8 @@ export type UiResponseRefusalReason =
   | "stale_round"
   | "stale_revision"
   | "not_open"
+  /** A reopen on a card that has no answer to change: open, being answered, or closed. */
+  | "not_answered"
   | "rate_limited"
   /** A vault field's capture could not be taken: its ticket or staged value (lane vault-field, `vault-promote.ts`). */
   | "vault_capture"
@@ -72,6 +80,8 @@ export type UiResponseAcceptance = {
   /** A final action took the lock; a non-final one did not. */
   final: boolean;
   dismissed: boolean;
+  /** The operator's change of mind: the answered card is open again at the next round and revision. */
+  reopened: boolean;
   /** The turn carrying this press was dropped: free the lock so the answer is not lost. */
   release: () => void;
 };
@@ -236,6 +246,63 @@ export function createUiResponseAcceptor(params: {
     return null;
   };
 
+  const reopen = (card: CardRecord, pressKey: string, transcriptPath: string | null): AcceptUiResponseResult => {
+    const details = { uiId: card.uiId };
+    if (card.state !== "answered") {
+      const why =
+        card.state === "open"
+          ? "This card is open already."
+          : card.state === "pending"
+            ? "This card is being answered already."
+            : "This card is closed.";
+      return refuse("not_answered", why, { ...details, state: card.state });
+    }
+    const before = { round: card.round, revision: card.revision, answeredEntryId: card.answeredEntryId };
+    const previousPressKey = store.lockInfo(card.uiId)?.pressKey ?? null;
+    const opened = store.transition(card.uiId, "answered", "open", {
+      expectRevision: card.revision,
+      ...reopenedNumbers(card),
+      answeredEntryId: null,
+      pressKey,
+      pendingSince: null,
+      transcriptPath: transcriptPath ?? undefined,
+    });
+    if (!opened) {
+      return refuse("not_answered", "This card changed while it was being reopened. Check it and try again.", {
+        ...details,
+        state: store.get(card.uiId)?.state,
+      });
+    }
+    // The press is bound to the answer it withdraws, so its marker carries
+    // that answer's round and revision, as every press's marker does.
+    const composed = composeUiResponseText({ card, action: REOPEN_ACTION, round: before.round, revision: before.revision, values: {} });
+    return {
+      ok: true,
+      uiId: card.uiId,
+      card: opened,
+      message: composed.text,
+      marker: composed.marker,
+      stamp: { uiId: card.uiId, round: before.round, revision: before.revision, action: REOPEN_ACTION },
+      final: false,
+      dismissed: false,
+      reopened: true,
+      release: () => {
+        // The change of mind never reached the chat: the answer stands, as it
+        // was, unless something else has moved the card since.
+        if (store.lockInfo(card.uiId)?.pressKey !== pressKey) {
+          return;
+        }
+        store.transition(card.uiId, "open", "answered", {
+          expectRevision: opened.revision,
+          round: before.round,
+          revision: before.revision,
+          answeredEntryId: before.answeredEntryId,
+          pressKey: previousPressKey,
+        });
+      },
+    };
+  };
+
   return (input) => {
     const response = normalizeUiResponse(input.uiResponse);
     if (!response) {
@@ -255,13 +322,32 @@ export function createUiResponseAcceptor(params: {
     const declaredActions = collectDeclaredActions(card.spec);
     const isFinal = card.finalActions.includes(response.action);
     const isDismiss = response.action === DISMISS_ACTION;
-    if (!isFinal && !isDismiss && !declaredActions.has(response.action)) {
+    const isReopen = response.action === REOPEN_ACTION;
+    if (!isFinal && !isDismiss && !isReopen && !declaredActions.has(response.action)) {
       return refuse("unknown_action", `The card has no action called "${response.action}".`, details);
     }
     const values = response.values ?? {};
-    const problem = checkValues(card, values, params.limits);
+    if (isReopen && Object.keys(values).length > 0) {
+      return refuse("invalid_values", "Changing an answer carries no values; answer the card again once it is open.", {
+        ...details,
+        path: "/values",
+      });
+    }
+    const problem = isReopen ? null : checkValues(card, values, params.limits);
     if (problem) {
       return refuse("invalid_values", problem.message, { ...details, path: problem.path });
+    }
+    if (isFinal) {
+      // The answer's values are written into the data model when it lands
+      // (`watch.ts`), so the card with them must still fit the cap.
+      const answeredBytes = Buffer.byteLength(JSON.stringify(answerData(card.data, values)), "utf8");
+      if (answeredBytes > params.limits.maxDataBytes) {
+        return refuse(
+          "invalid_values",
+          `the answer would make the card's data ${answeredBytes} bytes; the limit is ${params.limits.maxDataBytes}`,
+          { ...details, path: "/values" },
+        );
+      }
     }
     if (response.round !== card.round) {
       return refuse("stale_round", "The card has moved on since this answer was prepared. Answer it again.", {
@@ -276,6 +362,9 @@ export function createUiResponseAcceptor(params: {
         round: card.round,
         revision: card.revision,
       });
+    }
+    if (isReopen) {
+      return reopen(card, response.idempotencyKey, input.transcriptPath);
     }
     if (card.state === "pending") {
       // A press whose turn was dropped without telling us: give the lock back
@@ -333,6 +422,7 @@ export function createUiResponseAcceptor(params: {
         stamp,
         final: false,
         dismissed: true,
+        reopened: false,
         release: () => {
           const info = store.lockInfo(card.uiId);
           if (info?.pressKey === pressKey) {
@@ -352,6 +442,7 @@ export function createUiResponseAcceptor(params: {
         stamp,
         final: false,
         dismissed: false,
+        reopened: false,
         release: () => {},
       };
     }
@@ -375,6 +466,7 @@ export function createUiResponseAcceptor(params: {
       stamp,
       final: true,
       dismissed: false,
+      reopened: false,
       release: () => {
         const info = store.lockInfo(card.uiId);
         if (info?.pressKey === pressKey) {

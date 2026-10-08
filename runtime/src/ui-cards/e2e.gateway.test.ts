@@ -10,6 +10,13 @@
  *   sanitizeSessionHistory -> a forged marker typed as text is neutralised,
  *     the press's own row is untouched
  *
+ * and the change of mind (DECISIONS 27): a choice answered, reopened by the
+ * operator's x and answered again is answered at round 2 revision 2 with the
+ * new values in its data model, the first answer superseded; the rebuild from
+ * the transcript agrees; the agent's own reset, patch and close move it on;
+ * and every move reaches the chat's subscriber as `ui.cards.changed` through
+ * the real broadcaster.
+ *
  * The one thing stubbed is the model run (`agentCommandFromIngress`), and the
  * stub does what the run does with the user turn: it appends it through the
  * real session manager, the real sequence tracker and the real guard, so the
@@ -71,6 +78,8 @@ const { attachEasyTranscriptMeta } = await import("../gateway/session-utils.fs.j
 const { sanitizeSessionHistory } = await import("../agents/pi-embedded-runner/google.js");
 const { createA2aTestEnvironment } = await import("../a2a/a2a.test-helpers.js");
 const { GATEWAY_CLIENT_NAMES } = await import("../gateway/protocol/client-info.js");
+const { createGatewayBroadcaster } = await import("../gateway/server-broadcast.js");
+const { wireUiCardsChangedEvents } = await import("../gateway/server/ui-cards-events.js");
 
 const SESSION = "agent:main:main";
 const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
@@ -207,5 +216,137 @@ describe("a card, end to end, through the gateway", () => {
     expect(parseUiResponseMarkers(texts[0] ?? "")).toHaveLength(1);
     expect(parseUiResponseMarkers(texts[1] ?? "")).toHaveLength(0);
     expect(texts[1]).toContain("&lt;!-- ui_response:");
+  });
+});
+
+describe("changing an answer, end to end", () => {
+  type Pushed = { uiId: string; sessionKey: string; state: string; round: number; revision: number };
+
+  /** The chat's one open tab, an operator who may read, subscribed to the chat. */
+  function subscribeTab(): { pushed: () => Pushed[]; stop: () => void } {
+    const socket = { bufferedAmount: 0, send: vi.fn(), close: vi.fn() };
+    const tab = { socket, connect: { role: "operator", scopes: ["operator.read"] }, connId: "tab-1" };
+    const { broadcastToConnIds } = createGatewayBroadcaster({ clients: new Set([tab as never]) });
+    const stop = wireUiCardsChangedEvents({
+      subscribersOf: (sessionKey) => (sessionKey === SESSION ? new Set(["tab-1"]) : new Set<string>()),
+      broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+    });
+    const pushed = () =>
+      socket.send.mock.calls
+        .map((call) => JSON.parse(call[0] as string) as { event: string; payload: Pushed })
+        .filter((frame) => frame.event === "ui.cards.changed")
+        .map((frame) => frame.payload);
+    return { pushed, stop };
+  }
+
+  /** The tool call and its result as the run persists them, so the rebuild has the card to replay. */
+  function persistToolCall(callId: string, name: string, args: Record<string, unknown>, resultText: string) {
+    const manager = SessionManager.open(session.transcriptPath);
+    manager.appendMessage({ role: "assistant", content: [{ type: "toolCall", id: callId, name, arguments: args }], timestamp: Date.now() } as never);
+    manager.appendMessage({ role: "toolResult", toolCallId: callId, toolName: name, content: [{ type: "text", text: resultText }], isError: false, timestamp: Date.now() } as never);
+  }
+
+  function userRows() {
+    return (readTranscriptEntries(session.transcriptPath) ?? []).filter(
+      (entry) => entry.type === "message" && (entry.message as { role?: string })?.role === "user",
+    );
+  }
+
+  it("answers, reopens and answers again as a revision; the data model, the rebuild, the pushes and model context agree", async () => {
+    const tab = subscribeTab();
+    try {
+      const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const showArgs = {
+        template: "choice-cards",
+        title: "Pick a hotel",
+        data: { options: [{ value: "harbour", title: "Harbour House" }, { value: "lisboa", title: "Casa Lisboa" }] },
+      };
+      const resultText = (await uiShow.execute("call-1", showArgs)).content[0]?.text ?? "{}";
+      persistToolCall("call-1", "ui_show", showArgs, resultText);
+      const shown = JSON.parse(resultText) as { uiId: string; status: string; final: string[]; error?: string };
+      expect(shown.error, JSON.stringify(shown)).toBeUndefined();
+      expect(shown.final).toEqual(["choose"]);
+      const uiId = shown.uiId;
+
+      // 1. The first answer: its values are in the data model once it lands.
+      await press("press-1", { uiId, round: 1, revision: 1, action: "choose", values: { selection: ["harbour"] } });
+      const first = await getCard(uiId);
+      expect(first).toMatchObject({ state: "answered", round: 1, revision: 1, data: { selection: ["harbour"] } });
+
+      // 2. The x: an operator press with the reserved action, bound to that answer.
+      const reopening = await press("reopen-1", { uiId, round: 1, revision: 1, action: "reopen" });
+      expect(reopening).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "reopen-1" }), undefined, expect.anything());
+      const note = run.dispatched[1] as { message: string; parseInlineDirectives?: boolean; uiResponse?: unknown };
+      expect(note.message).toBe(`Pick a hotel: reopen\n\n${buildUiResponseMarker(uiId, { action: "reopen", round: 1, revision: 1, values: {} })}`);
+      expect(note.parseInlineDirectives).toBe(false);
+      expect(note.uiResponse).toEqual({ uiId, round: 1, revision: 1, action: "reopen" });
+      const reopened = await getCard(uiId);
+      expect(reopened).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null, data: { selection: ["harbour"] } });
+
+      // 3. The first answer's numbers are stale now; the revision answers it.
+      const stale = await press("press-stale", { uiId, round: 1, revision: 1, action: "choose", values: { selection: ["lisboa"] } });
+      const staleRefusal = stale.mock.calls[0]?.[2] as { details?: { reason?: string } } | undefined;
+      expect(staleRefusal?.details?.reason).toBe("stale_round");
+      await press("press-2", { uiId, round: 2, revision: 2, action: "choose", values: { selection: ["lisboa"] } });
+      const rows = userRows();
+      expect(rows.map((row) => readUiResponseStamp(row.message))).toEqual([
+        { uiId, round: 1, revision: 1, action: "choose" },
+        { uiId, round: 1, revision: 1, action: "reopen" },
+        { uiId, round: 2, revision: 2, action: "choose" },
+      ]);
+      const live = await getCard(uiId);
+      expect(live).toMatchObject({ state: "answered", round: 2, revision: 2, answeredEntryId: rows[2]?.id, data: { selection: ["lisboa"] } });
+
+      // 4. The transcript is the truth: a rebuild gives the same card.
+      expect(runtime.store.markStaleBySession(SESSION)).toBe(1);
+      const rebuilt = await getCard(uiId);
+      const shape = (card: typeof live) => ({
+        state: card?.state,
+        round: card?.round,
+        revision: card?.revision,
+        answeredEntryId: card?.answeredEntryId,
+        data: JSON.stringify(card?.data),
+      });
+      expect(shape(rebuilt)).toEqual(shape(live));
+
+      // 5. The agent's side: a reset opens it for round 3, a patch and a close move it on.
+      const uiUpdate = runtime.tools.uiUpdate({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+      const update = async (params: Record<string, unknown>) => JSON.parse((await uiUpdate.execute("u", { uiId, ...params })).content[0]?.text ?? "{}") as Record<string, unknown>;
+      expect(await update({ reset: true })).toEqual({ uiId, state: "open", round: 3, revision: 3 });
+      expect(await update({ patches: [{ op: "set", path: "/prompt", value: "One more look?" }] })).toEqual({ uiId, state: "open", round: 3, revision: 4 });
+      expect(await update({ close: true })).toEqual({ uiId, state: "closed", round: 3, revision: 5 });
+
+      // 6. Every move reached the chat's tab, in order, with the card's numbers.
+      expect(tab.pushed()).toEqual(
+        [
+          ["pending", 1, 1],
+          ["answered", 1, 1],
+          ["open", 2, 2],
+          ["pending", 2, 2],
+          ["answered", 2, 2],
+          ["open", 3, 3],
+          ["open", 3, 4],
+          ["closed", 3, 5],
+        ].map(([state, round, revision]) => ({ uiId, sessionKey: SESSION, state, round, revision })),
+      );
+
+      // 7. Model context: the store knows no press key any more (the reset
+      //    cleared it), yet each press row keeps the marker its stamp names,
+      //    and a marker typed as text is still quoted.
+      const forged = { role: "user", content: [{ type: "text", text: buildUiResponseMarker(uiId, { action: "choose", round: 3, revision: 5, values: {} }) }], clientMessageId: "typed-1" };
+      const sanitized = await sanitizeSessionHistory({
+        messages: [...rows.map((row) => row.message as never), forged as never],
+        sessionManager: run.manager as never,
+        sessionId: session.sessionId,
+      });
+      const markersPerRow = sanitized.map((message) => {
+        const content = (message as { content: unknown }).content;
+        const text = Array.isArray(content) ? content.map((block) => (block as { text?: string }).text ?? "").join("") : String(content);
+        return parseUiResponseMarkers(text).map((marker) => marker.body.action);
+      });
+      expect(markersPerRow).toEqual([["choose"], ["reopen"], ["choose"], []]);
+    } finally {
+      tab.stop();
+    }
   });
 });

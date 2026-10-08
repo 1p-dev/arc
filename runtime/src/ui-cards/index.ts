@@ -17,6 +17,7 @@ import {
   type UiResponseRefusal,
 } from "./accept.js";
 import type { CardBuildDeps } from "./build.js";
+import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
@@ -47,6 +48,10 @@ export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
  *
  * The two doors (`agent`, `chat.send`) call `acceptUiResponseAtDoor`, which
  * refuses by name until the install has happened.
+ *
+ * Every move the store makes is published on the in-process bus
+ * (`events.ts`), which the gateway turns into `ui.cards.changed` for the
+ * pages that have the card's chat open.
  */
 
 export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
@@ -123,8 +128,9 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   const now = params.now ?? (() => Date.now());
   const db = params.db ?? getEasyDb();
   const vault = params.vault ? createCardVault(params.vault) : null;
-  // The store's moves drop a card's capture tickets and staged secrets when it is dismissed, answered or reopened.
-  const baseStore = createUiInstancesStore({ db, now });
+  // The store's moves drop a card's capture tickets and staged secrets when it is dismissed, answered or reopened,
+  // and every move is published for `ui.cards.changed`.
+  const baseStore = createUiInstancesStore({ db, now, onChange: (card) => emitUiCardsChanged(uiCardsChangeOf(card)) });
   const store = vault ? vault.observe(baseStore) : baseStore;
   const deps: CardBuildDeps = {
     validate: params.validate,

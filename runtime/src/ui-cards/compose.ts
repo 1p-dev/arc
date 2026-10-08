@@ -1,5 +1,6 @@
 import type { CardRecord, UiResponseMarkerBody } from "./types.js";
 import { UI_ID_PATTERN } from "./ids.js";
+import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 
 /**
  * The user text a press becomes (seam S5), composed by the server and never
@@ -141,8 +142,25 @@ export function textCarriesUiResponseMarker(text: string): boolean {
  * and never as an answer. The angle brackets of the comment are replaced; the
  * body stays readable, so the agent still sees what was typed.
  */
-export function escapeUiResponseMarkers(text: string): string {
-  return text.replace(MARKER_RE, (whole) => whole.replace(/^<!--/, "&lt;!--").replace(/-->$/, "--&gt;"));
+export function escapeUiResponseMarkers(text: string, keep?: (marker: ParsedUiResponseMarker) => boolean): string {
+  return text.replace(MARKER_RE, (whole) => {
+    if (keep) {
+      const [parsed] = parseUiResponseMarkers(whole);
+      if (parsed && keep(parsed)) {
+        return whole;
+      }
+    }
+    return whole.replace(/^<!--/, "&lt;!--").replace(/-->$/, "--&gt;");
+  });
+}
+
+/** Is this the marker of the press the stamp records: same card, action, round and revision? */
+function markerOfStamp(stamp: UiResponseStamp): (marker: ParsedUiResponseMarker) => boolean {
+  return (marker) =>
+    marker.uiId === stamp.uiId &&
+    marker.body.action === stamp.action &&
+    marker.body.round === stamp.round &&
+    marker.body.revision === stamp.revision;
 }
 
 type MessageLike = {
@@ -180,6 +198,14 @@ function readMessageClientId(message: MessageLike): string | undefined {
  * a `ui_response` marker but whose `clientMessageId` is not a press the store
  * accepted gets its markers escaped. Messages without a marker are returned
  * as the same object, so the caller's identity-based caches are untouched.
+ *
+ * The store remembers one press key per card, so an earlier answer on a card
+ * that was reopened and answered again, or any answer after a rebuild, is no
+ * longer a key it knows. Those rows still carry the press the door accepted
+ * as their `uiResponse` stamp, which only the runtime writes (the guard
+ * stamps it from the accepted press; no door takes it from a client): the
+ * one marker that stamp names is kept, and any other marker in the same text
+ * is escaped.
  */
 export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(messages: T[], isPressKey: PressKeyLookup): T[] {
   return messages.map((message) => {
@@ -190,10 +216,15 @@ export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(message
     if (clientId && isPressKey(clientId)) {
       return message;
     }
+    const stamp = readUiResponseStamp(message);
+    const keep = stamp ? markerOfStamp(stamp) : undefined;
+    const escape = (text: string): string => escapeUiResponseMarkers(text, keep);
     if (typeof message.content === "string") {
-      return textCarriesUiResponseMarker(message.content)
-        ? { ...message, content: escapeUiResponseMarkers(message.content) }
-        : message;
+      if (!textCarriesUiResponseMarker(message.content)) {
+        return message;
+      }
+      const escaped = escape(message.content);
+      return escaped === message.content ? message : { ...message, content: escaped };
     }
     if (!Array.isArray(message.content)) {
       return message;
@@ -205,8 +236,12 @@ export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(message
       }
       const candidate = block as { type?: unknown; text?: unknown };
       if (candidate.type === "text" && typeof candidate.text === "string" && textCarriesUiResponseMarker(candidate.text)) {
+        const escaped = escape(candidate.text);
+        if (escaped === candidate.text) {
+          return block;
+        }
         changed = true;
-        return { ...candidate, text: escapeUiResponseMarkers(candidate.text) };
+        return { ...candidate, text: escaped };
       }
       return block;
     });

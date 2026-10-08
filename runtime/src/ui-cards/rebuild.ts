@@ -1,16 +1,18 @@
 import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
-import { type CardBuildDeps, createCardBuilder, planCardUpdate } from "./build.js";
+import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
-import { type CardRecord, DISMISS_ACTION } from "./types.js";
+import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
  * the truth, the table is a cache). Replays every `ui_show` tool call through
  * the same builder the tool ran, every `ui_update` through the same plan, and
  * every answering user entry through the same marker parser, in transcript
- * order along the active branch. Deterministic: the same transcript gives the
+ * order along the active branch. An answer writes its values into the data
+ * model and a reopen opens an answered card at the next round and revision,
+ * through the same helpers the live path uses (`build.ts`). Deterministic: the same transcript gives the
  * same rows, timestamps taken from the entries.
  *
  * Who may answer here: a user entry that the operator's own chat wrote
@@ -126,26 +128,44 @@ export function rebuildSessionCards(params: {
   const shows = new Map<string, { args: Record<string, unknown> }>();
   const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
 
-  const settle = (press: UiResponseStamp, entryId: string, at: string): void => {
+  const settle = (press: UiResponseStamp, values: Record<string, unknown>, entryId: string, at: string): void => {
     const card = cards.get(press.uiId);
-    if (!card || card.state !== "open" || press.round !== card.round || press.revision !== card.revision) {
+    if (!card || press.round !== card.round || press.revision !== card.revision) {
+      return;
+    }
+    if (press.action === REOPEN_ACTION) {
+      if (card.state === "answered") {
+        cards.set(card.uiId, { ...card, state: "open", ...reopenedNumbers(card), answeredEntryId: null, updatedAt: at });
+      }
+      return;
+    }
+    if (card.state !== "open") {
       return;
     }
     if (press.action === DISMISS_ACTION) {
       cards.set(card.uiId, { ...card, state: "closed", updatedAt: at });
     } else if (card.finalActions.includes(press.action)) {
-      cards.set(card.uiId, { ...card, state: "answered", answeredEntryId: entryId, updatedAt: at });
+      cards.set(card.uiId, { ...card, state: "answered", data: answerData(card.data, values), answeredEntryId: entryId, updatedAt: at });
     }
   };
   // The metadata the door stamped is the first word; the marker in the text
   // is the second, for rows written before the stamp existed. Both agree on a
-  // press, so the card settles once.
+  // press, so the card settles once. The stamp carries no values: they are in
+  // the press's own marker, the one with the stamp's card, round and revision.
   const answer = (text: string, entryId: string, at: string, stamp?: UiResponseStamp): void => {
+    const markers = parseUiResponseMarkers(text);
     if (stamp) {
-      settle(stamp, entryId, at);
+      const own = markers.find(
+        (marker) =>
+          marker.uiId === stamp.uiId &&
+          marker.body.action === stamp.action &&
+          marker.body.round === stamp.round &&
+          marker.body.revision === stamp.revision,
+      );
+      settle(stamp, own?.body.values ?? {}, entryId, at);
     }
-    for (const marker of parseUiResponseMarkers(text)) {
-      settle({ uiId: marker.uiId, ...marker.body }, entryId, at);
+    for (const marker of markers) {
+      settle({ uiId: marker.uiId, ...marker.body }, marker.body.values, entryId, at);
     }
   };
 

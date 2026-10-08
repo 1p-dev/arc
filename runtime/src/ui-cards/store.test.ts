@@ -187,3 +187,42 @@ describe("ui_instances store", () => {
     });
   });
 });
+
+describe("the change hook", () => {
+  it("is called with the row after every move, and not for a refused move, a create or a rebuild", () => {
+    const seen: Array<Pick<CardRecord, "state" | "round" | "revision">> = [];
+    const watched = createUiInstancesStore({
+      db,
+      now: () => clock,
+      onChange: (card) => seen.push({ state: card.state, round: card.round, revision: card.revision }),
+    });
+    watched.create(record());
+    expect(seen).toEqual([]);
+
+    watched.transition("ui_abcdefghijklmnopqrst", "open", "pending", { pressKey: "p1" });
+    // Refused: the row is not answered, so nothing moved and nobody hears.
+    expect(watched.transition("ui_abcdefghijklmnopqrst", "answered", "open")).toBeNull();
+    watched.transition("ui_abcdefghijklmnopqrst", "pending", "answered", { answeredEntryId: "e1" });
+    watched.transition("ui_abcdefghijklmnopqrst", "answered", "open", { round: 2, revision: 2 });
+    watched.replaceSession("agent:main:main", [record({ state: "closed" })]);
+
+    expect(seen).toEqual([
+      { state: "pending", round: 1, revision: 1 },
+      { state: "answered", round: 1, revision: 1 },
+      { state: "open", round: 2, revision: 2 },
+    ]);
+  });
+
+  it("keeps the move when the listener throws", () => {
+    const throwing = createUiInstancesStore({
+      db,
+      now: () => clock,
+      onChange: () => {
+        throw new Error("listener down");
+      },
+    });
+    throwing.create(record());
+    expect(throwing.transition("ui_abcdefghijklmnopqrst", "open", "closed")?.state).toBe("closed");
+    expect(throwing.get("ui_abcdefghijklmnopqrst")?.state).toBe("closed");
+  });
+});

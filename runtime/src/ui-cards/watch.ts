@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../sessions/transcript-mutations.js";
-import { readMidTurnClientMessageId } from "../sessions/transcript-records.js";
+import { readDisplayedMidTurnText, readMidTurnClientMessageId } from "../sessions/transcript-records.js";
+import { answerData } from "./build.js";
+import { parseUiResponseMarkers } from "./compose.js";
 import type { UiInstancesStore } from "./store.js";
 
 /**
@@ -11,6 +13,12 @@ import type { UiInstancesStore } from "./store.js";
  * pending, the watcher reads those bytes, and if the entry carries the
  * press's key as its `clientMessageId` (the runtime stamps it from the
  * connection, never from the text), the card is answered by that entry.
+ *
+ * The answer's values go into the card's data model on the same move, read
+ * from the marker the server composed into that entry (`build.ts`
+ * `answerData`), which is what the rebuild reads too: a reload, a second tab
+ * and `ui.cards.get` then show what was chosen, and a press whose turn never
+ * landed leaves the data model as the agent set it.
  *
  * The same stream says when the transcript was rewritten (rewind, reset,
  * truncation, a replaced file): the rows for that transcript are marked stale
@@ -51,6 +59,26 @@ export function entryClientMessageId(entry: Record<string, unknown>): string | u
   return readClientMessageId(entry.message) ?? readMidTurnClientMessageId(entry);
 }
 
+/** The text an answering entry carries: a user message's text, or a drained steer's display text. */
+export function entryAnswerText(entry: Record<string, unknown>): string {
+  const message = entry.message;
+  if (message && typeof message === "object" && !Array.isArray(message)) {
+    const content = (message as { content?: unknown }).content;
+    if (typeof content === "string") {
+      return content;
+    }
+    if (Array.isArray(content)) {
+      return content
+        .filter((block) => block && typeof block === "object" && (block as { type?: unknown }).type === "text")
+        .map((block) => (block as { text?: unknown }).text)
+        .filter((text): text is string => typeof text === "string")
+        .join("\n");
+    }
+    return "";
+  }
+  return readDisplayedMidTurnText(entry) ?? "";
+}
+
 export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; readEntry?: AppendedEntryReader }): {
   onMutation: (mutation: SessionTranscriptMutation) => void;
 } {
@@ -74,12 +102,21 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
         return;
       }
       for (const press of pending) {
-        if (press.pressKey === clientMessageId) {
-          params.store.transition(press.uiId, "pending", "answered", {
-            answeredEntryId: mutation.entryId,
-            pendingSince: null,
-          });
+        if (press.pressKey !== clientMessageId) {
+          continue;
         }
+        const card = params.store.get(press.uiId);
+        if (!card) {
+          continue;
+        }
+        const own = parseUiResponseMarkers(entryAnswerText(entry)).find(
+          (marker) => marker.uiId === card.uiId && marker.body.round === card.round && marker.body.revision === card.revision,
+        );
+        params.store.transition(press.uiId, "pending", "answered", {
+          answeredEntryId: mutation.entryId,
+          pendingSince: null,
+          ...(own ? { data: answerData(card.data, own.body.values) } : {}),
+        });
       }
     },
   };
