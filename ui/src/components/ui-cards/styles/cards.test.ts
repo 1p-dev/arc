@@ -531,3 +531,25 @@ describe("the phone (lane cards-responsive, ruling 57): rules for a card 440 px 
     expect(decls(wide?.body ?? "")).toMatch(/width: min\(320px, 45cqw\);/);
   });
 });
+
+describe("FactList's columns and baseline (lane cards-responsive)", () => {
+  const decls = (body: string) => body.replace(/\s+/g, " ").trim();
+
+  it("makes the list its own size container and draws two columns of pairs only when each gets 220 px", () => {
+    const wrap = rules().find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-facts-wrap");
+    expect(decls(wrap?.body ?? "")).toMatch(/container: uc-facts \/ inline-size;/);
+    const two = rules().filter((rule) => rule.selector.includes('.uc-facts[data-columns="2"]'));
+    expect(two.map((rule) => rule.context)).toEqual(["@container uc-facts (min-width: 456px)"]);
+    expect(decls(two[0].body)).toMatch(/grid-template-columns: auto minmax\(0, 1fr\) auto minmax\(0, 1fr\);/);
+    // The card's own width no longer decides it: no phone rule names the facts.
+    expect(rules().filter((rule) => rule.context.startsWith("@container uic") && rule.selector.includes(".uc-facts"))).toEqual([]);
+  });
+
+  it("sizes the label column to its longest label and aligns each pair on its first baseline", () => {
+    const list = rules().find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-facts");
+    expect(decls(list?.body ?? "")).toMatch(/grid-template-columns: auto minmax\(0, 1fr\);/);
+    expect(decls(list?.body ?? "")).toMatch(/align-items: baseline;/);
+    const value = rules().find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-facts dd");
+    expect(decls(value?.body ?? "")).not.toMatch(/display: flex|align-items/);
+  });
+});

@@ -1,7 +1,10 @@
 /**
- * FactList: label and value pairs as a description list, two columns of pairs
- * when the card asks for it and the container is wide enough. A value may
- * carry an icon and a tone; a boolean draws as a tick or a cross.
+ * FactList: label and value pairs as a description list. Each label and its value
+ * share a baseline; the label column is as wide as its longest label and the value
+ * takes the rest, wrapping under itself, never under its label. `columns: 2` lets the
+ * list draw two columns of pairs, which it does only when its own width gives each
+ * column 220 px (a container query on the list's root, styles/components.css), else
+ * one. A value may carry an icon and a tone; a boolean draws as a tick or a cross.
  */
 import { Check, X } from "lucide-react";
 import { iconFor } from "./icons";
@@ -32,20 +35,23 @@ function FactValue({ value }: { value: unknown }) {
 export default function FactList({ facts, columns, accessibility, weight, density }: ComponentProps<FactListProps>) {
   const rows = Array.isArray(facts) ? facts.filter((fact) => fact && typeof fact === "object" && typeof fact.label === "string") : [];
   const cols = columns === 2 ? "2" : undefined;
+  // The root is the size container the columns are decided by; the list inside is the grid of pairs.
   return (
-    <dl className="uc-facts" data-view="FactList" data-columns={cols} data-density={density} style={weightStyle(weight)} aria-label={accessibility?.label}>
-      {rows.map((fact, index) => {
-        const Glyph = typeof fact.icon === "string" ? iconFor(fact.icon) : null;
-        return (
-          <div key={index} style={{ display: "contents" }}>
-            <dt>{fact.label}</dt>
-            <dd data-tone={toneOf(fact.tone)}>
-              {Glyph ? <Glyph className="uc-icon" data-size="sm" aria-hidden="true" strokeWidth={2} /> : null}
-              <FactValue value={fact.value} />
-            </dd>
-          </div>
-        );
-      })}
-    </dl>
+    <div className="uc-facts-wrap" data-view="FactList" data-density={density} style={weightStyle(weight)}>
+      <dl className="uc-facts" data-columns={cols} aria-label={accessibility?.label}>
+        {rows.map((fact, index) => {
+          const Glyph = typeof fact.icon === "string" ? iconFor(fact.icon) : null;
+          return (
+            <div key={index} style={{ display: "contents" }}>
+              <dt>{fact.label}</dt>
+              <dd data-tone={toneOf(fact.tone)}>
+                {Glyph ? <Glyph className="uc-icon" data-size="sm" aria-hidden="true" strokeWidth={2} /> : null}
+                <FactValue value={fact.value} />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </div>
   );
 }

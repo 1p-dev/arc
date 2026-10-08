@@ -343,16 +343,33 @@
   margin: 0 4px;
 }
 
+/* FactList: the root is its own size container, so the columns follow the room the list has, not the card's width
+   or the prop alone. The label column is as wide as its longest label and the value takes the rest; each pair sits
+   on one baseline (the value is a block of text, its icon inline), and a long value wraps under itself, never under
+   its label. `columns: 2` draws two columns of pairs only when each gets 220 px, 456 with the gap between them; else
+   one (the operator's booking card, 2026-10-09: four tracks in a 360 px column stacked every value, and a value
+   centred in a taller row sat half a line under its label). */
+.ui-card .uc-facts-wrap {
+  container: uc-facts / inline-size;
+  min-width: 0;
+}
+/* In a Row the list takes the room left: a size container has no width of its own to offer */
+.ui-card .uc-row > .uc-facts-wrap {
+  flex: 1 1 0%;
+}
 .ui-card .uc-facts {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
   gap: 8px 16px;
   margin: 0;
   font-size: 13px;
   min-width: 0;
 }
-.ui-card .uc-facts[data-columns="2"] {
-  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+@container uc-facts (min-width: 456px) {
+  .ui-card .uc-facts[data-columns="2"] {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
 }
 .ui-card .uc-facts dt {
   color: var(--uc-muted-fg);
@@ -361,10 +378,10 @@
 .ui-card .uc-facts dd {
   margin: 0;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
   overflow-wrap: anywhere;
+}
+.ui-card .uc-facts dd > .uc-icon {
+  margin-right: 6px;
 }
 .ui-card .uc-facts dd[data-tone="success"] {
   color: var(--uc-success-fg);
@@ -391,16 +408,13 @@
   grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - 30px) / 4)), 1fr));
 }
 
-/* Narrow cards stack a grid and the two-column facts; tiles stay two-up while a cell keeps its floor */
+/* Narrow cards stack a grid; tiles stay two-up while a cell keeps its floor */
 @container uic (max-width: 420px) {
   .ui-card .uc-grid:not(:has(> .uc-card[data-tier="tile"])) {
     grid-template-columns: minmax(0, 1fr);
   }
   .ui-card .uc-grid:has(> .uc-card[data-tier="tile"] > .uc-column > .uc-text[data-variant="overline"]:first-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ui-card .uc-facts[data-columns="2"] {
-    grid-template-columns: auto minmax(0, 1fr);
   }
 }
 
