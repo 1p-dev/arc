@@ -63,11 +63,24 @@ export type QuickListTemplate = {
 };
 
 /**
- * Where the templates come from. Seam S4's `listTemplates()` takes no
- * argument and is assignable as it is; the scope is offered for the
- * per-project lists of slice 5.
+ * What a source may answer with beside a bare list: the templates, and the
+ * ordered names the table's rows are drawn from (the card registry's quick
+ * list for the chat's project, `ui-cards/registry/quick-list.ts`). Without
+ * `rows`, the rows are the canon's default ten.
  */
-export type QuickListTemplateSource = (scope: { projectId: string }) => readonly QuickListTemplate[];
+export type QuickListSourceResult = {
+  templates: readonly QuickListTemplate[];
+  rows?: readonly string[];
+};
+
+/**
+ * Where the templates come from. Seam S4's `listTemplates()` takes no
+ * argument and is assignable as it is; the card registry's source reads the
+ * scope and answers with the project's own list.
+ */
+export type QuickListTemplateSource = (scope: {
+  projectId: string;
+}) => readonly QuickListTemplate[] | QuickListSourceResult;
 
 /** The rendered quick list as pinned on a session entry, with the stamp it was rendered for. */
 export type QuickListPin = {
@@ -134,10 +147,31 @@ function cellText(value: unknown): string {
 }
 
 /**
- * Render the quick list from a template list: the canon's default templates
- * that the list carries, in the canon's order, as table rows; every other
- * template named on the closing line. Pure. Empty when there is nothing to
- * name.
+ * Why a template cannot be a row of the table, or undefined when it can: an
+ * empty use-for or data shape, or a row's content over the canon's cap,
+ * measured on the text as the row carries it. The renderer asks this of
+ * every row, and `ui_quicklist set` asks it of every name it is given
+ * (`ui-cards/registry/quick-list.ts`), so the tool never accepts a list the
+ * renderer would then move off the table.
+ */
+export function quickListRowProblem(template: QuickListTemplate): string | undefined {
+  const useFor = cellText(template.useFor);
+  const dataShape = cellText(template.dataShape);
+  const width = template.name.length + useFor.length + dataShape.length;
+  return !useFor
+    ? "its useFor is empty"
+    : !dataShape
+      ? "its dataShape is empty"
+      : width > QUICK_LIST_ROW_CONTENT_MAX_CHARS
+        ? `its name, useFor and dataShape are ${width} characters, over ${QUICK_LIST_ROW_CONTENT_MAX_CHARS}`
+        : undefined;
+}
+
+/**
+ * Render the quick list from a template list: the templates `rowOrder` names
+ * that the list carries, in that order, as table rows (the canon's default
+ * ten unless a project's own list is given); every other template named on
+ * the closing line. Pure. Empty when there is nothing to name.
  *
  * A template whose name is not a slug is left out altogether (the agent could
  * not pass it back). A row with no use-for or data shape, or whose content is
@@ -147,6 +181,7 @@ function cellText(value: unknown): string {
 export function renderQuickList(
   templates: readonly QuickListTemplate[],
   warn: (message: string) => void = (message) => console.warn(message),
+  rowOrder: readonly string[] = QUICK_LIST_DEFAULT_TEMPLATES,
 ): string {
   const byName = new Map<string, QuickListTemplate>();
   for (const template of Array.isArray(templates) ? templates : []) {
@@ -165,7 +200,7 @@ export function renderQuickList(
 
   const rows: string[] = [];
   const inRows = new Set<string>();
-  for (const name of QUICK_LIST_DEFAULT_TEMPLATES) {
+  for (const name of rowOrder) {
     if (rows.length >= QUICK_LIST_MAX_ROWS) {
       break;
     }
@@ -173,21 +208,12 @@ export function renderQuickList(
     if (!template) {
       continue;
     }
-    const useFor = cellText(template.useFor);
-    const dataShape = cellText(template.dataShape);
-    const width = name.length + useFor.length + dataShape.length;
-    const why = !useFor
-      ? "its useFor is empty"
-      : !dataShape
-        ? "its dataShape is empty"
-        : width > QUICK_LIST_ROW_CONTENT_MAX_CHARS
-          ? `its name, useFor and dataShape are ${width} characters, over ${QUICK_LIST_ROW_CONTENT_MAX_CHARS}`
-          : undefined;
+    const why = quickListRowProblem(template);
     if (why) {
       warn(`[ui-cards] quick list: \`${name}\` named on the closing line instead of a row: ${why}`);
       continue;
     }
-    rows.push(`| \`${name}\` | ${useFor} | \`${dataShape}\` |`);
+    rows.push(`| \`${name}\` | ${cellText(template.useFor)} | \`${cellText(template.dataShape)}\` |`);
     inRows.add(name);
   }
 
@@ -219,7 +245,12 @@ function renderFromSource(projectId: string): string | undefined {
     return undefined;
   }
   try {
-    return renderQuickList(source({ projectId }));
+    const listed = source({ projectId });
+    if (Array.isArray(listed)) {
+      return renderQuickList(listed);
+    }
+    const { templates, rows } = listed as QuickListSourceResult;
+    return renderQuickList(templates, undefined, rows ?? QUICK_LIST_DEFAULT_TEMPLATES);
   } catch (error) {
     // Fail open: the turn goes without the list, and nothing is pinned, so
     // the next turn tries again.

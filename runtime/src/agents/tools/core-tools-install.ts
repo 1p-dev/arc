@@ -119,8 +119,11 @@ import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
+import { createUiQuicklistTool } from "../../agents/tools/ui-quicklist.js";
+import { createUiTemplatesTool } from "../../agents/tools/ui-templates.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
 import { uiShowToolFactory, uiUpdateToolFactory } from "../../ui-cards/index.js";
+import { uiQuicklistToolDeps, uiTemplatesToolDeps } from "../../ui-cards/registry/index.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
@@ -722,6 +725,12 @@ export function installCoreAgentTools(): void {
   // --- UI cards (planning/ui-cards): per-run factories over the boot-installed runtime ---
   api.registerTool((ctx: any) => uiShowToolFactory(ctx));
   api.registerTool((ctx: any) => uiUpdateToolFactory(ctx));
+  // The card registry (planning/ui-cards/lanes/registry.md): templates and
+  // saved views, and the project's quick list. Same group as ui_show; the
+  // tools exist for the catalogue before the boot install and read the
+  // registry when they run.
+  api.registerTool((ctx: any) => createUiTemplatesTool(ctx, uiTemplatesToolDeps));
+  api.registerTool((ctx: any) => createUiQuicklistTool(ctx, uiQuicklistToolDeps));
   api.registerTool((ctx: any) => createOcVaultTool(ctx));
   api.registerTool((ctx: any) => createOcVaultManageTool(ctx));
 }

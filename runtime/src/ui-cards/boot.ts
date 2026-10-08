@@ -13,8 +13,8 @@ import { getSessionProjectId } from "../projects/store.js";
 import { getVaultService } from "../vault/runtime.js";
 import { ttlForAgent } from "../vault/secret-transport.js";
 import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
-import { installUiCards, type UiCardsRuntime } from "./index.js";
-import { expandTemplate, listTemplates } from "./templates/index.js";
+import { getUiCardsRuntime, installUiCards, type UiCardsRuntime } from "./index.js";
+import { installUiTemplatesRegistryAtBoot } from "./registry/boot.js";
 import { getCardVaultTickets } from "./vault-tickets.js";
 
 /**
@@ -25,19 +25,23 @@ import { getCardVaultTickets } from "./vault-tickets.js";
  * migrations and before the first run. Everything the install needs is
  * named here and nowhere else, so the one-owner sweep has one call to read.
  *
- * The same call hands the prompt builder the template list
- * (`registerQuickListTemplateSource`), so every agent that holds `ui_show`
- * carries the quick list (planning/ui-cards/AGENT-TEACHING.md, the nano
- * layer). `listTemplates` takes no argument and is assignable as it is.
+ * The card registry is installed first (`registry/boot.ts`): it syncs the
+ * built-ins into easy.db and supplies the expander, so a template name
+ * resolves in the chat's project and a project's own template shadows the
+ * built-in with the same slug. The same call hands the prompt builder the
+ * registry's quick-list source (`registerQuickListTemplateSource`), so every
+ * agent that holds `ui_show` carries its project's quick list
+ * (planning/ui-cards/AGENT-TEACHING.md, the nano layer).
  */
 export function installUiCardsAtBoot(): UiCardsRuntime {
+  const registry = installUiTemplatesRegistryAtBoot({ cards: () => getUiCardsRuntime()?.store ?? null });
   const runtime = installUiCards({
     validate: validateCardStructure,
     validateDataModel,
-    // The expander's context carries the canon's LIMITS as the canon types
-    // them; the cards runtime takes the same object as plain numbers so a
-    // test can shrink a cap. One object, two readings.
-    expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
+    // The registry's expander hands a built-in to the templates lane's with
+    // the canon's LIMITS as the canon types them; the cards runtime takes the
+    // same object as plain numbers so a test can shrink a cap.
+    expand: registry.expand,
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
     schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
@@ -52,10 +56,11 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
       service: getVaultService,
     },
   });
-  registerQuickListTemplateSource(listTemplates);
+  registerQuickListTemplateSource(registry.quickListSource);
   const dispose = runtime.dispose;
   runtime.dispose = () => {
     registerQuickListTemplateSource(null);
+    registry.dispose();
     dispose();
   };
   return runtime;

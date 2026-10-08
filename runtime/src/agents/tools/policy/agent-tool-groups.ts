@@ -19,6 +19,11 @@ export const TOOLS_COMMUNICATION = [
   // user_prompt and nothing else of this in stage 1.
   "ui_show",
   "ui_update",
+  // The card registry beside them: find, read and keep templates and saved
+  // views (save and archive refused in-tool outside main and chat agents),
+  // and the project's quick list (main only, refused in-tool otherwise).
+  "ui_templates",
+  "ui_quicklist",
   "oc_vault",
 ];
 
