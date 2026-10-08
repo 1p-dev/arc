@@ -24,6 +24,11 @@ function block(text: string, selector: string): string {
   return text.slice(open, close);
 }
 
+/** The app's semantic layer (ui/src/index.css): its light `:root` block and its `.dark` block. */
+const appCss = readFileSync(path.resolve(uiCardsDir, "../../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const appLight = block(appCss, ":root {");
+const appDark = block(appCss, ".dark {");
+
 type Rule = { file: string; context: string; selector: string; body: string };
 
 /** Every style rule, with the at-rule it sits in; `@keyframes` bodies are left out. */
@@ -98,7 +103,7 @@ const GAINED = [
   "--uc-scrim-thumb",
   "--uc-scrim-thumb-fg",
 ];
-const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-surface", "--uc-sh-raised", "--uc-sh-floating", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
+const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
 /** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim. */
 const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb"];
 
@@ -283,8 +288,27 @@ describe("the faults from the live run on mai", () => {
   it("puts the chat's frame on the card tier, whose dark value carries the faint white hairline", () => {
     const tier = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes(".ui-card.uc-frame"));
     expect(tier?.body).toMatch(/box-shadow:\s*var\(--uc-sh-surface\)/);
-    expect(block(stripped["tokens.css"], ".dark .ui-card,")).toMatch(/--uc-sh-surface:\s*0 0 0 1px rgb\(255 255 255 \/ 0\.0\d\)/);
+    expect(appDark).toMatch(/--shadow-surface:\s*0 0 0 1px rgb\(255 255 255 \/ 0\.0\d\)/);
     const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
     expect(mount).toMatch(/const FRAME_CLASS = "ui-card uc-frame";/);
+  });
+
+  it("reads the three tiers from the app's tokens, which carry both themes, and pads the frame as the demo's card", () => {
+    const light = block(stripped["tokens.css"], ".ui-card {");
+    const dark = block(stripped["tokens.css"], ".dark .ui-card,");
+    for (const tier of ["surface", "raised", "floating"]) {
+      expect(light).toMatch(new RegExp(`--uc-sh-${tier}:\\s*var\\(--shadow-${tier}\\);`));
+      expect(dark, tier).not.toMatch(new RegExp(`--uc-sh-${tier}:`));
+      expect(appLight, tier).toMatch(new RegExp(`--shadow-${tier}:\\s*0 \\d+px \\d+px rgb\\(0 0 0`));
+      expect(appDark, tier).toMatch(new RegExp(`--shadow-${tier}:\\s*0 0 0 1px rgb\\(255 255 255`));
+    }
+    expect(block(stripped["chat.css"], ".ui-card.uc-frame {")).toMatch(/padding:\s*18px/);
+  });
+
+  it("sits the chat on the page tone, so a card reads as a white surface lifted off the page", () => {
+    expect(appLight).toMatch(/--page:\s*220 14% 96%/);
+    expect(appDark).toMatch(/--page:\s*220 20% 7%/);
+    expect(readFileSync(path.resolve(uiCardsDir, "../../../tailwind.config.ts"), "utf8")).toContain('page: "hsl(var(--page))"');
+    expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-page"/);
   });
 });

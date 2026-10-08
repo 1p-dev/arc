@@ -60,10 +60,10 @@
   --uc-scrim-thumb: hsl(var(--base-white));
   --uc-scrim-thumb-fg: hsl(var(--gray-950));
 
-  /* Surfaces: three tiers plus the inner, chip and input variants, the selection ring and the segmented thumb */
-  --uc-sh-surface: 0 1px 6px rgb(0 0 0 / 0.04), 0 0 24px rgb(0 0 0 / 0.05);
-  --uc-sh-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
-  --uc-sh-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
+  /* Surfaces: the app's three tiers (ui/src/index.css, both themes), the inner, chip and input variants, the selection ring and the segmented thumb */
+  --uc-sh-surface: var(--shadow-surface);
+  --uc-sh-raised: var(--shadow-raised);
+  --uc-sh-floating: var(--shadow-floating);
   --uc-sh-inner: 0 1px 4px rgb(0 0 0 / 0.04), 0 0 16px rgb(0 0 0 / 0.04);
   --uc-sh-chip: 0 0 0 1px rgb(0 0 0 / 0.04);
   --uc-sh-input: inset 0 0 0 1px rgb(0 0 0 / 0.08);
@@ -104,9 +104,6 @@
   --uc-danger-fg: color-mix(in srgb, hsl(var(--destructive)) 78%, white);
   --uc-danger-soft: hsl(var(--destructive) / 0.16);
   --uc-scrim: rgb(0 0 0 / 0.66);
-  --uc-sh-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
-  --uc-sh-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
-  --uc-sh-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
   --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / 0.06);
   --uc-sh-chip: 0 0 0 1px rgb(255 255 255 / 0.08);
   --uc-sh-input: inset 0 0 0 1px rgb(255 255 255 / 0.1);

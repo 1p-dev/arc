@@ -78,6 +78,22 @@
     --card: var(--gray-50);                    /* #F9FAFB elevated surface */
     --card-foreground: 232 21% 6%;             /* #0D0D12                  */
 
+    /* The page tone behind white surfaces: one step off white, so a card
+     * reads as a white surface lifted off the page rather than a grey panel
+     * on white (Family, planning/ui-cards/MOTION-AND-SURFACES.md). Worn where
+     * the chat stream sits (pages/Index.tsx); other pages stay on
+     * `--background` until they move across. */
+    --page: 220 14% 96%;                       /* ~#F3F4F6                 */
+
+    /* The three elevation tiers (dev-skills/ui-surfaces): a contact shadow
+     * plus a soft glow, no rings. Surface for cards in a page or chat,
+     * raised for hovered or selected items and popovers, floating for
+     * dialogs, sheets and the fullscreen fan. The agent cards read them
+     * through their own tokens (ui-cards/styles/tokens.css). */
+    --shadow-surface: 0 1px 6px rgb(0 0 0 / 0.04), 0 0 24px rgb(0 0 0 / 0.05);
+    --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
+    --shadow-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
+
     --popover: var(--base-white);
     --popover-foreground: var(--gray-900);
 
@@ -178,6 +194,13 @@
     --foreground: 40 10% 94%;
     --card: 220 18% 10%;
     --card-foreground: 40 10% 94%;
+    /* Dark elevation is surface lightness: the page is the background and a
+     * card one step lighter; the tiers keep a faint white hairline and only
+     * the floating one a real shadow. */
+    --page: 220 20% 7%;
+    --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
+    --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
+    --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
     --popover: 220 18% 10%;
     --popover-foreground: 40 10% 94%;
     --primary: 197 100% 50%;

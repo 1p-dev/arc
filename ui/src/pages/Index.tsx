@@ -1218,8 +1218,10 @@ export default function Dashboard() {
   return (
     // h-full (not `absolute inset-0`) so the page respects main's
     // paddingBottom — otherwise an absolute child fills main's padding-box
-    // and the composer ends up underneath the mobile bottom-tab nav.
-    <div className="page-backdrop h-full w-full flex flex-col bg-background">
+    // and the composer ends up underneath the mobile bottom-tab nav. The chat
+    // sits on the page tone, so a card in it reads as a white surface lifted
+    // off the page (dev-skills/ui-surfaces).
+    <div className="page-backdrop h-full w-full flex flex-col bg-page">
       {selected && !newChatLandingLoading ? (
         <ChatArtifactWorkspace
           key={runtimeKey}

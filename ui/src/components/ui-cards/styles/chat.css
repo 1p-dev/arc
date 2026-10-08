@@ -13,7 +13,7 @@
 /* The frame: holds the card's place while its record and the chunk load, then carries the surface and the footer */
 .ui-card.uc-frame {
   margin: 8px 0;
-  padding: 12px;
+  padding: 18px;
 }
 
 /* The bubble: an inline box, so not a size container (the root's container would size it as if it were empty) */
