@@ -1109,3 +1109,65 @@ describe("the head of a card built from components", () => {
     expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
   });
 });
+
+describe("the head of a template card", () => {
+  // The live check on mai at e09c68255 (planning/ui-cards/lanes/live-check-2.md, item 8): a template card drew its
+  // data's description under its title where a composed card draws the record's summary. One rule for both now: the
+  // record's summary under the title when the record has one, else the template's own line, never both.
+  const status = fixture("status.demo.json");
+  const SUMMARY = "Status based on your figures";
+  const LINE = status.data.description as string;
+  const statusCard = (extra: Partial<CardRecord> = {}) =>
+    record({ title: "Site move", spec: status.spec, data: status.data, finalActions: [], wait: false, template: { name: "status", version: 1, args: {} }, ...extra });
+  /** The status card as the template draws it with no line of its own: the title alone in the head beside the pill. */
+  const bare = {
+    spec: {
+      components: status.spec.components
+        .filter((component) => component.id !== "description")
+        .map((component) => (component.id === "head-text" ? { ...component, children: ["title"] } : component)),
+    },
+    data: Object.fromEntries(Object.entries(status.data).filter(([key]) => key !== "description")),
+  };
+
+  it("draws the record's summary under the template's title in place of the template's line, the live pill still on the title's line", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = statusCard({ summary: SUMMARY });
+    mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    const title = await screen.findByRole("heading", { name: "Site move" });
+    const summary = screen.getByText(SUMMARY);
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(title.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Drawn by the template, in its own head, so the pill keeps its place: no second head over the card.
+    expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
+    expect(screen.getAllByRole("heading", { name: "Site move" })).toHaveLength(1);
+    expect(summary.closest(".uc-row")).toBe(title.closest(".uc-row"));
+  });
+
+  it("draws the summary under the title of a template that has no line of its own", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = statusCard({ summary: SUMMARY, spec: bare.spec as CardSpec, data: bare.data });
+    mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    const title = await screen.findByRole("heading", { name: "Site move" });
+    const summary = screen.getByText(SUMMARY);
+    expect(title.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.closest(".uc-column")).toBe(title.closest(".uc-column"));
+    expect(document.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
+  });
+
+  it("keeps the template's own line when the record has no summary, and draws the title alone when there is neither", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = statusCard();
+    const view = mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    expect(await screen.findByRole("heading", { name: "Site move" })).toBeInTheDocument();
+    expect(screen.getByText(LINE)).toBeInTheDocument();
+    view.unmount();
+    resetCardRecordsForTest();
+    gateway.card = statusCard({ spec: bare.spec as CardSpec, data: bare.data });
+    mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
+    const title = await screen.findByRole("heading", { name: "Site move" });
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(screen.queryByText(SUMMARY)).toBeNull();
+    // The title's column holds the title and nothing else.
+    expect(title.closest(".uc-column")?.children).toHaveLength(1);
+  });
+});

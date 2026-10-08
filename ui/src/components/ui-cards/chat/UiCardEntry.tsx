@@ -19,7 +19,7 @@
  * revision draws in place: the same mount, the same engine, and never the
  * placeholder again (planning/ui-cards/lanes/layout-3.md, fault 2).
  */
-import { Suspense, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
@@ -33,7 +33,7 @@ import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
 import { CardHead } from "./CardHead";
 import { asksForInput, cardFrame } from "./frame";
-import { cardHead } from "./head";
+import { cardHead, withHeadLine } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
@@ -164,6 +164,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
+  // What the surface draws: the record, with a template card's line under its title by the head's one rule (chat/head.ts).
+  const drawnCard = useMemo(() => (record ? withHeadLine(record) : null), [record]);
   // The height this browser last saw the card draw at holds its place while it loads; once drawn, it is remembered.
   const [remembered] = useState(() => (uiId ? rememberedHeight(uiId) : undefined));
   const loaded = record !== null;
@@ -285,6 +287,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
   // A card built from components carries its title and summary only in the record: the mount draws them as its head.
+  // A template card heads itself, its line chosen by the same rule (`drawnCard`).
   const head = record ? cardHead(record) : null;
 
   return (
@@ -314,7 +317,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
               {head ? <CardHead head={head} /> : null}
               <LazyUiSurface
                 key={surfaceEpoch}
-                card={record}
+                card={drawnCard ?? record}
                 onAction={send}
                 captureSecret={vault.captureSecret /* secret-scan-ok */}
                 readOnly={readOnly}

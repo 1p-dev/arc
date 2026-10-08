@@ -1,4 +1,9 @@
 /**
+ * The head of a card: the record's title over one line, the record's summary when it has one, else the template's
+ * own line, never both, and nothing when neither (planning/ui-cards/lanes/layout-3.md, fault 4). The same rule for a
+ * card built from components (`cardHead`, drawn by the mount) and a template card (`withHeadLine`, drawn by the
+ * template in its own head).
+ *
  * The head of a card an agent built from components (planning/ui-cards/lanes/thread-2.md, fault 1).
  *
  * `ui_show` stores a title and a summary with every card (BUILD.md S2). A template draws them itself, as the
@@ -17,6 +22,9 @@ import type { CardRecord } from "../host/cardRecord";
 export type CardHeadText = { title: string | null; summary: string | null };
 
 type Component = { id?: unknown; component?: unknown; children?: unknown; text?: unknown; variant?: unknown; title?: unknown };
+
+/** Whether a component's words are bound to the data model's `pointer`. */
+const boundTo = (component: Component | undefined, pointer: string): boolean => (component?.text as { path?: unknown } | null)?.path === pointer;
 
 /** A heading that opens the card heads it: the variants a template's title and its sections use. */
 const HEADINGS: ReadonlySet<string> = new Set(["h1", "h2", "h3"]);
@@ -70,4 +78,37 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template"
   const title = fresh(card.title);
   const summary = fresh(card.summary);
   return title || summary ? { title, summary } : null;
+}
+
+/**
+ * A template card's head, by the same rule (fault 4). A template heads itself (`parts.ts`, `heading`): its title
+ * (`Text#title`, bound to /title), then its line (`Text#description`, bound to /description), in its root column or
+ * in the head row beside a status card's live pill. When the record has a summary, the summary is that line: it is
+ * drawn as the data's /description, and a template with no line of its own gains one under its title, in the same
+ * column, so the pill keeps its place on the title's line. Without a summary the card is drawn as it was stored.
+ *
+ * A card whose title is followed by its own words (a confirm's body, a question's prompt) keeps them: they are what
+ * the card asks, not a line under a title. Decided from the record alone, so a reload and a second tab draw the same.
+ */
+export function withHeadLine(card: CardRecord): CardRecord {
+  const summary = typeof card.summary === "string" ? card.summary.trim() : "";
+  if (!card.template || !summary) return card;
+  const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
+  const title = components.find((component) => component.id === "title");
+  if (title?.component !== "Text" || !boundTo(title, "/title")) return card;
+  const parent = components.find((component) => Array.isArray(component.children) && component.children.includes("title"));
+  if (!parent) return card;
+  const siblings = parent.children as string[];
+  const at = siblings.indexOf("title");
+  const next = components.find((component) => component.id === siblings[at + 1]);
+  const data = { ...card.data, description: summary };
+  if (next?.id === "description" && next.component === "Text" && boundTo(next, "/description")) return { ...card, data };
+  // The card's own words under its title, or /description meaning something else on this card: drawn as stored.
+  if (next?.component === "Text" && (next.variant === undefined || next.variant === "body")) return card;
+  if (components.some((component) => component.id === "description" || boundTo(component, "/description"))) return card;
+  const line = { id: "description", component: "Text", text: { path: "/description" } };
+  const lined = components.map((component) =>
+    component === parent ? { ...component, children: [...siblings.slice(0, at + 1), "description", ...siblings.slice(at + 1)] } : component,
+  );
+  return { ...card, spec: { ...card.spec, components: [...lined, line] as CardRecord["spec"]["components"] }, data };
 }
