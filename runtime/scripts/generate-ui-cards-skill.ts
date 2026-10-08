@@ -13,8 +13,6 @@
  *     record-list shapes, the tones, icons and functions, the id and
  *     action-name patterns, the reserved actions and icons, the link and media
  *     protocols, and the limits;
- *   - the template assets through `listTemplates()` (seam S4): each template's
- *     name, use-for and data shape;
  *   - the tools: `ui_show` and `ui_update` by their exported names and input
  *     schemas, the patch cap and the located-error cap.
  *
@@ -28,7 +26,12 @@
  * `renderUiCardsSkill` is pure: the sources go in, the skill's bytes come out.
  * `src/agents/skills/ui-cards-skill.generated.test.ts` pins the committed file
  * to it byte for byte, and `ui-cards-skill.parity.test.ts` checks what it says
- * against the canon, the templates and the real tools.
+ * against the canon and the real tools.
+ *
+ * The skill is for building a card from components (DECISIONS 49). A template
+ * is taught when the agent reaches for it (`ui_show` with only the template,
+ * or `ui_templates get`; `ui-cards/registry/guide.ts`), so no template is a
+ * source here.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +40,6 @@ import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME, UiShowInput } from "../src/agen
 import { UiUpdateInput } from "../src/agents/tools/ui-update.js";
 import * as catalogue from "../src/canon/a2ui-chat-catalogue.mjs";
 import { MAX_UI_UPDATE_PATCHES } from "../src/ui-cards/build.js";
-import { listTemplates } from "../src/ui-cards/templates/index.js";
 import { MAX_LOCATED_ERRORS } from "../src/ui-cards/validate.js";
 
 const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,7 +86,6 @@ type ToolSchema = {
 export type UiCardsSkillSources = {
   prose: string;
   canon: UiCardsCanon;
-  templates: ReadonlyArray<{ name: string; useFor: string; dataShape: string }>;
   tools: {
     show: { name: string; input: ToolSchema };
     update: { name: string; input: ToolSchema };
@@ -98,7 +99,6 @@ export function loadUiCardsSkillSources(runtimeRoot: string = RUNTIME_ROOT): UiC
   return {
     prose: fs.readFileSync(path.join(runtimeRoot, UI_CARDS_SKILL_PROSE_PATH), "utf8"),
     canon: catalogue,
-    templates: listTemplates(),
     tools: {
       show: { name: UI_SHOW_TOOL_NAME, input: UiShowInput },
       update: { name: UI_UPDATE_TOOL_NAME, input: UiUpdateInput },
@@ -286,20 +286,6 @@ function renderComponents(canon: UiCardsCanon, notes: Map<string, string>): { co
   return { common: commonText, list };
 }
 
-/** A template's row; a pipe, backtick or line break in its strings would break the table, so it stops the generator. */
-function templateRow(template: { name: string; useFor: string; dataShape: string }): string {
-  for (const [what, text] of [
-    ["name", template.name],
-    ["useFor", template.useFor],
-    ["dataShape", template.dataShape],
-  ] as const) {
-    if (!text.trim() || /[|`\r\n]/.test(text)) {
-      throw new SkillSourceError(`template ${template.name}'s ${what} cannot be a table cell: ${JSON.stringify(text)}`);
-    }
-  }
-  return `| \`${template.name}\` | ${template.useFor} | \`${template.dataShape}\` |`;
-}
-
 function renderLimits(limits: object, phrases: Map<string, string>): string {
   for (const key of phrases.keys()) {
     if (!(key in limits)) {
@@ -343,11 +329,6 @@ export function renderUiCardsSkill(sources: UiCardsSkillSources): string {
     "ui_invalid.max_errors": String(tools.maxErrors),
     "action.reopen": canon.REOPEN_ACTION,
     "action.dismiss": canon.DISMISS_ACTION,
-    "templates.table": [
-      "| Template | Use for | Data |",
-      "| --- | --- | --- |",
-      ...sources.templates.map(templateRow),
-    ].join("\n"),
     "enums.bindable": listPhrase(bindableEnums),
     functions: canon.FUNCTIONS.join(", "),
     "components.common": components.common,

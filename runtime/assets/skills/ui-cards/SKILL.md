@@ -1,6 +1,6 @@
 ---
 name: ui-cards
-description: "Build an interactive chat card from A2UI components when no ui_show template fits, and change a shown card with ui_update. Load for a custom card, a choice card, a form as a card, a live status card, or when ui_show refused a card as ui_invalid."
+description: "Build a chat card of your own from A2UI components when no template fits, and change a shown card with ui_update. Load for a custom layout, or when ui_show refused a card you built as ui_invalid. Templates are taught by ui_show itself: call it with only the template."
 tier: deferred
 tags: [cards, card, a2ui, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
@@ -11,11 +11,11 @@ disable-model-invocation: true
 
 # Cards from components
 
-Fill a template whenever one fits: a few hundred bytes of data, always valid. Build from components when the layout is your own. Cards are A2UI v0.9.1 drawn from Easy's own catalogue: write exactly the shapes below.
+Fill a template whenever one fits: `ui_show` with only the `template` returns its fields, what to show and an example, and so does `ui_templates get <name>`. Build from components when the layout is your own. Cards are A2UI v0.9.1 drawn from Easy's own catalogue: write exactly the shapes below.
 
 ## The tools
 
-`ui_show { title, summary?, template?, data?, components?, wait?, finalActions? }`, exactly one of `template` or `components`. With a template, `data` is its data (table below). With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
+`ui_show { title, summary?, template?, data?, components?, wait?, finalActions? }`, exactly one of `template` or `components`. With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
 
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
 - `status: "shown"`: carry on.
@@ -25,34 +25,6 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 `ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the `data` you gave `ui_show`, in order, never under `/__vault`; a template card is filled again from it, so a picture, price or row you add appears. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
-
-## Templates
-
-| Template | Use for | Data |
-| --- | --- | --- |
-| `choice-cards` | Pick one or several of 2 to 12 rich options with picture and price. | `{title?, options: [{value, title, description?, image?, price?}], multiple?}` |
-| `compare` | 2 to 4 options side by side, best per row marked, verdict. | `{options: [{name, image?, price?}], attributes: [{name, values, best?}], verdict?, choose?}` |
-| `confirm` | A yes or no before you act: delete, pay, send, deploy. Optional message preview the user can edit. | `{title, body?, message?, confirmLabel?, cancelLabel?}` |
-| `detail` | One thing in depth: facts, verdict, pros, cons, offers. | `{name, image?, description?, facts?: [{label, value}], verdict?, pros?, cons?, offers?}` |
-| `events` | Events to attend or choose: date, venue, price, tickets. | `{events: [{name, startDate, endDate?, location?, image?, price?, url?}], choose?}` |
-| `flights` | Flights as rows with times, stops, price; picks one to book. | `{flights: [{departureTime, arrivalTime, departureAirport, arrivalAirport, stops?, price}]}` |
-| `form` | Several answers at once; types text, choice, multi-choice, confirm, secret, key-value. | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
-| `gallery` | One to twelve pictures with captions. | `{images: [{image, alt?, caption?}]}` |
-| `hotels` | Stays: total for the stay large, nightly small; picks one to book. | `{hotels: [{name, image?, address?, ratingValue?, totalPrice, nightlyPrice?}], nights?}` |
-| `items` | Things to show or pick; one is a detail view, 3 to 8 with pictures a deck. | `{items: [{name, image?, description?, price?, url?}], choose?}` |
-| `menu` | A menu in sections: dishes, prices, diet marks. Up to 40 dishes. | `{sections: [{name, items: [{name, price?, description?, diet?: [V, GF]}]}], note?}` |
-| `option-list` | A plain list of short options to pick one or several from. | `{options: [{value, label}], multiple?, min?, max?, chooseLabel?}` |
-| `people` | People or organisations: face, role, contact; choose picks. | `{people: [{name, image?, jobTitle?, worksFor?, email?, url?}], choose?}` |
-| `places` | Places with rating, hours, distance, map; choose picks one. | `{places: [{name, image?, category?, ratingValue?, distance?, openingHours?, hasMap?}], choose?}` |
-| `plan-review` | A plan to approve: weeks as tabs, ideas to keep per week. | `{steps?, current?, weeks: [{name, headline?, status?, ideas: [{name, meta?}]}]}` |
-| `recipe` | A recipe: picture, times, ingredients, then the method. | `{title?, image?, recipeYield?, totalTime?, ingredients: [text], steps: [{name?, text}]}` |
-| `restaurants` | Restaurants: cuisine, price, rating, hours; choose books one. | `{restaurants: [{name, image?, servesCuisine?, priceRange?, ratingValue?, distance?}]}` |
-| `results` | Web results, sources, news; mode findings for an audit. | `{results: [{title, url?, description?, siteName?, published?, thumbnail?}], mode?}` |
-| `schedule` | A plan by day, or by week as tabs: trip, workout, agenda. | `{days: [{name, items: [{time?, name, location?}]}] or weeks: [{name, days}], approve?}` |
-| `stats` | Key numbers with their change: KPIs, spend, prices. | `{stats: [{name, value, unit?, change?, changeLabel?, good?: up/down}]}` |
-| `status` | A long job updated in place: live state, phases, figures. | `{state: {label, tone?, busy?}, steps?: [text], current?, stats?: [{name, value, note?}]}` |
-| `steps` | How-to steps or a checklist; submit waits for Done. | `{steps: [{name?, text?, image?, duration?}], checklist?, submit?}` |
-| `user-prompt` | The user_prompt form as a card: text, choice, multi-choice, confirm, secret and key-value fields. | `{title?, description?, fields: [{type, id, label, description?, required?, options?}], skippable?, submitLabel?}` |
 
 ## Building from components
 
@@ -110,7 +82,7 @@ These are what cards fail on.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most 40 characters. `ui_response`, `dismiss`, `reopen` and names starting `__` are reserved.
 - **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
 - **Links**: only `Link`, with an `https:` or `mailto:` href.
-- **Pictures and sounds**: `https:` only, never SVG. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
+- **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
 
 ## Examples
@@ -124,18 +96,4 @@ A choice card; the answer reads `Pick a plan: choose`, `billing: yearly`, `plan:
   {"id": "plans", "component": "ChoiceCards", "value": {"path": "/plan"}, "action": {"event": {"name": "choose"}}, "chooseLabel": "Start trial", "options": [
     {"value": "starter", "title": "Starter", "price": "£9", "description": "One seat"},
     {"value": "team", "title": "Team", "price": "£29", "badge": "Popular", "tone": "brand"}]}]}
-```
-
-A status card with a bound badge tone, shown without waiting, then moved to Done.
-
-```json
-{"title": "Site audit", "data": {"state": {"label": "Running", "tone": "info", "busy": true}, "facts": [{"label": "Pages checked", "value": 0}]}, "components": [
-  {"id": "root", "component": "Column", "children": ["state", "facts"]},
-  {"id": "state", "component": "Badge", "label": {"path": "/state/label"}, "tone": {"path": "/state/tone"}, "busy": {"path": "/state/busy"}},
-  {"id": "facts", "component": "FactList", "facts": {"path": "/facts"}}]}
-```
-
-```json
-{"uiId": "<from ui_show>", "patches": [{"op": "set", "path": "/facts/0/value", "value": 1240},
-  {"op": "merge", "path": "/state", "value": {"label": "Done", "tone": "success", "busy": false}}]}
 ```

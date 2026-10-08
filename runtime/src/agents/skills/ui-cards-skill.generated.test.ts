@@ -1,12 +1,12 @@
 /**
  * The `ui-cards` skill is generated (planning/ui-cards/AGENT-TEACHING.md,
  * section 3): `scripts/generate-ui-cards-skill.ts` writes
- * `assets/skills/ui-cards/SKILL.md` from the canon catalogue, the template
- * assets, the card tools' schemas and the hand-written
+ * `assets/skills/ui-cards/SKILL.md` from the canon catalogue, the card
+ * tools' schemas and the hand-written
  * `scripts/ui-cards-skill.prose.md.tmpl`.
  *
  * This file pins the committed skill to the generator's output byte for byte,
- * so a change to the canon, a template or a tool schema that nobody
+ * so a change to the canon or a tool schema that nobody
  * regenerated for fails here rather than teaching models a card the renderer
  * no longer draws. The fix is always `pnpm ui-cards:skill:gen` in `runtime/`,
  * never a hand edit of SKILL.md. It also proves the pin can fail: each fact the
@@ -14,7 +14,7 @@
  * anything it cannot place, and the few shapes written by hand in the prose
  * file are shapes the canon's validator accepts.
  *
- * What the skill SAYS is checked against the canon, the templates and the real
+ * What the skill SAYS is checked against the canon and the real
  * tools by `ui-cards-skill.parity.test.ts`.
  */
 import fs from "node:fs";
@@ -61,7 +61,6 @@ function sources(change?: (copy: UiCardsSkillSources) => void): UiCardsSkillSour
       LINK_PROTOCOLS: [...canon.LINK_PROTOCOLS],
       MEDIA_PROTOCOLS: [...canon.MEDIA_PROTOCOLS],
     },
-    templates: structuredClone([...shipped.templates]),
     tools: structuredClone(shipped.tools),
   };
   change?.(copy);
@@ -189,13 +188,6 @@ describe("the generated ui-cards skill", () => {
         "a `Text` zzMode",
       ],
       [
-        "a template's use-for",
-        (copy) => {
-          copy.templates.find((template) => template.name === "gallery")!.useFor = "Zz pictures.";
-        },
-        "| `gallery` | Zz pictures. |",
-      ],
-      [
         "a tool parameter",
         (copy) => {
           copy.tools.show.input = {
@@ -274,13 +266,6 @@ describe("the generated ui-cards skill", () => {
           copy.prose = prose.replace(PROSE_END_MARKER, "<!-- notes -->");
         },
         /no marker line/,
-      ],
-      [
-        "a template cell that would break the table",
-        (copy) => {
-          copy.templates.find((template) => template.name === "stats")!.useFor = "Numbers | change";
-        },
-        /template stats's useFor cannot be a table cell/,
       ],
     ];
     for (const [what, change, error] of refusals) {
@@ -375,7 +360,7 @@ describe("the generated ui-cards skill", () => {
   });
 });
 
-describe("the form template's row, which the skill and the quick list carry", () => {
+describe("the form template's use-for, which ui_templates search and the template's guide show", () => {
   it("names every field type the form takes", () => {
     const form = listTemplates().find((template) => template.name === "form");
     const schema = getTemplateSchema("form") as { $defs: { field: { properties: { type: { enum: string[] } } } } };

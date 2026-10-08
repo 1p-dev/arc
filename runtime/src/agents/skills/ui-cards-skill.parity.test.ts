@@ -8,10 +8,10 @@
  * parity test pins it, so this file is that pin: every component, prop,
  * required mark, enum and list cap the skill lists is the canon's `COMPONENTS`;
  * every limit it states is `LIMITS`; its tones, icons and functions are the
- * canon's lists; its template table is exactly what `listTemplates()` serves,
- * with each data shape verbatim; the tool signatures are the tools' own
- * schemas; and both worked examples go through the real `ui_show` and
- * `ui_update` tools over the canon's validator and the real store.
+ * canon's lists; it tables no template (a template is taught by `ui_show`);
+ * the tool signatures are the tools' own schemas; and its worked example goes
+ * through the real `ui_show` tool over the canon's validator and the real
+ * store.
  *
  * When this fails, the skill is what is wrong: change the skill to match the
  * canon, the templates or the tools, never the other way round.
@@ -48,7 +48,6 @@ import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import {
   createUiTools,
   UI_INVALID_HINT,
-  UI_SHOW_SHOWN_MESSAGE,
   UI_SHOW_TOOL_NAME,
   UI_SHOW_WAITING_MESSAGE,
   UI_UPDATE_TOOL_NAME,
@@ -293,18 +292,18 @@ describe("the ui-cards skill", () => {
     expect(validateDataModel({ __vault: { [persistName]: "x" } }).ok).toBe(false);
   });
 
-  it("tables exactly the templates listTemplates() serves, each data shape verbatim", () => {
-    const rows = [...section("Templates").matchAll(/^\| `([a-z0-9-]+)` \| [^|]+ \| `([^`]+)` \|$/gm)];
-    const served = new Map(listTemplates().map((template) => [template.name, template.dataShape]));
-    expect(rows.map((row) => row[1]).toSorted()).toEqual([...served.keys()].toSorted());
-    for (const [, name, shape] of rows) {
-      expect(shape, `${name}'s data shape is the template's own`).toBe(served.get(name));
+  it("teaches no template: it points to ui_show with only the template, and tables none", () => {
+    // DECISIONS 49: a template is taught when the agent reaches for it, from its asset's guide.
+    expect(SKILL).not.toMatch(/^## Templates$/m);
+    expect(SKILL).not.toMatch(/^\| Template \|/m);
+    expect(SKILL).toContain("`ui_show` with only the `template` returns its fields, what to show and an example");
+    for (const { name, dataShape } of listTemplates()) {
+      expect(SKILL, `${name}'s data shape`).not.toContain(dataShape);
     }
   });
 
-  it("runs both examples through the real ui_show and ui_update", async () => {
+  it("runs its example through the real ui_show, and the answer carries the paths the skill says", async () => {
     const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
-    let next = 0;
     const tools = createUiTools({
       validate: validateCardStructure,
       validateDataModel,
@@ -313,35 +312,20 @@ describe("the ui-cards skill", () => {
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
       store,
       now: () => 0,
-      newId: () => `ui_${"a".repeat(19)}${"bcdefg"[next++]}`,
+      newId: () => `ui_${"a".repeat(20)}`,
     });
-    const ctx = { sessionKey: "agent:main:main" };
     const run = async (tool: UiTool, args: Record<string, unknown>) =>
       JSON.parse((await tool.execute("call", args)).content[0]?.text ?? "{}") as Record<string, unknown>;
 
-    const [choice, status, update] = jsonBlocks();
-
-    const shownChoice = await run(tools.uiShow(ctx), choice);
+    const blocks = jsonBlocks();
+    expect(blocks).toHaveLength(1);
+    const shownChoice = await run(tools.uiShow({ sessionKey: "agent:main:main" }), blocks[0]!);
     expect(shownChoice).toMatchObject({ status: "waiting", final: ["choose"], message: UI_SHOW_WAITING_MESSAGE });
-    // The answer carries the bound paths the skill says it reads.
     const choiceCard = store.get(shownChoice.uiId as string)!;
     const fields = [...collectDeclaredFields(choiceCard.spec, choiceCard.data).keys()].toSorted();
     expect(fields).toEqual(["billing", "plan"]);
     for (const field of fields) {
       expect(section("Examples")).toContain(`\`${field}: `);
     }
-
-    const shownStatus = await run(tools.uiShow(ctx), status);
-    expect(shownStatus).toMatchObject({ status: "shown", final: [], message: UI_SHOW_SHOWN_MESSAGE });
-
-    const updated = await run(tools.uiUpdate(ctx), { ...update, uiId: shownStatus.uiId });
-    expect(updated).toMatchObject({ uiId: shownStatus.uiId, state: "open", revision: 2 });
-    const statusCard = store.get(shownStatus.uiId as string)!;
-    expect(statusCard.data).toMatchObject({
-      state: { label: "Done", tone: "success", busy: false },
-      facts: [{ value: 1240 }],
-    });
-    // The moved tone is still one the canon draws.
-    expect(TONES).toContain((statusCard.data.state as { tone: string }).tone);
   });
 });

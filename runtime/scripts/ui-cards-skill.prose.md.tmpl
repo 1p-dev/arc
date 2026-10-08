@@ -1,6 +1,6 @@
 ---
 name: ui-cards
-description: "Build an interactive chat card from A2UI components when no ui_show template fits, and change a shown card with ui_update. Load for a custom card, a choice card, a form as a card, a live status card, or when ui_show refused a card as ui_invalid."
+description: "Build a chat card of your own from A2UI components when no template fits, and change a shown card with ui_update. Load for a custom layout, or when ui_show refused a card you built as ui_invalid. Templates are taught by ui_show itself: call it with only the template."
 tier: deferred
 tags: [cards, card, a2ui, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
@@ -11,11 +11,11 @@ disable-model-invocation: true
 
 # Cards from components
 
-Fill a template whenever one fits: a few hundred bytes of data, always valid. Build from components when the layout is your own. Cards are A2UI {{a2ui.version}} drawn from Easy's own catalogue: write exactly the shapes below.
+Fill a template whenever one fits: `ui_show` with only the `template` returns its fields, what to show and an example, and so does `ui_templates get <name>`. Build from components when the layout is your own. Cards are A2UI {{a2ui.version}} drawn from Easy's own catalogue: write exactly the shapes below.
 
 ## The tools
 
-`{{ui_show.signature}}`, exactly one of `template` or `components`. With a template, `data` is its data (table below). With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
+`{{ui_show.signature}}`, exactly one of `template` or `components`. With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
 
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `{{action.reopen}}` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `{{action.dismiss}}` answer closes the card without an answer.
 - `status: "shown"`: carry on.
@@ -25,10 +25,6 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 `{{ui_update.signature}}`, from the chat that showed the card. `patches`: up to {{ui_update.max_patches}} `{{ui_update.patch}}` into the `data` you gave `ui_show`, in order, never under `/__vault`; a template card is filled again from it, so a picture, price or row you add appears. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
-
-## Templates
-
-{{templates.table}}
 
 ## Building from components
 
@@ -58,7 +54,7 @@ These are what cards fail on.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most {{action_name.max_chars}} characters. {{reserved_actions}} are reserved.
 - **Reserved icons**: the {{reserved_icons.families}} families are Easy's security marks; a card never draws them.
 - **Links**: only `Link`, with an {{link.protocols}} href.
-- **Pictures and sounds**: {{media.protocols}} only, never SVG. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
+- **Pictures and sounds**: {{media.protocols}} only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Limits**: {{limits}}.
 
 ## Examples
@@ -74,28 +70,15 @@ A choice card; the answer reads `Pick a plan: choose`, `billing: yearly`, `plan:
     {"value": "team", "title": "Team", "price": "£29", "badge": "Popular", "tone": "brand"}]}]}
 ```
 
-A status card with a bound badge tone, shown without waiting, then moved to Done.
-
-```json
-{"title": "Site audit", "data": {"state": {"label": "Running", "tone": "info", "busy": true}, "facts": [{"label": "Pages checked", "value": 0}]}, "components": [
-  {"id": "root", "component": "Column", "children": ["state", "facts"]},
-  {"id": "state", "component": "Badge", "label": {"path": "/state/label"}, "tone": {"path": "/state/tone"}, "busy": {"path": "/state/busy"}},
-  {"id": "facts", "component": "FactList", "facts": {"path": "/facts"}}]}
-```
-
-```json
-{"uiId": "<from ui_show>", "patches": [{"op": "set", "path": "/facts/0/value", "value": 1240},
-  {"op": "merge", "path": "/state", "value": {"label": "Done", "tone": "success", "busy": false}}]}
-```
 <!-- ui-cards-skill: the skill ends above this line; what follows is for the generator and its readers -->
 
 # The ui-cards skill's prose
 
-`runtime/scripts/generate-ui-cards-skill.ts` writes `runtime/assets/skills/ui-cards/SKILL.md` from this file: the text above the marker line, with every `{{slot}}` filled from the canon catalogue (`runtime/src/canon/a2ui-chat-catalogue.mjs`), the template assets (`listTemplates()`) and the `ui_show` and `ui_update` schemas, so the skill cannot teach a component, prop, value, cap, icon, tone, limit, reserved name or template the renderer and the validator do not have. What is written here is only what is not data: the tool contract's wording, Easy's rules as sentences, the two worked examples, and the notes below.
+`runtime/scripts/generate-ui-cards-skill.ts` writes `runtime/assets/skills/ui-cards/SKILL.md` from this file: the text above the marker line, with every `{{slot}}` filled from the canon catalogue (`runtime/src/canon/a2ui-chat-catalogue.mjs`), the template assets (`listTemplates()`) and the `ui_show` and `ui_update` schemas, so the skill cannot teach a component, prop, value, cap, icon, tone, limit, reserved name or template the renderer and the validator do not have. What is written here is only what is not data: the tool contract's wording, Easy's rules as sentences, the worked example, and the notes below. Templates are not here: a template is taught when the agent reaches for it (`ui_show` with only the template, or `ui_templates get`), from its asset's guide block.
 
 After changing this file, the canon, a template asset or a tool schema, run `pnpm ui-cards:skill:gen` in `runtime/`. `src/agents/skills/ui-cards-skill.generated.test.ts` fails until the committed skill is the generator's output byte for byte, and `ui-cards-skill.parity.test.ts` checks what the skill says against the canon, the templates and the real tools. The file is `.md.tmpl` so that no Markdown formatter rewrites it: the bytes here are the skill's bytes.
 
-The generator stops, rather than writing a skill with a hole in it, on a slot it does not know, a slot it fills that this file does not use, a `LIMITS` key with no phrase below, a phrase for a key `LIMITS` does not have, a note on a prop the canon does not have, a note on a record-list prop whose shape the canon already exports, and a template whose use-for or data shape would break its table row.
+The generator stops, rather than writing a skill with a hole in it, on a slot it does not know, a slot it fills that this file does not use, a `LIMITS` key with no phrase below, a phrase for a key `LIMITS` does not have, a note on a prop the canon does not have, and a note on a record-list prop whose shape the canon already exports.
 
 ## Limits
 
