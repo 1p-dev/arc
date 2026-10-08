@@ -25,7 +25,10 @@
           "name": "Harbourside market",
           "startDate": "Sat 18 Oct, 10:00",
           "location": "Harbourside",
-          "price": "Free"
+          "badge": {
+            "text": "Free",
+            "tone": "success"
+          }
         }
       ],
       "choose": true
@@ -88,8 +91,9 @@
         {
           "value": "market",
           "title": "Harbourside market",
-          "price": "Free",
-          "meta": "Sat 18 Oct, 10:00 · Harbourside"
+          "meta": "Sat 18 Oct, 10:00 · Harbourside",
+          "badge": "Free",
+          "tone": "success"
         }
       ]
     },

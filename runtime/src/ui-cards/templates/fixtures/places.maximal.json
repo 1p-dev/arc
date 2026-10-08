@@ -9,13 +9,15 @@
           "name": "Tate Modern",
           "image": "https://images.example.com/places/tate.jpg",
           "category": "Art museum",
-          "priceRange": "Free",
           "ratingValue": 4.6,
           "reviewCount": 98000,
           "address": "Bankside",
           "distance": "0.6 mi",
           "openingHours": "Every day 10:00 to 18:00",
-          "badge": "Open now",
+          "badge": {
+            "text": "Free entry",
+            "tone": "success"
+          },
           "telephone": "020 7946 0888",
           "url": "https://www.example.com/tate",
           "hasMap": "https://maps.example.com/?q=tate+modern"
@@ -24,6 +26,7 @@
           "id": "design",
           "name": "Design Museum",
           "category": "Design museum",
+          "priceRange": "£16",
           "ratingValue": 4.5,
           "distance": "2.8 mi"
         }
@@ -196,9 +199,9 @@
         {
           "value": "tate",
           "title": "Tate Modern",
-          "meta": "Art museum · Free · 4.6 ★ (98,000) · 0.6 mi · Bankside",
+          "meta": "Art museum · 4.6 ★ (98,000) · 0.6 mi · Bankside",
           "badge": {
-            "label": "Open now",
+            "label": "Free entry",
             "tone": "success"
           },
           "image": "https://images.example.com/places/tate.jpg",
@@ -220,7 +223,7 @@
         {
           "value": "design",
           "title": "Design Museum",
-          "meta": "Design museum · 4.5 ★ · 2.8 mi"
+          "meta": "Design museum · £16 · 4.5 ★ · 2.8 mi"
         }
       ]
     },

@@ -34,18 +34,10 @@
           "variant": "h5"
         },
         {
-          "id": "dish-price",
-          "component": "Text",
-          "text": {
-            "path": "price"
-          }
-        },
-        {
           "id": "dish-head",
           "component": "Row",
           "children": [
-            "dish-name",
-            "dish-price"
+            "dish-name"
           ],
           "justify": "spaceBetween"
         },
