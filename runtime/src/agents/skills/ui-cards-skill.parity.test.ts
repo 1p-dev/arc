@@ -261,7 +261,7 @@ describe("the ui-cards skill", () => {
     const actionChars = Number(actionLine.match(/at most (\d+) characters/)![1]);
     expect(ACTION_NAME_PATTERN.test(`a${"b".repeat(actionChars - 1)}`)).toBe(true);
     expect(ACTION_NAME_PATTERN.test(`a${"b".repeat(actionChars)}`)).toBe(false);
-    expect(RESERVED_ACTIONS).toEqual(["ui_response", "dismiss", "__*"]);
+    expect(RESERVED_ACTIONS).toEqual(["ui_response", "dismiss", "reopen", "__*"]);
     expect(actionLine).toContain("`ui_response`, `dismiss` and names starting `__`");
 
     const families = lineStarting(rules, "- **Reserved icons**:")
