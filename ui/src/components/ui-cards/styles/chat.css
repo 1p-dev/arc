@@ -44,6 +44,18 @@
   color: var(--uc-muted-fg);
 }
 
+/* In the frame: the demo's rhythm, 12px between its parts and the line under the title 2px under it, and the card's
+   closing action at the right, where the demo's footers put it (a lone Send, Book or Done after the inputs) */
+.ui-card.uc-frame [data-ui-cards="surface"] > .uc-column {
+  gap: 12px;
+}
+.ui-card.uc-frame :is([data-ui-cards="surface"] > .uc-column, [data-ui-cards="surface"] > .uc-column > .uc-row:first-child > .uc-column:first-child) > .uc-text[data-variant="h3"] + .uc-text[data-variant="body"] {
+  margin-top: -10px;
+}
+.ui-card.uc-frame [data-ui-cards="surface"] > .uc-column > .uc-btn:last-child {
+  align-self: flex-end;
+}
+
 /* The answered tag: in the card's head, top right, on the title's line (MOTION-AND-SURFACES, locking) */
 .ui-card.uc-mount > .uc-answered {
   position: absolute;

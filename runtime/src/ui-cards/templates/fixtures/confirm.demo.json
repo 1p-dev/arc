@@ -1,0 +1,102 @@
+{
+  "input": {
+    "name": "confirm",
+    "data": {
+      "title": "Send the newsletter?",
+      "body": "It goes to **1,204 subscribers** on the bakery list now. You can't unsend it.",
+      "message": "Autumn is on the counter: cardamom buns, berry galette and a flat white worth the walk.",
+      "messageLabel": "Preview line",
+      "confirmLabel": "Send now",
+      "cancelLabel": "Not yet"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "body",
+            "message",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "body",
+          "component": "Text",
+          "text": {
+            "path": "/body"
+          }
+        },
+        {
+          "id": "message",
+          "component": "TextField",
+          "label": "Preview line",
+          "variant": "longText",
+          "value": {
+            "path": "/message"
+          }
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "cancel",
+            "confirm"
+          ],
+          "justify": "end"
+        },
+        {
+          "id": "cancel",
+          "component": "Button",
+          "label": {
+            "path": "/cancelLabel"
+          },
+          "action": {
+            "event": {
+              "name": "cancel"
+            }
+          }
+        },
+        {
+          "id": "confirm",
+          "component": "Button",
+          "variant": "primary",
+          "label": {
+            "path": "/confirmLabel"
+          },
+          "action": {
+            "event": {
+              "name": "confirm"
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Send the newsletter?",
+      "body": "It goes to **1,204 subscribers** on the bakery list now. You can't unsend it.",
+      "message": "Autumn is on the counter: cardamom buns, berry galette and a flat white worth the walk.",
+      "messageLabel": "Preview line",
+      "confirmLabel": "Send now",
+      "cancelLabel": "Not yet"
+    },
+    "finalActions": [
+      "confirm",
+      "cancel"
+    ],
+    "wait": true,
+    "title": "Send the newsletter?"
+  }
+}
