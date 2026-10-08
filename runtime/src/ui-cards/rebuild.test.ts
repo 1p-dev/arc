@@ -138,6 +138,31 @@ describe("rebuildSessionCards", () => {
     expect(bad?.allowedSenders).toBeNull();
   });
 
+  it("replays no user_prompt call, even one whose result carries a card id: the tool is retired, its calls are history", () => {
+    seq = 0;
+    const opening = userEntry("u0", "", "set it up");
+    opening.parentId = null;
+    const args = { title: "Project setup", fields: [{ type: "text", id: "name", label: "Name" }] };
+    const call = entry({
+      id: "a1",
+      parentId: "u0",
+      message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "user_prompt", arguments: args }] },
+    });
+    const result = entry({
+      id: "r1",
+      parentId: "a1",
+      message: {
+        role: "toolResult",
+        toolCallId: "tc1",
+        toolName: "user_prompt",
+        content: [{ type: "text", text: JSON.stringify({ promptId: UI_ID, status: "waiting", uiId: UI_ID }) }],
+      },
+    });
+    expect(rebuildSessionCards({ entries: [opening, call, result], sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+    // Control: a ui_show call in the same place is rebuilt.
+    expect(rebuildSessionCards({ entries: [opening, ...showEntries("u0")], sessionKey: SESSION, agentId: "main", deps })).toHaveLength(1);
+  });
+
   it("rebuilds a shown card from its tool call and result, timestamps from the transcript", () => {
     seq = 0;
     const opening = userEntry("u0", "", "show me");

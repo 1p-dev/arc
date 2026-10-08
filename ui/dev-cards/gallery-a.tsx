@@ -266,7 +266,7 @@ function FieldsSection() {
 function ChoiceSection() {
   const host = useHost();
   const locked = useHost({ readOnly: true });
-  // One choice is seeded and answered as a string, several as a list (the user-prompt template's shapes).
+  // One choice is seeded and answered as a string, several as a list (the form template's shapes).
   const [one, setOne] = useState<string | string[]>("pro");
   const [many, setMany] = useState<string | string[]>(["email"]);
   const [custom, setCustom] = useState<string | string[]>("");

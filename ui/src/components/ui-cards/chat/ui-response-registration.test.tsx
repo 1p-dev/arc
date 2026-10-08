@@ -66,8 +66,8 @@ describe("the ui_response entry in the chat", () => {
     expect(document.querySelector('[data-ui-cards="response"]')).not.toBeNull();
   });
 
-  it("draws a user_prompt answered on its card as today's answer card: the legacy marker wins over the card's stamp", () => {
-    // ui-cards slice 2: the door composes today's user_prompt_response text for a user-prompt card and stamps the press.
+  it("history: an answer carrying the old user_prompt_response marker draws as the old answer card, even with a card's stamp", () => {
+    // Rows from the alias period: the door composed the old marker's text and stamped the press.
     const legacy = `**Framework:** Next.js\n\n<!-- user_prompt_response:${ID} {"skipped":false,"answers":{"framework":"next"}} -->`;
     renderUserTurn(legacy, { uiResponse: { uiId: ID, action: "submit", round: 1, revision: 1 } });
     expect(document.querySelector('[data-ui-cards="response"]')).toBeNull();

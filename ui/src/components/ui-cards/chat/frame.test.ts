@@ -21,7 +21,7 @@ const expanded = (file: string): Expanded => {
 
 describe("which cards the chat frames", () => {
   it.each([
-    ["a form (user-prompt, a FormFlow root)", "user-prompt.maximal"],
+    ["a form (a FormFlow root)", "form.maximal"],
     ["the question (choice-cards)", "choice-cards.minimal"],
     ["a confirm", "confirm.minimal"],
     ["an option list, an input with a submit", "option-list.maximal"],

@@ -100,8 +100,7 @@ function FormStep({ active, dir, reduce, reveal, children }: { active: boolean; 
  * value. Every field of the form is registered wherever it sits (another
  * step, another tab, a closed disclosure); a submit held back by one sends
  * nothing, brings the first such field forward and focuses it, so Submit is
- * never disabled for a missing answer. Keyboard parity with UserPromptCard:
- * Enter moves to the next step or submits, Escape skips when skipping is
+ * never disabled for a missing answer. Keyboard: Enter moves to the next step or submits, Escape skips when skipping is
  * allowed, Left and Right page outside a text input. Once the host says the
  * card is answered, Back and Skip leave and the primary turns into Done when
  * the form's own action answered it; the answered tag is the frame's

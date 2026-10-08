@@ -51,7 +51,7 @@ import {
   OutboardAvatarsContext,
 } from "./contexts";
 import { ClawConsole, UserPromptCardWrapper } from "./activity";
-import { readUiId, UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
+import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import {
   extractAudioParts,
@@ -88,18 +88,6 @@ type Segment =
   /** A link, code or address the connections tool handed the person to copy. */
   | { kind: "a2a-copy"; key: string; box: A2aToolCopyBox }
   | { kind: "subagent"; key: string; sessionKey: string; agentId?: string; isRunning: boolean };
-
-/**
- * Whether a `user_prompt` call draws as a card: its result carries a `uiId`
- * (the runtime showed it through `ui_show`), or it is still running, when the
- * card mount's skeleton holds its place rather than a form that may turn into
- * a card when the result lands. A settled result with no `uiId` (history, a
- * channel turn, a form the card cannot carry yet) keeps today's form.
- */
-function userPromptIsCard(result: unknown, isError: boolean | undefined, isRunning: boolean): boolean {
-  if (result === undefined) return !isError && isRunning;
-  return readUiId(result) !== null;
-}
 
 /**
  * The spawned helper's `sessionKey` + `agentId`, from the spawn call's args
@@ -209,8 +197,8 @@ function useMessageSegments(message: MessageState) {
         });
         mediaIndex += 1;
       }
-    } else if (part.type === "tool-call" && part.toolName === "user_prompt" && !userPromptIsCard(part.result, part.isError, isRunning)) {
-      // user_prompt tool calls get their own segment for inline form rendering
+    } else if (part.type === "tool-call" && part.toolName === "user_prompt") {
+      // A user_prompt call in history (the tool is retired): drawn as the form it asked, read-only.
       push({
         kind: "user-prompt",
         key: `user-prompt:${part.toolCallId ?? promptIndex}`,
@@ -220,10 +208,8 @@ function useMessageSegments(message: MessageState) {
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
       promptIndex += 1;
-    } else if (part.type === "tool-call" && (part.toolName === "ui_show" || part.toolName === "user_prompt")) {
-      // An agent card gets its own segment, mounted like user_prompt's form. A
-      // user_prompt shown as a card (its result carries the card's uiId, ui-cards
-      // slice 2) mounts here too; one without stays on its own form above.
+    } else if (part.type === "tool-call" && part.toolName === "ui_show") {
+      // An agent card gets its own segment, drawn by the card mount.
       push({
         kind: "ui-card",
         key: `ui-card:${part.toolCallId ?? cardIndex}`,

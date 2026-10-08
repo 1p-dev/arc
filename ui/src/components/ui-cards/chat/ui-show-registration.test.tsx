@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 // The tool-UI registration: a settled `ui_show` tool call in an assistant
 // message reaches the ui-cards mount with the call's arguments and result,
-// through AssistantMessage's segments, the way `user_prompt` reaches its form.
+// through AssistantMessage's segments. A `user_prompt` call (the tool is
+// retired) is history and always draws as the old form.
 // Rendered through the assistant message itself, because a mount that draws in
 // isolation and is never reached from a real message proves nothing.
 import type { ReactNode } from "react";
@@ -15,8 +16,7 @@ const captured = vi.hoisted(() => ({ card: [] as Record<string, unknown>[], prom
 const testState = vi.hoisted(() => ({ message: null as Record<string, unknown> | null, threadRunning: false }));
 
 vi.mock("@/components/ui-cards/chat/UiCardEntry", async (importOriginal) => ({
-  // The real reader of a result's uiId: the segment choice for user_prompt depends on it.
-  readUiId: (await importOriginal<typeof import("@/components/ui-cards/chat/UiCardEntry")>()).readUiId,
+  ...(await importOriginal<typeof import("@/components/ui-cards/chat/UiCardEntry")>()),
   UiCardEntry: (props: Record<string, unknown>) => {
     captured.card.push(props);
     return <div data-testid="ui-card-mount" />;
@@ -103,13 +103,13 @@ describe("the ui_show registration in the assistant message", () => {
     expect(captured.prompt).toHaveLength(0);
   });
 
-  it("control: a user_prompt call still reaches its own form, not the card mount", () => {
+  it("control: a user_prompt call in history reaches its own form, not the card mount", () => {
     renderToolMessage("user_prompt", { fields: [] }, JSON.stringify({ promptId: "p1", status: "waiting" }));
     expect(captured.prompt).toHaveLength(1);
     expect(captured.card).toHaveLength(0);
   });
 
-  it("mounts a user_prompt shown as a card (its result carries the uiId) on the card entry, with its arguments and result", () => {
+  it("draws a user_prompt whose result carries a uiId as the old form too: no alias mounts it on a card", () => {
     const args = { title: "Project setup", fields: [{ type: "text", id: "name", label: "Name" }], skippable: false };
     const result = JSON.stringify({
       promptId: "ui_abcdefghijklmnopqrst",
@@ -120,9 +120,9 @@ describe("the ui_show registration in the assistant message", () => {
       uiId: "ui_abcdefghijklmnopqrst",
     });
     renderToolMessage("user_prompt", args, result);
-    expect(captured.card).toHaveLength(1);
-    expect(captured.card[0]).toMatchObject({ args, toolCallId: "call-1", result, isRunning: false });
-    expect(captured.prompt).toHaveLength(0);
+    expect(captured.card).toHaveLength(0);
+    expect(captured.prompt).toHaveLength(1);
+    expect(captured.prompt[0]).toMatchObject({ args, toolCallId: "call-1", result });
   });
 
   it("history: an old user_prompt result, an object or a string without a uiId, keeps today's form", () => {
@@ -131,11 +131,10 @@ describe("the ui_show registration in the assistant message", () => {
     expect(captured.card).toHaveLength(0);
   });
 
-  it("holds a running user_prompt's place with the card mount, so a form never turns into a card when the result lands", () => {
+  it("draws a user_prompt call with no result as the old form, never the card mount", () => {
     testState.threadRunning = true;
     renderToolMessage("user_prompt", { fields: [{ type: "text", id: "name", label: "Name" }] }, undefined);
-    expect(captured.card).toHaveLength(1);
-    expect(captured.card[0]).toMatchObject({ isRunning: true, result: undefined });
-    expect(captured.prompt).toHaveLength(0);
+    expect(captured.card).toHaveLength(0);
+    expect(captured.prompt).toHaveLength(1);
   });
 });

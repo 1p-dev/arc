@@ -27,7 +27,6 @@ import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-promote.js";
 import type { CardVaultTicketGrant } from "./vault-tickets.js";
-import { composeUserPromptCardAnswer } from "./user-prompt-compose.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
 
 export type { AcceptUiResponseResult, UiResponseAcceptance, UiResponseRefusal, UiResponseRefusalReason } from "./accept.js";
@@ -164,8 +163,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   };
   const stopWatch = ensureUiCardsTranscriptWatch(store);
   setAcceptedPressKeyLookup((key) => store.hasPressKey(key));
-  // A user-prompt card answers in today's user_prompt_response text (ui-cards slice 2), with or without secrets.
-  const accept = createUiResponseAcceptor({ store, now, limits: params.limits, composeAnswer: composeUserPromptCardAnswer });
+  const accept = createUiResponseAcceptor({ store, now, limits: params.limits });
   // Where cards were sent on channels; rows past their use are dropped here.
   const deliveries = createUiCardDeliveriesStore({ db, now });
   try {
@@ -175,7 +173,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   }
   const channels = createCardChannels({ store, deliveries });
   const acceptAtDoor = vault
-    ? vault.withPromotion(accept, store, composeUserPromptCardAnswer)
+    ? vault.withPromotion(accept, store)
     : async (input: AcceptUiResponseInput) => accept(input);
   const runtime: UiCardsRuntime = {
     store,

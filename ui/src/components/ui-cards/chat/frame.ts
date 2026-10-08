@@ -4,7 +4,7 @@
  *
  * A card is part of the agent's reply. A frame, the card's own surface
  * around it, is kept for the question (`choice-cards`), the confirm, the form
- * (a FormFlow root, `form`, `user-prompt`) and an input with a submit (the
+ * (a FormFlow root, `form`) and an input with a submit (the
  * reorder, a checklist, an option list). Everything else sits directly in
  * the reply with no outer surface, its rows or faces carrying their own: a
  * list of items or results, a deck, a compare, a plan, a status, and a list
@@ -22,7 +22,7 @@ import type { CardRecord } from "../host/cardRecord";
 export type CardFrame = "frame" | "bare";
 
 /** The templates that are one object with a footer or a submit: the question, the confirm and the form. */
-const FRAMED_TEMPLATES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form", "user-prompt"]);
+const FRAMED_TEMPLATES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form"]);
 /** Components a person fills in, which a card with a submit asks for. */
 const INPUTS: ReadonlySet<string> = new Set([
   "TextField",

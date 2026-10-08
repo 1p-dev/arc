@@ -124,7 +124,7 @@ describe("UiSurface over the templates lane's fixtures", () => {
 
   it("carries a FormFlow skip as the form's own action with skipped: true and no answers", async () => {
     const onAction = vi.fn();
-    const text = fixtures.find((f) => f.file === "user-prompt.text.json")!;
+    const text = fixtures.find((f) => f.file === "form.text.json")!;
     const { container } = render(<UiSurface card={card(text.expected.spec, text.expected.data, { finalActions: ["submit"] })} onAction={onAction} readOnly={false} />);
     const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
     act(() => {

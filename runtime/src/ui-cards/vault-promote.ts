@@ -6,7 +6,6 @@ import type { SaveUserPromptVaultCredentialInput, SavedUserPromptVaultCredential
 import {
   type AcceptUiResponseInput,
   type AcceptUiResponseResult,
-  type CardAnswerComposer,
   normalizeUiResponse,
   type UiResponseAcceptor,
   type UiResponseRefusal,
@@ -32,7 +31,7 @@ import { type CardVaultTicketGrant, type CardVaultTickets, isCardVaultTicketId }
  *   A press keys a vault field's ticket id under `__vault/<name>`. The press
  *   is checked by the acceptor without those keys; when it is a final action
  *   and has taken the lock, each staged value is taken out (single use) and
- *   saved through `saveUserPromptVaultCredential`, the hardened user_prompt
+ *   saved through `saveUserPromptVaultCredential`, the hardened capture
  *   path (name ownership, the kind kept on rotation, captures write-only),
  *   with the metadata the card's own `persist` block declares. Only then is
  *   the text composed, carrying the native reference
@@ -58,7 +57,7 @@ export type CardVaultDeps = {
   tickets: CardVaultTickets;
   /** How long a ticket for this card lives: the in-memory secret TTL for its agent (`ttlForAgent`). */
   ticketTtlMs: (card: CardRecord) => number;
-  /** The hardened user_prompt path, `saveUserPromptVaultCredential`. */
+  /** The hardened capture path, `saveUserPromptVaultCredential`. */
   save: CardVaultSave;
   service: () => Promise<VaultService>;
 };
@@ -80,8 +79,6 @@ export type CardVault = {
   withPromotion(
     accept: UiResponseAcceptor,
     store: UiInstancesStore,
-    /** The acceptor's own composer for cards that answer in another shape (a user-prompt card), handed the saved references. */
-    composeAnswer?: CardAnswerComposer,
   ): (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
 };
 
@@ -96,7 +93,7 @@ function refuse(
   return { ok: false, reason, message, details };
 }
 
-/** The context a card capture is saved under: the operator's, as the capture route saves a user_prompt capture. */
+/** The context a card capture is saved under: the operator's, as the browser capture route saves one. */
 function captureContext(projectId: string | null): VaultAuthorizationContext {
   return {
     principalType: "operator",
@@ -169,7 +166,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
     },
   });
 
-  const withPromotion = (accept: UiResponseAcceptor, store: UiInstancesStore, composeAnswer?: CardAnswerComposer) => {
+  const withPromotion = (accept: UiResponseAcceptor, store: UiInstancesStore) => {
     return async (input: AcceptUiResponseInput): Promise<AcceptUiResponseResult> => {
       const response = normalizeUiResponse(input.uiResponse);
       const raw = response?.values ?? {};
@@ -290,8 +287,6 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       }
 
       const refs = new Map<string, VaultRef>();
-      // What each save gave back, by the field's vault name: a user-prompt card's answer names the saved item when it was kept.
-      const secrets: Record<string, { ref: VaultRef; persisted?: Record<string, unknown> }> = {}; // secret-scan-ok: vault references, never a value
       let service: VaultService;
       try {
         service = await deps.service();
@@ -326,10 +321,6 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
             { service, context: captureContext(lockedCard.projectId) },
           );
           refs.set(entry.key, saved.ref);
-          secrets[entry.field.name] = {
-            ref: saved.ref,
-            ...(persist ? { persisted: { name: saved.name, ref: saved.ref, secretRef: saved.ref } } : {}),
-          };
           log().info("card vault capture promoted", {
             uiId: lockedCard.uiId,
             sessionKey: input.sessionKey,
@@ -361,15 +352,13 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       for (const [key, value] of Object.entries(raw)) {
         values[key] = isVaultValueKey(key) ? refs.get(key) : value;
       }
-      const composed =
-        composeAnswer?.({ card: lockedCard, action: response.action, values: rest, secrets }) ??
-        composeUiResponseText({
-          card: lockedCard,
-          action: response.action,
-          round: lockedCard.round,
-          revision: lockedCard.revision,
-          values,
-        });
+      const composed = composeUiResponseText({
+        card: lockedCard,
+        action: response.action,
+        round: lockedCard.round,
+        revision: lockedCard.revision,
+        values,
+      });
       return { ...accepted, message: composed.text, marker: composed.marker };
     };
   };

@@ -101,19 +101,6 @@ export type AcceptUiResponseInput = {
 
 export type UiResponseAcceptor = (input: AcceptUiResponseInput) => AcceptUiResponseResult;
 
-/**
- * A composer for cards that answer in another shape: a `user-prompt` card
- * answers as `user_prompt` does (`user-prompt-compose.ts`). Null leaves the
- * press to the card marker. `secrets` is what the vault promotion saved for
- * the press's vault fields, by the field's vault name (`vault-promote.ts`).
- */
-export type CardAnswerComposer = (input: {
-  card: CardRecord;
-  action: string;
-  values: Record<string, unknown>;
-  secrets?: Record<string, { ref: unknown; persisted?: Record<string, unknown> }>;
-}) => { text: string; marker: string } | null;
-
 /** A pending press older than this with no row to show for it is treated as dropped (the store owns the number). */
 export { PENDING_PRESS_TTL_MS };
 
@@ -244,7 +231,6 @@ export function createUiResponseAcceptor(params: {
   limits: Pick<CardLimits, "maxDataBytes" | "maxTextChars" | "maxListItems">;
   rateLimit?: { max: number; windowMs: number };
   pendingTtlMs?: number;
-  composeAnswer?: CardAnswerComposer;
 }): UiResponseAcceptor {
   const { store, now } = params;
   const rateLimit = params.rateLimit ?? DEFAULT_PRESS_RATE_LIMIT;
@@ -415,15 +401,13 @@ export function createUiResponseAcceptor(params: {
       }
     }
 
-    const composed =
-      params.composeAnswer?.({ card, action: response.action, values }) ??
-      composeUiResponseText({
-        card,
-        action: response.action,
-        round: card.round,
-        revision: card.revision,
-        values,
-      });
+    const composed = composeUiResponseText({
+      card,
+      action: response.action,
+      round: card.round,
+      revision: card.revision,
+      values,
+    });
     const pressKey = response.idempotencyKey;
     const stamp: UiResponseStamp = { uiId: card.uiId, round: card.round, revision: card.revision, action: response.action };
 

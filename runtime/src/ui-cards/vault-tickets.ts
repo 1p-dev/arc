@@ -15,10 +15,10 @@ import { VAULT_CAPTURE_TTL_MS } from "../vault/capture.js";
  * ticket (`PUT /__jobs__/vault/capture/<ticket>`) and the runtime stages it
  * here, in this process's memory, keyed by the ticket: nothing is in the vault
  * yet. The accepted press takes the staged value out (single use) and the
- * acceptor promotes it through the hardened user_prompt vault path.
+ * acceptor promotes it through the hardened capture path (`vault/user-prompt-vault.ts`).
  *
  * Lifetimes, both borrowed rather than restated: a ticket lives as long as an
- * in-memory user_prompt secret lives for the card's agent (`ttlForAgent`, the
+ * in-memory secret lives for the card's agent (`ttlForAgent`, the
  * TTLs of 2026-05-13: 24 hours for an owner agent, one hour otherwise; the
  * caller supplies it), and a staged value lives at most `VAULT_CAPTURE_TTL_MS`
  * (two minutes, the capture window the vault route already uses) and never past

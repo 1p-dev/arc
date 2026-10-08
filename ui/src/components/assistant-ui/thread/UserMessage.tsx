@@ -187,8 +187,8 @@ export const UserMessage = memo(function UserMessage() {
     return null;
   }
 
-  // A user_prompt answered on its card carries the card's stamp and today's
-  // user_prompt_response text; it draws as today's answer, below.
+  // History: an answer carrying the old user_prompt_response marker draws as
+  // the old answer card below, even when a card's stamp rides with it.
   if (uiResponse && !userPromptResponse) {
     return (
       <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">

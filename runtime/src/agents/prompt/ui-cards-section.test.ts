@@ -137,13 +137,6 @@ const FLIGHTS: QuickListTemplate = {
   useFor: "Flights, always rows",
   dataShape: "{flights: [{from, to, departs, price}]}",
 };
-const USER_PROMPT: QuickListTemplate = {
-  name: "user-prompt",
-  version: 1,
-  useFor: "The user_prompt field list",
-  dataShape: "{fields: [...]}",
-};
-
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
 
@@ -179,15 +172,14 @@ describe("renderQuickList", () => {
     expect(renderQuickList(TEN.toReversed(), quiet)).toBe(TEN_BLOCK);
   });
 
-  it("names the rest after them, sorted, and never names user-prompt", () => {
-    expect(renderQuickList([HOTELS, USER_PROMPT, ...TEN, FLIGHTS], quiet)).toBe(
+  it("names the rest after them, sorted", () => {
+    expect(renderQuickList([HOTELS, ...TEN, FLIGHTS], quiet)).toBe(
       "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps, flights, hotels.",
     );
   });
 
   it("is empty when the source has nothing it can list", () => {
     expect(renderQuickList([], quiet)).toBe("");
-    expect(renderQuickList([USER_PROMPT], quiet)).toBe("");
   });
 
   it("follows a project's own order, and names a template once", () => {
@@ -247,7 +239,7 @@ describe("renderQuickList", () => {
     const names = out.slice("Templates: ".length, -1).split(", ");
     const listed = new Set(templates.map((template) => template.name));
     expect(names.slice(0, QUICK_LIST_MAX_ROWS)).toEqual(QUICK_LIST_DEFAULT_TEMPLATES.filter((name) => listed.has(name)));
-    expect(new Set(names)).toEqual(new Set([...listed].filter((name) => name !== "user-prompt")));
+    expect(new Set(names)).toEqual(listed);
     expect(names).toEqual(expect.arrayContaining(["hotels", "restaurants"]));
   });
 });

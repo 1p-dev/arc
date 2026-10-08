@@ -49,8 +49,8 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
     // A template asked for with no data is taught from the registry, in the chat's project (DECISIONS 49).
     templateGuide: (name, sessionKey, options) => registry.guide(name, getSessionProjectId(sessionKey), options),
     // The vault field (lane vault-field): the process's ticket store, a ticket
-    // living as long as an in-memory user_prompt secret for the card's agent,
-    // and the hardened user_prompt save as the one way into the vault.
+    // living as long as an in-memory secret for the card's agent, and the
+    // hardened capture save as the one way into the vault.
     vault: {
       tickets: getCardVaultTickets(),
       ticketTtlMs: (card) => ttlForAgent(card.ownerAgentId),

@@ -222,8 +222,7 @@ afterEach(() => {
 
 describe("a vault field, end to end, through the gateway", () => {
   it("stages through the capture route, promotes inside the answer, and keeps the secret out of the transcript", async () => {
-    // 1. ui_show with the form template (user-prompt's expander answering with the card marker;
-    //    a user-prompt card answers in user_prompt's own text, ui-cards slice 2) and one secret field.
+    // 1. ui_show with the form template and one secret field.
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const toolText =
       (

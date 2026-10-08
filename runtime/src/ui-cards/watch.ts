@@ -4,7 +4,6 @@ import { onSessionTranscriptMutation, type SessionTranscriptMutation } from "../
 import { readDisplayedMidTurnText, readMidTurnClientMessageId } from "../sessions/transcript-records.js";
 import { answerData } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
-import { userPromptAnswerValues } from "./user-prompt-compose.js";
 import type { UiInstancesStore } from "./store.js";
 
 /**
@@ -118,8 +117,7 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
         const own = parseUiResponseMarkers(entryAnswerText(entry)).find(
           (marker) => marker.uiId === card.uiId && marker.body.round === card.round && marker.body.revision === card.revision,
         );
-        // A user-prompt card's answer carries today's user_prompt_response marker instead (ui-cards slice 2).
-        const values = own?.body.values ?? userPromptAnswerValues(card, entryAnswerText(entry));
+        const values = own?.body.values;
         params.store.transition(press.uiId, "pending", "answered", {
           answeredEntryId: mutation.entryId,
           pendingSince: null,

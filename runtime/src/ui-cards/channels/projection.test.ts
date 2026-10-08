@@ -219,7 +219,7 @@ describe("what a channel cannot answer", () => {
   });
 
   it("sends a form to the web card", () => {
-    const card = fromTemplate("user-prompt", {
+    const card = fromTemplate("form", {
       title: "Your details",
       fields: [
         { type: "text", id: "name", label: "Name" },

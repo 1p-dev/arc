@@ -307,7 +307,7 @@ describe("the chat mount", () => {
   });
 
   it("answers the option-list template's one choice with a string, the shape it is seeded with", async () => {
-    // The template seeds a single choice as "" (user-prompt does the same), and ChoicePicker answers in that shape.
+    // The template seeds a single choice as "" (the form does the same), and ChoicePicker answers in that shape.
     const list = fixture("option-list.minimal.json");
     expect(list.data.selection).toBe("");
     const gateway = new FakeGateway();
@@ -325,9 +325,9 @@ describe("the chat mount", () => {
   });
 
   it("carries a FormFlow submit's fields, chosen and typed through the real ChoicePicker and TextField views", async () => {
-    // Composed from the user-prompt fixtures: the choice fixture's ChoicePicker and the text fixture's TextField under one FormFlow.
-    const choice = fixture("user-prompt.choice.json");
-    const text = fixture("user-prompt.text.json");
+    // Composed from the form fixtures: the choice fixture's ChoicePicker and the text fixture's TextField under one FormFlow.
+    const choice = fixture("form.choice.json");
+    const text = fixture("form.text.json");
     const picker = choice.spec.components.find((c) => c.component === "ChoicePicker")!;
     const field = { ...text.spec.components.find((c) => c.component === "TextField")!, id: "field-1" };
     const spec: CardSpec = {
@@ -357,7 +357,7 @@ describe("the chat mount", () => {
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     const values = (gateway.calls("agent")[0].uiResponse as { values: Record<string, unknown> }).values;
     expect(values["answers/address"]).toBe("me@example.com");
-    // One choice answers with a string, the type the user-prompt template seeds (`answers.account: ""`), so the acceptor's seeded-type check takes it.
+    // One choice answers with a string, the type the form template seeds (`answers.account: ""`), so the acceptor's seeded-type check takes it.
     expect(values["answers/account"]).toBe("admin");
     expect(Object.keys(values).sort()).toEqual(["answers/account", "answers/address"]);
   });

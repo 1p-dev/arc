@@ -2,7 +2,7 @@
 // The vault field through the host (lane vault-field): the chat mount, the
 // real surface, the real FormFlow and VaultField, the real `useChatSync`, a
 // fake gateway and a stubbed `fetch` for the capture route. The card is the
-// runtime's own user-prompt fixture holding one secret field. Pinned: the
+// runtime's own form fixture holding one secret field. Pinned: the
 // field receives its vault name from the binding path (never the component
 // id) and `captureSecret` is called once with it; the submit stages the value
 // on the capture route with the owner's ticket and waits for it before the
@@ -59,7 +59,7 @@ const TOKEN = "vault-field-ui-token"; // secret-scan-ok: test fixture
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
 type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[] };
-const SECRET_CARD = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "user-prompt.secret-persist.json"), "utf8")) as { expected: Fixture }).expected;
+const SECRET_CARD = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "form.secret-persist.json"), "utf8")) as { expected: Fixture }).expected;
 
 function record(extra: Partial<CardRecord> & { vaultTickets?: unknown } = {}): CardRecord {
   return {
@@ -138,7 +138,7 @@ function mount(gateway: FakeGateway) {
   return render(
     <GatewayContext.Provider value={gateway as never}>
       <Harness>
-        <UiCardEntry args={{ template: "user-prompt" }} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID, status: "waiting" })} isRunning={false} createdAt={new Date(CHAT_LOADED_AT - 60_000)} />
+        <UiCardEntry args={{ template: "form" }} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID, status: "waiting" })} isRunning={false} createdAt={new Date(CHAT_LOADED_AT - 60_000)} />
       </Harness>
     </GatewayContext.Provider>,
   );

@@ -143,7 +143,7 @@ afterEach(async () => {
 
 type Persist = { name: string; kind?: string; tags?: string[]; aliases?: string[]; title?: string; default?: boolean };
 
-/** `ui_show` with the user-prompt template: one text field and one secret field, as an agent would ask. */
+/** `ui_show` with the form template: one text field and one secret field, as an agent would ask. */
 async function showStripeCard(
   options: { persist?: Persist | null; agentId?: string; sessionKey?: string; secrets?: string[] } = {},
 ) {
@@ -172,8 +172,7 @@ async function showStripeCard(
       ...(index === 0 && persist ? { persist } : {}),
     })),
   ];
-  // Not skippable: skip has no secret to carry. The form template, not user-prompt: a user-prompt card
-  // answers in user_prompt's own text (ui-cards slice 2), and this suite pins the card marker.
+  // Not skippable: skip has no secret to carry.
   const out = await uiShow.execute("call-1", {
     template: "form",
     title: "Connect Stripe",

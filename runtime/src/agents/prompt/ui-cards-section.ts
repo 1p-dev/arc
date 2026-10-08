@@ -39,8 +39,8 @@
  * handed in at boot through {@link registerQuickListTemplateSource}, the way the
  * operator's card facts are (`infra/operator-card-facts.ts`): this module does
  * not import the template store, and a process that never registered a source
- * renders the nano layer with no list. The caps, the default ten and the
- * templates never listed are the canon's (`canon/ui-cards-quick-list.ts`).
+ * renders the nano layer with no list. The caps and the default ten are the
+ * canon's (`canon/ui-cards-quick-list.ts`).
  */
 
 import {
@@ -49,7 +49,6 @@ import {
   QUICK_LIST_MAX_ROWS,
   QUICK_LIST_NAME_MAX_CHARS,
   QUICK_LIST_NAME_PATTERN,
-  QUICK_LIST_NEVER_LISTED,
   QUICK_LIST_ROW_CONTENT_MAX_CHARS,
 } from "../../canon/ui-cards-quick-list.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
@@ -150,8 +149,6 @@ export const UI_CARDS_NANO_SANDBOXED = [
 /** What the names-only list of templates starts with. */
 const QUICK_LIST_LEAD = "Templates: ";
 
-const NEVER_LISTED: ReadonlySet<string> = new Set(QUICK_LIST_NEVER_LISTED);
-
 /**
  * A template's one-line text as a search result or a quick-list row carries
  * it: one line, whitespace collapsed, control and invisible formatting
@@ -197,8 +194,7 @@ export function quickListRowProblem(template: QuickListTemplate): string | undef
  * are. Pure. Empty when there is nothing to name.
  *
  * A template whose name is not a slug is left out (the agent could not pass
- * it back), and `warn` says so; one never listed (`user-prompt`) is left out
- * quietly.
+ * it back), and `warn` says so.
  */
 export function renderQuickList(
   templates: readonly QuickListTemplate[],
@@ -214,9 +210,7 @@ export function renderQuickList(
       );
       continue;
     }
-    if (!NEVER_LISTED.has(name)) {
-      known.add(name);
-    }
+    known.add(name);
   }
   const first = [...new Set(rowOrder)].filter((name) => known.has(name)).slice(0, QUICK_LIST_MAX_ROWS);
   // Sorted by name, so the list does not depend on the order the source happened to list its templates in.

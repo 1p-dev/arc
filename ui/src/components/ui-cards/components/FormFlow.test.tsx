@@ -124,7 +124,7 @@ describe("FormFlow", () => {
     expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: false } } });
   });
 
-  it("keyboard parity with UserPromptCard: Enter pages then submits, Escape skips, arrows page outside a text input", async () => {
+  it("keyboard: Enter pages then submits, Escape skips, arrows page outside a text input", async () => {
     const h = host("f");
     render(
       <FormFlow {...h} action={submit} allowSkip>

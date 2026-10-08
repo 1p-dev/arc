@@ -4,8 +4,6 @@ import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reop
 import { parseUiResponseMarkers } from "./compose.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
-import { USER_PROMPT_TOOL_NAME, userPromptShowArgs } from "./user-prompt-alias.js";
-import { userPromptAnswerValues } from "./user-prompt-compose.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
@@ -208,9 +206,7 @@ export function rebuildSessionCards(params: {
           marker.body.round === stamp.round &&
           marker.body.revision === stamp.revision,
       );
-      // A user-prompt card's answer carries today's user_prompt_response marker instead (ui-cards slice 2).
-      const card = cards.get(stamp.uiId);
-      settle(stamp, own?.body.values ?? (card ? userPromptAnswerValues(card, text) : null) ?? {}, entryId, at);
+      settle(stamp, own?.body.values ?? {}, entryId, at);
     }
     for (const marker of markers) {
       settle({ uiId: marker.uiId, ...marker.body }, marker.body.values, entryId, at);
@@ -232,10 +228,6 @@ export function rebuildSessionCards(params: {
       for (const call of toolCalls(message)) {
         if (call.name === UI_SHOW_TOOL) {
           shows.set(call.id, { args: call.args });
-        } else if (call.name === USER_PROMPT_TOOL_NAME) {
-          // A user_prompt shown as a card replays as the ui_show it made; a
-          // result with no uiId stayed on today's card and is skipped below.
-          shows.set(call.id, { args: userPromptShowArgs(call.args) });
         } else if (call.name === UI_UPDATE_TOOL && typeof call.args.uiId === "string") {
           updates.set(call.id, { uiId: call.args.uiId, args: call.args });
         }
