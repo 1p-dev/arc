@@ -17,26 +17,28 @@
  */
 
 /* The mount: holds the card's place while its record and the chunk load, then carries the surface and the footer.
-   The reply's own paragraph gap (prose-p:my-1) above and below, nothing more */
+   A paragraph's gap above and below, nothing more (the demo's v3: 12px) */
 .ui-card.uc-mount {
   position: relative;
-  margin: 0.25rem 0;
+  margin: 12px 0;
 }
-/* The frame: a form, a confirm or a selector, one object with its footer or its submit */
+/* The frame: the question, a confirm, a form, an input with a submit (chat/frame.ts), aligned with the text */
 .ui-card.uc-frame {
-  margin: 0.5rem 0;
   padding: 18px;
 }
-/* A card with no frame reads as lines of the reply: its heading at the weight of a heading in the reply,
-   its lines at the reply's size (the reply is prose-base: 1rem, headings 1rem semibold) */
+/* A card with no frame reads as lines of the reply: its title a line at the reply's size and weight 600 (15px, the
+   chat's reply size), its line under the title muted and smaller, close under it (the demo's card-title and card-sub) */
 .ui-card.uc-mount:not(.uc-frame) [data-ui-cards="surface"] > .uc-column > .uc-text[data-variant="h3"] {
-  font-size: 1rem;
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.6;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
 }
-.ui-card.uc-mount:not(.uc-frame) [data-ui-cards="surface"] > .uc-column > .uc-text[data-variant="body"] {
-  font-size: 1rem;
-  line-height: 1.625;
+.ui-card.uc-mount:not(.uc-frame) [data-ui-cards="surface"] > .uc-column > .uc-text[data-variant="h3"] + .uc-text[data-variant="body"] {
+  margin-top: -6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--uc-muted-fg);
 }
 
 /* The answered tag: in the card's head, top right, on the title's line (MOTION-AND-SURFACES, locking) */

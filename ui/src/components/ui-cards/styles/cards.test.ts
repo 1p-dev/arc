@@ -295,15 +295,24 @@ describe("the faults from the live run on mai", () => {
 
   it("lets a card with no frame be part of the reply: no surface of its own, a paragraph's gap, the reply's type for its heading and lines", () => {
     const mount = block(stripped["chat.css"], ".ui-card.uc-mount {");
-    expect(mount).toMatch(/margin:\s*0\.25rem 0/);
+    expect(mount).toMatch(/margin:\s*12px 0/);
     expect(mount).not.toMatch(/padding|background|box-shadow/);
     // Only the frame is on a tier: nothing in surfaces.css draws the bare mount.
-    expect(rules().filter((rule) => rule.file === "surfaces.css" && rule.selector.includes(".uc-mount"))).toEqual([]);
+    const subjects = rules()
+      .filter((rule) => rule.file === "surfaces.css")
+      .flatMap((rule) => rule.selector.split(",").map((part) => part.trim()))
+      .filter((part) => /\.uc-mount(\)|:not\(\.uc-frame\))*$/.test(part));
+    expect(subjects).toEqual([]);
     const heading = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="h3"'));
-    expect(heading?.body).toMatch(/font-size:\s*1rem/);
+    expect(heading?.body).toMatch(/font-size:\s*15px/);
     expect(heading?.body).toMatch(/font-weight:\s*600/);
-    const lines = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="body"'));
-    expect(lines?.body).toMatch(/font-size:\s*1rem/);
+    const sub = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="body"'));
+    expect(sub?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
+    // On the page the rows and the choices carry the surface tier, at a weight the hover lift and the selection ring beat.
+    const page = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes(":where(.uc-mount:not(.uc-frame))"));
+    expect(page?.selector).toContain(".uc-choice");
+    expect(page?.selector).toContain('.uc-card[data-tier="row"]');
+    expect(page?.body).toMatch(/box-shadow:\s*var\(--uc-sh-surface\)/);
     const source = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
     expect(source).toMatch(/const MOUNT_CLASS = "ui-card uc-mount";/);
     expect(source).toMatch(/className=\{framing === "frame" \? FRAME_CLASS : MOUNT_CLASS\}/);

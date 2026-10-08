@@ -37,6 +37,12 @@
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
 }
+/* On the page: a card with no frame sits in the reply (chat.css), so its rows and choices carry the surface tier
+   themselves (the demo's v3). Kept at the inner rules' weight, so the hover lift and the selection ring still win */
+.ui-card:where(.uc-mount:not(.uc-frame)) .uc-card[data-tier="row"],
+.ui-card:where(.uc-mount:not(.uc-frame)) .uc-choice {
+  box-shadow: var(--uc-sh-surface);
+}
 
 /* Chip: pills and the answer bubble in the chat (chat.css), a hairline ring; a button adds a whisper of contact shadow */
 .ui-card .uc-chip,

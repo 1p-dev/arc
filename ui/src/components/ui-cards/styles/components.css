@@ -933,7 +933,7 @@
    one column) are the same row, the demo's: the thumbnail, the text taking the room left, the end column (price,
    links); the text tight, the name and badge on one line, nothing wrapping under the picture (DECISIONS 44) ── */
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice[data-layout="row"]) {
-  padding: 12px;
+  padding: 12px 14px;
 }
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice[data-layout="row"])[data-density="compact"] {
   padding: 10px;
@@ -1346,7 +1346,7 @@
   border-radius: 20px;
 }
 .ui-card .uc-deck-caption {
-  text-align: center;
+  text-align: left;
   max-width: 100%;
   margin: 2px 0 0;
   color: var(--uc-muted-fg);

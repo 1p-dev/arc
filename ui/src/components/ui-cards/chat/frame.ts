@@ -1,30 +1,57 @@
 /**
- * Which cards the chat draws in a frame (DECISIONS 46 and 47).
+ * Which cards the chat draws in a frame (DECISIONS 46, 47 and 50, the demo's
+ * v3: planning/ui-cards/demo/easy-cards-v2.html and DEMO-LOG "v3").
  *
  * A card is part of the agent's reply. A frame, the card's own surface
- * around it, is for a card that is one object with a footer or a submit: a
- * form (the root is a FormFlow) and anything that waits for an answer through
- * its final actions (a confirm, a choice selector with its footer, a plan to
- * approve). A list of items or results, a deck and any other display card
- * sits directly in the reply with no outer surface: its rows or faces carry
- * their own. A deck is never framed, even when its fan picks: the stack is
- * the card's surface (DECISIONS 44).
+ * around it, is kept for the question (`choice-cards`), the confirm, the form
+ * (a FormFlow root, `form`, `user-prompt`) and an input with a submit (the
+ * reorder, a checklist, an option list). Everything else sits directly in
+ * the reply with no outer surface, its rows or faces carrying their own: a
+ * list of items or results, a deck, a compare, a plan, a status, and a list
+ * that waits for a pick (places, stays, flights), whose selection footer is
+ * a line under its rows.
  *
- * Decided from the card's spec and final actions alone, so the same card is
- * framed or not on every page, reload and tab.
+ * Decided from the card itself (its template, its spec and its final
+ * actions), so the same card is framed or not on every page, reload and tab.
+ * A card an agent composed without a template follows the same shapes: an
+ * input with a submit, a choice drawn as cards, or a card of buttons alone is
+ * framed; a list, a grid, a deck, tabs or a choice drawn as rows is not.
  */
 import type { CardRecord } from "../host/cardRecord";
 
 export type CardFrame = "frame" | "bare";
 
-type Component = { id?: unknown; component?: unknown; children?: unknown };
+/** The templates that are one object with a footer or a submit: the question, the confirm and the form. */
+const FRAMED_TEMPLATES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form", "user-prompt"]);
+/** Components a person fills in, which a card with a submit asks for. */
+const INPUTS: ReadonlySet<string> = new Set([
+  "TextField",
+  "CheckBox",
+  "ChoicePicker",
+  "Slider",
+  "DateTimeInput",
+  "SortableList",
+  "KeyValueField",
+  "VaultField",
+  "ConfirmField",
+]);
+/** Components that make a card a set of things to read or pick from. */
+const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
 
-export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions">): CardFrame {
+type Component = { id?: unknown; component?: unknown; columns?: unknown };
+
+export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template">): CardFrame {
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
-  const byId = new Map(components.map((component) => [component.id, component]));
-  const root = byId.get("root");
+  const root = components.find((component) => component.id === "root");
   if (root?.component === "FormFlow") return "frame";
-  const children = Array.isArray(root?.children) ? root.children : [];
-  if (children.some((id) => byId.get(id)?.component === "CardStack")) return "bare";
-  return Array.isArray(card.finalActions) && card.finalActions.length > 0 ? "frame" : "bare";
+  const template = typeof card.template?.name === "string" ? card.template.name : null;
+  if (template && FRAMED_TEMPLATES.has(template)) return "frame";
+  const waits = Array.isArray(card.finalActions) && card.finalActions.length > 0;
+  if (!waits) return "bare";
+  const types = components.map((component) => component.component);
+  const hasInput = types.some((type) => typeof type === "string" && INPUTS.has(type));
+  if (template) return hasInput ? "frame" : "bare";
+  const choiceQuestion = components.some((component) => component.component === "ChoiceCards" && component.columns !== 1);
+  const collection = types.some((type) => typeof type === "string" && COLLECTIONS.has(type));
+  return hasInput || choiceQuestion || !collection ? "frame" : "bare";
 }
