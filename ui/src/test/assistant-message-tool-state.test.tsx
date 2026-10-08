@@ -81,16 +81,18 @@ vi.mock("@/components/chat/TodoCard", async () => {
   return {
     TodoCard: ({
       result,
+      live,
       onConfirmedEmpty,
     }: {
       result?: { items?: unknown[] };
+      live?: boolean;
       onConfirmedEmpty?: () => void;
     }) => {
       const confirmedEmpty = Array.isArray(result?.items) && result.items.length === 0;
       useLayoutEffect(() => {
         if (confirmedEmpty) onConfirmedEmpty?.();
       }, [confirmedEmpty, onConfirmedEmpty]);
-      return confirmedEmpty ? null : <div data-testid="todo-card" />;
+      return confirmedEmpty ? null : <div data-testid="todo-card" data-live={String(live)} />;
     },
   };
 });
@@ -499,6 +501,44 @@ describe("assistant tool activity hand-off", () => {
 
     expect(screen.queryByTestId("todo-card")).not.toBeInTheDocument();
     expect(screen.queryByAltText("Mai")).not.toBeInTheDocument();
+  });
+
+  it("tells the todo list the agent is working while the thread runs, even from an earlier message, and not once it settles", () => {
+    testState.message = {
+      id: "assistant-earlier",
+      content: [{
+        type: "tool-call",
+        toolCallId: "todo-earlier",
+        toolName: "todo",
+        args: { action: "edit" },
+        result: {
+          status: "ok",
+          revision: 2,
+          items: [{ id: "task-1", text: "Install the password manager", status: "in_progress" }],
+        },
+      }],
+      createdAt: new Date("2026-07-30T21:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+    const key = todoCallRenderKey("assistant-earlier", "todo-earlier", 0);
+    const tree = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <LatestTodoCallContext.Provider value={key}>
+          <AssistantMessage />
+        </LatestTodoCallContext.Provider>
+      </MemoryRouter>
+    );
+
+    testState.threadIsRunning = true;
+    const { rerender } = render(tree());
+    expect(screen.getByTestId("todo-card")).toHaveAttribute("data-live", "true");
+
+    testState.threadIsRunning = false;
+    act(() => testState.emitMessageChange());
+    rerender(tree());
+    expect(screen.getByTestId("todo-card")).toHaveAttribute("data-live", "false");
   });
 
   it("hides the whole assistant message when the latest todo is confirmed empty", () => {

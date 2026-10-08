@@ -122,6 +122,65 @@ describe("TodoCard", () => {
     expect(spinning()).toEqual([]);
   });
 
+  it("ticks an item in place when a newer revision arrives: the same rows, their states and the count updated", async () => {
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: laptop });
+    const { rerender } = render(<TodoCard isRunning={false} live result={laptop} />);
+    await waitFor(() => expect(mocks.gateway.request).toHaveBeenCalled());
+    const before = screen.getAllByRole("listitem");
+
+    rerender(
+      <TodoCard
+        isRunning={false}
+        live
+        result={{
+          ...laptop,
+          revision: 4,
+          items: [
+            { id: "a", text: "Run the software update", status: "completed" },
+            { id: "b", text: "Install the password manager", status: "completed" },
+            { id: "c", text: "Restore the files", status: "in_progress" },
+          ],
+        }}
+      />,
+    );
+
+    const after = screen.getAllByRole("listitem");
+    after.forEach((row, index) => expect(row).toBe(before[index]));
+    expect(after.map((row) => row.getAttribute("data-status"))).toEqual(["completed", "completed", "in_progress"]);
+    expect(screen.getByText("2/3 done")).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { current: "step" })).toBe(after[2]);
+  });
+
+  it("follows the agent's new order, moving the rows it already drew rather than redrawing them", async () => {
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: laptop });
+    const { rerender } = render(<TodoCard isRunning={false} result={laptop} />);
+    await waitFor(() => expect(mocks.gateway.request).toHaveBeenCalled());
+    const byText = (text: string) => screen.getByText(text).closest("li");
+    const [a, b, c] = ["Run the software update", "Install the password manager", "Restore the files"].map(byText);
+
+    rerender(<TodoCard isRunning={false} result={{ ...laptop, revision: 4, items: [laptop.items[2], laptop.items[0], laptop.items[1]] }} />);
+
+    expect(screen.getAllByRole("listitem")).toEqual([c, a, b]);
+  });
+
+  it("names the list by its title and each row by its text and state for screen readers", async () => {
+    mocks.gateway.request.mockResolvedValue({ ok: true, payload: laptop });
+    render(<TodoCard isRunning={false} result={laptop} />);
+    await waitFor(() => expect(mocks.gateway.request).toHaveBeenCalled());
+
+    const list = screen.getByRole("list", { name: "To-do" });
+    expect(list).toHaveAttribute("role", "list");
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "Run the software update, Done",
+      "Install the password manager, Active",
+      "Restore the files, Pending",
+    ]);
+    expect(screen.getByRole("listitem", { current: "step" })).toHaveTextContent("Install the password manager");
+    // The marks say nothing a screen reader would read twice.
+    for (const mark of list.querySelectorAll(".todo-mark")) expect(mark).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("To-do").closest('[aria-busy]')).toHaveAttribute("aria-busy", "false");
+  });
+
   it("shows a failed item with its reason as a muted note under it", async () => {
     const failed = {
       status: "ok",

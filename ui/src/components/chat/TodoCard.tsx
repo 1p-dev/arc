@@ -130,7 +130,8 @@ export function TodoCard({
       </div>
 
       {state.items.length > 0 && (
-        <ul className="todo-items" aria-labelledby={titleId}>
+        // role="list": Safari drops a list's role from VoiceOver once its markers are styled away.
+        <ul role="list" className="todo-items" aria-labelledby={titleId}>
           {state.items.map((item) => (
             <li
               key={item.id}
