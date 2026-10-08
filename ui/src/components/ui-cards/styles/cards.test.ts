@@ -104,8 +104,8 @@ const GAINED = [
   "--uc-scrim-thumb-fg",
 ];
 const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
-/** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell. */
-const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor"];
+/** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell, a card body's gap. */
+const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap"];
 
 describe("the stylesheet family", () => {
   it("gives a feature picture a definite width beside text in a row and in a horizontal list, so the box never draws 0 by 0", () => {
@@ -582,5 +582,30 @@ describe("the agent's layout components on a phone (lane cards-responsive, fault
   it("lets a badge after a heading in a Row wrap under it at every width", () => {
     const badge = rules().find((rule) => rule.context === "" && rule.selector === '.ui-card .uc-row:has(> .uc-text[data-variant^="h"] ~ .uc-badge)');
     expect(decls(badge?.body ?? "")).toBe("flex-wrap: wrap;");
+  });
+});
+
+describe("a card composed from components, as finished as the demo's (lane cards-polish, ruling 59)", () => {
+  const light = block(stripped["tokens.css"], ".ui-card {");
+  const rule = (selector: string) => {
+    const found = rules().find((r) => r.file === "components.css" && r.context === "" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector));
+    expect(found, selector).toBeTruthy();
+    return (found as Rule).body;
+  };
+
+  it("spaces a card's body in the demo's rhythm: 12 px between blocks, 6 px in a tile and under a heading, 4 px for a line that belongs to the one above", () => {
+    expect(light).toMatch(/--uc-gap-block:\s*12px/);
+    expect(light).toMatch(/--uc-gap-tile:\s*6px/);
+    expect(light).toMatch(/--uc-gap-words:\s*6px/);
+    expect(light).toMatch(/--uc-gap-line:\s*4px/);
+    expect(rule('.ui-card .uc-card:not([data-tier="row"]) > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-block\);\s*gap:\s*var\(--uc-col-gap\)/);
+    expect(rule('.ui-card .uc-card[data-tier="tile"] > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-tile\)/);
+  });
+
+  it("pads a card as the demo's card, 18 px at every width, and a tile 12 by 14", () => {
+    expect(rule(".ui-card .uc-card")).toMatch(/padding:\s*18px/);
+    expect(rule('.ui-card .uc-card[data-tier="tile"]')).toMatch(/padding:\s*12px 14px/);
+    const phone = rules().filter((r) => r.context.includes("max-width") && /\.uc-card\b/.test(r.selector) && /padding/.test(r.body) && !/data-tier="row"/.test(r.selector));
+    expect(phone).toEqual([]);
   });
 });

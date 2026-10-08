@@ -49,8 +49,32 @@
 .ui-card .uc-card[data-tier="tile"] {
   padding: 12px 14px;
 }
-.ui-card .uc-card[data-tier="tile"] > .uc-column {
-  gap: 4px;
+/* A Card's body, its Column, at every tier but a list's row (whose rows keep the lists' tight lines): blocks apart and
+   the lines that belong together close, so the card reads in groups rather than as evenly spaced lines (ruling 59:
+   "a little cramped and dull"). A surface card's blocks are 12 px apart, a tile's and a card inside a card's 6 px, a
+   stat tile's lines 4 px; a heading's words come 6 px under it, its place or meta line 4 px, and a badge or an
+   overline over a heading 4 px over it. Each tight pair is pulled up from the column's gap, which the column carries
+   as --uc-col-gap. */
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column {
+  --uc-col-gap: var(--uc-gap-block);
+  gap: var(--uc-col-gap);
+}
+.ui-card .uc-card[data-tier="tile"] > .uc-column,
+.ui-card .uc-card[data-tier="inner"] > .uc-column {
+  --uc-col-gap: var(--uc-gap-tile);
+}
+.ui-card .uc-card[data-tier="tile"] > .uc-column:has(> .uc-text[data-variant="overline"]:first-child) {
+  --uc-col-gap: var(--uc-gap-line);
+}
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-text[data-variant^="h"] + .uc-text[data-variant="caption"],
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-row:has(> .uc-text[data-variant^="h"]:first-child) + .uc-text[data-variant="caption"],
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-badge + .uc-text[data-variant^="h"],
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-text[data-variant="overline"] + .uc-text[data-variant^="h"] {
+  margin-top: calc(var(--uc-gap-line) - var(--uc-col-gap));
+}
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-text[data-variant^="h"] + .uc-text[data-variant="body"],
+.ui-card .uc-card:not([data-tier="row"]) > .uc-column > .uc-row:has(> .uc-text[data-variant^="h"]:first-child) + .uc-text[data-variant="body"] {
+  margin-top: calc(var(--uc-gap-words) - var(--uc-col-gap));
 }
 .ui-card .uc-card[data-tier="tile"] .uc-text[data-variant="overline"] {
   white-space: nowrap;

@@ -72,6 +72,15 @@
   --uc-thumb: var(--uc-surface);
   --uc-sh-thumb: 0 1px 2px rgb(0 0 0 / 0.1), 0 2px 6px rgb(0 0 0 / 0.06);
 
+  /* Rhythm inside a Card's body (ruling 59, the demo's measurements): a block's gap between blocks (the demo's card
+     head to its content, the frame's parts), a tile's (the demo's idea and choice tiles, the opened deck card), a
+     heading to its words (the idea tile's title over its line), and a line that belongs to the one above (the
+     stays' name over its area, an eyebrow over its heading) */
+  --uc-gap-block: 12px;
+  --uc-gap-tile: 6px;
+  --uc-gap-words: 6px;
+  --uc-gap-line: 4px;
+
   /* Shape, motion, type */
   --uc-radius: 17px;
   --uc-radius-sm: 12px;
