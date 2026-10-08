@@ -110,8 +110,9 @@
   font-weight: 400;
 }
 /* The demo's type scale (ruling 59, measured from planning/ui-cards/demo/easy-cards-v2.html): h2 its panel headline
-   (the plan's week, 19 px bold), h3 its card title (15 px, 600), h4 a row's or a stay's name (14 px, 600), h5 a deck
-   card's title (13.5 px, 600), each at the demo's line height; h1 stays the capped display line in Newsreader. A
+   (the plan's week, 19 px bold), h3 its card title (15 px, 600), h4 a row's or a stay's name (14 px, 600), h5 a
+   compare table's column name and best value (13 px, 600), each at the demo's line height; h1 stays the capped
+   display line in Newsreader. A
    heading straight under a header picture in a card (alone, after a badge or an overline, or leading a Row) is that
    card's headline and takes h2's size; a tile's keeps its own (the demo's stays name at 14 px). */
 .ui-card .uc-text[data-variant="h1"] {
@@ -142,9 +143,9 @@
   line-height: 1.5;
 }
 .ui-card .uc-text[data-variant="h5"] {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.5;
 }
 .ui-card .uc-text[data-variant="caption"] {
   font-size: 12.5px;
@@ -514,6 +515,21 @@
   --uc-backing: var(--uc-brand-soft);
   color: var(--uc-brand);
 }
+/* Marks beside a name (a Row of badges only after a heading: a dish's V, VG and GF) are the demo's diet marks: mini
+   pills, 9.5 px at 700, 6 px after the name and 4 px apart */
+.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) {
+  gap: 4px;
+  margin-inline-start: -2px;
+}
+.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) > .uc-badge {
+  --uc-backing-inset: 2px;
+  height: auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
 .ui-card .uc-badge .uc-dot {
   width: 6px;
   height: 6px;
@@ -677,6 +693,15 @@
 }
 .ui-card .uc-btn-inner .uc-text {
   display: inline;
+}
+/* A Button's child Text (the canon compiles a label into one) is the Button's own label: its size, weight, line and
+   colour, so a button an agent writes draws as one the footer draws (13 px at 550, not the body's 400) */
+.ui-card .uc-btn .uc-text {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  color: inherit;
 }
 .ui-card .uc-btn-inner .uc-row {
   gap: 7px;
@@ -2042,6 +2067,31 @@
 }
 .ui-card .uc-figure[data-variant="avatar"] {
   flex: none;
+}
+/* A thumbnail beside two lines only, a name and a caption under it (the demo's dish rows), is the demo's 56 px at
+   10 px; beside more lines (a place's name, meta and pills) it keeps 72 */
+.ui-card .uc-row:has(> .uc-column > .uc-text[data-variant^="h"]:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-figure[data-variant="smallFeature"],
+.ui-card .uc-row:has(> .uc-column > .uc-row:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-figure[data-variant="smallFeature"] {
+  width: 56px;
+}
+.ui-card .uc-row:has(> .uc-column > .uc-text[data-variant^="h"]:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-figure[data-variant="smallFeature"] .uc-img-box,
+.ui-card .uc-row:has(> .uc-column > .uc-row:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-figure[data-variant="smallFeature"] .uc-img-box {
+  border-radius: 10px;
+}
+.ui-card .uc-card[data-tier="row"]:has(> .uc-row > .uc-figure[data-variant="smallFeature"] + .uc-column > .uc-text[data-variant^="h"]:first-child + .uc-text[data-variant="caption"]:last-child),
+.ui-card .uc-card[data-tier="row"]:has(> .uc-row > .uc-figure[data-variant="smallFeature"] + .uc-column > .uc-row:first-child + .uc-text[data-variant="caption"]:last-child) {
+  padding: 10px 12px;
+}
+.ui-card .uc-row:has(> .uc-figure[data-variant="smallFeature"]) > .uc-column:has(> .uc-text[data-variant^="h"]:first-child + .uc-text[data-variant="caption"]:last-child),
+.ui-card .uc-row:has(> .uc-figure[data-variant="smallFeature"]) > .uc-column:has(> .uc-row:first-child + .uc-text[data-variant="caption"]:last-child) {
+  gap: 0;
+}
+/* A table's column heads (a List's Row of Columns, each opening with a picture: the compare) draw the picture as the
+   demo's column picture, 74 px tall at 10 px */
+.ui-card .uc-list > li > .uc-row > .uc-column > .uc-figure[data-variant="mediumFeature"]:first-child .uc-img-box {
+  aspect-ratio: auto;
+  height: 74px;
+  border-radius: 10px;
 }
 .ui-card .uc-figure[data-variant="mediumFeature"] {
   max-width: 320px;

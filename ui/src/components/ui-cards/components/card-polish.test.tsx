@@ -302,4 +302,3 @@ describe("the surfaces (item 4)", () => {
     expect(getComputedStyle(panelCard.querySelector(".uc-column") as Element).getPropertyValue("--uc-col-gap").trim()).toBe("var(--uc-gap-block)");
   });
 });
-

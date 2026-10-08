@@ -73,4 +73,3 @@ describe("cardHead", () => {
     expect(cardHead(card(row))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
   });
 });
-

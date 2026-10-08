@@ -613,11 +613,11 @@ describe("a card composed from components, as finished as the demo's (lane cards
     expect(phone).toEqual([]);
   });
 
-  it("draws the demo's type scale: h2 its 19 px panel headline, h3 its card title, h4 a name, h5 a deck card's title, body and caption at its reading sizes", () => {
+  it("draws the demo's type scale: h2 its 19 px panel headline, h3 its card title, h4 a name, h5 a compare's column name, body and caption at its reading sizes", () => {
     expect(rule('.ui-card .uc-text[data-variant="h2"]')).toMatch(/font-size:\s*19px;\s*font-weight:\s*700;\s*line-height:\s*1\.5;\s*letter-spacing:\s*-0\.015em/);
     expect(rule('.ui-card .uc-text[data-variant="h3"]')).toMatch(/font-size:\s*15px;\s*font-weight:\s*600;\s*line-height:\s*1\.5;\s*letter-spacing:\s*-0\.01em/);
     expect(rule('.ui-card .uc-text[data-variant="h4"]')).toMatch(/font-size:\s*14px;\s*font-weight:\s*600;\s*line-height:\s*1\.5/);
-    expect(rule('.ui-card .uc-text[data-variant="h5"]')).toMatch(/font-size:\s*13\.5px;\s*font-weight:\s*600;\s*line-height:\s*1\.3/);
+    expect(rule('.ui-card .uc-text[data-variant="h5"]')).toMatch(/font-size:\s*13px;\s*font-weight:\s*600;\s*line-height:\s*1\.5/);
     expect(rule('.ui-card .uc-text[data-variant="caption"]')).toMatch(/font-size:\s*12\.5px;\s*color:\s*var\(--uc-muted-fg\)/);
     expect(light).toMatch(/font-size:\s*14px;\s*line-height:\s*1\.5;\s*letter-spacing:\s*normal/);
   });
@@ -699,3 +699,21 @@ describe("the recipes lane's batch 1 against the demo (lane cards-polish)", () =
   });
 });
 
+describe("the recipes lane's batch 2 against the demo (lane cards-polish)", () => {
+  const find = (selector: string) => rules().find((r) => r.context === "" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector))?.body ?? "";
+
+  it("draws a Button's child Text as the Button's own label (C)", () => {
+    expect(find(".ui-card .uc-btn .uc-text")).toMatch(/font-size:\s*inherit;\s*font-weight:\s*inherit;\s*line-height:\s*inherit;\s*letter-spacing:\s*inherit;\s*color:\s*inherit/);
+  });
+
+  it("draws a thumbnail beside a name and a caption at the demo's 56 px and 10 px, the two lines with no gap, and marks beside a name as mini pills (E)", () => {
+    const fiftySix = '.ui-card .uc-row:has(> .uc-column > .uc-text[data-variant^="h"]:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-figure[data-variant="smallFeature"]';
+    expect(find(fiftySix)).toMatch(/width:\s*56px/);
+    expect(find(`${fiftySix} .uc-img-box`)).toMatch(/border-radius:\s*10px/);
+    expect(find('.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) > .uc-badge')).toMatch(/padding:\s*1px 4px;\s*border-radius:\s*4px;\s*font-size:\s*9\.5px;\s*font-weight:\s*700;\s*letter-spacing:\s*0\.03em/);
+  });
+
+  it("draws a table's column pictures at the demo's 74 px and 10 px (F)", () => {
+    expect(find('.ui-card .uc-list > li > .uc-row > .uc-column > .uc-figure[data-variant="mediumFeature"]:first-child .uc-img-box')).toMatch(/aspect-ratio:\s*auto;\s*height:\s*74px;\s*border-radius:\s*10px/);
+  });
+});
