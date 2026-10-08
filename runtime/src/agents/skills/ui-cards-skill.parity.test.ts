@@ -1,0 +1,347 @@
+/**
+ * The `ui-cards` skill (`assets/skills/ui-cards/SKILL.md`) against what it
+ * teaches.
+ *
+ * The skill is written by hand until the slice-7 generator writes it from the
+ * canon catalogue (planning/ui-cards/AGENT-TEACHING.md, section 3). A hand copy
+ * of the canon's facts is exactly what the one-owner rule forbids unless a
+ * parity test pins it, so this file is that pin: every component, prop,
+ * required mark, enum and list cap the skill lists is the canon's `COMPONENTS`;
+ * every limit it states is `LIMITS`; its tones, icons and functions are the
+ * canon's lists; its template table is exactly what `listTemplates()` serves,
+ * with each data shape verbatim; the tool signatures are the tools' own
+ * schemas; and both worked examples go through the real `ui_show` and
+ * `ui_update` tools over the canon's validator and the real store.
+ *
+ * When this fails, the skill is what is wrong: change the skill to match the
+ * canon, the templates or the tools, never the other way round.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  ACTION_NAME_PATTERN,
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  COMPONENT_NAMES,
+  COMPONENTS,
+  FUNCTIONS,
+  ICONS,
+  ID_PATTERN,
+  LIMITS,
+  LINK_PROTOCOLS,
+  MEDIA_PROTOCOLS,
+  RESERVED_ACTIONS,
+  RESERVED_ICONS,
+  TONES,
+  VAULT_PATH_PATTERN,
+  validateCardStructure,
+  validateDataModel,
+} from "../../canon/a2ui-chat-catalogue.mjs";
+import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
+import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
+import { createUiInstancesStore } from "../../ui-cards/store.js";
+import { expandTemplate, listTemplates } from "../../ui-cards/templates/index.js";
+import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import {
+  createUiTools,
+  UI_INVALID_HINT,
+  UI_SHOW_SHOWN_MESSAGE,
+  UI_SHOW_TOOL_NAME,
+  UI_SHOW_WAITING_MESSAGE,
+  UI_UPDATE_TOOL_NAME,
+  UiShowInput,
+  type UiTool,
+} from "../tools/ui-show.js";
+import { UiUpdateInput } from "../tools/ui-update.js";
+
+const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
+const SKILL_DIR = path.join(ASSETS, "skills", "ui-cards");
+const SKILL = fs.readFileSync(path.join(SKILL_DIR, "SKILL.md"), "utf8");
+
+/** The body of one `## ` section, up to the next. */
+function section(heading: string): string {
+  const start = SKILL.indexOf(`\n## ${heading}\n`);
+  expect(start, `the skill has a "## ${heading}" section`).toBeGreaterThanOrEqual(0);
+  const end = SKILL.indexOf("\n## ", start + 4);
+  return SKILL.slice(start, end === -1 ? undefined : end);
+}
+
+/** The one line that starts with `prefix`. */
+function lineStarting(text: string, prefix: string): string {
+  const lines = text.split("\n").filter((line) => line.startsWith(prefix));
+  expect(lines, `exactly one line starts with "${prefix}"`).toHaveLength(1);
+  return lines[0] ?? "";
+}
+
+/** A comma list after a `Label:` up to the full stop, as the vocabulary lines write them. */
+function commaList(line: string): string[] {
+  return line
+    .slice(line.indexOf(":") + 1)
+    .replace(/\.\s*$/, "")
+    .split(",")
+    .map((item) => item.trim());
+}
+
+/** Split at commas outside brackets, braces and parentheses. */
+function topLevelSegments(text: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of text) {
+    if ("([{".includes(char)) depth += 1;
+    if (")]}".includes(char)) depth -= 1;
+    if (char === "," && depth === 0) {
+      out.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  if (current.trim()) out.push(current.trim());
+  return out;
+}
+
+/** `name { a, b?, c }` in backticks, read as the parameter names and which are optional. */
+function signature(toolName: string): Map<string, boolean> {
+  const match = SKILL.match(new RegExp("`" + toolName + " \\{ ([^}]*) \\}`"));
+  expect(match, `the skill writes the ${toolName} signature`).not.toBeNull();
+  const params = new Map<string, boolean>();
+  for (const raw of match![1].split(",")) {
+    const name = raw.trim();
+    params.set(name.replace(/\?$/, ""), name.endsWith("?"));
+  }
+  return params;
+}
+
+function schemaSignature(schema: {
+  required: readonly string[];
+  properties: Record<string, unknown>;
+}): Map<string, boolean> {
+  return new Map(Object.keys(schema.properties).map((name) => [name, !schema.required.includes(name)]));
+}
+
+function jsonBlocks(): Array<Record<string, unknown>> {
+  return [...section("Examples").matchAll(/```json\n([\s\S]*?)\n```/g)].map(
+    (match) => JSON.parse(match[1]) as Record<string, unknown>,
+  );
+}
+
+describe("the ui-cards skill", () => {
+  it("is the skill the tools point at, written in the house style", () => {
+    const name = SKILL.match(/^name: (.+)$/m)?.[1];
+    expect(name).toBe("ui-cards");
+    expect(path.basename(SKILL_DIR)).toBe(name);
+    expect(UI_INVALID_HINT).toContain(`the ${name} skill`);
+    expect(SKILL).toMatch(/^tier: deferred$/m);
+    expect(SKILL, "no em-dashes").not.toContain("—");
+  });
+
+  it("names the tools by their exported names, with the tools' own parameters", () => {
+    const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    const tools = createUiTools({
+      validate: validateCardStructure,
+      expand: () => ({ ok: false, errors: [] }),
+      store,
+      now: () => 0,
+      limits: LIMITS,
+      catalogue: "",
+    });
+    const show = tools.uiShow({});
+    const update = tools.uiUpdate({});
+    expect(show.name).toBe(UI_SHOW_TOOL_NAME);
+    expect(update.name).toBe(UI_UPDATE_TOOL_NAME);
+
+    expect(signature(show.name)).toEqual(schemaSignature(UiShowInput));
+    expect(signature(update.name)).toEqual(schemaSignature(UiUpdateInput));
+
+    const ops = SKILL.match(/op: ("[a-z]+"(?: \| "[a-z]+")*)/)?.[1]
+      .split(" | ")
+      .map((op) => JSON.parse(op) as string);
+    expect(ops).toEqual(UiUpdateInput.properties.patches.items.properties.op.enum);
+    expect(Number(SKILL.match(/`patches`: up to (\d+)/)?.[1])).toBe(MAX_UI_UPDATE_PATCHES);
+    expect(Number(SKILL.match(/"ui_invalid".*?at most (\d+) errors/)?.[1])).toBe(MAX_LOCATED_ERRORS);
+  });
+
+  it("names only catalogue components in backticks", () => {
+    const named = new Set([...SKILL.matchAll(/`([A-Z][A-Za-z]*)`/g)].map((match) => match[1]));
+    expect(named.size).toBeGreaterThan(0);
+    for (const name of named) {
+      expect(COMPONENT_NAMES, `\`${name}\` is a catalogue component`).toContain(name);
+    }
+  });
+
+  it("lists every component with the canon's props, required marks, allowed values and caps", () => {
+    const lines = section("Building from components")
+      .split("\n")
+      .filter((line) => /^- `[A-Z]/.test(line));
+    const listed = new Set<string>();
+    for (const line of lines) {
+      const head = line.match(/^- ((?:`[A-Z][A-Za-z]*` ?)+)/)![1];
+      const names = [...head.matchAll(/`([A-Za-z]+)`/g)].map((match) => match[1]);
+      const segments = topLevelSegments(line.slice(2 + head.length));
+      for (const name of names) {
+        const spec = COMPONENTS[name as keyof typeof COMPONENTS];
+        expect(spec, `${name} is a catalogue component`).toBeDefined();
+        expect(listed.has(name), `${name} is listed once`).toBe(false);
+        listed.add(name);
+        const props = new Set<string>();
+        for (const segment of segments) {
+          const [, prop = "", star] = segment.match(/^([A-Za-z]+)(\*)?/) ?? [];
+          const propSpec = spec.props[prop];
+          expect(propSpec, `${name}.${prop} is a catalogue prop`).toBeDefined();
+          props.add(prop);
+          expect(Boolean(star), `${name}.${prop} is marked required exactly when the canon requires it`).toBe(
+            propSpec.required === true,
+          );
+          const values = segment.match(/\b([A-Za-z0-9-]+(?:\|[A-Za-z0-9-]+)+)\b/)?.[1];
+          if (values) {
+            expect(values.split("|"), `${name}.${prop} allows the canon's values`).toEqual(propSpec.enum);
+          }
+          const cap = segment.match(/≤(\d+)/)?.[1];
+          if (cap) {
+            expect(Number(cap), `${name}.${prop} holds the canon's number of items`).toBe(propSpec.max);
+          }
+        }
+        for (const [prop, propSpec] of Object.entries(spec.props)) {
+          if (propSpec.required) {
+            expect(props, `${name}'s line names its required ${prop}`).toContain(prop);
+          }
+        }
+        // The line before the list says every component also takes these two.
+        expect(Object.keys(spec.props)).toEqual(expect.arrayContaining(["accessibility", "weight"]));
+      }
+    }
+    expect([...listed].toSorted()).toEqual([...COMPONENT_NAMES].toSorted());
+  });
+
+  it("states every limit as the canon's LIMITS, and no other number on that line", () => {
+    const line = lineStarting(section("Easy's rules"), "- **Limits**:");
+    const phrases: Array<[RegExp, keyof typeof LIMITS]> = [
+      [/(\d+) components/, "maxComponents"],
+      [/(\d+) levels deep/, "maxDepth"],
+      [/(\d+) rendered nodes/, "maxRenderedNodes"],
+      [/(\d+) list items/, "maxListItems"],
+      [/(\d+) vault fields/, "maxVaultFields"],
+      [/(\d+) action names/, "maxActionNames"],
+      [/(\d+) bytes of data/, "maxDataBytes"],
+      [/(\d+) characters of text/, "maxTextChars"],
+      [/(\d+) per label/, "maxLabelChars"],
+      [/(\d+) per field label/, "maxFieldLabelChars"],
+    ];
+    const stated = new Map<string, number>();
+    let rest = line;
+    for (const [pattern, key] of phrases) {
+      const match = line.match(pattern);
+      expect(match, `the limits line states ${key}`).not.toBeNull();
+      stated.set(key, Number(match![1]));
+      rest = rest.replace(match![0], "");
+    }
+    expect(Object.fromEntries(stated)).toEqual({ ...LIMITS });
+    expect(rest.match(/\d+/g), "every number on the limits line is one of the canon's").toBeNull();
+  });
+
+  it("gives the canon's tones, icons and functions", () => {
+    const body = section("Building from components");
+    expect(commaList(lineStarting(body, "Tones:"))).toEqual([...TONES]);
+    expect(commaList(lineStarting(body, "Icons,"))).toEqual([...ICONS]);
+    expect(commaList(body.match(/Functions: ([^\n]*?)\.(?:\n|$)/)![0])).toEqual([...FUNCTIONS]);
+  });
+
+  it("states the id, action-name, reserved, link, media and vault rules as the canon has them", () => {
+    const rules = section("Easy's rules");
+
+    const idChars = Number(lineStarting(rules, "- **Ids**:").match(/at most (\d+) characters/)![1]);
+    expect(ID_PATTERN.test(`a${"b".repeat(idChars - 1)}`)).toBe(true);
+    expect(ID_PATTERN.test(`a${"b".repeat(idChars)}`)).toBe(false);
+
+    const actionLine = lineStarting(rules, "- **Action names**:");
+    const actionChars = Number(actionLine.match(/at most (\d+) characters/)![1]);
+    expect(ACTION_NAME_PATTERN.test(`a${"b".repeat(actionChars - 1)}`)).toBe(true);
+    expect(ACTION_NAME_PATTERN.test(`a${"b".repeat(actionChars)}`)).toBe(false);
+    expect(RESERVED_ACTIONS).toEqual(["ui_response", "dismiss", "__*"]);
+    expect(actionLine).toContain("`ui_response`, `dismiss` and names starting `__`");
+
+    const families = lineStarting(rules, "- **Reserved icons**:")
+      .match(/the (.+) families/)![1]
+      .split(/, | and /);
+    for (const icon of RESERVED_ICONS) {
+      expect(
+        families.some((family) => icon.includes(family)),
+        `reserved icon ${icon} is in a family the skill names`,
+      ).toBe(true);
+    }
+    for (const family of families) {
+      expect(
+        RESERVED_ICONS.some((icon) => icon.includes(family)),
+        `${family} names reserved icons`,
+      ).toBe(true);
+    }
+
+    const linkLine = lineStarting(rules, "- **Links**:");
+    expect([...linkLine.matchAll(/`([a-z]+:)`/g)].map((match) => match[1])).toEqual([...LINK_PROTOCOLS]);
+    const mediaLine = lineStarting(rules, "- **Pictures and sounds**:");
+    expect([...mediaLine.matchAll(/`([a-z]+:)`/g)].map((match) => match[1])).toEqual([...MEDIA_PROTOCOLS]);
+
+    const vaultLine = lineStarting(rules, "- **Secrets**");
+    const persistName = vaultLine.match(/"name": "([^"]+)"/)![1];
+    expect(VAULT_PATH_PATTERN.test(`/__vault/${persistName}`)).toBe(true);
+    expect(vaultLine).toContain("`/__vault/<name>`");
+    // The data never seeds __vault: the canon refuses it.
+    expect(validateDataModel({ __vault: { [persistName]: "x" } }).ok).toBe(false);
+  });
+
+  it("tables exactly the templates listTemplates() serves, each data shape verbatim", () => {
+    const rows = [...section("Templates").matchAll(/^\| `([a-z0-9-]+)` \| [^|]+ \| `([^`]+)` \|$/gm)];
+    const served = new Map(listTemplates().map((template) => [template.name, template.dataShape]));
+    expect(rows.map((row) => row[1]).toSorted()).toEqual([...served.keys()].toSorted());
+    for (const [, name, shape] of rows) {
+      expect(shape, `${name}'s data shape is the template's own`).toBe(served.get(name));
+    }
+  });
+
+  it("runs both examples through the real ui_show and ui_update", async () => {
+    const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    let next = 0;
+    const tools = createUiTools({
+      validate: validateCardStructure,
+      validateDataModel,
+      expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      store,
+      now: () => 0,
+      newId: () => `ui_${"a".repeat(19)}${"bcdefg"[next++]}`,
+    });
+    const ctx = { sessionKey: "agent:main:main" };
+    const run = async (tool: UiTool, args: Record<string, unknown>) =>
+      JSON.parse((await tool.execute("call", args)).content[0]?.text ?? "{}") as Record<string, unknown>;
+
+    const [choice, status, update] = jsonBlocks();
+
+    const shownChoice = await run(tools.uiShow(ctx), choice);
+    expect(shownChoice).toMatchObject({ status: "waiting", final: ["choose"], message: UI_SHOW_WAITING_MESSAGE });
+    // The answer carries the bound paths the skill says it reads.
+    const choiceCard = store.get(shownChoice.uiId as string)!;
+    const fields = [...collectDeclaredFields(choiceCard.spec, choiceCard.data).keys()].toSorted();
+    expect(fields).toEqual(["billing", "plan"]);
+    for (const field of fields) {
+      expect(section("Examples")).toContain(`\`${field}: `);
+    }
+
+    const shownStatus = await run(tools.uiShow(ctx), status);
+    expect(shownStatus).toMatchObject({ status: "shown", final: [], message: UI_SHOW_SHOWN_MESSAGE });
+
+    const updated = await run(tools.uiUpdate(ctx), { ...update, uiId: shownStatus.uiId });
+    expect(updated).toMatchObject({ uiId: shownStatus.uiId, state: "open", revision: 2 });
+    const statusCard = store.get(shownStatus.uiId as string)!;
+    expect(statusCard.data).toMatchObject({
+      state: { label: "Done", tone: "success", busy: false },
+      facts: [{ value: 1240 }],
+    });
+    // The moved tone is still one the canon draws.
+    expect(TONES).toContain((statusCard.data.state as { tone: string }).tone);
+  });
+});
