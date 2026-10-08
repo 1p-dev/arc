@@ -108,6 +108,15 @@ const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-
 const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor"];
 
 describe("the stylesheet family", () => {
+  it("gives a feature picture a definite width beside text in a row and in a horizontal list, so the box never draws 0 by 0", () => {
+    const css = raw["components.css"].replace(/\s+/g, " ");
+    for (const variant of ["mediumFeature", "largeFeature"]) {
+      const rule = new RegExp(`\\.uc-row > \\.uc-figure\\[data-variant="${variant}"\\],\\s*\\.ui-card \\.uc-list\\[data-direction="horizontal"\\] > li > \\.uc-figure\\[data-variant="${variant}"\\] \\{ width: min\\([0-9]+px, [0-9]+cqw\\); flex: none; \\}`);
+      expect(css, variant).toMatch(rule);
+    }
+    expect(css).toContain(".uc-row > .uc-figure ~ :is(.uc-column, .uc-text)");
+  });
+
   it("is five files, each opening with a header that says what it owns", () => {
     const present = readdirSync(__dirname).filter((name) => name.endsWith(".css"));
     expect(present.sort()).toEqual([...FAMILY].sort());

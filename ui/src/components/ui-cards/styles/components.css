@@ -1943,6 +1943,24 @@
 .ui-card .uc-figure[data-variant="mediumFeature"] {
   max-width: 320px;
 }
+/* A feature picture beside other things (a Row) or among them (a horizontal List) has a definite width: the img inside
+   is absolutely positioned and adds no size of its own, so without one the figure's flex basis is nothing and the box
+   draws 0 by 0 with the picture loaded inside it (the operator's 10 Gozo hotels, 2026-10-09). */
+.ui-card .uc-row > .uc-figure[data-variant="mediumFeature"],
+.ui-card .uc-list[data-direction="horizontal"] > li > .uc-figure[data-variant="mediumFeature"] {
+  width: min(320px, 45cqw);
+  flex: none;
+}
+.ui-card .uc-row > .uc-figure[data-variant="largeFeature"],
+.ui-card .uc-list[data-direction="horizontal"] > li > .uc-figure[data-variant="largeFeature"] {
+  width: min(480px, 60cqw);
+  flex: none;
+}
+/* The text beside a picture in a row fills the rest of the line instead of wrapping under it. */
+.ui-card .uc-row > .uc-figure ~ :is(.uc-column, .uc-text),
+.ui-card .uc-row > :is(.uc-column, .uc-text):has(~ .uc-figure) {
+  flex: 1 1 0;
+}
 .ui-card .uc-figure[data-variant="header"] .uc-img-box {
   aspect-ratio: 21 / 9;
 }
