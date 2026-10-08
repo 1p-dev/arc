@@ -1,8 +1,9 @@
-import { Children, isValidElement, type CSSProperties, type ReactElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, isValidElement, type CSSProperties, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
 import Button from "./Button";
+import { CardSummaryContext } from "./card-summary";
 import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
@@ -98,7 +99,7 @@ type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: numbe
  * card's own surface, its stage exactly as large as the turned cards reach
  * (`deckSpill`), and each face draws its child in full under a fixed height,
  * the child's long lines clamped; the fan's focused card grows to show them
- * whole. The caption under the deck counts the cards; the label names the
+ * whole. The caption under the deck is the card's summary, or counts the cards; the label names the
  * deck to a screen reader and titles the fan. The fan's
  * anchor animates from the deck's measured rect to the viewport centre and
  * back, with the deck's cards kept mounted underneath, so the return lands
@@ -114,6 +115,9 @@ type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: numbe
  */
 export default function CardStack(props: ComponentProps<CardStackProps>) {
   const { id, choose, action, label, answered, busy, readOnly, children } = props;
+  // The line under the stack is the card's summary when it has one (the demo's "5 results · Google search · 2 minutes
+  // ago", its first part strong), else the count.
+  const summary = useContext(CardSummaryContext);
   const reduce = useReduce();
   const items: Item[] = Children.toArray(children).map((node, i) => ({ id: childId(node, i), node }));
   const n = items.length;
@@ -353,6 +357,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         {chosenItem ? (
           <>
             <b>Chosen:</b> card {items.indexOf(chosenItem) + 1} of {n}
+          </>
+        ) : summary ? (
+          <>
+            <b>{summary.split(" · ")[0]}</b>
+            {summary.includes(" · ") ? ` · ${summary.split(" · ").slice(1).join(" · ")}` : null}
           </>
         ) : (
           <b>{n} cards</b>

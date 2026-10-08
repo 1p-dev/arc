@@ -286,6 +286,15 @@
 .ui-card .uc-row > .uc-icon + .uc-text[data-variant="caption"] {
   margin-inline-start: -4px;
 }
+/* A site's mark beside its caption (an icon picture before a result's site) is the demo's favicon: 16 px at 4 px, 6 px
+   from the site */
+.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-figure[data-variant="icon"] .uc-img-box {
+  width: 16px;
+  border-radius: 4px;
+}
+.ui-card .uc-row > .uc-figure[data-variant="icon"] + .uc-text[data-variant="caption"] {
+  margin-inline-start: -2px;
+}
 
 /* ── Layout: Row, Column, List, Grid, Divider, FactList ───────────────── */
 .ui-card .uc-row,

@@ -72,4 +72,15 @@ describe("cardHead", () => {
     ];
     expect(cardHead(card(row))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
   });
+
+  it("draws nothing over a deck that names itself, whose line under the stack carries the summary; one with no name keeps its title (batch 2, J)", () => {
+    const deck = (label?: string): Spec => [
+      { id: "root", component: "Column", children: ["deck"] },
+      { id: "deck", component: "CardStack", children: { componentId: "item", path: "/items" }, ...(label ? { label } : {}) },
+      { id: "item", component: "Column", children: [] },
+    ];
+    expect(cardHead(card(deck("5 car sites in Germany"), "5 car sites in Germany", "5 results · Google search"))).toBeNull();
+    expect(cardHead(card(deck(), "5 car sites in Germany", "5 results · Google search"))).toEqual({ title: "5 car sites in Germany", summary: null });
+  });
 });
+

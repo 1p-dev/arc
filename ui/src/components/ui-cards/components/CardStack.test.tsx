@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { CardSummaryContext } from "./card-summary";
 import CardStack from "./CardStack";
 import Image from "./Image";
 import { host as hostA } from "./test-host";
@@ -23,6 +24,22 @@ function cards() {
 const action = { event: { name: "pick", context: { from: "search" } } };
 
 describe("CardStack", () => {
+  it("writes the card's summary under the stack, its first part strong, and counts the cards when there is none (recipes batch 2, J)", () => {
+    const { container, unmount } = render(
+      <CardSummaryContext.Provider value="5 results · Google search · 2 minutes ago">
+        <CardStack {...host("deck")} label="5 car sites in Germany">
+          {cards()}
+        </CardStack>
+      </CardSummaryContext.Provider>,
+    );
+    const caption = container.querySelector(".uc-deck-caption") as HTMLElement;
+    expect(caption.querySelector("b")?.textContent).toBe("5 results");
+    expect(caption.textContent).toBe("5 results · Google search · 2 minutes ago");
+    unmount();
+    const bare = render(<CardStack {...host("deck")}>{cards()}</CardStack>);
+    expect(bare.container.querySelector(".uc-deck-caption")?.textContent).toBe("3 cards");
+  });
+
   it("opens a dialog from the deck, closes on Escape and returns focus to the deck", async () => {
     render(
       <CardStack {...host("stack")} label="3 car sites" choose action={action}>

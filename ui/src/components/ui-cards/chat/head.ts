@@ -64,6 +64,14 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template"
   const root = byId.get("root");
   if (root?.component === "FormFlow" && typeof root.title === "string" && root.title.trim()) return null;
   const opening: Component[] = [];
+  // A deck heads itself: its label is the fan's title and its line under the stack carries the summary (the demo's
+  // stack has no head). One with no label keeps the title over it.
+  const deck = root?.component === "CardStack" ? root : root?.component === "Column" && Array.isArray(root.children) ? byId.get(root.children[0]) : undefined;
+  if (deck?.component === "CardStack") {
+    const label = (deck as { label?: unknown }).label;
+    if (typeof label === "string" && label.trim()) return null;
+    return typeof card.title === "string" && card.title.trim() ? { title: card.title.trim(), summary: null } : null;
+  }
   if (root?.component === "Column" && Array.isArray(root.children)) {
     let lines: unknown[] = root.children;
     // A head row opens with its first column's lines: a title column beside a pill (the status card's live state, a

@@ -25,6 +25,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
+import { CardSummaryContext } from "./components/card-summary";
 import { FormDraftContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
@@ -247,7 +248,9 @@ export default function UiSurface({
           openLink: openLink ? guardedOpenLink : undefined,
         }}
       >
-        <FormDraftContext.Provider value={formDraft}>{surface ? <SurfaceView surface={surface} /> : null}</FormDraftContext.Provider>
+        <CardSummaryContext.Provider value={typeof card.summary === "string" && card.summary.trim() ? card.summary.trim() : null}>
+          <FormDraftContext.Provider value={formDraft}>{surface ? <SurfaceView surface={surface} /> : null}</FormDraftContext.Provider>
+        </CardSummaryContext.Provider>
       </HostProvider>
       {diagnostics.length > 0 ? (
         <ul role="note" data-ui-cards="diagnostics" className="m-0 mt-2 list-none p-0 text-xs text-muted-foreground">

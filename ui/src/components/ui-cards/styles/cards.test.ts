@@ -716,4 +716,9 @@ describe("the recipes lane's batch 2 against the demo (lane cards-polish)", () =
   it("draws a table's column pictures at the demo's 74 px and 10 px (F)", () => {
     expect(find('.ui-card .uc-list > li > .uc-row > .uc-column > .uc-figure[data-variant="mediumFeature"]:first-child .uc-img-box')).toMatch(/aspect-ratio:\s*auto;\s*height:\s*74px;\s*border-radius:\s*10px/);
   });
+
+  it("draws a site's mark beside its caption as the demo's 16 px favicon at 4 px (J)", () => {
+    expect(find('.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-figure[data-variant="icon"] .uc-img-box')).toMatch(/width:\s*16px;\s*border-radius:\s*4px/);
+  });
 });
+
