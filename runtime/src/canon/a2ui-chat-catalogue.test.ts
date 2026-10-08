@@ -130,10 +130,14 @@ describe("the exports seam S1 names", () => {
   it("names only catalogue components in the choice, input and collection lists", () => {
     for (const list of [CHOICE_COMPONENT_NAMES, INPUT_COMPONENT_NAMES, COLLECTION_COMPONENT_NAMES]) {
       expect(list.length).toBeGreaterThan(0);
-      for (const name of list) expect(COMPONENT_NAMES, name).toContain(name);
+      for (const name of list) {
+        expect(COMPONENT_NAMES, name).toContain(name);
+      }
     }
     // An input is never a collection; a choice drawn as rows (ChoicePicker) is an input, drawn as cards (ChoiceCards) a collection.
-    for (const name of INPUT_COMPONENT_NAMES) expect(COLLECTION_COMPONENT_NAMES).not.toContain(name);
+    for (const name of INPUT_COMPONENT_NAMES) {
+      expect(COLLECTION_COMPONENT_NAMES).not.toContain(name);
+    }
     expect(INPUT_COMPONENT_NAMES).toContain("ChoicePicker");
     expect(COLLECTION_COMPONENT_NAMES).toContain("ChoiceCards");
   });
