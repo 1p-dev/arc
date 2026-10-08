@@ -2313,7 +2313,7 @@ describe("cards: the nano layer and the session's quick list", () => {
   const CARDS_NANO = [
     "## Cards",
     "Show choices, results, items, forms or progress as a card with `ui_show`, not as text; `ui_update` changes a shown card in place.",
-    "`ui_show` with only `template` teaches that template; the `ui-cards` skill builds your own card.",
+    "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`. Build your own (the `ui-cards` skill) only when none fits.",
   ].join("\n");
   const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;

@@ -126,7 +126,7 @@ export function resetQuickListTemplateSourceForTests(): void {
 export const UI_CARDS_NANO = [
   "## Cards",
   `Show choices, results, items, forms or progress as a card with \`${UI_SHOW_TOOL}\`, not as text; \`${UI_UPDATE_TOOL}\` changes a shown card in place.`,
-  `\`${UI_SHOW_TOOL}\` with only \`template\` teaches that template; the \`${UI_CARDS_SKILL}\` skill builds your own card.`,
+  `Fill a template: first call \`${UI_SHOW_TOOL}\` with only \`template\` to learn its fields, then with \`data\`. Build your own (the \`${UI_CARDS_SKILL}\` skill) only when none fits.`,
 ].join("\n");
 
 /** What the names-only list of templates starts with. */

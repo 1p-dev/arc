@@ -38,6 +38,8 @@ export const UI_SHOW_WAITING_MESSAGE = "Card shown. The answer arrives as the ne
 export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
 export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
+export const UI_INVALID_TEMPLATE_HINT =
+  "Fix the listed paths against the template's fields below and call ui_show again in this turn.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words on this channel, or use user_prompt.";
 export const UI_UNAVAILABLE_MESSAGE =
@@ -49,7 +51,7 @@ export const UI_SHOW_GUIDE_MESSAGE =
 export const UI_SHOW_LABEL = "Show Card";
 export const UI_SHOW_DESCRIPTION =
   "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
-  "Pass a template with its data, or components you built; a template with no data returns how to fill it. " +
+  "Fill a template: called with only the template, it returns the template's fields, what to show and an example; then call it with data. Components you build are for when no template fits. " +
   "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
   "A display card returns at once and you carry on.";
 
@@ -103,7 +105,7 @@ export const UiShowInput = {
     components: {
       type: "array",
       items: { type: "object" },
-      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components.",
+      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components; components only when no template fits.",
     },
     wait: {
       type: "boolean",
@@ -130,8 +132,19 @@ export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
-export function invalidResult(errors: LocatedError[]): UiToolResult {
-  return toolText({ error: "ui_invalid", errors: errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_INVALID_HINT });
+/**
+ * A refused card: at most eight located errors and what to do. A refused
+ * template fill carries the template taught (its fields, what to show and an
+ * example), so the next call is made knowing the shape rather than guessing
+ * it again (DECISIONS 49: the teaching arrives at the moment of use).
+ */
+export function invalidResult(errors: LocatedError[], guide?: TemplateGuideView | null): UiToolResult {
+  return toolText({
+    error: "ui_invalid",
+    errors: errors.slice(0, MAX_LOCATED_ERRORS),
+    hint: guide ? UI_INVALID_TEMPLATE_HINT : UI_INVALID_HINT,
+    ...(guide ? { guide } : {}),
+  });
 }
 
 export function createUiTools(deps: UiToolsDeps): {
@@ -165,8 +178,12 @@ export function createUiTools(deps: UiToolsDeps): {
         // A template asked for with no data is the agent reaching for it before
         // it knows it (DECISIONS 49): the template taught, in place of the
         // refusal. A template that needs no data was shown above.
-        const guide = templateAskedWithoutData(params) ? (deps.templateGuide?.(String(params.template).trim(), sessionKey) ?? null) : null;
-        return guide ? toolText({ status: "guide", ...guide, message: UI_SHOW_GUIDE_MESSAGE }) : invalidResult(built.errors);
+        const templateName = typeof params.template === "string" ? params.template.trim() : "";
+        const guide = templateName && params.components === undefined ? (deps.templateGuide?.(templateName, sessionKey) ?? null) : null;
+        if (guide && templateAskedWithoutData(params)) {
+          return toolText({ status: "guide", ...guide, message: UI_SHOW_GUIDE_MESSAGE });
+        }
+        return invalidResult(built.errors, guide);
       }
       const { declaredActions } = built;
       // Who may answer it from the channel, stored on the card for the press
