@@ -40,15 +40,19 @@ export const UiUpdateInput = {
       },
       description: "Changes to the card's data, applied in order.",
     },
-    close: { type: "boolean", description: "Close the card." },
+    close: {
+      type: "boolean",
+      description:
+        "Close a card that waits for an answer (a question, a form, a confirm). A card that only shows something cannot be closed or removed: it stays in the chat; patch it or show a new card, and never tell the person it was removed.",
+    },
     reset: { type: "boolean", description: "Reopen the card for another answer." },
   },
 } as const;
 
 export const UI_UPDATE_LABEL = "Update Card";
 export const UI_UPDATE_DESCRIPTION =
-  "Change a card you showed earlier, in place: patch the data its components bind, close it, or reset it for another answer. " +
-  "Every change makes the card a new revision.";
+  "Change a card you showed earlier, in place: patch the data its components bind, close one that waits for an answer, or reset it for another answer. " +
+  "A card that only shows something stays in the chat and cannot be removed. Every change makes the card a new revision.";
 
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
 export function buildUiUpdateTool(
