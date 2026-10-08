@@ -73,7 +73,7 @@ export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort
 
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Show what you or a teammate found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have, several pictures per item, and a link to the original website whenever there is one (a product, a service, a place, a stay). Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
+  `Show what you or a teammate found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card; change its data and anything that does not fit, then send it with \`${UI_SHOW_TOOL}\`. If it does not fit, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing; the skill is for composing with no recipe. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,

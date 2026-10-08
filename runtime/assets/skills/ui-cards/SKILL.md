@@ -50,6 +50,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 
 - **Head**: every card has one. `title` says what the card is in a few words ("Three nights in Valletta"); `summary` is the line under it, the one fact that frames the rest: dates, place, how many ("Fri 13 to Mon 16 Nov · 2 adults · 2 stays"). The chat draws the two as the card's head and a channel such as Telegram sends them first, so no `Text` repeats them at the top or the foot, and a caveat goes in your reply, not in the summary.
 - **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
+- **Pictures**: products, places, stays, food, venues and travel carry a picture per item; take it from the fetched page's preview when you have one, never invent one; a status, a list of articles or a set of figures needs none.
 - **One thing** shown on its own may have one large picture above its facts (`variant: "header"`); its other pictures still go in a strip.
 
 `*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes `accessibility` (`{ label?, description? }`) and `weight`.

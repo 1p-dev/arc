@@ -2291,7 +2291,7 @@ describe("cards: the nano layer and the recipe names", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, several pictures per item, and a link to the original website whenever there is one (a product, a service, a place, a stay). Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
+    "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
     "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
     "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. If it does not fit, fetch a closer one or load the `ui-cards` skill before composing; the skill is for composing with no recipe. `ui_update` changes a shown card.",
     "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
@@ -2372,7 +2372,7 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
     // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133; ruling 63 makes
     // 2,204; the products recipe's name adds 10 (lane cards-products).
-    expect(Buffer.byteLength(CARDS)).toBe(2214);
+    expect(Buffer.byteLength(CARDS)).toBe(2230);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(253);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
