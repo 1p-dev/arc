@@ -497,10 +497,10 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
     expect(css).not.toMatch(/\.uc-tabpanel[^{]*\{[^}]*background/);
   });
 
-  it("takes the required mark off a locked field, so an answered card asks for nothing", () => {
-    const locked = rules().find((rule) => rule.selector.includes(".uc-field-req") && rule.selector.includes(":has("));
-    expect(locked?.selector).toMatch(/:disabled/);
-    expect(locked?.body).toMatch(/display:\s*none/);
+  it("draws no required mark (the demo draws none), and a field's label on the demo's 19.5 px line", () => {
+    expect(rules().filter((rule) => rule.selector.includes(".uc-field-req"))).toEqual([]);
+    const label = rules().find((rule) => rule.selector === ".ui-card .uc-field-label");
+    expect(label?.body).toMatch(/font-size:\s*13px;\s*font-weight:\s*550;\s*line-height:\s*1\.5/);
   });
 });
 
@@ -755,6 +755,31 @@ describe("the recipes lane's batch 3 against the demo (lane cards-polish)", () =
   it("sets a Rating in a caption's line at the caption's 12.5 px, and a row's lines 3 px apart as the demo's (6, 7)", () => {
     expect(find('.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-rating')).toMatch(/font-size:\s*12\.5px/);
     expect(find('.ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-slot .uc-column, .uc-choice-main)')).toMatch(/gap:\s*3px/);
+  });
+});
+
+describe("the recipes lane's final re-pair against the demo (lane cards-polish-2)", () => {
+  const find = (selector: string) => rules().find((r) => r.context === "" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector))?.body ?? "";
+
+  it("spaces a form step's fields 14 px apart and 14 px over the footer, its help line 12 px and 6 px under its field (1)", () => {
+    expect(find(".ui-card .uc-form-step > .uc-column")).toMatch(/gap:\s*14px;\s*padding-bottom:\s*14px/);
+    expect(find('.ui-card .uc-form-step > .uc-column > .uc-field + .uc-text[data-variant="caption"]')).toMatch(/margin-top:\s*-8px;\s*font-size:\s*12px/);
+  });
+
+  it("sets a section's label 10 px over its list and sections 14 px apart, a name's marks on its baseline 1 px under it (2)", () => {
+    expect(find('.ui-card .uc-column > .uc-text[data-variant="overline"]:first-child + .uc-list')).toMatch(/margin-top:\s*2px/);
+    expect(find('.ui-card .uc-column > .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list) + .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list)')).toMatch(/margin-top:\s*6px/);
+    expect(find('.ui-card .uc-row:has(> .uc-text[data-variant^="h"]:first-child + .uc-row:not(:has(> :not(.uc-badge)))) > *')).toMatch(/align-self:\s*baseline/);
+    expect(find('.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge)))')).toMatch(/position:\s*relative;\s*top:\s*1px/);
+  });
+
+  it("pads a table's cells 9 px as the demo's and its pictured head 15 px over and 6 px under (3)", () => {
+    expect(find('.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text)')).toMatch(/padding-top:\s*9px;\s*margin-top:\s*9px/);
+    expect(find('.ui-card .uc-list[data-direction="vertical"] > li:first-child > .uc-row:has(> .uc-column > .uc-figure:first-child)')).toMatch(/padding:\s*15px 0 6px/);
+  });
+
+  it("draws bold in a head's, a form's or a field's Markdown line at 600, as the body's (4)", () => {
+    expect(find(".ui-card :is(.uc-head-sub, .uc-form-sub, .uc-field-desc) strong")).toMatch(/font-weight:\s*600/);
   });
 });
 

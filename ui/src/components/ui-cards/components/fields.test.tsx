@@ -129,7 +129,7 @@ describe("DateTimeInput", () => {
 });
 
 describe("one field design across the catalogue", () => {
-  it("marks a required field with the asterisk, never the word, and shows failing checks in one style in a live region", () => {
+  it("draws no mark on a required field, as the demo, its control saying it is required; failing checks in one style in a live region", () => {
     const { container } = render(
       <div>
         <TextField {...host()} label="Name" required checks={[{ ok: false, message: "Too short" }]} />
@@ -137,8 +137,10 @@ describe("one field design across the catalogue", () => {
         <KeyValueField {...hostB("k")} label="Settings" keys={["HOST"]} required checks={[{ ok: false, message: "Fill a value" }]} />
       </div>,
     );
-    expect(container.querySelectorAll(".uc-field-req")).toHaveLength(3);
+    expect(container.querySelectorAll(".uc-field-req")).toHaveLength(0);
+    expect(container.textContent).not.toContain("*");
     expect(screen.queryByText("Required")).toBeNull();
+    expect(container.querySelector("input")).toHaveAttribute("aria-required", "true");
     const regions = container.querySelectorAll('.uc-field-checks[role="status"]');
     expect(regions).toHaveLength(3);
     for (const region of regions) {

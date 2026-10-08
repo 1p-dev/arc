@@ -208,7 +208,8 @@
 .ui-card .uc-md li + li {
   margin-top: 0.15em;
 }
-.ui-card .uc-md strong {
+.ui-card .uc-md strong,
+.ui-card :is(.uc-head-sub, .uc-form-sub, .uc-field-desc) strong {
   font-weight: 600;
 }
 .ui-card .uc-md a {
@@ -355,6 +356,16 @@
 /* A list of plain lines (a recipe's ingredients) at the rows' 14px */
 .ui-card .uc-list[data-direction="vertical"] > li > .uc-text[data-variant="body"] {
   font-size: 14px;
+}
+/* A table's rows (rows of texts in a List: the compare's) are the demo's cells, 9 px over and under each hairline, and
+   its head row of pictured column heads sits 15 px down and ends 6 px under its names (the head cell's 9 and the
+   column head's 6 above, the column head's 6 below) */
+.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text) {
+  padding-top: 9px;
+  margin-top: 9px;
+}
+.ui-card .uc-list[data-direction="vertical"] > li:first-child > .uc-row:has(> .uc-column > .uc-figure:first-child) {
+  padding: 15px 0 6px;
 }
 /* A row of texts in a list is a table row (the compare's): its cells at the table's 13px */
 .ui-card .uc-list[data-direction="vertical"] > li > .uc-row > .uc-text:is([data-variant="body"], [data-variant="caption"]) {
@@ -529,11 +540,25 @@
   --uc-backing: var(--uc-brand-soft);
   color: var(--uc-brand);
 }
+/* A section's label over its list sits 10 px above it (the demo's menu: 2 px under the label, then the section's 8),
+   and sections, Columns that open with such a label, are 14 px apart */
+.ui-card .uc-column > .uc-text[data-variant="overline"]:first-child + .uc-list {
+  margin-top: 2px;
+}
+.ui-card .uc-column > .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list) + .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list) {
+  margin-top: 6px;
+}
+/* A name and its marks share the name's line as the demo's dish line: on its baseline, the marks 1 px under it */
+.ui-card .uc-row:has(> .uc-text[data-variant^="h"]:first-child + .uc-row:not(:has(> :not(.uc-badge)))) > * {
+  align-self: baseline;
+}
 /* Marks beside a name (a Row of badges only after a heading: a dish's V, VG and GF) are the demo's diet marks: mini
    pills, 9.5 px at 700, 6 px after the name and 4 px apart */
 .ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) {
   gap: 4px;
   margin-inline-start: -2px;
+  position: relative;
+  top: 1px;
 }
 .ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) > .uc-badge {
   --uc-backing-inset: 2px;
@@ -755,22 +780,14 @@
   gap: 10px;
   min-width: 0;
 }
+/* A field's label, on the demo's 19.5 px line. A required field draws no mark (the demo draws none): the control
+   carries aria-required, and a held-back submit says what is missing */
 .ui-card .uc-field-label {
   font-size: 13px;
   font-weight: 550;
-  line-height: 1.4;
+  line-height: 1.5;
   color: var(--uc-fg);
   min-width: 0;
-}
-/* The required mark: a brand asterisk */
-.ui-card .uc-field-req {
-  color: var(--uc-brand);
-  margin-left: 3px;
-  font-weight: 600;
-}
-/* A locked field asks for nothing: the required mark leaves with the rest of the editing affordances */
-.ui-card .uc-field:has(:is(:disabled, [aria-disabled="true"])) .uc-field-req {
-  display: none;
 }
 .ui-card .uc-field-desc {
   font-size: 12px;
@@ -1711,6 +1728,16 @@
 }
 .ui-card .uc-form-step {
   min-width: 0;
+}
+/* A step's fields are the demo's: 14 px apart and 14 px over the footer (its .field margin), a help line under a field
+   in the demo's 12 px, 6 px under it as though inside the field */
+.ui-card .uc-form-step > .uc-column {
+  gap: 14px;
+  padding-bottom: 14px;
+}
+.ui-card .uc-form-step > .uc-column > .uc-field + .uc-text[data-variant="caption"] {
+  margin-top: -8px;
+  font-size: 12px;
 }
 /* The measured box around the body: its height is written in whole pixels (shared-b.tsx, Measured) */
 .ui-card .uc-measured {

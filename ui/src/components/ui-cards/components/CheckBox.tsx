@@ -43,11 +43,6 @@ export default function CheckBox({ id, label, description, required, value, chec
         />
         <Label htmlFor={ids.control} id={ids.label} className="uc-check-label">
           {label}
-          {required ? (
-            <span className="uc-field-req" aria-hidden="true">
-              *
-            </span>
-          ) : null}
           {description ? (
             <span className="uc-check-desc" id={ids.description}>
               {description}

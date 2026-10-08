@@ -38,11 +38,6 @@ interface FieldShellProps {
 
 export function FieldShell({ view, ids, label, description, required, failing, density, as, value, className, fieldRef, children }: FieldShellProps) {
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
-  const mark = required ? (
-    <span className="uc-field-req" aria-hidden="true">
-      *
-    </span>
-  ) : null;
   return (
     <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density}>
       {labelText || value !== undefined ? (
@@ -51,12 +46,10 @@ export function FieldShell({ view, ids, label, description, required, failing, d
             as === "label" ? (
               <Label htmlFor={ids.control} id={ids.label} className="uc-field-label">
                 {labelText}
-                {mark}
               </Label>
             ) : (
               <span id={ids.label} className="uc-field-label">
                 {labelText}
-                {mark}
               </span>
             )
           ) : (
