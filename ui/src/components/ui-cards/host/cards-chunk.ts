@@ -9,4 +9,5 @@
  */
 export { default as UiSurface } from "../UiSurface";
 export { default as AnsweredTag } from "../components/AnsweredTag";
+export { InlineMarkdown } from "../components/Text";
 export { mountGateSurface } from "./gates/mount";

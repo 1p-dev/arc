@@ -3,13 +3,37 @@
  * the reply's size, the summary as the quiet line under it. Styled in styles/chat.css beside the template
  * head it matches; it adds no frame.
  */
+import { Suspense } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import type { CardHeadText } from "./head";
 
+/**
+ * The line in inline Markdown (bold, code, links through the allow-list), as a form's description is drawn: a
+ * confirm's "**1,204 subscribers**" keeps its bold. The renderer is the card chunk's, which the card itself loads, so
+ * it is reached lazily and the chat page carries nothing new; a line with no Markdown in it is drawn as it is.
+ */
+const LazyInlineMarkdown = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.InlineMarkdown })));
+const MARKDOWN = /[*_`[]/;
+/** The line's words with the Markdown marks taken out, shown for the frame before the renderer is in. */
+const plain = (source: string) => source.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
+
 export function CardHead({ head }: { head: CardHeadText }) {
+  const summary = head.summary;
   return (
     <div data-ui-cards="head" className="uc-head">
       {head.title ? <h3 className="uc-head-title">{head.title}</h3> : null}
-      {head.summary ? <p className="uc-head-sub">{head.summary}</p> : null}
+      {summary ? (
+        <p className="uc-head-sub">
+          {MARKDOWN.test(summary) ? (
+            // Its own boundary: a lazy view suspends on its first render, and must not hide the card beside it.
+            <Suspense fallback={plain(summary)}>
+              <LazyInlineMarkdown source={summary} />
+            </Suspense>
+          ) : (
+            summary
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }
