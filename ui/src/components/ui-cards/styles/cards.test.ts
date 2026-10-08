@@ -606,9 +606,9 @@ describe("a card composed from components, as finished as the demo's (lane cards
     expect(rule('.ui-card .uc-card[data-tier="tile"] > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-tile\)/);
   });
 
-  it("pads a card as the demo's card, 18 px at every width, and a tile 12 by 14", () => {
+  it("pads a card as the demo's card, 18 px at every width, and a tile as the demo's tiles", () => {
     expect(rule(".ui-card .uc-card")).toMatch(/padding:\s*18px/);
-    expect(rule('.ui-card .uc-card[data-tier="tile"]')).toMatch(/padding:\s*12px 14px/);
+    expect(rule('.ui-card .uc-card[data-tier="tile"]')).toMatch(/padding:\s*var\(--uc-pad-tile\)/);
     const phone = rules().filter((r) => r.context.includes("max-width") && /\.uc-card\b/.test(r.selector) && /padding/.test(r.body) && !/data-tier="row"/.test(r.selector));
     expect(phone).toEqual([]);
   });
@@ -660,6 +660,20 @@ describe("a card composed from components, as finished as the demo's (lane cards
     const phone = rules().find((r) => r.context.includes("max-width: 440px") && r.selector === '.ui-card .uc-figure[data-variant="header"] .uc-img-box');
     expect(phone?.body).toMatch(/aspect-ratio:\s*3 \/ 2/);
     expect(rule(".ui-card .uc-img-box")).toMatch(/border-radius:\s*var\(--uc-radius-sm\)/);
+  });
+
+  it("draws a card's surface as the demo's: the surface tier from the app's token, 17 px, no ring; a tile 14 px with 12 px padding, a picture tile 16 px", () => {
+    expect(light).toMatch(/--uc-radius-tile:\s*14px/);
+    expect(light).toMatch(/--uc-radius-tile-picture:\s*16px/);
+    expect(light).toMatch(/--uc-pad-tile:\s*12px/);
+    expect(light).toMatch(/--uc-sh-surface:\s*var\(--shadow-surface\)/);
+    const surface = rules().find((r) => r.file === "surfaces.css" && r.selector.startsWith(".ui-card .uc-card,"));
+    expect(surface?.body).toMatch(/background:\s*var\(--uc-surface\);\s*box-shadow:\s*var\(--uc-sh-surface\);\s*border-radius:\s*var\(--uc-radius\)/);
+    expect(surface?.body).not.toMatch(/border:|outline:/);
+    const tile = rules().find((r) => r.file === "surfaces.css" && r.selector === '.ui-card .uc-card[data-tier="tile"]');
+    expect(tile?.body).toMatch(/border-radius:\s*var\(--uc-radius-tile\)/);
+    const flush = rules().find((r) => r.file === "components.css" && r.selector.startsWith('.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child') && !r.selector.includes(".uc-img-box"));
+    expect(flush?.body).toMatch(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\) calc\(-1 \* var\(--uc-pad-tile\)\) calc\(10px - var\(--uc-col-gap\)\)/);
   });
 });
 

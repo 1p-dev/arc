@@ -37,9 +37,14 @@
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
 }
-/* A tile (a Card in a Grid): the surface tier at the inner radius */
+/* A tile (a Card in a Grid): the surface tier at the demo's tile radius; a tile that opens with a picture (a feature or a
+   header picture first in its body) is the demo's stay tile, a little rounder, its picture flush to the top
+   (components.css) */
 .ui-card .uc-card[data-tier="tile"] {
-  border-radius: var(--uc-radius-sm);
+  border-radius: var(--uc-radius-tile);
+}
+.ui-card .uc-card[data-tier="tile"]:has(> .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"])) {
+  border-radius: var(--uc-radius-tile-picture);
 }
 /* On the page: a card with no frame sits in the reply (chat.css), so its rows and choices carry the surface tier
    themselves (the demo's v3). Kept at the inner rules' weight, so the hover lift and the selection ring still win */

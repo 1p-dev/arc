@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
@@ -47,7 +47,9 @@ const PULL_WORDS = selectorsOf(/margin-top:\s*calc\(var\(--uc-gap-words\) - var\
 const matchesAny = (el: Element, selectors: string[]) => selectors.some((selector) => el.matches(selector));
 
 let style: HTMLStyleElement | null = null;
-beforeEach(() => {
+/** Puts the stylesheet's rules in, once the card is drawn and every element has a plain id (see `draw`). */
+function insertSheet() {
+  if (style) return;
   style = document.createElement("style");
   document.head.appendChild(style);
   const sheet = style.sheet as CSSStyleSheet;
@@ -59,7 +61,7 @@ beforeEach(() => {
       // A selector jsdom's engine cannot parse; none of the rules these assertions rest on.
     }
   }
-});
+}
 afterEach(() => {
   style?.remove();
   style = null;
@@ -92,10 +94,17 @@ function card(spec: CardSpec, data: Record<string, unknown> = {}): CardRecord {
   };
 }
 let ids = 0;
-/** Draws a card; every element gets a plain id first, as jsdom's selector engine anchors a :has() at the element's id. */
+/**
+ * Draws a card, then gives every element a plain id and only then puts the rules in: jsdom's selector engine anchors a
+ * :has() at the element's id, and a Radix id (`radix-:r0:`) in the document while a :has() rule is in the sheet throws
+ * from the next style read (Tabs reads styles as it mounts).
+ */
 const draw = (record: CardRecord, openLink?: (href: string) => void) => {
+  style?.remove();
+  style = null;
   const view = render(<UiSurface card={record} onAction={() => {}} openLink={openLink} />);
   for (const el of view.container.querySelectorAll("*")) el.id = `uc-polish-${(ids += 1)}`;
+  insertSheet();
   return view;
 };
 
@@ -268,6 +277,29 @@ describe("pictures in a card (item 3)", () => {
     inCard.unmount();
     const inRow = draw(card({ components: [{ id: "root", component: "List", direction: "vertical", children: ["c"] }, { id: "c", component: "Card", child: "b" }, { id: "b", component: "Column", children: ["s"] }, { id: "s", component: "Row", children: ["p1", "p2", "p3"] }, ...pictures] }));
     for (const figure of inRow.container.querySelectorAll(".uc-figure")) expect(matchesAny(figure, strip)).toBe(false);
+  });
+});
+
+describe("the surfaces (item 4)", () => {
+  const FLUSH = selectorsOf(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/);
+  const PICTURE_TILE = RULES.length ? fs.readFileSync(path.resolve(__dirname, "../styles/surfaces.css"), "utf8").match(/\.ui-card \.uc-card\[data-tier="tile"\]:has\([^{]*\)(?=\s*\{)/)?.[0] ?? "" : "";
+
+  it("draws the operator's card as a tile with its picture flush to the top, and a stat tile and a card's own picture as they were", () => {
+    const { container } = draw(card({ components: [{ id: "root", component: "Grid", columns: 2, children: ["a", "stat"] }, { id: "a", component: "Card", child: "body" }, ...operatorCard(), { id: "stat", component: "Card", child: "sb" }, { id: "sb", component: "Column", children: ["sl", "sv"] }, { id: "sl", component: "Text", variant: "overline", text: "Rows" }, { id: "sv", component: "Text", variant: "h2", text: "1,200" }] }));
+    const [hotel, stat] = [...container.querySelectorAll('.uc-card[data-tier="tile"]')];
+    expect(matchesAny(hotel.querySelector(".uc-figure") as Element, FLUSH)).toBe(true);
+    expect(PICTURE_TILE).not.toBe("");
+    expect(hotel.matches(PICTURE_TILE)).toBe(true);
+    expect(stat.matches(PICTURE_TILE)).toBe(false);
+    const alone = draw(card(OPERATOR));
+    expect(matchesAny(alone.container.querySelector(".uc-figure") as Element, FLUSH)).toBe(false);
+  });
+
+  it("draws a Card that is a tab panel as a surface card, its body in the surface rhythm", () => {
+    const { container } = draw(card({ components: [{ id: "root", component: "Tabs", tabs: [{ title: "Grand Hotel Gozo", child: "c" }] }, { id: "c", component: "Card", child: "body" }, ...operatorCard()] }));
+    const panelCard = container.querySelector(".uc-tabpanel .uc-card") as Element;
+    expect(panelCard.getAttribute("data-tier")).toBe("surface");
+    expect(getComputedStyle(panelCard.querySelector(".uc-column") as Element).getPropertyValue("--uc-col-gap").trim()).toBe("var(--uc-gap-block)");
   });
 });
 

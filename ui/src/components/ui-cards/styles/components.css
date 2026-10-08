@@ -47,7 +47,16 @@
    stat tiles) has its name on one muted line, its figure strong, and the line under the figure (a note or a pill)
    holding its height so a pill that appears later moves nothing */
 .ui-card .uc-card[data-tier="tile"] {
-  padding: 12px 14px;
+  padding: var(--uc-pad-tile);
+}
+/* The stay tile's picture: flush with the tile's top and sides, its top corners the tile's, the text 10 px under it */
+.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) {
+  width: auto;
+  max-width: none;
+  margin: calc(-1 * var(--uc-pad-tile)) calc(-1 * var(--uc-pad-tile)) calc(10px - var(--uc-col-gap));
+}
+.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) .uc-img-box {
+  border-radius: var(--uc-radius-tile-picture) var(--uc-radius-tile-picture) 0 0;
 }
 /* A Card's body, its Column, at every tier but a list's row (whose rows keep the lists' tight lines): blocks apart and
    the lines that belong together close, so the card reads in groups rather than as evenly spaced lines (ruling 59:
