@@ -118,6 +118,8 @@ describe("the notice stylesheet", () => {
   it("keeps the tone defaults off the selector that out-ranks Sonner, so a tone class can replace them", () => {
     expect(rule(".notice,")).toMatch(/--notice-icon:\s*var\(--muted-foreground\)/);
     expect(rule(".toaster [data-sonner-toast].notice-surface")).not.toMatch(/--notice-(tone|icon|shadow):/);
+    // Sonner stacks its toasts as absolutely positioned items; a position here out-ranks that and spreads the stack
+    expect(rule(".toaster [data-sonner-toast].notice-surface")).not.toMatch(/position:/);
   });
 
   it("is written once: no second notice rule anywhere in the stylesheet", () => {

@@ -88,7 +88,7 @@ function ToastCard({
       onKeyDown={activateFromKeyboard}
       className={cn(
         noticeClassName({ tone: TOAST_TONE[tone], floating: true }, false),
-        "flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden py-3 pl-[14px] pr-4",
+        "relative flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden py-3 pl-[14px] pr-4",
         (closeAction || onClick) && "pr-10",
         onClick && "cursor-pointer",
         className,

@@ -340,7 +340,6 @@
   .notice,
   /* A Sonner toast keeps its own styled surface unless this out-ranks it */
   .toaster [data-sonner-toast].notice-surface {
-    position: relative;
     min-width: 0;
     border: 0;
     border-radius: 12px;
