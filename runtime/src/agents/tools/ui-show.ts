@@ -109,8 +109,8 @@ export const UiShowInput = {
   type: "object",
   required: ["title"],
   properties: {
-    title: { type: "string", description: "Card heading. Short: it names what the card is for." },
-    summary: { type: "string", description: "One line under the heading, optional." },
+    title: { type: "string", description: "The card's head: what the card is, in a few words." },
+    summary: { type: "string", description: "The line under the title: the fact that frames the rest (dates, place, how many)." },
     template: {
       type: "string",
       description: "A template name from the quick list (confirm, choice-cards, form, ...). Exactly one of template or components.",
@@ -122,7 +122,7 @@ export const UiShowInput = {
     components: {
       type: "array",
       items: { type: "object" },
-      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components; components only when no template fits.",
+      description: "A2UI v0.9.1 components, flat: {id, component: \"Text\", ...props}, one with id root; children as [ids] or {componentId, path}. Exactly one of template or components.",
     },
     wait: {
       type: "boolean",
