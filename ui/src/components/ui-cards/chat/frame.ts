@@ -14,8 +14,10 @@
  * Decided from the card itself (its template, its spec and its final
  * actions), so the same card is framed or not on every page, reload and tab.
  * A card an agent composed without a template follows the same shapes: an
- * input with a submit, a choice drawn as cards, or a card of buttons alone is
- * framed; a list, a grid, a deck, tabs or a choice drawn as rows is not.
+ * input with a submit, a question (a choice drawn as cards, with no pictures
+ * and no other collection beside it), or a card of buttons alone is framed; a
+ * list, a grid, a deck, tabs, a choice drawn as rows, picture cards to pick
+ * (stays) and a pick under a table or tabs (a compare, a plan review) are not.
  */
 import type { CardRecord } from "../host/cardRecord";
 
@@ -44,7 +46,20 @@ const INPUTS: ReadonlySet<string> = new Set([
 const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
 export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
-type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown };
+type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown };
+
+/** The other collections a card can hold beside a choice: a card with one of them is a display with a pick in it. */
+const OTHER_COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs"]);
+
+/** A choice's options, literal or bound to the card's data (`{ path: "/stays" }`). */
+function optionsOf(component: Component, data: unknown): unknown[] {
+  if (Array.isArray(component.options)) return component.options;
+  const path = (component.options as { path?: unknown } | null)?.path;
+  if (typeof path !== "string" || !path.startsWith("/")) return [];
+  let node = data;
+  for (const key of path.slice(1).split("/")) node = node && typeof node === "object" ? (node as Record<string, unknown>)[key.replace(/~1/g, "/").replace(/~0/g, "~")] : undefined;
+  return Array.isArray(node) ? node : [];
+}
 
 /** ChoiceCards drawn as rows with no action of its own: a checklist, an input of the card's own submit. */
 function checklist(component: Component): boolean {
@@ -62,7 +77,7 @@ export function asksForInput(card: Pick<CardRecord, "spec" | "finalActions" | "w
   return components.some((component) => typeof component.component === "string" && INPUTS.has(component.component));
 }
 
-export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template">): CardFrame {
+export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template"> & { data?: unknown }): CardFrame {
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
   const root = components.find((component) => component.id === "root");
   if (root?.component === "FormFlow") return "frame";
@@ -73,7 +88,18 @@ export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "temp
   const types = components.map((component) => component.component);
   const hasInput = types.some((type) => typeof type === "string" && INPUTS.has(type)) || components.some(checklist);
   if (template) return hasInput ? "frame" : "bare";
-  const choiceQuestion = components.some((component) => component.component === "ChoiceCards" && component.columns !== 1);
+  // A choice drawn as cards is the question, and framed, only when it is the card's one collection and no option has a
+  // picture: picture cards are stays to pick (the demo's two-up stays), and a choice beside a table, tabs or a list is
+  // the pick under a display (a compare, a plan review); those sit in the reply as the demo draws them.
+  const others = types.some((type) => typeof type === "string" && OTHER_COLLECTIONS.has(type));
+  const choiceQuestion =
+    !others &&
+    components.some(
+      (component) =>
+        component.component === "ChoiceCards" &&
+        component.columns !== 1 &&
+        !optionsOf(component, card.data).some((option) => Boolean(option && typeof option === "object" && (option as { image?: unknown }).image)),
+    );
   const collection = types.some((type) => typeof type === "string" && COLLECTIONS.has(type));
   return hasInput || choiceQuestion || !collection ? "frame" : "bare";
 }

@@ -65,7 +65,16 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template"
   if (root?.component === "FormFlow" && typeof root.title === "string" && root.title.trim()) return null;
   const opening: Component[] = [];
   if (root?.component === "Column" && Array.isArray(root.children)) {
-    for (const id of root.children.slice(0, OPENING_LINES)) {
+    let lines: unknown[] = root.children;
+    // A head row opens with its first column's lines: a title column beside a pill (the status card's live state, a
+    // menu's "Updated today"), or the Row's own first Text.
+    const first = byId.get(lines[0]);
+    if (first?.component === "Row" && Array.isArray(first.children)) {
+      const inner = byId.get(first.children[0]);
+      if (inner?.component === "Column" && Array.isArray(inner.children)) lines = inner.children;
+      else if (inner?.component === "Text") lines = first.children;
+    }
+    for (const id of lines.slice(0, OPENING_LINES)) {
       const child = byId.get(id);
       if (child?.component !== "Text") break;
       opening.push(child);

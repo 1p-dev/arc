@@ -76,6 +76,31 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }]), finalActions: [] })).toBe("bare");
   });
 
+  it("frames the question and leaves stays, a compare and a plan review in the reply, as the demo and the old templates drew them (recipes batch 2, A)", () => {
+    const spec = (components: Array<Record<string, unknown>>) => ({ components: [{ id: "root", component: "Column", children: [components[0].id] }, ...components] }) as never;
+    const plans = [{ value: "starter", title: "Starter", price: "£5" }, { value: "pro", title: "Pro", price: "£15" }];
+    const stays = [{ value: "lindenhof", title: "The Lindenhof", image: "https://images.example.com/demo/room.png" }, { value: "isarblick", title: "Hotel Isarblick" }];
+    const question = spec([{ id: "plans", component: "ChoiceCards", columns: 3, options: plans, action: { event: { name: "choose" } } }]);
+    expect(cardFrame({ spec: question, finalActions: ["choose"] })).toBe("frame");
+    // Stays: picture cards two-up, literal or bound to the card's data
+    expect(cardFrame({ spec: spec([{ id: "stays", component: "ChoiceCards", columns: 2, options: stays, action: { event: { name: "choose" } } }]), finalActions: ["choose"] })).toBe("bare");
+    expect(cardFrame({ spec: spec([{ id: "stays", component: "ChoiceCards", columns: 2, options: { path: "/stays" }, action: { event: { name: "choose" } } }]), finalActions: ["choose"], data: { stays } })).toBe("bare");
+    expect(cardFrame({ spec: spec([{ id: "plans", component: "ChoiceCards", columns: 2, options: { path: "/plans" } }]), finalActions: ["choose"], data: { plans } })).toBe("frame");
+    // A compare: the table is a List, the pick under it a ChoiceCards
+    const compare = spec([
+      { id: "table", component: "List", children: ["head"] },
+      { id: "head", component: "Row", children: [] },
+      { id: "pick", component: "ChoiceCards", columns: 3, options: plans, action: { event: { name: "choose" } } },
+    ]);
+    expect(cardFrame({ spec: compare, finalActions: ["choose"] })).toBe("bare");
+    // A plan review: ideas to keep in tabs
+    const review = spec([
+      { id: "weeks", component: "Tabs", tabs: [{ title: "Week 1", child: "ideas" }] },
+      { id: "ideas", component: "ChoiceCards", columns: 2, variant: "multipleSelection", options: plans, action: { event: { name: "approve" } } },
+    ]);
+    expect(cardFrame({ spec: review, finalActions: ["approve"] })).toBe("bare");
+  });
+
   it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
     expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
     expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());

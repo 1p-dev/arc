@@ -41,4 +41,36 @@ describe("cardHead", () => {
     ];
     expect(cardHead(card(plain))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
   });
+
+  it("draws nothing over a card whose root opens with a head row: a column that starts with a heading or the title's words, beside a pill (batch 2, B)", () => {
+    const status: Spec = [
+      { id: "root", component: "Column", children: ["head", "progress"] },
+      { id: "head", component: "Row", children: ["head-text", "state"], justify: "spaceBetween" },
+      { id: "head-text", component: "Column", children: ["title", "description"] },
+      { id: "title", component: "Text", variant: "h3", text: { path: "/title" } },
+      { id: "description", component: "Text", text: { path: "/description" } },
+      { id: "state", component: "Badge", label: "Done", tone: "success" },
+      { id: "progress", component: "Stepper", steps: [] },
+    ];
+    expect(cardHead({ ...card(status, "Site move", "Finished at 14:32"), data: { title: "Site move", description: "Finished at 14:32" } })).toBeNull();
+    // The title's words in plain text beside a pill head the card too
+    const menu: Spec = [
+      { id: "root", component: "Column", children: ["head", "sections"] },
+      { id: "head", component: "Row", children: ["name", "updated"] },
+      { id: "name", component: "Text", text: "Ember & Rye · Dinner" },
+      { id: "updated", component: "Badge", label: "Updated today" },
+      { id: "sections", component: "Column", children: [] },
+    ];
+    expect(cardHead(card(menu, "Ember & Rye · Dinner", "Prices include VAT"))).toBeNull();
+    // A Row of other things (a picture beside words) is not a head row: the record's head is drawn
+    const row: Spec = [
+      { id: "root", component: "Column", children: ["r"] },
+      { id: "r", component: "Row", children: ["p", "c"] },
+      { id: "p", component: "Image", url: "https://example.org/a.jpg" },
+      { id: "c", component: "Column", children: ["w"] },
+      { id: "w", component: "Text", text: "Words" },
+    ];
+    expect(cardHead(card(row))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
+  });
 });
+
