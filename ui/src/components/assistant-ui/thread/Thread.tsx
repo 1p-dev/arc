@@ -40,6 +40,7 @@ import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { TeamChatFold, TeamChatRunsProvider } from "@/components/chat/TeamChatRuns";
 import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
+import { ThreadMessageList, type ThreadRowComponents } from "./ThreadMessageList";
 import {
   attachThreadNavigationGestureForwarding,
   captureThreadReaderAnchor,
@@ -108,6 +109,13 @@ function AssistantMessageRow() {
     </>
   );
 }
+
+/** The thread's row components, at module level so the keyed list never sees a new set (ThreadMessageList.tsx). */
+const THREAD_ROWS: ThreadRowComponents = {
+  UserMessage: UserMessageRow,
+  AssistantMessage: AssistantMessageRow,
+  SystemMessage,
+};
 
 // How close to the bottom (in px) keeps the thread auto-following new content.
 // assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
@@ -1303,13 +1311,7 @@ const Thread = ({
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
-        <ThreadPrimitive.Messages
-          components={{
-            UserMessage: UserMessageRow,
-            AssistantMessage: AssistantMessageRow,
-            SystemMessage,
-          }}
-        />
+        <ThreadMessageList components={THREAD_ROWS} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
         {/* The free-floating compaction banner lived here until 2026-09-16.

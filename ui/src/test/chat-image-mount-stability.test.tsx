@@ -240,7 +240,8 @@ function refetched(rows: RawChatMessage[]): RawChatMessage[] {
 /**
  * The thread reduced to what decides a remount: the provider's own end-anchored
  * window, the real converter, and one real `AssistantMessage` per converted
- * message keyed the way `ThreadPrimitive.Messages` keys it.
+ * message keyed by message id, the way the thread's `ThreadMessageList` keys
+ * it (assistant-ui's own list keys by position and is no longer drawn).
  */
 function MiniThread({
   rows,

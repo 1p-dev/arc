@@ -5,10 +5,10 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AssistantRuntimeProvider,
-  ThreadPrimitive,
   useExternalStoreRuntime,
   type ThreadMessageLike as AuiThreadMessageLike,
 } from "@assistant-ui/react";
+import { ThreadMessageList } from "@/components/assistant-ui/thread/ThreadMessageList";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
 import { useChatSync } from "@/hooks/useChatSync";
@@ -609,7 +609,7 @@ describe("useChatSync", () => {
       });
       return (
         <AssistantRuntimeProvider runtime={runtime}>
-          <ThreadPrimitive.Messages
+          <ThreadMessageList
             components={{
               UserMessage: UserBubble,
               AssistantMessage: () => <div data-testid="thinking-row" />,

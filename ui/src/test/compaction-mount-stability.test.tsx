@@ -159,7 +159,8 @@ function refetched(rows: RawChatMessage[]): RawChatMessage[] {
 
 /**
  * The thread, reduced to what decides a remount: one converted message per row,
- * keyed exactly as `ThreadPrimitive.Messages` keys it, with the system rows
+ * keyed by message id as the thread's `ThreadMessageList` keys it (assistant-ui's
+ * own list keys by position and is no longer drawn), with the system rows
  * rendered by the real `SystemMessage` and the folded system markers by the
  * real `InlineSystemTimeline`.
  */

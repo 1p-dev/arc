@@ -15,8 +15,10 @@
  * (`msg-client-<id>` -> `msg-client-<id>~<entry id>`) both changed when the
  * durable rows were committed.
  *
- * What is under test is the real converter feeding the real assistant-ui
- * thread list: the bubble component must mount once across the hand-off.
+ * What is under test is the real converter feeding the thread's real list
+ * (since 2026-10-08 the keyed `ThreadMessageList`, which keeps a row by its
+ * message id; assistant-ui's position-keyed list is no longer drawn): the
+ * bubble component must mount once across the hand-off.
  */
 
 import { useEffect } from "react";
@@ -24,10 +26,10 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AssistantRuntimeProvider,
-  ThreadPrimitive,
   useExternalStoreRuntime,
   type ThreadMessageLike as AuiThreadMessageLike,
 } from "@assistant-ui/react";
+import { ThreadMessageList } from "@/components/assistant-ui/thread/ThreadMessageList";
 import { buildOptimisticUserMessage } from "@/hooks/useChatSync";
 import {
   convertToThreadMessages,
@@ -107,7 +109,7 @@ function Harness({ rows }: { rows: RawChatMessage[] }) {
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Messages
+      <ThreadMessageList
         components={{ UserMessage: UserBubble, AssistantMessage: AssistantRow, SystemMessage: SystemRow }}
       />
     </AssistantRuntimeProvider>
