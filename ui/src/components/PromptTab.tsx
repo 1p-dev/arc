@@ -242,8 +242,8 @@ function ToggleableFileSection({
     "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]";
 
   return (
-    <div className={`border border-border rounded-xl overflow-hidden ${!section.enabled ? "opacity-50" : ""}`}>
-      <div className="flex items-center">
+    <div className={`border border-border rounded-xl ${!section.enabled ? "opacity-50" : ""}`}>
+      <div className={`flex items-center overflow-hidden ${open ? "rounded-t-xl" : "rounded-xl"}`}>
         {/* Toggle switch -- full-height click target */}
         {toggleEnabled && (section.kind === "bootstrap" || section.kind === "custom") && (
           <button
@@ -495,11 +495,14 @@ function CapturedSystemPromptCard({
 }) {
   const [open, setOpen] = useState(false);
 
+  // No overflow-hidden on this card: the header rounds its own hover fill.
+  // A rounded clip around the expanded prompt (27,000+ px at 100k chars)
+  // goes past the GPU texture limit and Chrome paints nothing inside it.
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
+    <div className="border border-border rounded-xl">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors"
+        className={`w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors ${open ? "rounded-t-xl" : "rounded-xl"}`}
       >
         {open ? (
           <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
@@ -588,10 +591,10 @@ function CapturedToolsSection({
   );
 
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
+    <div className="border border-border rounded-xl">
       <button
         onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors"
+        className={`w-full flex items-center gap-2 px-4 py-3 text-left hover:bg-accent/30 transition-colors ${open ? "rounded-t-xl" : "rounded-xl"}`}
       >
         {open ? (
           <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
