@@ -12,6 +12,7 @@ import { isInsideDirectory, terminateOwnedBrowserProcesses } from "./chrome-mcp-
 import type { ChromeMcpSnapshotNode } from "./chrome-mcp.snapshot.js";
 import type { BrowserTab } from "./client.js";
 import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "./errors.js";
+import { normalizePressKey } from "./key-names.js";
 
 type ChromeMcpStructuredPage = {
   id: number;
@@ -888,7 +889,8 @@ export async function pressChromeMcpKey(params: {
 }): Promise<void> {
   await callTool(params.profileName, params.userDataDir, "press_key", {
     pageId: parsePageId(params.targetId),
-    key: params.key,
+    // chrome-devtools-mcp takes Puppeteer's key names, which are Playwright's.
+    key: normalizePressKey(params.key),
   });
 }
 

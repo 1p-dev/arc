@@ -9,6 +9,7 @@ import {
   listChromeMcpSessions,
   listChromeMcpTabs,
   openChromeMcpTab,
+  pressChromeMcpKey,
   resetChromeMcpSessionsForTest,
   resumeChromeMcpSessions,
   setChromeMcpSessionFactoryForTest,
@@ -548,5 +549,46 @@ describe("chrome MCP page parsing", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// A fake that also answers the tools named in `extra`; the list comes from the shared fake.
+function sessionAnswering(extra: Record<string, () => unknown>) {
+  const session = createFakeSession();
+  const lister = createFakeSession();
+  const callTool = vi.fn(async (call: ToolCall) =>
+    call.name in extra ? extra[call.name]() : await lister.client.callTool(call as never),
+  );
+  session.client.callTool = callTool as unknown as typeof session.client.callTool;
+  const namesCalled = () => callTool.mock.calls.map(([call]) => call);
+  return { session, namesCalled };
+}
+
+describe("chrome MCP press_key", () => {
+  beforeEach(async () => {
+    await resetChromeMcpSessionsForTest();
+  });
+
+  it("sends press_key the key in Playwright's spelling, chords included", async () => {
+    const { session, namesCalled } = sessionAnswering({ press_key: () => ({ content: [] }) });
+    setChromeMcpSessionFactoryForTest(async () => session);
+
+    await pressChromeMcpKey({ profileName: "chrome-live", targetId: "1", key: "Esc" });
+    await pressChromeMcpKey({ profileName: "chrome-live", targetId: "1", key: "cmd+shift+r" });
+
+    const keys = namesCalled()
+      .filter((call) => call.name === "press_key")
+      .map((call) => call.arguments?.key);
+    expect(keys).toEqual(["Escape", "Meta+Shift+r"]);
+  });
+
+  it("refuses an unknown key before calling press_key", async () => {
+    const { session, namesCalled } = sessionAnswering({ press_key: () => ({ content: [] }) });
+    setChromeMcpSessionFactoryForTest(async () => session);
+
+    await expect(pressChromeMcpKey({ profileName: "chrome-live", targetId: "1", key: "Entr" })).rejects.toThrow(
+      /^Unknown key "Entr"\. Did you mean "Enter"\?/,
+    );
+    expect(namesCalled().some((call) => call.name === "press_key")).toBe(false);
   });
 });

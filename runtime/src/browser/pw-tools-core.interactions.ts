@@ -1,5 +1,6 @@
 import type { BrowserActRequest, BrowserFormField } from "./client-actions-core.js";
 import { DEFAULT_FILL_FIELD_TYPE } from "./form-fields.js";
+import { normalizePressKey } from "./key-names.js";
 import { DEFAULT_UPLOAD_DIR, resolveStrictExistingPathsWithinRoot } from "./paths.js";
 import {
   ensurePageState,
@@ -190,9 +191,12 @@ export async function pressKeyViaPlaywright(opts: {
   if (!key) {
     throw new Error("key is required");
   }
+  // Before the page: an unknown key fails here naming the accepted spelling,
+  // and never leaves a chord's modifiers held down.
+  const playwrightKey = normalizePressKey(key);
   const page = await getPageForTargetId(opts);
   ensurePageState(page);
-  await page.keyboard.press(key, {
+  await page.keyboard.press(playwrightKey, {
     delay: Math.max(0, Math.floor(opts.delayMs ?? 0)),
   });
 }
