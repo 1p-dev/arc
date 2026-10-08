@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import type { FieldIds } from "./field-ids";
 import type { CheckResult, Density } from "./types";
+import { InlineMarkdown } from "./Text";
 
 interface FieldShellProps {
   /** The catalogue name, stamped as `data-view` on the root as every component does. */
@@ -67,7 +68,7 @@ export function FieldShell({ view, ids, label, description, required, failing, d
       {children}
       {description && ids.description ? (
         <p className="uc-field-desc" id={ids.description}>
-          {description}
+          <InlineMarkdown source={description} />
         </p>
       ) : null}
       {failing ? (

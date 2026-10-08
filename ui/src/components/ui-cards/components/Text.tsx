@@ -81,6 +81,19 @@ const INLINE_ELEMENTS = ["p", "strong", "em", "code", "a", "del", "br"];
 
 const PLUGINS = [remarkGfm, remarkBreaks];
 
+/**
+ * A line of helper text (a form's description, a field's) in the same inline
+ * Markdown a caption takes: links through the allow-list, bold, inline code,
+ * single newlines as line breaks, HTML off, nothing block-level.
+ */
+export function InlineMarkdown({ source }: { source: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+      {source}
+    </ReactMarkdown>
+  );
+}
+
 function Text({ text, variant, tone, maxLines, accessibility, weight, density: _density }: ComponentProps<TextProps>) {
   const source = typeof text === "string" ? text : text == null ? "" : String(text);
   // A part an item does not have (a row bound to a description only some rows carry) is not drawn at all.

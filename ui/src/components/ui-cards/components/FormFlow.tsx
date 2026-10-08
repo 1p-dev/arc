@@ -6,6 +6,7 @@ import { type FormField, FormFlowContext, type FormFlowApi, RevealScope } from "
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { SPRING_STEP, useReduce } from "./motion";
 import { Measured } from "./shared-b";
+import { InlineMarkdown } from "./Text";
 
 export type FormFlowProps = {
   /** The submit action; a skip emits the same action with `skipped: true` in its context. */
@@ -223,7 +224,11 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
                 </p>
               ) : null}
               {sub ? <p className="uc-form-sub">{sub}</p> : null}
-              {description ? <p className="uc-form-sub">{description}</p> : null}
+              {description ? (
+                <p className="uc-form-sub">
+                  <InlineMarkdown source={description} />
+                </p>
+              ) : null}
             </div>
           </div>
           ) : null}
