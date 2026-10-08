@@ -1,12 +1,52 @@
 {
   "name": "stays",
-  "when": "Two to four stays, products or offers to choose and book, as picture cards two-up with the price.",
-  "vary": "The options (value, title, picture and alt, price, meta line, a badge and tone), the choose label.",
+  "when": "Two to four stays, products or offers to choose and book, as picture cards two-up: the price, the stars and a pill.",
+  "vary": "The cards (value and title in options, the drawn fields in stays, the same order): picture, name, area, price and its note, rating, a pill and its tone; the choose label.",
   "title": "Three nights in Munich",
   "summary": "Fri 17 to Mon 20 Oct · 1 room",
   "components": [
     {"id":"root","component":"Column","children":["stays"]},
-    {"id":"stays","component":"ChoiceCards","options":[{"value":"lindenhof","title":"The Lindenhof","image":"https://images.example.com/demo/room-at-the-lindenhof.png","alt":"The Lindenhof","price":"£612","meta":"Altstadt · 0.3 mi from Marienplatz · 4.6 ★ · total · £204 a night","badge":"Free cancellation","tone":"success"},{"value":"isarblick","title":"Hotel Isarblick","image":"https://images.example.com/demo/room-at-hotel-isarblick.png","alt":"Hotel Isarblick","price":"£489","meta":"Au-Haidhausen · riverside · 4.4 ★ · total · £163 a night","badge":"Breakfast included","tone":"info"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book"}
+    {"id":"stays","component":"ChoiceCards","options":[{"value":"lindenhof","title":"The Lindenhof"},{"value":"isarblick","title":"Hotel Isarblick"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"stay","path":"/stays"}},
+    {"id":"stay","component":"Column","children":["stay-image","stay-name","stay-area","stay-price-line","stay-rating-line"]},
+    {"id":"stay-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"header","fit":"cover"},
+    {"id":"stay-name","component":"Text","text":{"path":"name"},"variant":"h4"},
+    {"id":"stay-area","component":"Text","text":{"path":"area"},"variant":"caption"},
+    {"id":"stay-price-line","component":"Row","children":["stay-price","stay-price-note"],"align":"end"},
+    {"id":"stay-price","component":"Text","text":{"path":"price"},"variant":"h2"},
+    {"id":"stay-price-note","component":"Text","text":{"path":"priceNote"},"variant":"caption"},
+    {"id":"stay-rating-line","component":"Row","children":["stay-rating","stay-badge"],"align":"center"},
+    {"id":"stay-rating","component":"Rating","value":{"path":"rating"}},
+    {"id":"stay-badge","component":"Badge","label":{"path":"badge/label"},"tone":{"path":"badge/tone"}}
   ],
+  "data": {
+    "stays": [
+      {
+        "name": "The Lindenhof",
+        "image": "https://images.example.com/demo/room-at-the-lindenhof.png",
+        "alt": "The Lindenhof",
+        "area": "Altstadt · 0.3 mi from Marienplatz",
+        "price": "£612",
+        "priceNote": "total · £204 a night",
+        "rating": 4.6,
+        "badge": {
+          "label": "Free cancellation",
+          "tone": "success"
+        }
+      },
+      {
+        "name": "Hotel Isarblick",
+        "image": "https://images.example.com/demo/room-at-hotel-isarblick.png",
+        "alt": "Hotel Isarblick",
+        "area": "Au-Haidhausen · riverside",
+        "price": "£489",
+        "priceNote": "total · £163 a night",
+        "rating": 4.4,
+        "badge": {
+          "label": "Breakfast included",
+          "tone": "info"
+        }
+      }
+    ]
+  },
   "finalActions": ["choose"]
 }

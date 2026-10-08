@@ -304,6 +304,7 @@ describe("ui_show { recipe }", () => {
       title: recipe.title,
       summary: recipe.summary,
       components: recipe.components,
+      data: recipe.data,
       finalActions: ["choose"],
       message: UI_SHOW_RECIPE_MESSAGE,
     });
