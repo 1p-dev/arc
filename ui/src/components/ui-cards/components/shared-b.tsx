@@ -20,13 +20,16 @@ import { SPRING_BODY, useReduce } from "./motion";
  * A box whose height follows its content: measured, animated with a bounce-0
  * spring and written to the DOM as whole pixels, so whatever sits below never
  * lands on a half pixel. `dep` forces a re-measure; a ResizeObserver covers
- * the rest.
+ * the rest. `still`: the change `dep` names came from a key (DECISIONS 51),
+ * so the box takes its new height before the frame paints, with no move.
  */
-export function Measured({ children, dep, className }: { children: ReactNode; dep?: unknown; className?: string }) {
+export function Measured({ children, dep, className, still }: { children: ReactNode; dep?: unknown; className?: string; still?: boolean }) {
   const reduce = useReduce();
   const inner = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [h, setH] = useState<number | null>(null);
+  const stillNow = useRef(still);
+  stillNow.current = still;
   useEffect(() => {
     const el = box.current;
     if (!el || h == null) return;
@@ -44,7 +47,10 @@ export function Measured({ children, dep, className }: { children: ReactNode; de
     return () => c.stop();
   }, [h, reduce]);
   useLayoutEffect(() => {
-    if (inner.current) setH(inner.current.offsetHeight);
+    if (!inner.current) return;
+    const next = inner.current.offsetHeight;
+    if (stillNow.current && box.current) box.current.style.height = `${next}px`;
+    setH(next);
   }, [dep]);
   useEffect(() => {
     const el = inner.current;

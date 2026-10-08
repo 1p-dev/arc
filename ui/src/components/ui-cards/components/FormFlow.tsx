@@ -1,4 +1,4 @@
-import { Children, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate } from "framer-motion";
 
 import Button from "./Button";
@@ -35,40 +35,84 @@ function byDocumentOrder(a: FormField, b: FormField): number {
   return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 }
 
-/** Focus the field's first control that takes focus (a roving group's current item), else nothing. */
-function focusField(field: FormField) {
-  const root = field.element?.();
-  if (!root) return;
-  const target = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].find((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"));
-  target?.focus();
+/** The first control in `root` that takes focus now (a roving group's current item), skipping hidden and inert panels. */
+function firstFocusable(root: HTMLElement): HTMLElement | undefined {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].find((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled") && !el.closest("[hidden], [inert]"));
 }
+
+/** Whether the field is drawn inside `scope` (a step). */
+function within(scope: HTMLElement | null | undefined, field: FormField): boolean {
+  const el = field.element?.() ?? null;
+  return Boolean(scope && el && scope.contains(el));
+}
+
+/**
+ * Where focus is wanted: a field the form held, or the first control of the step a key moved to. `now`: the move
+ * was made by a key, so focus lands in the commit that draws it (DECISIONS 51); otherwise a frame later.
+ */
+type FocusRequest = { n: number; field?: FormField; step?: number; now: boolean };
 
 /**
  * One step of the form. Every step stays mounted so the fields on it stay
  * registered: a required field on step 1 still holds the submit back on the
  * last step. A step out of view is hidden; the one leaving slides out under
- * the one arriving, inert and out of the accessibility tree, then hides.
+ * the one arriving, inert and out of the accessibility tree, then hides. A
+ * keyboard move (`instant`, DECISIONS 51) slides nothing: the arriving step
+ * is in place and the leaving one hidden in the same commit.
  */
-function FormStep({ active, dir, reduce, reveal, children }: { active: boolean; dir: number; reduce: boolean; reveal: () => void; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+function FormStep({
+  active,
+  dir,
+  reduce,
+  instant,
+  reveal,
+  steps,
+  index,
+  children,
+}: {
+  active: boolean;
+  dir: number;
+  reduce: boolean;
+  instant: boolean;
+  reveal: () => void;
+  /** The form's step elements by index: which step a field sits on, and where a keyboard move puts focus. */
+  steps: MutableRefObject<(HTMLDivElement | null)[]>;
+  index: number;
+  children: ReactNode;
+}) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const setBox = useCallback(
+    (element: HTMLDivElement | null) => {
+      box.current = element;
+      steps.current[index] = element;
+    },
+    [steps, index],
+  );
   // A step that stops being the current one is leaving from that very render,
-  // so it is never committed hidden before its slide starts.
+  // so it is never committed hidden before its slide starts; one left by a key is hidden at once.
   const [drawnActive, setDrawnActive] = useState(active);
   const [leaving, setLeaving] = useState(false);
   if (drawnActive !== active) {
     setDrawnActive(active);
-    setLeaving(!active);
+    setLeaving(!active && !instant);
   }
   const was = useRef(active);
-  const travel = useRef({ dir, reduce });
-  travel.current = { dir, reduce };
+  const travel = useRef({ dir, reduce, instant });
+  travel.current = { dir, reduce, instant };
   // Keyed on `active` alone, so a later change of direction never stops a slide half way.
   useLayoutEffect(() => {
     if (was.current === active) return;
     was.current = active;
     const el = box.current;
     if (!el) return;
-    const { dir: d, reduce: still } = travel.current;
+    const { dir: d, reduce: still, instant: now } = travel.current;
+    if (now) {
+      // Drawn in place before the frame paints; Motion's own values follow, so a later slide starts from rest.
+      el.style.opacity = active ? "1" : "0";
+      el.style.transform = "none";
+      const controls = animate(el, { opacity: active ? 1 : 0, x: "0%" }, { duration: 0 });
+      return () => controls.stop();
+    }
     const off = (sign: number) => `${sign > 0 ? "" : "-"}110%`;
     const transition = still ? { duration: 0.12 } : SPRING_STEP;
     if (active) {
@@ -87,7 +131,7 @@ function FormStep({ active, dir, reduce, reveal, children }: { active: boolean; 
   }, [active]);
   const out = !active;
   return (
-    <div ref={box} className="uc-form-step" hidden={out && !leaving} aria-hidden={out ? true : undefined} {...(out ? { inert: "" } : {})}>
+    <div ref={setBox} className="uc-form-step" hidden={out && !leaving} aria-hidden={out ? true : undefined} {...(out ? { inert: "" } : {})}>
       <RevealScope reveal={reveal}>{children}</RevealScope>
     </div>
   );
@@ -101,8 +145,17 @@ function FormStep({ active, dir, reduce, reveal, children }: { active: boolean; 
  * value. Every field of the form is registered wherever it sits (another
  * step, another tab, a closed disclosure); a submit held back by one sends
  * nothing, brings the first such field forward and focuses it, so Submit is
- * never disabled for a missing answer. Keyboard: Enter moves to the next step or submits, Escape skips when skipping is
- * allowed, Left and Right page outside a text input. Once the host says the
+ * never disabled for a missing answer. A step holds its own way forward the
+ * same way: Continue, Enter and the right arrow move on only when no field on
+ * the step holds, and focus goes to the first one that does (DECISIONS 43).
+ *
+ * Keys: Enter moves to the next step or submits, Escape skips when skipping
+ * is allowed, Left and Right page outside a text input. A keyboard move does
+ * not animate (DECISIONS 51): the step changes at once, the body takes its
+ * height at once, and when the key was pressed inside the step, focus lands
+ * on the arriving step's first control in the same commit, so nothing typed
+ * after Enter is lost. Continue and Back, pressed with the pointer, slide.
+ * Once the host says the
  * card is answered, Back and Skip leave and the primary turns into Done when
  * the form's own action answered it; the answered tag is the frame's
  * (chat/UiCardEntry.tsx). A form drawn answered (a reload, a second tab)
@@ -119,7 +172,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   // Answered before it was first drawn: show the step it was submitted from, with its Done.
   const [page, setPage] = useState(() => (answered !== undefined ? n - 1 : 0));
   const [dir, setDir] = useState(1);
-  const [focusRequest, setFocusRequest] = useState<{ field: FormField; n: number } | null>(null);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const current = Math.min(page, n - 1);
   const last = current === n - 1;
   const locked = readOnly || answered !== undefined;
@@ -148,25 +201,71 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     [locked, autoSubmit, n],
   );
 
-  // Focus goes to the field brought forward once its step, tab and disclosure are drawn open.
+  const formEl = useRef<HTMLDivElement>(null);
+  const stepEls = useRef<(HTMLDivElement | null)[]>([]);
+
+  const placeFocus = (request: FocusRequest) => {
+    const form = formEl.current;
+    const active = document.activeElement;
+    // Someone who put focus somewhere else meanwhile keeps their place.
+    if (!form || (active && active !== document.body && !form.contains(active))) return;
+    if (request.field) {
+      const root = request.field.element?.();
+      if (root) firstFocusable(root)?.focus();
+      return;
+    }
+    const step = request.step === undefined ? null : stepEls.current[request.step];
+    if (!step || (active && step.contains(active))) return;
+    // A step with nothing to fill (a review) hands focus to the primary, where Enter goes on.
+    (firstFocusable(step) ?? form.querySelector<HTMLElement>('.uc-form-foot [data-variant="primary"]:not([disabled])'))?.focus();
+  };
+  // A keyboard move's focus lands in the commit that drew the step, before anything else can be typed.
+  useLayoutEffect(() => {
+    if (focusRequest?.now) placeFocus(focusRequest);
+    // placeFocus reads refs only; the request is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest]);
+  // A pointer's: once the field's step, tab and disclosure are drawn open, a frame later.
   useEffect(() => {
-    if (!focusRequest) return;
-    const frame = requestAnimationFrame(() => focusField(focusRequest.field));
+    if (!focusRequest || focusRequest.now) return;
+    const frame = requestAnimationFrame(() => placeFocus(focusRequest));
     return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest]);
 
-  const go = (p: number) => {
+  // True while a key press is being handled: a move it makes (directly, or by bringing a held field forward) is instant.
+  const byKey = useRef(false);
+  // The last move was a keyboard one: its step and the body's height change at once (DECISIONS 51).
+  const [instant, setInstant] = useState(false);
+  const requestFocus = (request: Omit<FocusRequest, "n" | "now">) => {
+    // Read now: the updater runs at render, after the key press is over.
+    const now = byKey.current;
+    setFocusRequest((prev) => ({ ...request, now, n: (prev?.n ?? 0) + 1 }));
+  };
+  /** Move to step `p`; `follow` (a key pressed inside the leaving step) takes focus along to the arriving one. */
+  const go = (p: number, follow = false) => {
     const next = Math.max(0, Math.min(p, n - 1));
     if (next === current) return;
+    setInstant(byKey.current);
     setDir(next > current ? 1 : -1);
     setPage(next);
+    if (follow) requestFocus({ step: next });
+  };
+  /** The first field in reading order that holds, on step `step` or anywhere in the form. */
+  const firstHeld = (step?: number): FormField | undefined => {
+    const scope = step === undefined ? undefined : stepEls.current[step];
+    return [...fields.current.values()].filter((f) => f.blocking?.() && (step === undefined || within(scope, f))).sort(byDocumentOrder)[0];
+  };
+  /** Stop on a field that holds: bring it forward (its step, tab, disclosure) and focus it once drawn. */
+  const hold = (field: FormField) => {
+    field.reveal?.();
+    requestFocus({ field });
   };
   const doSubmit = () => {
     if (locked || busy) return;
-    const held = [...fields.current.values()].filter((f) => f.blocking?.()).sort(byDocumentOrder)[0];
+    const held = firstHeld();
     if (held) {
-      held.reveal?.();
-      setFocusRequest((last) => ({ field: held, n: (last?.n ?? 0) + 1 }));
+      hold(held);
       return;
     }
     const values: Record<string, unknown> = { ...(props.values ?? {}) };
@@ -184,27 +283,50 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     if (!allowSkip || locked || busy) return;
     props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), skipped: true } });
   };
-  const advance = () => (last ? doSubmit() : go(current + 1));
+  /** Continue, or submit on the last step; a field on this step that holds keeps the form here. */
+  const advance = (follow = false) => {
+    if (locked || busy) return;
+    if (last) {
+      doSubmit();
+      return;
+    }
+    const held = firstHeld(current);
+    if (held) {
+      hold(held);
+      return;
+    }
+    go(current + 1, follow);
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (locked || e.defaultPrevented) return;
+    byKey.current = true;
+    try {
+      handleKey(e);
+    } finally {
+      byKey.current = false;
+    }
+  };
+  const handleKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
     const tag = t.tagName;
     const role = t.getAttribute("role") ?? "";
     const inText = tag === "INPUT" || tag === "TEXTAREA" || t.isContentEditable;
+    // Pressed inside the step that is showing: a move takes focus along to the arriving step.
+    const follow = stepEls.current[current]?.contains(t) ?? false;
     if (e.key === "Enter" && !e.shiftKey) {
       if (INTERACTIVE.has(tag) || ["button", "radio", "checkbox", "link", "option", "slider"].includes(role) || (e.nativeEvent as unknown as { isComposing?: boolean }).isComposing) return;
       e.preventDefault();
-      advance();
+      advance(follow);
     } else if (e.key === "Escape" && allowSkip) {
       e.preventDefault();
       doSkip();
     } else if (e.key === "ArrowLeft" && n > 1 && current > 0 && !inText) {
       e.preventDefault();
-      go(current - 1);
+      go(current - 1, follow);
     } else if (e.key === "ArrowRight" && n > 1 && !last && !inText) {
       e.preventDefault();
-      go(current + 1);
+      advance(follow);
     }
   };
 
@@ -213,7 +335,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
 
   return (
     <FormFlowContext.Provider value={api}>
-      <div className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
+      <div ref={formEl} className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
         <div className="uc-form-head-row">
           {title || sub || description ? (
           <div className="uc-form-head">
@@ -242,10 +364,10 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
             </div>
           ) : null}
         </div>
-        <Measured dep={`${current}:${locked}`} className="uc-form-body">
+        <Measured dep={`${current}:${locked}`} className="uc-form-body" still={instant}>
           <div className="uc-form-stage">
             {pages.map((step, i) => (
-              <FormStep key={i} active={i === current} dir={dir} reduce={reduce} reveal={() => go(i)}>
+              <FormStep key={i} index={i} steps={stepEls} active={i === current} dir={dir} reduce={reduce} instant={instant} reveal={() => go(i)}>
                 {step}
               </FormStep>
             ))}
@@ -267,7 +389,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
                 done={answeredHere}
                 readOnly={locked || busy}
                 action={{ event: { name: last ? "submit" : "next" } }}
-                onAction={advance}
+                onAction={() => advance()}
               />
             </span>
           </div>

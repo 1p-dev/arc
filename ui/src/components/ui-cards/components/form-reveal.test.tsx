@@ -94,8 +94,12 @@ describe("a form holding fields out of view", () => {
       </FormFlow>,
     );
     const form = container.querySelector(".uc-form") as HTMLElement;
+    // Continue checks its own step (ruling 43), so step 1 is filled to pass it ...
+    fireEvent.change(input(/Your name/), { target: { value: "Ada" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(form).toHaveAttribute("data-step", "1");
+    // ... and emptied once passed, as the card's data can change under a step already left (the host, an agent's update).
+    fireEvent.change(screen.getByLabelText(/Your name/, { selector: "input" }), { target: { value: "" } });
     // Two fields hold it back, on step 1 and in step 2's second tab: the first in reading order wins.
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     expect(h.onAction).not.toHaveBeenCalled();
