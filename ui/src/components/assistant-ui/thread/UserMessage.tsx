@@ -187,7 +187,9 @@ export const UserMessage = memo(function UserMessage() {
     return null;
   }
 
-  if (uiResponse) {
+  // A user_prompt answered on its card carries the card's stamp and today's
+  // user_prompt_response text; it draws as today's answer, below.
+  if (uiResponse && !userPromptResponse) {
     return (
       <MessagePrimitive.Root className="group flex w-full flex-col items-end gap-2">
         <UiResponseCard entry={uiResponse} messageId={message.id} />
