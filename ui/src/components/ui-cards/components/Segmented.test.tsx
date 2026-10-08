@@ -31,7 +31,10 @@ describe("Segmented", () => {
   it("is one radio-style group named by its label, with a single tab stop on the chosen word", () => {
     render(<Controlled />);
     const group = screen.getByRole("group", { name: "Mode" });
-    expect(group).toHaveClass("uc-seg");
+    // The group is the shared track's row (track.tsx), inside the pill; the row itself is not a tab stop.
+    expect(group).toHaveClass("uc-track-row");
+    expect(group.parentElement).toHaveClass("uc-track", "uc-seg");
+    expect(group.tabIndex).toBe(-1);
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(3);
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
@@ -80,9 +83,17 @@ describe("Segmented", () => {
 
   it("owns the thumb on the track, below the labels", () => {
     const { container } = render(<Controlled />);
-    const thumb = container.querySelector(".uc-seg-thumb");
+    const thumb = container.querySelector(".uc-track-thumb");
     expect(thumb).not.toBeNull();
-    expect(thumb?.parentElement).toHaveClass("uc-seg");
+    expect(thumb?.parentElement).toHaveClass("uc-track-row");
     expect(thumb).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("draws its segments as the shared track's items, each word in its label", () => {
+    render(<Controlled />);
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio).toHaveClass("uc-track-item");
+      expect(radio.querySelector(".uc-track-label")?.textContent).toBe(radio.textContent);
+    }
   });
 });

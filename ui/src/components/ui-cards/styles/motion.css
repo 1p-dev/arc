@@ -5,7 +5,7 @@
  * change), the transforms that ease into a state (the button's end icon, the
  * disclosure chevron, the form's progress), the two loops a live card may run
  * (the busy badge's pulse and the button's spinner, both unmounted when they
- * stop), and what reduced motion turns off. Moves with momentum (the segmented
+ * stop), and what reduced motion turns off. Moves with momentum (the track's
  * thumb, steps, the fan, reordering, measured heights) are Motion springs in the
  * components, not CSS. Rules from dev-skills ui-motion and ui-performance:
  * transform and opacity for anything that moves, never `transition: all`, never
@@ -13,12 +13,18 @@
  */
 
 /* ── State changes: hover, press, pick and a tier change, 150 ms ease-out ── */
-.ui-card :is(.uc-btn, .uc-chip, .uc-checkbox, .uc-radio, .uc-sel, .uc-seg-item, .uc-link, .uc-disc-btn, .uc-answered-change, .uc-audio-play),
+.ui-card :is(.uc-btn, .uc-chip, .uc-checkbox, .uc-radio, .uc-sel, .uc-track-item, .uc-link, .uc-disc-btn, .uc-answered-change, .uc-audio-play),
 .ui-card .uc-slider [role="slider"],
 .ui-card .uc-chip::after {
   transition-property: color, background-color, box-shadow, text-decoration-color;
   transition-duration: 0.15s;
   transition-timing-function: var(--uc-ease);
+}
+
+/* ── A track's fades come and go as the row scrolls ──────────────────── */
+.ui-card .uc-track::before,
+.ui-card .uc-track::after {
+  transition: opacity 0.15s var(--uc-ease);
 }
 
 /* ── Eased transforms into a state ───────────────────────────────────── */

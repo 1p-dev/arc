@@ -840,57 +840,16 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Tabs: inner-tier tabs, each owning its selected state; the panel on the page tone ── */
+/* ── Tabs: the segmented track (surfaces.css) over a flat panel ──────── */
 .ui-card .uc-tabs {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-  padding: 0;
-  height: auto;
-  background: transparent;
-  overflow: visible;
-}
-.ui-card .uc-tab {
-  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 14px;
   min-width: 0;
-  height: auto;
-  text-align: left;
-  border: 0;
-  color: var(--uc-fg);
-  border-radius: 14px;
-  padding: 10px 12px;
-  cursor: pointer;
-  font-size: 13.5px;
-  font-weight: 550;
-  line-height: 1.3;
-  justify-content: flex-start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ui-card .uc-tab:hover:not([aria-selected="true"]) {
-  box-shadow: var(--uc-sh-raised);
-  background: var(--uc-surface);
-  color: var(--uc-fg);
-}
-.ui-card .uc-tab:focus-visible:not([aria-selected="true"]) {
-  box-shadow: var(--uc-sh-inner);
-}
-@container uic (max-width: 420px) {
-  .ui-card .uc-tab {
-    flex-basis: 100%;
-  }
 }
 .ui-card .uc-tabpanel {
-  margin: 0;
-  background: var(--uc-bg);
-  border-radius: 14px;
-  padding: 14px;
   min-width: 0;
-  outline: 0;
-}
-.ui-card .uc-tabpanel:focus-visible {
-  box-shadow: none;
+  border-radius: var(--uc-radius-sm);
 }
 
 /* ── Disclosure: a label that reveals a child; the body's height is measured ── */
@@ -929,66 +888,6 @@
 .ui-card .uc-disc-inner {
   padding: 6px 0 2px;
   min-width: 0;
-}
-
-/* ── Segmented: the thumb belongs to the track, below the labels ──────── */
-.ui-card .uc-seg {
-  display: inline-flex;
-  justify-content: flex-start;
-  gap: 2px;
-  background: var(--uc-muted);
-  border-radius: 999px;
-  padding: 3px;
-  height: 34px;
-  position: relative;
-  isolation: isolate;
-  max-width: 100%;
-}
-.ui-card .uc-seg-thumb {
-  --uc-backing: var(--uc-thumb);
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  border-radius: 999px;
-  background: var(--uc-thumb);
-  box-shadow: var(--uc-sh-thumb);
-  z-index: 0;
-  pointer-events: none;
-}
-.ui-card .uc-seg-item {
-  border: 0;
-  background: transparent;
-  padding: 0 12px;
-  height: 28px;
-  min-width: 0;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  position: relative;
-  z-index: 1;
-  color: var(--uc-muted-fg);
-  white-space: nowrap;
-}
-.ui-card .uc-seg-item:hover,
-.ui-card .uc-seg-item[data-state="on"],
-.ui-card .uc-seg-item[data-state="on"]:hover {
-  background: transparent;
-  color: var(--uc-fg);
-}
-.ui-card .uc-seg-item:focus-visible {
-  box-shadow: none;
-}
-.ui-card .uc-seg-item:disabled {
-  opacity: 1;
-  cursor: default;
-  color: var(--uc-muted-fg);
-  pointer-events: none;
-}
-.ui-card .uc-seg-item[data-state="on"]:disabled {
-  color: var(--uc-fg);
 }
 
 /* ── The selection footer (ChoiceCards, FormFlow): the selection in words and the action; the buttons never move ── */
@@ -1486,13 +1385,13 @@
   --uc-thumb: var(--uc-scrim-thumb);
   background: var(--uc-scrim-fill);
 }
-.ui-card .uc-overlay-bar .uc-seg-item {
+.ui-card .uc-overlay-bar .uc-seg .uc-track-item {
   color: var(--uc-scrim-fg-muted);
 }
-.ui-card .uc-overlay-bar .uc-seg-item:hover {
+.ui-card .uc-overlay-bar .uc-seg .uc-track-item:hover {
   color: var(--uc-scrim-fg);
 }
-.ui-card .uc-overlay-bar .uc-seg-item[data-state="on"] {
+.ui-card .uc-overlay-bar .uc-seg .uc-track-item[data-state="on"] {
   color: var(--uc-scrim-thumb-fg);
 }
 .ui-card .uc-fan-stage {

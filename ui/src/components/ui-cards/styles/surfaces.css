@@ -5,9 +5,10 @@
  * bubble wear these tiers before the card chunk has loaded.
  *
  * Owns the elevation tiers (which element sits on which tier), the selection
- * ring, the keyboard focus ring, the inset square backing that keeps text sharp
- * on a tinted pill, the one-cell grid that lets states crossfade without a
- * re-layout, and the circles that must stay circles. A component's own size,
+ * ring, the segmented track Segmented and Tabs share (the pill, its scrolling
+ * row, the thumb and the items), the keyboard focus ring, the inset square
+ * backing that keeps text sharp on a tinted pill, the one-cell grid that lets
+ * states crossfade without a re-layout, and the circles that must stay circles. A component's own size,
  * spacing and type live in components.css; its timings in motion.css. The rules
  * come from dev-skills ui-surfaces and ui-performance and the operator's
  * reviews in planning/ui-cards/MOTION-AND-SURFACES.md.
@@ -31,7 +32,7 @@
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
 }
-.ui-card :is(.uc-choice, .uc-tab, .uc-vault, .uc-sort-item, .uc-audio) {
+.ui-card :is(.uc-choice, .uc-vault, .uc-sort-item, .uc-audio) {
   background: var(--uc-surface);
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
@@ -63,10 +64,121 @@
   box-shadow: var(--uc-sh-raised), var(--uc-sel-ring);
 }
 
-/* ── Focus: the site's soft ring as an outline, kept apart from the selection ring ── */
-.ui-card :is(.uc-checkbox, .uc-radio, .uc-tab, .uc-tabpanel, .uc-seg-item, .uc-slider [role="slider"]):focus-visible {
+/* ── The segmented track: Segmented and Tabs (DECISIONS 28a, components/track.tsx) ──
+   A muted pill sized to its items and never wider than its container, one row that scrolls sideways when the items
+   do not fit, a thumb owned by the row below the labels, and items whose labels only change colour. */
+.ui-card .uc-track {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 999px;
+  background: var(--uc-muted);
+}
+.ui-card .uc-track-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px;
+  border-radius: inherit;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.ui-card .uc-track-row::-webkit-scrollbar {
+  display: none;
+}
+.ui-card .uc-track-thumb {
+  --uc-backing: var(--uc-thumb);
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--uc-thumb);
+  box-shadow: var(--uc-sh-thumb);
+  z-index: 0;
+  pointer-events: none;
+}
+.ui-card .uc-track-item {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--uc-muted-fg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ui-card .uc-track-item:is(:hover, [data-state="on"], [aria-selected="true"]) {
+  background: transparent;
+  color: var(--uc-fg);
+}
+.ui-card .uc-track-item:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--uc-muted-fg);
+  pointer-events: none;
+}
+.ui-card .uc-track-item[data-state="on"]:disabled {
+  color: var(--uc-fg);
+}
+/* The fades: the pill's own fill over the side of the row that holds more, its rounded end kept */
+.ui-card .uc-track::before,
+.ui-card .uc-track::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+.ui-card .uc-track::before {
+  left: 0;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(to right, var(--uc-muted) 30%, transparent);
+}
+.ui-card .uc-track::after {
+  right: 0;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(to left, var(--uc-muted) 30%, transparent);
+}
+.ui-card .uc-track[data-fade-left]::before,
+.ui-card .uc-track[data-fade-right]::after {
+  opacity: 1;
+}
+
+/* ── Focus: the site's soft ring as an outline, on keyboard focus only, kept apart from the selection ──
+   A track's item is also its selection, so the ring goes round the whole track and the thumb alone says which. */
+.ui-card :is(.uc-checkbox, .uc-radio, .uc-slider [role="slider"]):focus-visible,
+.ui-card .uc-tabpanel:focus-visible,
+.ui-card .uc-track:has(.uc-track-item:focus-visible) {
   outline: 2px solid var(--uc-focus);
   outline-offset: 1px;
+}
+/* The track's ring sits just inside its edge, in the 3 px gutter clear of the thumb, so no box that clips can cut it */
+.ui-card .uc-track:has(.uc-track-item:focus-visible) {
+  outline-offset: -2px;
+}
+.ui-card .uc-track-item:focus-visible {
+  outline: 0;
 }
 
 /* ── The inset square backing: a square layer the colour of the pill under its text keeps ClearType ── */
@@ -75,7 +187,7 @@
   position: relative;
   isolation: isolate;
 }
-.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb, .uc-vault-badge)::after,
+.ui-card :is(.uc-badge, .uc-chip, .uc-track-thumb, .uc-vault-badge)::after,
 .ui-card.uc-response::after {
   content: "";
   position: absolute;

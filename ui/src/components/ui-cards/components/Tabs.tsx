@@ -1,9 +1,23 @@
 /**
  * Tabs with panels: every tab's content arrives with the card, so switching
- * costs no agent turn. Built on the shadcn Tabs (Radix: a roving tablist,
- * arrows move and select). Each tab owns its selected state as a lift plus
- * the soft ring; the panel sits on the page tone and the content of the panel
- * brought forward fades in with a 10 px slide in the direction of travel.
+ * costs no agent turn. Tabs switch between views of one thing (weeks,
+ * sections); a form's steps are a FormFlow's children, not tabs.
+ *
+ * The tab list is the segmented track Segmented draws (track.tsx, DECISIONS
+ * 28a, the motion.dev smooth tabs the operator approved): a compact muted pill
+ * sized to the titles and never wider than the card, one thumb owned by the
+ * track sliding to the chosen tab below the labels, labels that only change
+ * colour, and a row that scrolls sideways with a fade when the titles do not
+ * fit. A title never wraps. Keyboard focus is the
+ * site's soft ring around the track (styles/surfaces.css), shown on keyboard
+ * focus only and kept apart from the thumb, which is the selection. The panel
+ * below is flat on the card; the panel brought forward fades in with a 10 px
+ * slide in the direction of travel.
+ *
+ * Built on the Radix Tabs primitive, which carries the roles, the roving focus
+ * and the automatic activation; the shadcn wrapper is left out because its
+ * trigger draws a filled pill, a 2 px offset ring and `transition-all`, the
+ * look the operator refused on 2026-10-08.
  *
  * Every panel stays mounted and the ones out of view are hidden, so what was
  * typed in another tab stays put and a field in it stays registered with its
@@ -14,11 +28,12 @@
  * resolves the reference, host/binding.tsx); a gallery or a test may instead
  * hand the panels over as `children`, in order.
  */
-import { Children, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { animate } from "framer-motion";
-import { Tabs as TabsRoot, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { RevealScope } from "./form-context-b";
 import { EASE, useReduce } from "./motion";
+import { useTrack } from "./track";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface TabSpec {
@@ -42,6 +57,9 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     lastActive.current = active;
   }
   const index = Math.min(specs.length - 1, Math.max(0, Number(active) || 0));
+  const count = specs.length;
+  const keys = useMemo(() => Array.from({ length: count }, (_, i) => String(i)), [count]);
+  const track = useTrack(keys, String(index));
   const bodies = useRef<(HTMLDivElement | null)[]>([]);
   const shown = useRef(index);
   const still = useRef(reduce);
@@ -57,18 +75,22 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     return () => controls.stop();
   }, [index]);
   return (
-    <TabsRoot value={String(index)} onValueChange={setActive} className="uc-tabs-root" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
-      <TabsList variant="pill" className="uc-tabs" aria-label={accessibility?.label}>
-        {specs.map((tab, i) => (
-          <TabsTrigger key={i} value={String(i)} variant="pill" className="uc-tab uc-sel">
-            {tab.title}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+    <TabsPrimitive.Root value={String(index)} onValueChange={setActive} className="uc-tabs" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
+      <div ref={track.frame} className="uc-track">
+        {/* The row is not a tab stop: the chosen tab is (Radix would otherwise give the list tabindex 0 and forward focus). */}
+        <TabsPrimitive.List ref={track.row} className="uc-track-row" aria-label={accessibility?.label} tabIndex={-1}>
+          {track.thumb}
+          {specs.map((tab, i) => (
+            <TabsPrimitive.Trigger key={i} ref={track.item(String(i))} value={String(i)} className="uc-track-item" tabIndex={i === index ? 0 : -1}>
+              <span className="uc-track-label">{tab.title}</span>
+            </TabsPrimitive.Trigger>
+          ))}
+        </TabsPrimitive.List>
+      </div>
       {specs.map((tab, i) => {
         const panel = tab.child != null && typeof tab.child !== "string" ? tab.child : panels[i];
         return (
-          <TabsContent key={i} value={String(i)} forceMount hidden={i !== index} className="uc-tabpanel">
+          <TabsPrimitive.Content key={i} value={String(i)} forceMount hidden={i !== index} className="uc-tabpanel">
             <div
               ref={(body) => {
                 bodies.current[i] = body;
@@ -76,9 +98,9 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
             >
               <RevealScope reveal={() => setActive(String(i))}>{panel ?? null}</RevealScope>
             </div>
-          </TabsContent>
+          </TabsPrimitive.Content>
         );
       })}
-    </TabsRoot>
+    </TabsPrimitive.Root>
   );
 }

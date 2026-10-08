@@ -270,7 +270,7 @@ describe("the faults from the live run on mai", () => {
     expect(".ui-card.uc-response".match(/\./g)).toHaveLength(2);
   });
 
-  it("keeps the selection ring on hover: no hover rule can reach a selected choice or tab", () => {
+  it("keeps the selection ring on hover: no hover rule can reach a selected choice", () => {
     const selected = rules().find((rule) => /\.uc-sel:is\(\[aria-checked="true"\], \[aria-selected="true"\]\)/.test(rule.selector));
     expect(selected?.body).toMatch(/var\(--uc-sh-raised\),\s*var\(--uc-sel-ring\)/);
     const hovers = rules().filter((rule) => /\.uc-(choice|tab)\b[^,]*:hover/.test(rule.selector));
@@ -369,3 +369,84 @@ describe("the faults from the live run on mai", () => {
     expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-page"/);
   });
 });
+
+describe("the segmented track Segmented and Tabs share (lane cards-tabs, the operator's tabs verdict of 2026-10-08)", () => {
+  const surfaces = rules().filter((rule) => rule.file === "surfaces.css");
+  const body = (selector: string) => {
+    const rule = surfaces.find((candidate) => candidate.selector === selector);
+    expect(rule, selector).toBeDefined();
+    return rule!.body;
+  };
+
+  it("writes the track once, in surfaces.css, and both components draw it", () => {
+    const trackRules = rules().filter((rule) => /^\.ui-card \.uc-track(-row|-thumb|-item|-label)?\b/.test(rule.selector));
+    expect(trackRules.length).toBeGreaterThan(5);
+    for (const rule of trackRules) expect(rule.file, rule.selector).toMatch(/^(surfaces|motion)\.css$/);
+    expect(css).not.toMatch(/\.uc-seg-(thumb|item)\b|\.uc-tab\b/);
+    for (const file of ["Segmented.tsx", "Tabs.tsx"]) {
+      const source = readFileSync(path.join(uiCardsDir, "components", file), "utf8");
+      expect(source, file).toMatch(/useTrack\(/);
+      expect(source, file).toMatch(/\{track\.thumb\}/);
+      for (const name of ["uc-track", "uc-track-row", "uc-track-item"]) expect(source, `${file} ${name}`).toMatch(new RegExp(`"(?:[a-z- ]* )?${name}(?: [a-z- ]*)?"`));
+    }
+  });
+
+  it("is a plain muted pill sized to its items and never wider than the card, with no inset and no outline", () => {
+    const track = body(".ui-card .uc-track");
+    expect(track).toMatch(/background:\s*var\(--uc-muted\)/);
+    expect(track).toMatch(/width:\s*fit-content/);
+    expect(track).toMatch(/max-width:\s*100%/);
+    expect(track).toMatch(/border-radius:\s*999px/);
+    expect(track).not.toMatch(/box-shadow|border:|outline/);
+    const row = body(".ui-card .uc-track-row");
+    expect(row).toMatch(/padding:\s*3px/);
+    expect(row).toMatch(/overflow-x:\s*auto/);
+    expect(row).toMatch(/scrollbar-width:\s*none/);
+    expect(row).toMatch(/isolation:\s*isolate/);
+  });
+
+  it("keeps the labels on a layer above the thumb, at 28 px in a 34 px track, never wrapping and never shrinking", () => {
+    expect(body(".ui-card .uc-track-thumb")).toMatch(/z-index:\s*0/);
+    expect(body(".ui-card .uc-track-thumb")).toMatch(/top:\s*3px;[\s\S]*bottom:\s*3px/);
+    const item = body(".ui-card .uc-track-item");
+    expect(item).toMatch(/z-index:\s*1/);
+    expect(item).toMatch(/height:\s*28px/);
+    expect(item).toMatch(/white-space:\s*nowrap/);
+    expect(item).toMatch(/flex:\s*none/);
+  });
+
+  it("changes only the label's colour on hover and selection: no fill, no lift, no ring on an item", () => {
+    const states = body('.ui-card .uc-track-item:is(:hover, [data-state="on"], [aria-selected="true"])');
+    expect(states.split(";").map((part) => part.trim().split(":")[0]).filter(Boolean).sort()).toEqual(["background", "color"]);
+    expect(states).toMatch(/background:\s*transparent/);
+    for (const rule of rules().filter((candidate) => /uc-track/.test(candidate.selector))) expect(rule.body, rule.selector).not.toMatch(/--uc-sel-ring|--uc-sh-raised/);
+  });
+
+  it("shows keyboard focus as the site's soft ring round the whole track, on focus-visible only, apart from the thumb", () => {
+    const focus = surfaces.find((rule) => /outline:\s*2px solid var\(--uc-focus\)/.test(rule.body));
+    expect(focus?.selector).toContain(".ui-card .uc-track:has(.uc-track-item:focus-visible)");
+    expect(body(".ui-card .uc-track-item:focus-visible")).toMatch(/outline:\s*0/);
+    // Drawn just inside the track's edge, so a form's measured body, which clips its overflow, never cuts it;
+    // the same selector as in the shared rule, later, so its offset wins.
+    expect(body(".ui-card .uc-track:has(.uc-track-item:focus-visible)")).toMatch(/outline-offset:\s*-2px/);
+    // Nothing draws a ring on plain :focus, which a click also sets.
+    expect(css).not.toMatch(/uc-track[^{]*:focus(?!-visible|-within)/);
+  });
+
+  it("fades the side of a scrolled row that holds more, in the pill's own fill, and fades the fade in motion.css", () => {
+    expect(body(".ui-card .uc-track::before")).toMatch(/linear-gradient\(to right, var\(--uc-muted\)/);
+    expect(body(".ui-card .uc-track::after")).toMatch(/linear-gradient\(to left, var\(--uc-muted\)/);
+    const fade = body(".ui-card .uc-track::before, .ui-card .uc-track::after");
+    expect(fade).toMatch(/opacity:\s*0;/);
+    expect(fade).toMatch(/pointer-events:\s*none/);
+    expect(body(".ui-card .uc-track[data-fade-left]::before, .ui-card .uc-track[data-fade-right]::after")).toMatch(/opacity:\s*1/);
+    expect(stripped["motion.css"]).toMatch(/\.uc-track::before,\s*\.ui-card \.uc-track::after\s*\{\s*transition:\s*opacity/);
+  });
+
+  it("draws the tab panel flat on the card: no fill, no shadow, no padding of its own", () => {
+    const panel = rules().find((rule) => rule.selector === ".ui-card .uc-tabpanel");
+    expect(panel?.body).not.toMatch(/background|box-shadow|padding/);
+    expect(css).not.toMatch(/\.uc-tabpanel[^{]*\{[^}]*background/);
+  });
+});
+

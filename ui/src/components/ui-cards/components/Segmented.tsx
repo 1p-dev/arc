@@ -1,24 +1,23 @@
 /**
  * Segmented: two or more short states in one grouped track, the height of a
  * regular button (34 px, segments 28 px inside it), one radio-style tab stop
- * with arrow keys. The thumb belongs to the track (DECISIONS 28a): the track
- * measures the chosen segment and animates the thumb's position and width
- * with a bounce-0 spring of about 250 ms on a layer below the labels, so it
- * never overlaps a neighbour and the words only change colour. Built on the
- * shadcn ToggleGroup (Radix), which carries the roles and the roving focus.
+ * with arrow keys. The track and its thumb are the shared segmented track
+ * (track.tsx, DECISIONS 28a): the thumb belongs to the track and slides to the
+ * chosen segment below the labels, so it never overlaps a neighbour and the
+ * words only change colour. Built on the shadcn ToggleGroup (Radix), which
+ * carries the roles and the roving focus.
  *
  * Two callers: the host, which passes the full S8 props and whose `label` is
  * the field's visible question (the control then registers with a FormFlow),
  * and another component's chrome (CardStack's Fan or Grid chooser), which
  * passes no host props and whose `label` is the group's accessible name.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { motion } from "framer-motion";
+import { useMemo, type KeyboardEvent } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
-import { SPRING_QUICK, useReduce } from "./motion";
+import { useTrack } from "./track";
 import { failingChecks, weightStyle, type ChoiceOption, type CommonProps, type ComponentProps, type FieldProps, type HostProps } from "./types";
 
 export interface SegmentedProps extends FieldProps {
@@ -44,30 +43,10 @@ function cleanOptions(options: unknown): ChoiceOption[] {
 
 /** The track, the thumb and the segments; no field chrome, no form registration. */
 export function SegmentedControl({ options, value, onChange, disabled, ariaLabel, labelledBy, describedBy, required }: ControlProps) {
-  const reduce = useReduce();
   const items = useMemo(() => cleanOptions(options), [options]);
   const values = useMemo(() => items.map((option) => option.value), [items]);
   const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
-  const track = useRef<HTMLDivElement>(null);
-  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
-
-  const measure = useCallback(() => {
-    const el = refs.current[current];
-    if (!el || !track.current) return;
-    setThumb({ x: el.offsetLeft, width: el.offsetWidth });
-  }, [current]);
-
-  useLayoutEffect(() => {
-    measure();
-  }, [measure, items]);
-
-  useEffect(() => {
-    if (!("ResizeObserver" in window) || !track.current) return;
-    const observer = new ResizeObserver(() => measure());
-    observer.observe(track.current);
-    return () => observer.disconnect();
-  }, [measure]);
+  const track = useTrack(values, current);
 
   const choose = (next: string) => {
     if (disabled || !next || next === current) return;
@@ -99,43 +78,41 @@ export function SegmentedControl({ options, value, onChange, disabled, ariaLabel
     event.preventDefault();
     if (next !== undefined) {
       choose(next);
-      refs.current[next]?.focus();
+      track.element(next)?.focus();
     }
   };
 
   return (
-    <ToggleGroup
-      ref={track}
-      type="single"
-      value={current}
-      onValueChange={(next) => choose(next)}
-      disabled={disabled}
-      className="uc-seg"
-      // The track is not a tab stop: the chosen segment is (Radix would otherwise give the root tabindex 0 and forward focus).
-      tabIndex={-1}
-      aria-labelledby={labelledBy}
-      aria-label={ariaLabel}
-      aria-describedby={describedBy}
-      aria-required={required ? true : undefined}
-    >
-      {thumb ? (
-        <motion.span className="uc-seg-thumb" aria-hidden="true" initial={false} animate={{ x: thumb.x, width: thumb.width }} transition={reduce ? { duration: 0 } : SPRING_QUICK} />
-      ) : null}
-      {items.map((option) => (
-        <ToggleGroupItem
-          key={option.value}
-          value={option.value}
-          className="uc-seg-item"
-          ref={(el) => {
-            refs.current[option.value] = el;
-          }}
-          onKeyDown={onKeyDown(option.value)}
-          tabIndex={disabled ? -1 : option.value === current ? 0 : -1}
-        >
-          {option.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <div ref={track.frame} className="uc-track uc-seg">
+      <ToggleGroup
+        ref={track.row}
+        type="single"
+        value={current}
+        onValueChange={(next) => choose(next)}
+        disabled={disabled}
+        className="uc-track-row"
+        // The row is not a tab stop: the chosen segment is (Radix would otherwise give the root tabindex 0 and forward focus).
+        tabIndex={-1}
+        aria-labelledby={labelledBy}
+        aria-label={ariaLabel}
+        aria-describedby={describedBy}
+        aria-required={required ? true : undefined}
+      >
+        {track.thumb}
+        {items.map((option) => (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            className="uc-track-item"
+            ref={track.item(option.value)}
+            onKeyDown={onKeyDown(option.value)}
+            tabIndex={disabled ? -1 : option.value === current ? 0 : -1}
+          >
+            <span className="uc-track-label">{option.label}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
   );
 }
 

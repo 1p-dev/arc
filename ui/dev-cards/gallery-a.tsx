@@ -30,6 +30,10 @@ import Slider from "../src/components/ui-cards/components/Slider";
 import Tabs from "../src/components/ui-cards/components/Tabs";
 import Text from "../src/components/ui-cards/components/Text";
 import TextField from "../src/components/ui-cards/components/TextField";
+import AnsweredTag from "../src/components/ui-cards/components/AnsweredTag";
+import UiSurface from "../src/components/ui-cards/UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
+import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import type { ActionEvent, Density, HostProps, Tone } from "../src/components/ui-cards/components/types";
 
 const TONES: Tone[] = ["neutral", "brand", "success", "warning", "danger", "info"];
@@ -384,6 +388,81 @@ function TabsDisclosureSection() {
   );
 }
 
+/** The live card from mai on 2026-10-08 (src/components/ui-cards/tabs-form.test.tsx): a FormFlow holding a Tabs, a field per tab. */
+const TABS_FORM_SPEC = {
+  components: [
+    { id: "root", component: "FormFlow", title: "A little about you", action: { event: { name: "submit" } }, children: ["tabs"] },
+    { id: "tabs", component: "Tabs", tabs: [{ title: "1. Your name", child: "name" }, { title: "2. Favourite city", child: "city" }] },
+    { id: "name", component: "TextField", label: "Your name", required: true, value: { path: "/name" } },
+    { id: "city", component: "TextField", label: "Favourite city", required: true, value: { path: "/city" } },
+  ],
+} as unknown as CardSpec;
+
+function tabsFormCard(uiId: string, state: CardRecord["state"], data: Record<string, unknown>): CardRecord {
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId,
+    sessionKey: "agent:main:gallery",
+    projectId: null,
+    title: "A little about you",
+    spec: TABS_FORM_SPEC,
+    data,
+    finalActions: ["submit"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state,
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-08T00:00:00.000Z",
+    updatedAt: "2026-10-08T00:00:00.000Z",
+    answeredEntryId: null,
+  };
+}
+
+function TabsFormSection() {
+  const host = useHost();
+  const open = useMemo(() => tabsFormCard("ui_galleryatabsform0001", "open", { name: "", city: "" }), []);
+  const answered = useMemo(() => tabsFormCard("ui_galleryatabsform0002", "answered", { name: "Frank", city: "Lisbon" }), []);
+  return (
+    <Section name="Form in tabs" note="the live card through the engine: open, then answered (read for reading, locked for input)">
+      <div className="ui-card uc-frame" data-state="open" data-demo="tabs-form-open">
+        <UiSurface card={open} onAction={host.onAction} readOnly={false} live />
+      </div>
+      <div className="ui-card uc-frame" data-state="answered" data-demo="tabs-form-answered">
+        <UiSurface card={answered} onAction={() => {}} readOnly={false} answered="submit" live />
+        <AnsweredTag {...host} id="answered" text="Answered" onAction={() => {}} />
+      </div>
+      {host.log.length ? <p className="g-log">{host.log.join("\n")}</p> : null}
+    </Section>
+  );
+}
+
+function TabsManySection() {
+  const host = useHost();
+  const locked = useHost({ readOnly: true });
+  const steps = ["1. Your name", "2. Favourite city", "3. Dates", "4. Who is coming", "5. Rooms and beds", "6. Anything else we should know before we book"];
+  return (
+    <Section name="Tabs, many" note="sized to the titles, never wider than the card: the track scrolls with a fade; a read-only card still switches">
+      <Shell host={host}>
+        <Tabs {...host} tabs={steps.map((title) => ({ title }))} accessibility={{ label: "Steps" }}>
+          {steps.map((title) => (
+            <Text key={title} {...host} text={`The panel for ${title}.`} variant="caption" />
+          ))}
+        </Tabs>
+        <Divider {...host} />
+        <Tabs {...locked} tabs={[{ title: "This week" }, { title: "Next week" }]} accessibility={{ label: "Week, read only" }}>
+          <TextField {...locked} id="g-locked-a" label="Theme" value="Back to school bakes" />
+          <TextField {...locked} id="g-locked-b" label="Theme" value="Autumn on the counter" />
+        </Tabs>
+      </Shell>
+    </Section>
+  );
+}
+
 function SegmentedSection() {
   const host = useHost();
   const locked = useHost({ readOnly: true });
@@ -526,6 +605,8 @@ function App() {
       <BadgeLinkSection />
       <FactsSection />
       <TabsDisclosureSection />
+      <TabsFormSection />
+      <TabsManySection />
       <SegmentedSection />
       <ComposedSection />
     </div>
