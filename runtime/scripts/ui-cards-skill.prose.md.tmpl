@@ -20,6 +20,8 @@ Start from an a2ui recipe when one is close: `ui_show` with only `recipe` return
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `{{action.reopen}}` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `{{action.dismiss}}` answer closes the card without an answer.
 - `status: "shown"`: carry on.
 - `status: "recipe"`: nothing is shown yet. Adapt the recipe to what you found and call `ui_show` with your own title, summary, components, data and finalActions.
+
+**Adapt a recipe, never abandon it.** A recipe is the shape for its kind of thing; keep that shape and change what does not fit. Its actions are yours to change: for a "show me" ask drop the pick action (no finalActions) and keep the rows; for a pick keep it. What it lacks you add inside its rows or cards: a `Link` to the item's site, an `Image`, a `Rating`, a fact in the `FactList`. Never trade a fitting layout (flights' route and times, a hotel's picture and facts) for a plainer card because the plainer one already had a field; add the field.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most {{ui_invalid.max_errors}} errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
 - `ui_unsupported_channel`: this channel cannot show the card; ask in words, and for a form or a secret ask the person to answer in Easy.
 
