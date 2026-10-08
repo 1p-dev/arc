@@ -46,20 +46,11 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "title",
-            "state",
+            "head",
             "progress",
             "stats",
             "note"
           ]
-        },
-        {
-          "id": "title",
-          "component": "Text",
-          "text": {
-            "path": "/title"
-          },
-          "variant": "h3"
         },
         {
           "id": "state",
@@ -73,6 +64,32 @@
           "busy": {
             "path": "/state/busy"
           }
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "head-text",
+          "component": "Column",
+          "children": [
+            "title"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "head",
+          "component": "Row",
+          "children": [
+            "head-text",
+            "state"
+          ],
+          "justify": "spaceBetween",
+          "align": "start"
         },
         {
           "id": "progress",
@@ -124,16 +141,21 @@
           "text": {
             "path": "value"
           },
-          "variant": "h3"
+          "variant": "h2"
         },
         {
-          "id": "stat",
+          "id": "stat-body",
           "component": "Column",
           "children": [
             "stat-label",
             "stat-value",
             "stat-slot"
           ]
+        },
+        {
+          "id": "stat",
+          "component": "Card",
+          "child": "stat-body"
         },
         {
           "id": "stats",

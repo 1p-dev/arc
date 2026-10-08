@@ -306,8 +306,12 @@ describe("the faults from the live run on mai", () => {
     const heading = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="h3"'));
     expect(heading?.body).toMatch(/font-size:\s*15px/);
     expect(heading?.body).toMatch(/font-weight:\s*600/);
-    const sub = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(":not(.uc-frame)") && rule.selector.includes('data-variant="body"'));
+    // The title also sits in a head row beside a pill (the status card's live state, the demo's card-head).
+    expect(heading?.selector).toContain('.uc-row:first-child > .uc-column:first-child');
+    // The line under the title is muted, framed or not (the question's "Monthly, cancel any time.").
+    const sub = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes('[data-variant="h3"] + .uc-text[data-variant="body"]'));
     expect(sub?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
+    expect(sub?.selector).not.toContain(":not(.uc-frame)");
     // On the page the rows and the choices carry the surface tier, at a weight the hover lift and the selection ring beat.
     const page = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes(":where(.uc-mount:not(.uc-frame))"));
     expect(page?.selector).toContain(".uc-choice");

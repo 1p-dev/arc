@@ -37,6 +37,10 @@
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
 }
+/* A tile (a Card in a Grid): the surface tier at the inner radius */
+.ui-card .uc-card[data-tier="tile"] {
+  border-radius: var(--uc-radius-sm);
+}
 /* On the page: a card with no frame sits in the reply (chat.css), so its rows and choices carry the surface tier
    themselves (the demo's v3). Kept at the inner rules' weight, so the hover lift and the selection ring still win */
 .ui-card:where(.uc-mount:not(.uc-frame)) .uc-card[data-tier="row"],

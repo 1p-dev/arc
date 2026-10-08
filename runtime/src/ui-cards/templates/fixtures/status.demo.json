@@ -1,0 +1,247 @@
+{
+  "input": {
+    "name": "status",
+    "data": {
+      "title": "Site move",
+      "description": "Finished at 14:32",
+      "state": {
+        "label": "Done",
+        "tone": "success"
+      },
+      "steps": [
+        "Read the old site",
+        "Copy 1,240 product photos",
+        "Rebuild the menu pages",
+        "Check every link"
+      ],
+      "current": 4,
+      "stats": [
+        {
+          "name": "Photos",
+          "value": 1240,
+          "note": "of 1,240"
+        },
+        {
+          "name": "Pages",
+          "value": 86,
+          "note": "of 86"
+        },
+        {
+          "name": "Links",
+          "value": 412,
+          "note": "checked"
+        },
+        {
+          "name": "Broken",
+          "value": 3,
+          "badge": {
+            "text": "Fixing",
+            "tone": "warning"
+          }
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "head",
+            "progress",
+            "stats"
+          ]
+        },
+        {
+          "id": "state",
+          "component": "Badge",
+          "label": {
+            "path": "/state/label"
+          },
+          "tone": {
+            "path": "/state/tone"
+          },
+          "busy": {
+            "path": "/state/busy"
+          }
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "head-text",
+          "component": "Column",
+          "children": [
+            "title",
+            "description"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "head",
+          "component": "Row",
+          "children": [
+            "head-text",
+            "state"
+          ],
+          "justify": "spaceBetween",
+          "align": "start"
+        },
+        {
+          "id": "progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/current"
+          }
+        },
+        {
+          "id": "stat-note",
+          "component": "Text",
+          "text": {
+            "path": "note"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "stat-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "stat-slot",
+          "component": "Row",
+          "children": [
+            "stat-note",
+            "stat-badge"
+          ]
+        },
+        {
+          "id": "stat-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "stat-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h2"
+        },
+        {
+          "id": "stat-body",
+          "component": "Column",
+          "children": [
+            "stat-label",
+            "stat-value",
+            "stat-slot"
+          ]
+        },
+        {
+          "id": "stat",
+          "component": "Card",
+          "child": "stat-body"
+        },
+        {
+          "id": "stats",
+          "component": "Grid",
+          "children": {
+            "componentId": "stat",
+            "path": "/stats"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Site move",
+      "description": "Finished at 14:32",
+      "state": {
+        "label": "Done",
+        "tone": "success",
+        "busy": false
+      },
+      "steps": [
+        {
+          "label": "Read the old site"
+        },
+        {
+          "label": "Copy 1,240 product photos"
+        },
+        {
+          "label": "Rebuild the menu pages"
+        },
+        {
+          "label": "Check every link"
+        }
+      ],
+      "current": 4,
+      "stats": [
+        {
+          "label": "Photos",
+          "value": "1,240",
+          "note": "of 1,240",
+          "badge": {
+            "label": "",
+            "tone": "warning"
+          }
+        },
+        {
+          "label": "Pages",
+          "value": "86",
+          "note": "of 86",
+          "badge": {
+            "label": "",
+            "tone": "warning"
+          }
+        },
+        {
+          "label": "Links",
+          "value": "412",
+          "note": "checked",
+          "badge": {
+            "label": "",
+            "tone": "warning"
+          }
+        },
+        {
+          "label": "Broken",
+          "value": "3",
+          "note": "",
+          "badge": {
+            "label": "Fixing",
+            "tone": "warning"
+          }
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Site move"
+  }
+}

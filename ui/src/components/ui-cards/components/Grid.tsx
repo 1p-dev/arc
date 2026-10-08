@@ -2,9 +2,12 @@
  * Grid: columns come from the container, not the viewport. Cells are at least
  * 180 px wide and the grid fills as many as fit; `columns` is the most it may
  * use. Under 420 px of container width everything stacks in one column, the
- * phone rule from the demo reviews.
+ * phone rule from the demo reviews. A Card directly in a Grid is a tile
+ * (Card.tsx): tiles keep two to a row on a phone and up to four on a wide
+ * reply (the demo's stat tiles), their figure strong.
  */
 import type { CSSProperties } from "react";
+import { GridCells } from "./Card";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface GridProps {
@@ -31,7 +34,7 @@ export default function Grid({ children, columns, accessibility, weight, density
       aria-label={accessibility?.label}
       role={accessibility?.label ? "group" : undefined}
     >
-      {children}
+      <GridCells>{children}</GridCells>
     </div>
   );
 }

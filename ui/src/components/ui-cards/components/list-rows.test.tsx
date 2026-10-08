@@ -9,6 +9,7 @@ import { render, screen } from "@testing-library/react";
 import Badge from "./Badge";
 import Card from "./Card";
 import Disclosure from "./Disclosure";
+import Grid from "./Grid";
 import Image from "./Image";
 import Link from "./Link";
 import List from "./List";
@@ -32,6 +33,23 @@ describe("a Card listed in a List", () => {
     );
     const cards = container.querySelectorAll("section.uc-card");
     expect([...cards].map((card) => card.getAttribute("data-tier"))).toEqual(["row", "inner", "row"]);
+  });
+
+  it("is a tile in a Grid (the demo's stat tiles), and a Card inside the tile is inner again", () => {
+    const { container } = render(
+      <Grid {...host()}>
+        <Card {...host()}>
+          <span>Photos</span>
+          <Card {...host()}>
+            <span>nested</span>
+          </Card>
+        </Card>
+        <Card {...host()}>
+          <span>Pages</span>
+        </Card>
+      </Grid>,
+    );
+    expect([...container.querySelectorAll("section.uc-card")].map((card) => card.getAttribute("data-tier"))).toEqual(["tile", "inner", "tile"]);
   });
 
   it("stays the surface tier outside a List, and inner inside another Card", () => {
