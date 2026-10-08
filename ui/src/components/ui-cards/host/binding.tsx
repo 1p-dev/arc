@@ -34,6 +34,7 @@ import {
   type Signal,
   type ViewApi,
 } from "./engine";
+import { vaultNameOf } from "./vaultName";
 
 /** A catalogue entry the binding can draw: the engine's api plus the component and what its props refer to. */
 export type View<S extends z.ZodTypeAny = z.ZodTypeAny> = ViewApi & {
@@ -174,6 +175,8 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
 
   const declared = surface ? rawProperties(surface, node.componentId) : undefined;
   const rendered: Record<string, unknown> = sanitise(impl, props);
+  // A vault field captures under the <name> of its declared /__vault/<name> binding; its resolved value carries no path.
+  if (impl.name === "VaultField") rendered.vaultName = vaultNameOf(declared?.value);
   let children: ReactNode;
   for (const [name] of impl.refs) {
     const drawn = renderChild(props[name]);

@@ -28,6 +28,7 @@ import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord,
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
 import { countCardRows } from "./transcript";
+import { useCardVaultCapture } from "./vaultCapture";
 
 const LazyUiSurface = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.UiSurface })));
 const LazyAnsweredTag = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.AnsweredTag })));
@@ -106,35 +107,55 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
+  // The card's vault fields stage through the capture route with the owner's tickets (chat/vaultCapture.ts).
+  const vault = useCardVaultCapture(gateway, record);
+  // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
+  const [surfaceEpoch, setSurfaceEpoch] = useState(0);
 
   const send = useCallback(
     (event: UiPress) => {
       if (!record || !uiId) return;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
-      const values = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.values);
-      const envelope: UiResponseEnvelope = {
-        uiId,
-        round: record.round,
-        revision: record.revision,
-        action: event.name,
-        ...(values ? { values } : {}),
-        idempotencyKey: crypto.randomUUID(),
-      };
-      const preview = pressPreviewText(record.title, event.name, values);
-      unsubscribe.current?.();
-      unsubscribe.current = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
+      const declared = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.values);
+      const key = crypto.randomUUID();
+      const preview = pressPreviewText(record.title, event.name, declared);
+      setPress({ key, revision: record.revision, action: event.name, preview });
+      void (async () => {
+        // The answer waits for its secrets to be staged, and is not sent when one failed (DESIGN 7).
+        const captures = record.finalActions.includes(event.name) ? await vault.settle() : ({ ok: true, values: {} } as const);
         if (!alive.current) return;
-        if (outcome.ok === false) {
-          const { reason } = outcome;
-          setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
+        // `=== false`: ui/ compiles without strictNullChecks, where `!captures.ok` does not narrow.
+        if (captures.ok === false) {
+          const reason = captures.message;
+          setPress((current) => (current?.key === key ? { ...current, refusal: reason } : current));
+          return;
         }
-        // Accepted or refused, the card moved or was found to have moved (not_open): read it again.
-        refresh();
-      });
-      setPress({ key: envelope.idempotencyKey, revision: record.revision, action: event.name, preview });
-      void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
+        const carriesSecrets = Object.keys(captures.values).length > 0; // secret-scan-ok: ticket ids, never values
+        // A vault field travels as its ticket id under `__vault/<name>`, never as a value.
+        const values = nonEmpty({ ...declared, ...captures.values });
+        const envelope: UiResponseEnvelope = {
+          uiId,
+          round: record.round,
+          revision: record.revision,
+          action: event.name,
+          ...(values ? { values } : {}),
+          idempotencyKey: key,
+        };
+        unsubscribe.current?.();
+        unsubscribe.current = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
+          if (!alive.current) return;
+          if (outcome.ok === false) {
+            const { reason } = outcome;
+            setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
+            if (carriesSecrets) setSurfaceEpoch((epoch) => epoch + 1);
+          }
+          // Accepted or refused, the card moved or was found to have moved (not_open): read it again.
+          refresh();
+        });
+        void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
+      })();
     },
-    [record, uiId, sendMessage, refresh],
+    [record, uiId, sendMessage, refresh, vault],
   );
 
   // A press is over once the record has moved past it (answered, pending, reopened, a new revision).
@@ -179,7 +200,15 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
         >
           <Suspense fallback={<Skeleton />}>
             <CardEntrance animate={entrance}>
-              <LazyUiSurface card={record} onAction={send} readOnly={readOnly} density={density} live />
+              <LazyUiSurface
+                key={surfaceEpoch}
+                card={record}
+                onAction={send}
+                captureSecret={vault.captureSecret /* secret-scan-ok */}
+                readOnly={readOnly}
+                density={density}
+                live
+              />
               {/* One line of fixed height under the surface: the card locks, refuses or answers in place, with no reflow below it. */}
               <div data-ui-cards="footer" className="mt-2 min-h-6 text-xs">
                 {activePress?.refusal ? (
