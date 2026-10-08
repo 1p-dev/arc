@@ -49,13 +49,18 @@
 .ui-card .uc-card[data-tier="tile"] {
   padding: var(--uc-pad-tile);
 }
-/* The stay tile's picture: flush with the tile's top and sides, its top corners the tile's, the text 10 px under it */
-.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) {
+/* The stay tile's picture, in a tile and in a choice drawn as a stay (below): flush with the top and sides, 132 px
+   tall whatever the width (the demo's stays at 374 by 132), its top corners the tile's, the text 10 px under it */
+.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]),
+.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child {
   width: auto;
   max-width: none;
   margin: calc(-1 * var(--uc-pad-tile)) calc(-1 * var(--uc-pad-tile)) calc(10px - var(--uc-col-gap));
 }
-.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) .uc-img-box {
+.ui-card .uc-card[data-tier="tile"] > .uc-column > .uc-figure:first-child:is([data-variant="mediumFeature"], [data-variant="largeFeature"], [data-variant="header"]) .uc-img-box,
+.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child .uc-img-box {
+  aspect-ratio: auto;
+  height: 132px;
   border-radius: var(--uc-radius-tile-picture) var(--uc-radius-tile-picture) 0 0;
 }
 /* A Card's body, its Column, at every tier but a list's row (whose rows keep the lists' tight lines): blocks apart and
@@ -1076,7 +1081,6 @@
   background: none;
   padding: 4px 0;
   font-size: 12.5px;
-  font-weight: 500;
   color: var(--uc-muted-fg);
   cursor: pointer;
   border-radius: 6px;
@@ -1101,6 +1105,32 @@
   padding: 6px 0 2px;
   min-width: 0;
 }
+/* Facts in a disclosure are the demo's fare rules: a line each, the label strong in the text's colour with its colon,
+   the value after it in the muted 12.5 px of the disclosure's own lines, 4 px between lines */
+.ui-card .uc-disc-inner .uc-facts {
+  display: block;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-disc-inner .uc-facts dt {
+  display: inline;
+  color: var(--uc-fg);
+  font-weight: 550;
+}
+.ui-card .uc-disc-inner .uc-facts dt::after {
+  content: ":";
+}
+.ui-card .uc-disc-inner .uc-facts dd {
+  display: inline;
+  margin-inline-start: 4px;
+  font-weight: 400;
+}
+.ui-card .uc-disc-inner .uc-facts dd::after {
+  content: "";
+  display: block;
+  margin-bottom: 4px;
+}
+
 
 /* ── The selection footer (ChoiceCards, FormFlow): the selection in words and the action; the buttons never move ── */
 .ui-card .uc-foot {
@@ -1155,7 +1185,7 @@
 .ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-slot .uc-column, .uc-choice-main) {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
 }
 .ui-card .uc-choice-main {
@@ -1266,6 +1296,58 @@
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-link {
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+/* A choice drawn as a card through a template (a stay) is the demo's stay tile: its lines 4 px apart; one that opens
+   with a header picture takes the stay tile's 16 px corners and 12 px padding, its picture flush (above) */
+.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column {
+  --uc-col-gap: var(--uc-gap-line);
+  gap: var(--uc-col-gap);
+}
+.ui-card .uc-choice:not([data-layout="row"]):has(> .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child) {
+  padding: var(--uc-pad-tile);
+  border-radius: var(--uc-radius-tile-picture);
+}
+/* A price line: an h2 leading a Row with its note, or over its note in a Column of its own beside other things (the
+   demo's stays total and flight price), is a figure, 18 px at 650 on the demo's 27 px line; its note is small and
+   muted at 500, on the figure's baseline beside it (12 px, the stays' "total · £204 a night") or under it (11 px, the
+   flight's "return £263") */
+.ui-card .uc-row:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]) > .uc-text[data-variant="h2"],
+.ui-card .uc-row > .uc-column:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-text[data-variant="h2"] {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+.ui-card .uc-row:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]) {
+  gap: 6px;
+}
+.ui-card .uc-row:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]) > .uc-text {
+  align-self: baseline;
+}
+.ui-card .uc-row:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]) > .uc-text[data-variant="caption"] {
+  font-size: 12px;
+  font-weight: 500;
+}
+.ui-card .uc-row > .uc-column:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]:last-child) {
+  gap: 0;
+}
+.ui-card .uc-row > .uc-column:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]:last-child) > .uc-text[data-variant="caption"] {
+  font-size: 11px;
+  font-weight: 500;
+}
+/* Under a journey (a Route), its fare line is the demo's 12 px line, and a disclosure sits 6 px under it; after the
+   list rows' caption rule, which it overrides */
+.ui-card .uc-column > .uc-route + .uc-text[data-variant="caption"] {
+  font-size: 12px;
+}
+.ui-card .uc-column > .uc-route ~ .uc-disc {
+  margin-top: 3px;
+}
+/* A Rating in a caption's line (a place's meta line) takes the caption's 12.5 px, as the demo's place rows; anywhere
+   else it is at the card's 14 px */
+.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-rating {
+  font-size: 12.5px;
 }
 
 /* ── ChoiceCards: columns from the container, one column when it is narrow ── */

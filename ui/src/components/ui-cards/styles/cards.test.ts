@@ -722,3 +722,39 @@ describe("the recipes lane's batch 2 against the demo (lane cards-polish)", () =
   });
 });
 
+describe("the recipes lane's batch 3 against the demo (lane cards-polish)", () => {
+  const find = (selector: string) => rules().find((r) => r.context === "" && r.selector.split(/,(?![^(]*\))/).map((part) => part.trim()).includes(selector))?.body ?? "";
+
+  it("draws a price line as the demo's: the figure 18/27 at 650, its note 12/500 on its baseline beside it or 11/500 under it (2)", () => {
+    const beside = '.ui-card .uc-row:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"])';
+    const under = '.ui-card .uc-row > .uc-column:has(> .uc-text[data-variant="h2"]:first-child + .uc-text[data-variant="caption"]:last-child)';
+    expect(find(`${beside} > .uc-text[data-variant="h2"]`)).toMatch(/font-size:\s*18px;\s*font-weight:\s*650;\s*line-height:\s*1\.5;\s*letter-spacing:\s*-0\.01em/);
+    expect(find(`${under} > .uc-text[data-variant="h2"]`)).toMatch(/font-size:\s*18px/);
+    expect(find(`${beside} > .uc-text`)).toMatch(/align-self:\s*baseline/);
+    expect(find(`${beside} > .uc-text[data-variant="caption"]`)).toMatch(/font-size:\s*12px;\s*font-weight:\s*500/);
+    expect(find(`${under} > .uc-text[data-variant="caption"]`)).toMatch(/font-size:\s*11px;\s*font-weight:\s*500/);
+  });
+
+  it("draws a journey's fare line at 12 px with its disclosure 6 px under it, the disclosure's summary at 400 and its facts as the demo's fare rules (3)", () => {
+    expect(find('.ui-card .uc-column > .uc-route + .uc-text[data-variant="caption"]')).toMatch(/font-size:\s*12px/);
+    expect(find(".ui-card .uc-column > .uc-route ~ .uc-disc")).toMatch(/margin-top:\s*3px/);
+    expect(find(".ui-card .uc-disc-btn")).not.toMatch(/font-weight/);
+    expect(find(".ui-card .uc-disc-inner .uc-facts dt")).toMatch(/color:\s*var\(--uc-fg\);\s*font-weight:\s*550/);
+    expect(find(".ui-card .uc-disc-inner .uc-facts dt::after")).toMatch(/content:\s*":"/);
+    expect(find(".ui-card .uc-disc-inner .uc-facts dd")).toMatch(/font-weight:\s*400/);
+  });
+
+  it("draws a stay drawn through a template as the demo's stay tile: its picture flush and 132 px tall, 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
+    const pic = '.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child';
+    expect(find(pic)).toMatch(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/);
+    expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*auto;\s*height:\s*132px/);
+    expect(find('.ui-card .uc-choice:not([data-layout="row"]):has(> .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child)')).toMatch(/padding:\s*var\(--uc-pad-tile\);\s*border-radius:\s*var\(--uc-radius-tile-picture\)/);
+    expect(find('.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column')).toMatch(/--uc-col-gap:\s*var\(--uc-gap-line\);\s*gap:\s*var\(--uc-col-gap\)/);
+  });
+
+  it("sets a Rating in a caption's line at the caption's 12.5 px, and a row's lines 3 px apart as the demo's (6, 7)", () => {
+    expect(find('.ui-card .uc-row:has(> .uc-text[data-variant="caption"]) > .uc-rating')).toMatch(/font-size:\s*12\.5px/);
+    expect(find('.ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-slot .uc-column, .uc-choice-main)')).toMatch(/gap:\s*3px/);
+  });
+});
+

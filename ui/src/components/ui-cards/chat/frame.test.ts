@@ -86,6 +86,14 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "stays", component: "ChoiceCards", columns: 2, options: stays, action: { event: { name: "choose" } } }]), finalActions: ["choose"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "stays", component: "ChoiceCards", columns: 2, options: { path: "/stays" }, action: { event: { name: "choose" } } }]), finalActions: ["choose"], data: { stays } })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "plans", component: "ChoiceCards", columns: 2, options: { path: "/plans" } }]), finalActions: ["choose"], data: { plans } })).toBe("frame");
+    // Stays drawn through a row template child whose picture is in the template (the stays recipe, batch 3)
+    const slotted = spec([
+      { id: "stays", component: "ChoiceCards", columns: 2, options: [{ value: "a", title: "A" }], children: { componentId: "stay", path: "/stays" }, action: { event: { name: "choose" } } },
+      { id: "stay", component: "Column", children: ["stay-image", "stay-name"] },
+      { id: "stay-image", component: "Image", url: { path: "image" }, variant: "header" },
+      { id: "stay-name", component: "Text", text: { path: "name" } },
+    ]);
+    expect(cardFrame({ spec: slotted, finalActions: ["choose"] })).toBe("bare");
     // A compare: the table is a List, the pick under it a ChoiceCards
     const compare = spec([
       { id: "table", component: "List", children: ["head"] },

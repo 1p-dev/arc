@@ -46,7 +46,18 @@ const INPUTS: ReadonlySet<string> = new Set([
 const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
 export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
-type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown };
+type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown; children?: unknown; child?: unknown };
+
+/** Whether a component's subtree (its child, its children, a template child's componentId) holds a picture. */
+function holdsPicture(id: unknown, byId: Map<unknown, Component>, seen = new Set<unknown>()): boolean {
+  const component = byId.get(id);
+  if (!component || seen.has(id)) return false;
+  seen.add(id);
+  if (component.component === "Image") return true;
+  const children = component.children;
+  const ids = Array.isArray(children) ? children : children && typeof children === "object" ? [(children as { componentId?: unknown }).componentId] : [];
+  return [...ids, component.child].some((child) => child !== undefined && holdsPicture(child, byId, seen));
+}
 
 /** The other collections a card can hold beside a choice: a card with one of them is a display with a pick in it. */
 const OTHER_COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs"]);
@@ -92,14 +103,11 @@ export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "temp
   // picture: picture cards are stays to pick (the demo's two-up stays), and a choice beside a table, tabs or a list is
   // the pick under a display (a compare, a plan review); those sit in the reply as the demo draws them.
   const others = types.some((type) => typeof type === "string" && OTHER_COLLECTIONS.has(type));
-  const choiceQuestion =
-    !others &&
-    components.some(
-      (component) =>
-        component.component === "ChoiceCards" &&
-        component.columns !== 1 &&
-        !optionsOf(component, card.data).some((option) => Boolean(option && typeof option === "object" && (option as { image?: unknown }).image)),
-    );
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const pictured = (component: Component) =>
+    optionsOf(component, card.data).some((option) => Boolean(option && typeof option === "object" && (option as { image?: unknown }).image)) ||
+    holdsPicture(component.id, byId);
+  const choiceQuestion = !others && components.some((component) => component.component === "ChoiceCards" && component.columns !== 1 && !pictured(component));
   const collection = types.some((type) => typeof type === "string" && COLLECTIONS.has(type));
   return hasInput || choiceQuestion || !collection ? "frame" : "bare";
 }
