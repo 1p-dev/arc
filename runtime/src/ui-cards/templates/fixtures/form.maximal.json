@@ -1,0 +1,278 @@
+{
+  "input": {
+    "name": "form",
+    "data": {
+      "title": "Project Setup",
+      "description": "Configure your new project. See the [docs](https://example.test/docs).",
+      "fields": [
+        {
+          "type": "choice",
+          "id": "framework",
+          "label": "Framework",
+          "options": [
+            {
+              "value": "next",
+              "label": "Next.js"
+            },
+            {
+              "value": "vite",
+              "label": "Vite"
+            }
+          ],
+          "required": true
+        },
+        {
+          "type": "multi-choice",
+          "id": "features",
+          "label": "Features",
+          "options": [
+            {
+              "value": "auth",
+              "label": "Authentication"
+            },
+            {
+              "value": "payments",
+              "label": "Payments"
+            }
+          ],
+          "min": 1
+        },
+        {
+          "type": "text",
+          "id": "name",
+          "label": "Project name",
+          "default": "demo",
+          "placeholder": "my-app"
+        },
+        {
+          "type": "confirm",
+          "id": "public",
+          "label": "Public repository?"
+        },
+        {
+          "type": "secret",
+          "id": "deploy_key",
+          "label": "Deploy key",
+          "description": "A deploy key with write access.",
+          "persist": {
+            "name": "deploy-key",
+            "kind": "private-key",
+            "default": true
+          }
+        },
+        {
+          "type": "key-value",
+          "id": "env",
+          "label": "Environment",
+          "keys": [
+            "REGION"
+          ],
+          "allowCustomKeys": false
+        }
+      ],
+      "skippable": false,
+      "submitLabel": "Create Project"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "FormFlow",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
+          "children": [
+            "field-0",
+            "field-1",
+            "field-2",
+            "field-3",
+            "field-4",
+            "field-5"
+          ],
+          "title": "Project Setup",
+          "description": "Configure your new project. See the [docs](https://example.test/docs).",
+          "submitLabel": "Create Project",
+          "allowSkip": false
+        },
+        {
+          "id": "field-0",
+          "component": "ChoicePicker",
+          "label": "Framework",
+          "required": true,
+          "options": [
+            {
+              "label": "Next.js",
+              "value": "next"
+            },
+            {
+              "label": "Vite",
+              "value": "vite"
+            }
+          ],
+          "variant": "mutuallyExclusive",
+          "value": {
+            "path": "/answers/framework"
+          }
+        },
+        {
+          "id": "field-1",
+          "component": "ChoicePicker",
+          "label": "Features",
+          "options": [
+            {
+              "label": "Authentication",
+              "value": "auth"
+            },
+            {
+              "label": "Payments",
+              "value": "payments"
+            }
+          ],
+          "variant": "multipleSelection",
+          "min": 1,
+          "value": {
+            "path": "/answers/features"
+          }
+        },
+        {
+          "id": "field-2",
+          "component": "TextField",
+          "label": "Project name",
+          "placeholder": "my-app",
+          "variant": "shortText",
+          "value": {
+            "path": "/answers/name"
+          }
+        },
+        {
+          "id": "field-3",
+          "component": "ConfirmField",
+          "label": "Public repository?",
+          "confirmLabel": "Yes",
+          "denyLabel": "No",
+          "value": {
+            "path": "/answers/public"
+          }
+        },
+        {
+          "id": "field-4",
+          "component": "VaultField",
+          "label": "Deploy key",
+          "description": "A deploy key with write access.",
+          "disablePasswordManager": true,
+          "persist": {
+            "name": "deploy-key",
+            "title": "Deploy key",
+            "description": "A deploy key with write access.",
+            "kind": "private-key",
+            "default": true
+          },
+          "value": {
+            "path": "/__vault/deploy_key"
+          }
+        },
+        {
+          "id": "field-5",
+          "component": "KeyValueField",
+          "label": "Environment",
+          "keys": [
+            "REGION"
+          ],
+          "allowCustomKeys": false,
+          "value": {
+            "path": "/answers/env"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Project Setup",
+      "description": "Configure your new project. See the [docs](https://example.test/docs).",
+      "fields": [
+        {
+          "type": "choice",
+          "id": "framework",
+          "label": "Framework",
+          "options": [
+            {
+              "value": "next",
+              "label": "Next.js"
+            },
+            {
+              "value": "vite",
+              "label": "Vite"
+            }
+          ],
+          "required": true
+        },
+        {
+          "type": "multi-choice",
+          "id": "features",
+          "label": "Features",
+          "options": [
+            {
+              "value": "auth",
+              "label": "Authentication"
+            },
+            {
+              "value": "payments",
+              "label": "Payments"
+            }
+          ],
+          "min": 1
+        },
+        {
+          "type": "text",
+          "id": "name",
+          "label": "Project name",
+          "default": "demo",
+          "placeholder": "my-app"
+        },
+        {
+          "type": "confirm",
+          "id": "public",
+          "label": "Public repository?"
+        },
+        {
+          "type": "secret",
+          "id": "deploy_key",
+          "label": "Deploy key",
+          "description": "A deploy key with write access.",
+          "persist": {
+            "name": "deploy-key",
+            "kind": "private-key",
+            "default": true
+          }
+        },
+        {
+          "type": "key-value",
+          "id": "env",
+          "label": "Environment",
+          "keys": [
+            "REGION"
+          ],
+          "allowCustomKeys": false
+        }
+      ],
+      "skippable": false,
+      "submitLabel": "Create Project",
+      "answers": {
+        "framework": "",
+        "features": [],
+        "name": "demo",
+        "public": null,
+        "env": {}
+      }
+    },
+    "finalActions": [
+      "submit"
+    ],
+    "wait": true,
+    "title": "Project Setup"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "input": {
+    "name": "form",
+    "data": {
+      "fields": [
+        {
+          "type": "text",
+          "id": "name",
+          "label": "Your name"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "FormFlow",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "allowSkip": true
+        },
+        {
+          "id": "field-0",
+          "component": "TextField",
+          "label": "Your name",
+          "variant": "shortText",
+          "value": {
+            "path": "/answers/name"
+          }
+        }
+      ]
+    },
+    "data": {
+      "fields": [
+        {
+          "type": "text",
+          "id": "name",
+          "label": "Your name"
+        }
+      ],
+      "skippable": true,
+      "submitLabel": "Submit",
+      "answers": {
+        "name": ""
+      }
+    },
+    "finalActions": [
+      "submit",
+      "skip"
+    ],
+    "wait": true
+  }
+}

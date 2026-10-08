@@ -50,6 +50,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 | `status` | a long job, live | `{state: {label, tone?, busy?}, steps?: [text], current?, stats?: [{name, value, note?}]}` |
 | `steps` | how-to, checklist | `{steps: [{name?, text?, image?, duration?}], checklist?, submit?}` |
 | `user-prompt` | a form, secrets too | `{title?, description?, fields: [{type, id, label, description?, required?, options?}], skippable?, submitLabel?}` |
+| `form` | several answers at once, secrets too | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
 
 ## Building from components
 
