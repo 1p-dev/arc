@@ -48,18 +48,40 @@ export type UiCardEntryProps = {
   createdAt?: Date;
 };
 
-/** The `uiId` from a `ui_show` result (BUILD.md S3), as history or the live run hands it over. */
+function uiIdOf(value: unknown): string | null {
+  const uiId = (value as { uiId?: unknown } | null)?.uiId;
+  return typeof uiId === "string" && uiId.startsWith("ui_") ? uiId : null;
+}
+
+/**
+ * The `uiId` from a `ui_show` result (BUILD.md S3), as history or the live run
+ * hands it over: the tool's JSON as an object, as text, or as text parts. The
+ * runtime may put a note in front of a tool's own result (the success after a
+ * failure hint, runtime/src/agents/memory/turn-failures.ts, ends in a `---`
+ * line), so the JSON is read from the first line that opens one and parses to
+ * the end. Prose that only mentions an id is not a result.
+ */
 export function readUiId(result: unknown): string | null {
-  let parsed: unknown = result;
-  if (typeof result === "string") {
+  if (Array.isArray(result)) {
+    return readUiId(
+      result
+        .filter((part): part is { type: "text"; text: string } => (part as { type?: unknown })?.type === "text" && typeof (part as { text?: unknown }).text === "string")
+        .map((part) => part.text)
+        .join("\n"),
+    );
+  }
+  if (typeof result !== "string") return result && typeof result === "object" ? uiIdOf(result) : null;
+  const starts = [0];
+  for (let at = result.indexOf("\n{"); at !== -1; at = result.indexOf("\n{", at + 1)) starts.push(at + 1);
+  for (const start of starts) {
     try {
-      parsed = JSON.parse(result);
+      const uiId = uiIdOf(JSON.parse(result.slice(start)));
+      if (uiId) return uiId;
     } catch {
-      return null;
+      // Not the JSON yet: a note, or text that only looks like it.
     }
   }
-  const uiId = (parsed as { uiId?: unknown } | null)?.uiId;
-  return typeof uiId === "string" && uiId.startsWith("ui_") ? uiId : null;
+  return null;
 }
 
 function nonEmpty(values: Record<string, unknown> | undefined): Record<string, unknown> | undefined {

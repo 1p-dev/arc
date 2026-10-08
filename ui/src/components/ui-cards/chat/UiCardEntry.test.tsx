@@ -211,6 +211,18 @@ describe("reading the tool result and the record", () => {
     expect(readUiId(undefined)).toBeNull();
   });
 
+  it("finds the result's JSON after a note the runtime put in front of it, as text or as text parts", () => {
+    // Seen live on mai, 2026-10-08: a ui_show after a failed teammate call came back behind the success-after-failure hint,
+    // the mount read no uiId, and the card was never drawn.
+    const json = JSON.stringify({ uiId: UI_ID, status: "waiting", actions: [], final: ["choose"], message: "Card shown." });
+    const noted = `⚠ **This tool call succeeded AFTER a previous failure in this session.** You just figured out the workaround.\n\nBefore you respond, save it.\n\n---\n${json}`;
+    expect(readUiId(noted)).toBe(UI_ID);
+    expect(readUiId([{ type: "text", text: noted }])).toBe(UI_ID);
+    expect(readUiId(`a note\n---\n${JSON.stringify({ error: "ui_invalid", errors: [] })}`)).toBeNull();
+    // Prose that names an id, and a line that only looks like JSON, are not a result.
+    expect(readUiId(`The card ${UI_ID} is shown.\n{ uiId: ${UI_ID} }`)).toBeNull();
+  });
+
   it("accepts the record as the RPC wraps it, { card }, or bare, and refuses anything without the S2 essentials", () => {
     expect(readCardRecord({ card: record() })?.uiId).toBe(UI_ID);
     expect(readCardRecord(record())?.uiId).toBe(UI_ID);
