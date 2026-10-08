@@ -14,6 +14,7 @@ import {
 import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
+import { projectCard } from "../channels/projection.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import {
@@ -68,6 +69,9 @@ const FIRST_SET = [
   "stays",
   "steps",
 ];
+
+/** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
+const SHOWN_AS_LINK = new Set(["form", "plan-review", "steps"]);
 
 /** Id prefixes the template expanders used internally, which an example to adapt should not carry. */
 const TEMPLATE_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
@@ -132,6 +136,23 @@ describe("the recipe set", () => {
           expect(id.length, id).toBeLessThanOrEqual(24);
           expect(id, id).not.toMatch(TEMPLATE_PREFIXES);
         }
+      });
+
+      it("reads on a channel such as Telegram: its head once, then its words; a card that waits answers there, a form links to Easy", () => {
+        const built = builder.build(
+          { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components, ...(recipe.data ? { data: recipe.data } : {}), ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}) },
+          { sessionKey: "agent:main:main" },
+          { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+        );
+        if (!built.ok) throw new Error(JSON.stringify(built.errors));
+        const projection = projectCard(built.record);
+        const lines = projection.text.split("\n");
+        expect(lines[0]).toBe(`**${recipe.title}**`);
+        expect(lines.filter((line) => line === `**${recipe.title}**` || line === recipe.title)).toHaveLength(1);
+        // What the card shows reaches the channel: words under the head, or the choices as buttons.
+        expect(lines.length > 2 || (projection.kind === "buttons" && projection.buttons.length > 1)).toBe(true);
+        const expected = !recipe.finalActions ? "display" : SHOWN_AS_LINK.has(recipe.name) ? "link" : "buttons";
+        expect(projection.kind).toBe(expected);
       });
 
       it("never seeds the vault in its data", () => {

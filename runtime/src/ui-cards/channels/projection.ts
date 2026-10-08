@@ -33,6 +33,14 @@ export { CARD_MARKS };
  * plain lines; no headings, no tables), which the channel's own outbound
  * renders (Telegram's to HTML). Bounded to the channel's message limit with
  * room kept for the mark a settled message gains.
+ *
+ * Tabs read as one block per tab, a blank line between, every tab's content
+ * (a channel has no tabs to switch); a fact list reads as one `Label: value`
+ * line per fact; a pill drawn over a heading reads after it on the heading's
+ * line, as a row's pill does; a choice that draws each option from a row
+ * template child reads each option as that row's words (the recipes' places,
+ * stays and flights, DECISIONS 60), so a person on a channel sees what the
+ * card shows and not the titles alone.
  */
 
 export type CardButtonStyle = "primary" | "danger" | "success";
@@ -126,6 +134,11 @@ function resolveText(value: unknown, data: Record<string, unknown>, scope: Scope
 
 function oneLine(text: string): string {
   return text.replace(/\s+/g, " ").trim();
+}
+
+/** A Text drawn as a heading, which the text shows in bold. */
+function isHeading(component: A2UIComponent | undefined): boolean {
+  return component?.component === "Text" && typeof component.variant === "string" && /^h[1-4]$/.test(component.variant);
 }
 
 /** At most `limit` UTF-16 units, as the channels count a message, never splitting a character; a cut says so. */
@@ -268,12 +281,46 @@ function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   return undefined;
 }
 
+/** Parts of one line joined by a middle dot, a part's own trailing dot ("Modern British · ££ ·") not doubled. */
+function joinParts(parts: string[]): string {
+  return parts
+    .map((part) => oneLine(part).replace(/\s*·$/, ""))
+    .filter(Boolean)
+    .join(" · ");
+}
+
 type Walk = {
   byId: Map<string, A2UIComponent>;
   data: Record<string, unknown>;
+  /** Inside a choice's row: a Disclosure's folded content stays the web card's. */
+  folded?: boolean;
   /** The choice whose options are the buttons: its options are listed only when they carry more than a title. */
   buttonChoiceId?: string;
 };
+
+/**
+ * A choice that draws each option from a row template child (`children: { componentId, path }` over a list as
+ * long as its options): one line per option, that row's words joined (what a row folds away, its Disclosure,
+ * stays the web card's), its title when the row says nothing. Undefined for a choice with no row child.
+ */
+function choiceSlotLines(walk: Walk, component: A2UIComponent, options: Option[], scope: Scope, depth: number): string[] | undefined {
+  const children = component.children;
+  if (!isPlainObject(children) || typeof children.componentId !== "string" || typeof children.path !== "string") {
+    return undefined;
+  }
+  const rows = readBound(children.path, walk.data, scope);
+  const row = walk.byId.get(children.componentId);
+  if (!Array.isArray(rows) || !row) {
+    return undefined;
+  }
+  return options.slice(0, MAX_LIST_ITEMS).map((option, index) => {
+    const item = rows[index];
+    const parts = renderComponent({ ...walk, folded: true }, row, isPlainObject(item) ? item : undefined, depth + 1)
+      .map(oneLine)
+      .filter(Boolean);
+    return parts.length > 0 ? joinParts(parts) : option.label;
+  });
+}
 
 function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope: Scope, depth: number): string[] {
   if (!component || depth > MAX_DEPTH) {
@@ -313,6 +360,41 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     const label = resolveText(component.label, data, scope)?.trim();
     return label ? [oneLine(label)] : [];
   }
+  if (kind === "FactList") {
+    const facts = resolveValue(component.facts, data, scope);
+    if (!Array.isArray(facts)) {
+      return [];
+    }
+    return facts.slice(0, MAX_LIST_ITEMS).flatMap((fact) => {
+      if (!isPlainObject(fact)) {
+        return [];
+      }
+      const label = resolveText(fact.label, data, scope)?.trim();
+      const raw = resolveValue(fact.value, data, scope);
+      const value = typeof raw === "string" || typeof raw === "number" ? oneLine(String(raw)) : "";
+      return value ? [label ? `${oneLine(label)}: ${value}` : value] : [];
+    });
+  }
+  if (kind === "Tabs") {
+    // Every tab's content, in order: a channel has no tabs to switch. A tab's title leads its block unless the
+    // block already says it (a stay's tab named for the stay whose heading names it again).
+    const lines: string[] = [];
+    for (const tab of Array.isArray(component.tabs) ? component.tabs.slice(0, MAX_LIST_ITEMS) : []) {
+      if (!isPlainObject(tab) || typeof tab.child !== "string") {
+        continue;
+      }
+      const body = renderComponent(walk, walk.byId.get(tab.child), scope, depth + 1);
+      const title = resolveText(tab.title, data, scope);
+      const named = title ? oneLine(title) : "";
+      const said = !named || body.some((line) => line.toLowerCase().includes(named.toLowerCase()));
+      const block = said ? body : [`**${named}**`, ...body];
+      if (block.length > 0) {
+        // A blank line before each tab and after the last sets every tab apart as its own paragraph.
+        lines.push("", ...block);
+      }
+    }
+    return lines.length > 0 ? [...lines, ""] : [];
+  }
   if (kind === "TextField") {
     const value = resolveText(component.value, data, scope)?.trim();
     if (!value) {
@@ -323,6 +405,11 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   if (CHOICE_COMPONENTS.has(kind)) {
     const options = optionsOf(component, data, scope);
+    const slot = choiceSlotLines(walk, component, options, scope, depth);
+    if (slot) {
+      // Each option as the row the card draws for it; the buttons carry the titles.
+      return component.id === walk.buttonChoiceId ? slot.map((line, index) => `${index + 1}. ${line}`) : slot.map((line) => `• ${line}`);
+    }
     if (component.id === walk.buttonChoiceId) {
       // The buttons carry the titles; the text lists the options only when
       // they say more than their title.
@@ -332,16 +419,34 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     }
     return options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`);
   }
+  if (kind === "Disclosure" && walk.folded) {
+    return [];
+  }
   // A single-child surface (a Card, a tile in a grid) is its child's text.
   if (typeof component.child === "string") {
     return renderComponent(walk, walk.byId.get(component.child), scope, depth + 1);
   }
   const children = component.children;
   if (Array.isArray(children)) {
-    const parts = children.flatMap((id) =>
-      typeof id === "string" ? renderComponent(walk, walk.byId.get(id), scope, depth + 1) : [],
-    );
-    return kind === "Row" && parts.length > 1 ? [parts.map(oneLine).join(" · ")] : parts;
+    const parts: string[] = [];
+    for (let index = 0; index < children.length; index += 1) {
+      const id = children[index];
+      const child = typeof id === "string" ? walk.byId.get(id) : undefined;
+      const nextId = children[index + 1];
+      const next = typeof nextId === "string" ? walk.byId.get(nextId) : undefined;
+      if (child?.component === "Badge" && isHeading(next)) {
+        // A pill over a heading reads after it, on its line.
+        const pill = renderComponent(walk, child, scope, depth + 1);
+        const heading = renderComponent(walk, next, scope, depth + 1);
+        if (pill.length === 1 && heading.length === 1) {
+          parts.push(`${heading[0]} · ${pill[0]}`);
+          index += 1;
+          continue;
+        }
+      }
+      parts.push(...renderComponent(walk, child, scope, depth + 1));
+    }
+    return kind === "Row" && parts.length > 1 ? [joinParts(parts)] : parts;
   }
   if (isPlainObject(children) && typeof children.componentId === "string" && typeof children.path === "string") {
     const items = readBound(children.path, data, scope);
@@ -378,7 +483,9 @@ function readableText(card: CardProjectionInput, limit: number, buttonChoiceId?:
   const body = renderComponent({ byId, data: card.data, buttonChoiceId }, root, undefined, 0)
     // The heading the template binds to the title is the title said again; a heading row keeps what sits beside it.
     .map((line) => (line.startsWith(`${titleLine} · `) ? line.slice(titleLine.length + 3) : line))
-    .filter((line) => line !== titleLine && line !== title);
+    .filter((line) => line !== titleLine && line !== title)
+    // One blank line at most between paragraphs, and none at either end.
+    .filter((line, index, all) => line !== "" || (index > 0 && index < all.length - 1 && all[index - 1] !== ""));
   if (body.length > 0) {
     lines.push("", ...body);
   }

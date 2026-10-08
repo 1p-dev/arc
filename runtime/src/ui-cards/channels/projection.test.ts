@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
+import { getRecipe } from "../recipes/index.js";
 import { expandTemplate } from "../templates/index.js";
 import type { CardSpec } from "../types.js";
 import {
@@ -367,3 +368,67 @@ describe("the answer's words on a settled message", () => {
     expect(settledCardText("**Go?**", CARD_MARKS.closed)).toBe("**Go?**\n\n⌛");
   });
 });
+
+/** A recipe as an agent sends it once adapted, stored as ui_show stores it. */
+function fromRecipe(name: string): CardProjectionInput {
+  const recipe = getRecipe(name)!;
+  const data = recipe.data ?? {};
+  const stored = validateCardStructure({ components: recipe.components, data });
+  if (!stored.ok) {
+    throw new Error(JSON.stringify(stored.errors));
+  }
+  const finalActions = recipe.finalActions ?? [];
+  return { uiId: UI_ID, title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), spec: stored.card as CardSpec, data, finalActions, wait: finalActions.length > 0, revision: 1 };
+}
+
+describe("a card started from a recipe (DECISIONS 60)", () => {
+  it("reads every tab's content, a fact list as label and value, and a pill over a heading on the heading's line", () => {
+    const text = projectCard(fromRecipe("accommodation")).text;
+    expect(text.startsWith("**Gozo, with room to breathe**\n\nTHE GOZO EDIT · FAMILY OF THREE\n")).toBe(true);
+    for (const stay of ["**Dar ta’ Betta · Għarb** · BEST FIT FOR THREE", "**The Duke Boutique Hotel · Victoria** · EASIEST WITHOUT A CAR", "**Sinjura · Xagħra**"]) {
+      expect(text).toContain(stay);
+    }
+    expect(text).toContain("\nBeds: 1 double + 1 twin, en-suite\nPool: Private\n");
+    expect(text).toContain("[See rooms and property](https://gozoescape.com/properties/dar-ta-betta/)");
+    // One blank line between the stays, none doubled, none at the end.
+    expect(text).not.toMatch(/\n\n\n/);
+    expect(text.endsWith("\n")).toBe(false);
+  });
+
+  it("names a tab whose content does not say its title", () => {
+    const tabs = composed("Plan", [
+      { id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a" }, { title: "Week two", child: "b" }] },
+      { id: "a", component: "Text", text: "Bakes" },
+      { id: "b", component: "Text", text: "Week two: posts" },
+    ]);
+    expect(projectCard(tabs).text).toBe("**Plan**\n\n**Week one**\nBakes\n\nWeek two: posts");
+  });
+
+  it("reads a choice drawn from a row child as each row's words, numbered beside its buttons, its folded rules left to the web card", () => {
+    const places = projectCard(fromRecipe("places"));
+    expect(places.kind).toBe("buttons");
+    expect(places.text).toBe(
+      "**Dinner near Borough**\nTonight · 4 people · walking distance\n\n" +
+        "1. **Ember & Rye** · Modern British · ££ · 4.7 ★ (812) · Open until 23:00 · 0.4 mi\n" +
+        "2. **Little Saffron** · Persian · ££ · 4.6 ★ (1,264) · Open until 22:30 · 0.7 mi\n" +
+        "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi",
+    );
+    const flights = projectCard(fromRecipe("flights"));
+    expect(flights.text).toContain("1. 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263");
+    expect(flights.text).not.toContain("Not permitted");
+    expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual(["07:15 LHR → MUC · £142", "09:40 LGW → MUC · £98", "18:20 LHR → MUC · £176"]);
+  });
+
+  it("reads a row child's choice as bullets when it gives no buttons, and an option's title when its row says nothing", () => {
+    const card = composed(
+      "Rooms",
+      [
+        { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "Harbour" }, { value: "b", title: "Garden" }], children: { componentId: "row", path: "/rows" } },
+        { id: "row", component: "Text", text: { path: "line" } },
+      ],
+      { rows: [{ line: "Sea view · £90" }, {}] },
+    );
+    expect(projectCard(card).text).toBe("**Rooms**\n\n• Sea view · £90\n• Garden");
+  });
+});
+
