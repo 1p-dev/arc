@@ -33,13 +33,13 @@ describe("CardStack", () => {
     fireEvent.click(deck);
     const dialog = await screen.findByRole("dialog", { name: "3 car sites" });
     expect(deck).toHaveAttribute("aria-expanded", "true");
-    expect(document.documentElement.getAttribute("data-uicb-lock")).toBe("true");
+    expect(document.documentElement.getAttribute("data-uc-lock")).toBe("true");
     expect(dialog.querySelectorAll('[role="button"][aria-label^="Card "]')).toHaveLength(3);
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     expect(document.activeElement).toBe(deck);
-    expect(document.documentElement.getAttribute("data-uicb-lock")).toBeNull();
+    expect(document.documentElement.getAttribute("data-uc-lock")).toBeNull();
   });
 
   it("Escape drops a focused card before it closes; blank space closes", async () => {
@@ -58,7 +58,7 @@ describe("CardStack", () => {
     expect(card).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
     expect(screen.getByRole("dialog")).toBe(dialog);
-    fireEvent.click(dialog.querySelector(".uicb-fan-stage") as HTMLElement);
+    fireEvent.click(dialog.querySelector(".uc-fan-stage") as HTMLElement);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
   });
 

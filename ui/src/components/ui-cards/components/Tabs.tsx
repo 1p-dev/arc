@@ -41,7 +41,7 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     <TabsRoot value={String(index)} onValueChange={setActive} className="uc-tabs-root" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
       <TabsList variant="pill" className="uc-tabs" aria-label={accessibility?.label}>
         {specs.map((tab, i) => (
-          <TabsTrigger key={i} value={String(i)} variant="pill" className="uc-tab">
+          <TabsTrigger key={i} value={String(i)} variant="pill" className="uc-tab uc-sel">
             {tab.title}
           </TabsTrigger>
         ))}

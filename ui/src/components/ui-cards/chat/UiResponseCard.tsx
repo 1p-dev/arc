@@ -14,7 +14,9 @@ import { useAuiState } from "@assistant-ui/store";
 import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
-import "./response-card.css";
+import "../styles/tokens.css";
+import "../styles/surfaces.css";
+import "../styles/chat.css";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -136,14 +138,14 @@ export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; m
   const superseded = useAuiState((s) => supersededInThread(s.thread.messages as never, messageId, entry));
   const summary = describeUiResponse(entry, record);
   return (
-    <div className="ui-card uic-response" data-ui-cards="response" data-ui-id={entry.uiId} data-superseded={superseded}>
-      {summary.title ? <span className="uic-response-title">{summary.title}</span> : null}
+    <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-superseded={superseded}>
+      {summary.title ? <span className="uc-response-title">{summary.title}</span> : null}
       {summary.lines.map((line, index) => (
-        <p key={index} className="uic-response-line">
+        <p key={index} className="uc-response-line">
           {line}
         </p>
       ))}
-      <span className="uic-response-chip" role="status">
+      <span className="uc-response-chip" role="status">
         {superseded ? "Changed" : summary.chip}
       </span>
     </div>

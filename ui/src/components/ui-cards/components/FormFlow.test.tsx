@@ -18,12 +18,12 @@ describe("FormFlow", () => {
         <div>Step three</div>
       </FormFlow>,
     );
-    const grid = container.querySelector(".uicb-form") as HTMLElement;
+    const grid = container.querySelector(".uc-form") as HTMLElement;
     expect(grid.children).toHaveLength(3);
     const footer = grid.children[2];
     const body = grid.children[1];
-    expect(body.classList.contains("uicb-measured")).toBe(true);
-    expect(footer.classList.contains("uicb-form-foot")).toBe(true);
+    expect(body.classList.contains("uc-measured")).toBe(true);
+    expect(footer.classList.contains("uc-form-foot")).toBe(true);
     expect((footer as HTMLElement).style.height).toBe("");
     expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
 

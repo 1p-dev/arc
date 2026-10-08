@@ -21,7 +21,7 @@ import { collectFieldValues } from "./host/fieldValues";
 import { isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
-import "./styles/cards.css";
+import "./styles";
 
 /** A press as the surface hands it to its host: the event, and the declared fields' values read from the data model at that moment (BUILD.md S5). */
 export type UiPress = UiEvent & { values: Record<string, unknown> };

@@ -29,6 +29,9 @@ import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
 import { countCardRows } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
+import "../styles/tokens.css";
+import "../styles/surfaces.css";
+import "../styles/chat.css";
 
 const LazyUiSurface = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.UiSurface })));
 const LazyAnsweredTag = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.AnsweredTag })));
@@ -63,8 +66,13 @@ function nonEmpty(values: Record<string, unknown> | undefined): Record<string, u
 const NO_CARD: CardLoad = { status: "loading" };
 const noop = () => {};
 
-/** The surface frame: components-a's `styles/cards.css` tokens replace these classes at the merge. */
-const FRAME_CLASS = "my-2 rounded-2xl bg-card p-3 shadow-sm";
+/**
+ * The surface frame: the card's surface in the chat (a card's root is a Column or a FormFlow,
+ * never a Card), on the card tier with its dark hairline (styles/surfaces.css, styles/chat.css).
+ * It is a `.ui-card` root, so the footer's answered tag, drawn beside the surface rather than
+ * inside it, wears the card tokens and rules too.
+ */
+const FRAME_CLASS = "ui-card uc-frame";
 
 /** Holds the card's place before the record arrives, and while the chunk loads: the same frame, a sensible height. */
 function Skeleton() {

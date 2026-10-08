@@ -21,11 +21,11 @@ export type AnsweredTagProps = {
  */
 export default function AnsweredTag({ text, reopenable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
-    <span className="uicb-answered" role="status" data-view="AnsweredTag">
+    <span className="uc-answered" role="status" data-view="AnsweredTag">
       <Icon name="check" size="sm" />
       {typeof text === "string" && text ? text : "Answered"}
       {reopenable && !readOnly ? (
-        <button type="button" className="uicb-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
+        <button type="button" className="uc-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
           <Icon name="x" />
         </button>
       ) : null}
@@ -40,7 +40,7 @@ export default function AnsweredTag({ text, reopenable = true, onAction, readOnl
  */
 export function Slot({ k, children, align = "left", className }: { k: string | number; children: ReactNode; align?: "left" | "right"; className?: string }) {
   return (
-    <span className={cn("uicb-slot", align === "right" && "uicb-slot-right", className)}>
+    <span className={cn("uc-slot", className)} data-align={align === "right" ? "right" : undefined}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.span key={k} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
           {children}

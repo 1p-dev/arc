@@ -1,7 +1,5 @@
 import { useState } from "react";
 
-import { cn } from "@/lib/utils";
-
 import AnsweredTag from "./AnsweredTag";
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
@@ -111,10 +109,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   }
 
   const role = multiple ? "checkbox" : "radio";
-  const style = columns ? ({ "--uicb-cols": Math.max(1, Math.floor(columns)) } as React.CSSProperties) : undefined;
+  const style = columns ? ({ "--uc-cols": Math.max(1, Math.floor(columns)) } as React.CSSProperties) : undefined;
   return (
-    <div className="uicb-choices-wrap">
-      <div className="uicb-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={columns ? "" : undefined} style={style}>
+    <div className="uc-choices-wrap">
+      <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={columns ? "" : undefined} style={style}>
         {options.map((o) => {
           const selected = sel.includes(o.value);
           const b = bind(o.value);
@@ -124,7 +122,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               role={role}
               aria-checked={selected ? "true" : "false"}
               aria-disabled={locked ? "true" : "false"}
-              className={cn("uicb-choice uicb-sel", locked && !selected && "uicb-choice-dim")}
+              className="uc-choice uc-sel"
               data-density={density === "compact" ? "compact" : undefined}
               tabIndex={b.tabIndex}
               ref={b.ref}
@@ -133,20 +131,20 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               onClick={() => pick(o.value)}
             >
               {o.image ? (
-                <div className="uicb-choice-pic">
+                <div className="uc-choice-pic">
                   <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
                 </div>
               ) : null}
-              <span className="uicb-choice-title">
+              <span className="uc-choice-title">
                 {o.icon ? <Icon name={o.icon} size="sm" /> : null}
                 {o.title}
               </span>
-              {o.price ? <span className="uicb-choice-price uicb-tnum">{o.price}</span> : null}
-              {o.description ? <span className="uicb-choice-desc">{o.description}</span> : null}
-              {o.meta ? <span className="uicb-choice-meta">{o.meta}</span> : null}
+              {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
+              {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+              {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
               {o.badge ? (
-                <span className="uicb-choice-corner">
-                  <span className={cn("uicb-badge", o.tone && o.tone !== "neutral" && `uicb-badge-${o.tone}`)}>{o.badge}</span>
+                <span className="uc-choice-corner">
+                  <span className="uc-badge" data-tone={o.tone && o.tone !== "neutral" ? o.tone : undefined}>{o.badge}</span>
                 </span>
               ) : null}
             </div>
@@ -154,12 +152,12 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
         })}
       </div>
       {action ? (
-        <div className="uicb-foot">
-          <span className="uicb-foot-text">
+        <div className="uc-foot">
+          <span className="uc-foot-text">
             {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
             <span>{words}</span>
           </span>
-          <span className="uicb-foot-actions">
+          <span className="uc-foot-actions">
             <Button
               {...childHost(props, "action")}
               variant="primary"

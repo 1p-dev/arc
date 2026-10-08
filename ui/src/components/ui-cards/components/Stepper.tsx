@@ -1,8 +1,6 @@
 import { Fragment } from "react";
 import { motion } from "framer-motion";
 
-import { cn } from "@/lib/utils";
-
 import type { ComponentProps } from "./props-b";
 import { EASE, Icon, useReduce } from "./shared-b";
 
@@ -37,27 +35,27 @@ export default function Stepper({ steps, current }: ComponentProps<StepperProps>
   const currentIndex = states.indexOf("current");
   const shown = currentIndex >= 0 ? currentIndex + 1 : Math.min(Math.max((current ?? 0) + 1, 1), Math.max(n, 1));
   return (
-    <div className="uicb-stepper" role="list" aria-label={`Step ${shown} of ${n}`}>
+    <div className="uc-stepper" role="list" aria-label={`Step ${shown} of ${n}`}>
       {list.map((s, i) => {
         const state = states[i];
         const filled = state === "done" || state === "current" || state === "error" || states.slice(i).some((x) => x === "done");
         return (
           <Fragment key={`${i}:${s.label}`}>
             {i > 0 ? (
-              <div className="uicb-step-line" aria-hidden="true">
+              <div className="uc-step-line" aria-hidden="true">
                 <motion.i initial={false} animate={{ scaleX: filled ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.4, ease: EASE }} />
               </div>
             ) : null}
             <div
               role="listitem"
-              className={cn("uicb-step", state === "done" && "uicb-step-done", state === "current" && "uicb-step-current", state === "error" && "uicb-step-error")}
+              className="uc-step"
               aria-current={state === "current" ? "step" : undefined}
               data-state={state}
             >
-              <span className="uicb-step-node">{state === "done" ? <Icon name="check" size="sm" /> : state === "error" ? <Icon name="triangle-alert" size="sm" /> : i + 1}</span>
-              <span className="uicb-step-label">{s.label}</span>
-              {s.description ? <span className="uicb-step-desc">{s.description}</span> : null}
-              <span className="uicb-sr">{state === "done" ? ", done" : state === "error" ? ", needs attention" : state === "todo" ? ", to do" : ""}</span>
+              <span className="uc-step-node">{state === "done" ? <Icon name="check" size="sm" /> : state === "error" ? <Icon name="triangle-alert" size="sm" /> : i + 1}</span>
+              <span className="uc-step-label">{s.label}</span>
+              {s.description ? <span className="uc-step-desc">{s.description}</span> : null}
+              <span className="uc-sr">{state === "done" ? ", done" : state === "error" ? ", needs attention" : state === "todo" ? ", to do" : ""}</span>
             </div>
           </Fragment>
         );

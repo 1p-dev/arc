@@ -75,12 +75,11 @@ import { cn } from "@/lib/utils";
 
 import type { ResolvedCheck } from "./props-b";
 
-import "./cards-b.css";
 
 /*
  * Chrome shared by the components-b lane: the timings the demo settled on,
  * the icons the chrome and the catalogue name, the roving focus group, the
- * measured box, the spinner, the success tick and the field header. Nothing
+ * measured box, the success tick and the field header. Nothing
  * here is a catalogue component.
  */
 
@@ -165,25 +164,14 @@ const ICONS: Record<string, LucideIcon> = {
 export function Icon({ name, size = "md", className }: { name: string; size?: "sm" | "md"; className?: string }) {
   const Cmp = ICONS[name];
   if (!Cmp) return null;
-  return <Cmp aria-hidden="true" className={cn("uicb-i", size === "sm" && "uicb-i-sm", className)} strokeWidth={2} />;
-}
-
-/** The spinner is an SVG stroke rotating inside a static wrapper, so the squircle clip never applies to the moving layer. */
-export function Spinner({ size = "md" }: { size?: "xs" | "md" }) {
-  return (
-    <span className={cn("uicb-spin", size === "xs" && "uicb-spin-xs")} aria-hidden="true">
-      <svg viewBox="0 0 16 16" fill="none">
-        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="28" strokeDashoffset="10" />
-      </svg>
-    </span>
-  );
+  return <Cmp aria-hidden="true" className={cn("uc-icon", className)} data-size={size === "sm" ? "sm" : undefined} strokeWidth={2} />;
 }
 
 /** The tick that draws itself when something succeeds. */
 export function SuccessTick() {
   const reduce = useReduce();
   return (
-    <svg viewBox="0 0 24 24" className="uicb-i" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="uc-icon" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <motion.path d="M20 6 9 17l-5-5" initial={reduce ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: EASE }} />
     </svg>
   );
@@ -196,12 +184,12 @@ export function FieldHead({ id, label, description, required, as = "span", htmlF
   const Tag = as;
   return (
     <>
-      <Tag className="uicb-label" id={`${id}-label`} htmlFor={as === "label" ? htmlFor : undefined}>
+      <Tag className="uc-field-label" id={`${id}-label`} htmlFor={as === "label" ? htmlFor : undefined}>
         {label}
-        {required ? <span className="uicb-required"> Required</span> : null}
+        {required ? <span className="uc-field-required"> Required</span> : null}
       </Tag>
       {description ? (
-        <span className="uicb-help" id={`${id}-desc`}>
+        <span className="uc-field-desc" id={`${id}-desc`}>
           {description}
         </span>
       ) : null}
@@ -213,9 +201,9 @@ export function FieldHead({ id, label, description, required, as = "span", htmlF
 export function FieldChecks({ checks }: { checks?: ResolvedCheck[] }) {
   const failing = (checks ?? []).filter((c) => c && !c.ok);
   return (
-    <ul className="uicb-checks" aria-live="polite">
+    <ul className="uc-field-checks" aria-live="polite">
       {failing.map((c, i) => (
-        <li key={`${i}:${c.message}`} className="uicb-check">
+        <li key={`${i}:${c.message}`} className="uc-field-check" data-tone="warning">
           <Icon name="flag" size="sm" />
           <span>{c.message}</span>
         </li>
@@ -323,7 +311,7 @@ export function Measured({ children, dep, className }: { children: ReactNode; de
     return () => ro.disconnect();
   }, []);
   return (
-    <div ref={box} className={cn("uicb-measured", className)}>
+    <div ref={box} className={cn("uc-measured", className)}>
       <div ref={inner}>{children}</div>
     </div>
   );
@@ -368,7 +356,7 @@ export function formatClock(seconds: number): string {
 /** A visually hidden live region that exists before its text changes. */
 export function LiveRegion({ text }: { text: string }) {
   return (
-    <div className="uicb-sr" aria-live="polite">
+    <div className="uc-sr" aria-live="polite">
       {text}
     </div>
   );

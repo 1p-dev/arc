@@ -49,7 +49,7 @@ export default function AudioPlayer({ url, description }: ComponentProps<AudioPl
   const subject = description || "audio";
   if (!safe) {
     return (
-      <span className="uicb-audio-unavailable" role="group" aria-label={`${subject} (unavailable)`}>
+      <span className="uc-audio-unavailable" role="group" aria-label={`${subject} (unavailable)`}>
         <Icon name="volume-x" size="sm" />
         Audio unavailable
       </span>
@@ -73,15 +73,15 @@ export default function AudioPlayer({ url, description }: ComponentProps<AudioPl
     setTime(value);
   };
   return (
-    <div className="uicb-audio" role="group" aria-label={subject}>
+    <div className="uc-audio" role="group" aria-label={subject}>
       <audio ref={audio} src={url} preload="metadata" />
-      <button type="button" className="uicb-audio-play" aria-label={`${playing ? "Pause" : "Play"} ${subject}`} aria-pressed={playing} onClick={toggle}>
+      <button type="button" className="uc-audio-play" aria-label={`${playing ? "Pause" : "Play"} ${subject}`} aria-pressed={playing} onClick={toggle}>
         <Icon name={playing ? "pause" : "play"} />
       </button>
-      {description ? <span className="uicb-audio-title">{description}</span> : null}
+      {description ? <span className="uc-audio-title">{description}</span> : null}
       <input
         type="range"
-        className="uicb-audio-seek"
+        className="uc-audio-seek"
         min={0}
         max={Math.max(duration, 0)}
         step={0.1}
@@ -90,7 +90,7 @@ export default function AudioPlayer({ url, description }: ComponentProps<AudioPl
         aria-valuetext={`${formatClock(time)} of ${formatClock(duration)}`}
         onChange={(e) => seek(Number(e.target.value))}
       />
-      <span className="uicb-audio-time">
+      <span className="uc-audio-time">
         {formatClock(time)} / {formatClock(duration)}
       </span>
     </div>

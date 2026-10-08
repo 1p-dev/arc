@@ -2,8 +2,6 @@ import { Children, isValidElement, type ReactElement, type ReactNode, useCallbac
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
-import { cn } from "@/lib/utils";
-
 import Button from "./Button";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { Icon, SPRING_DECK, useReduce } from "./shared-b";
@@ -148,7 +146,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // Scroll lock, Escape, the focus trap, and the first focus once the fan has landed.
   useEffect(() => {
     if (!open) return;
-    document.documentElement.setAttribute("data-uicb-lock", "true");
+    document.documentElement.setAttribute("data-uc-lock", "true");
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -176,7 +174,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     return () => {
       window.removeEventListener("keydown", k);
       clearTimeout(t);
-      document.documentElement.removeAttribute("data-uicb-lock");
+      document.documentElement.removeAttribute("data-uc-lock");
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, closeCurrent]);
@@ -221,15 +219,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   const face = (it: Item, opts: { focused?: boolean; inFan?: boolean }) => (
     <>
-      <div className="uicb-rcard-face">{it.node}</div>
+      <div className="uc-rcard-face">{it.node}</div>
       {chosen === it.id ? (
-        <span className="uicb-answered uicb-rcard-chosen">
+        <span className="uc-answered uc-rcard-chosen">
           <Icon name="check" size="sm" />
           Chosen
         </span>
       ) : null}
       {opts.focused && opts.inFan && choose && !locked ? (
-        <div className="uicb-rcard-actions">
+        <div className="uc-rcard-actions">
           <Button
             {...childHost(props, `${it.id}-choose`)}
             variant="primary"
@@ -244,15 +242,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   );
 
   return (
-    <div className="uicb-stack">
-      <div className="uicb-deck-stage">
-        <button ref={deckBtn} type="button" className="uicb-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onClick={openDeck}>
+    <div className="uc-stack">
+      <div className="uc-deck-stage">
+        <button ref={deckBtn} type="button" className="uc-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onClick={openDeck}>
           {ord.map((it, i) => {
             const s = stackPose(n - 1 - i);
             return (
               <motion.div
                 key={it.id}
-                className="uicb-rcard"
+                className="uc-rcard"
                 style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--uc-sel-ring)` : shadow, visibility: open ? "hidden" : "visible" }}
                 initial={false}
                 animate={{ rotate: s.r, x: s.x, y: s.y }}
@@ -264,7 +262,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           })}
         </button>
       </div>
-      <p className="uicb-deck-caption">
+      <p className="uc-deck-caption">
         {chosenItem ? (
           <>
             <b>Chosen:</b> card {items.indexOf(chosenItem) + 1} of {n}
@@ -275,13 +273,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       </p>
       {open && typeof document !== "undefined"
         ? createPortal(
-            <div className="ui-card uicb-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={overlay} data-view={view}>
-              <motion.div className="uicb-overlay-scrim" onClick={() => (focus ? setFocus(null) : closeCurrent())} initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.22 }} />
-              <motion.div className="uicb-overlay-bar" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
-                <span className="uicb-overlay-title" id={titleId}>
+            <div className="ui-card uc-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={overlay} data-view={view}>
+              <motion.div className="uc-overlay-scrim" onClick={() => (focus ? setFocus(null) : closeCurrent())} initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.22 }} />
+              <motion.div className="uc-overlay-bar" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
+                <span className="uc-overlay-title" id={titleId}>
                   {label ?? `${n} cards`}
                 </span>
-                <span className="uicb-overlay-tools">
+                <span className="uc-overlay-tools">
                   <Segmented
                     label="View"
                     value={view}
@@ -294,15 +292,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                       { value: "grid", label: "Grid" },
                     ]}
                   />
-                  <button type="button" className="uicb-btn uicb-btn-icon" aria-label="Close" onClick={closeCurrent}>
+                  <button type="button" className="uc-btn" data-size="icon" aria-label="Close" onClick={closeCurrent}>
                     <Icon name="x" />
                   </button>
                 </span>
               </motion.div>
               {view === "fan" ? (
-                <div className="uicb-fan-stage" onClick={() => (focus ? setFocus(null) : close())}>
+                <div className="uc-fan-stage" onClick={() => (focus ? setFocus(null) : close())}>
                   <motion.div
-                    className="uicb-fan-anchor"
+                    className="uc-fan-anchor"
                     onClick={(e) => e.stopPropagation()}
                     initial={false}
                     animate={centred ? centre : { x: deckRect?.left ?? 0, y: deckRect?.top ?? 0 }}
@@ -316,7 +314,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                       return (
                         <motion.div
                           key={it.id}
-                          className={cn("uicb-rcard uicb-fan-card", focused && "uicb-rcard-focused")}
+                          className="uc-rcard uc-fan-card"
                           role="button"
                           tabIndex={0}
                           aria-pressed={focused ? "true" : "false"}
@@ -345,13 +343,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                   </motion.div>
                 </div>
               ) : (
-                <div className="uicb-fan-grid" onClick={closeNow}>
+                <div className="uc-fan-grid" onClick={closeNow}>
                   {items.map((it, i) => {
                     const focused = focus === it.id;
                     return (
                       <motion.div
                         key={it.id}
-                        className={cn("uicb-rcard", focused && "uicb-rcard-focused")}
+                        className="uc-rcard"
                         role="button"
                         tabIndex={0}
                         aria-pressed={focused ? "true" : "false"}

@@ -41,9 +41,9 @@ function variantOf(value: unknown): ButtonVariant {
 }
 
 /** An SVG stroke rotating inside a static wrapper, so the squircle clip never applies to the moving layer. */
-export function Spinner({ size }: { size?: "xs" }) {
+export function Spinner() {
   return (
-    <span className="uc-spin" data-size={size} aria-hidden="true">
+    <span className="uc-spin" aria-hidden="true">
       <svg viewBox="0 0 16 16" fill="none">
         <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="28" strokeDashoffset="10" />
       </svg>

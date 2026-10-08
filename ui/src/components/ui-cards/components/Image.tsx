@@ -1,7 +1,5 @@
 import { useState } from "react";
 
-import { cn } from "@/lib/utils";
-
 import type { ComponentProps } from "./props-b";
 import { Icon, isSafeMediaUrl } from "./shared-b";
 
@@ -31,14 +29,14 @@ export default function Image({ url, description, fit = "cover", variant = "larg
   const [failed, setFailed] = useState(false);
   const safe = isSafeMediaUrl(url);
   const text = typeof description === "string" ? description : "";
-  const v: ImageVariant = variant in VARIANTS ? variant : "largeFeature";
+  const v: ImageVariant = typeof variant === "string" && VARIANTS.has(variant) ? variant : "largeFeature";
   return (
-    <figure className={cn("uicb-figure", VARIANTS[v])}>
-      <div className="uicb-img-box">
+    <figure className="uc-figure" data-variant={v}>
+      <div className="uc-img-box">
         {safe && !failed ? (
-          <img className="uicb-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+          <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         ) : (
-          <div className="uicb-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
+          <div className="uc-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
             <Icon name="image-off" />
             {text && v !== "icon" && v !== "avatar" ? <span>{text}</span> : null}
           </div>
@@ -48,11 +46,5 @@ export default function Image({ url, description, fit = "cover", variant = "larg
   );
 }
 
-const VARIANTS: Record<ImageVariant, string> = {
-  icon: "uicb-figure-icon",
-  avatar: "uicb-figure-avatar uicb-round",
-  smallFeature: "uicb-figure-small",
-  mediumFeature: "uicb-figure-medium",
-  largeFeature: "uicb-figure-large",
-  header: "uicb-figure-header",
-};
+/** The variant is the figure's `data-variant`; styles/components.css sizes each one. */
+const VARIANTS: ReadonlySet<string> = new Set<ImageVariant>(["icon", "avatar", "smallFeature", "mediumFeature", "largeFeature", "header"]);

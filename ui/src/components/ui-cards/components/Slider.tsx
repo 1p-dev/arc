@@ -2,7 +2,7 @@
  * Slider: a number between `min` and `max`, its value shown beside the label
  * in tabular figures. Composed from the Radix slider the shadcn Slider wraps,
  * because the wrapper gives no way to name the thumb (the element a screen
- * reader lands on); the track, range and thumb are restyled in cards.css.
+ * reader lands on); the track, range and thumb are restyled in styles/components.css.
  */
 import * as SliderPrimitive from "@radix-ui/react-slider";
 import { FieldShell } from "./field";

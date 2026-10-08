@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 
 import { useFormField } from "./form-context-b";
 import type { ComponentProps, ResolvedCheck } from "./props-b";
@@ -85,19 +84,19 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const add = () => update([...rows, { rid: nextId(), key: "", value: "", fixed: false }]);
 
   return (
-    <div className="uicb-field" role="group" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined}>
+    <div className="uc-field" role="group" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined}>
       <FieldHead id={id} label={label} description={description} required={required} />
-      <div className="uicb-kv-rows">
+      <div className="uc-kv-rows">
         {rows.map((r) => (
-          <div key={r.rid} className={cn("uicb-kv-row", (r.fixed || locked || !allowCustomKeys) && "uicb-kv-row-fixed")}>
+          <div key={r.rid} className="uc-kv-row" data-fixed={r.fixed || locked || !allowCustomKeys ? "true" : undefined}>
             {r.fixed ? (
-              <span className="uicb-kv-key">{r.key}</span>
+              <span className="uc-kv-key">{r.key}</span>
             ) : (
-              <Input className="uicb-input uicb-input-sm" value={r.key} placeholder="Key" aria-label={`${label}: key`} disabled={locked} onChange={(e) => setKey(r.rid, e.target.value)} />
+              <Input className="uc-input" data-size="sm" value={r.key} placeholder="Key" aria-label={`${label}: key`} disabled={locked} onChange={(e) => setKey(r.rid, e.target.value)} />
             )}
-            <Input className="uicb-input uicb-input-sm" value={r.value} placeholder={placeholder} aria-label={r.fixed ? r.key : `${label}: value`} disabled={locked} onChange={(e) => setValue(r.rid, e.target.value)} />
+            <Input className="uc-input" data-size="sm" value={r.value} placeholder={placeholder} aria-label={r.fixed ? r.key : `${label}: value`} disabled={locked} onChange={(e) => setValue(r.rid, e.target.value)} />
             {!r.fixed && !locked && allowCustomKeys ? (
-              <button type="button" className="uicb-kv-remove" aria-label={`Remove ${r.key || "row"}`} onClick={() => remove(r.rid)}>
+              <button type="button" className="uc-kv-remove" aria-label={`Remove ${r.key || "row"}`} onClick={() => remove(r.rid)}>
                 <Icon name="x" size="sm" />
               </button>
             ) : null}
@@ -105,8 +104,8 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
         ))}
       </div>
       {!locked && allowCustomKeys ? (
-        <div className="uicb-chips">
-          <button type="button" className="uicb-chip uicb-chip-ghost" onClick={add}>
+        <div className="uc-chips">
+          <button type="button" className="uc-chip" data-variant="ghost" onClick={add}>
             <Icon name="plus" size="sm" />
             <span>Add row</span>
           </button>

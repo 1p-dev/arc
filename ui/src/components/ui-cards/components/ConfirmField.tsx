@@ -45,16 +45,16 @@ export default function ConfirmField(props: ComponentProps<ConfirmFieldProps>) {
     const b = bind(key);
     const checked = selected === key;
     return (
-      <button type="button" role="radio" aria-checked={checked ? "true" : "false"} aria-disabled={locked ? "true" : "false"} className="uicb-chip uicb-sel" tabIndex={b.tabIndex} ref={b.ref} onKeyDown={b.onKeyDown} onFocus={b.onFocus} onClick={() => pick(key)}>
+      <button type="button" role="radio" aria-checked={checked ? "true" : "false"} aria-disabled={locked ? "true" : "false"} className="uc-chip" tabIndex={b.tabIndex} ref={b.ref} onKeyDown={b.onKeyDown} onFocus={b.onFocus} onClick={() => pick(key)}>
         {checked ? <Icon name="check" size="sm" /> : null}
         <span>{text}</span>
       </button>
     );
   };
   return (
-    <div className="uicb-field">
+    <div className="uc-field">
       <FieldHead id={id} label={label} description={description} required={required} />
-      <div className="uicb-chips" role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined} aria-required={required ? "true" : undefined}>
+      <div className="uc-chips" role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined} aria-required={required ? "true" : undefined}>
         {chip("yes", confirmLabel)}
         {chip("no", denyLabel)}
       </div>

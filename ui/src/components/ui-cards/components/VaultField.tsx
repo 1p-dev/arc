@@ -84,11 +84,11 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
-    <div className="uicb-field">
+    <div className="uc-field">
       <FieldHead id={id} label={label} description={undefined} required={required} as="label" htmlFor={inputId} />
-      <div className="uicb-vault">
-        <div className="uicb-vault-head">
-          <span className="uicb-vault-badge">
+      <div className="uc-vault">
+        <div className="uc-vault-head">
+          <span className="uc-vault-badge">
             <Icon name="lock" size="sm" />
             Easy Vault
           </span>
@@ -96,7 +96,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
         </div>
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (
-            <motion.div key="stored" className="uicb-vault-saved" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <motion.div key="stored" className="uc-vault-saved" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <SuccessTick />
               Stored in the vault{savedAs}
             </motion.div>
@@ -105,7 +105,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
               <input
                 id={inputId}
                 ref={input}
-                className="uicb-input"
+                className="uc-input"
                 type="password"
                 autoComplete={disablePasswordManager ? "off" : "new-password"}
                 autoCapitalize="off"
@@ -129,13 +129,13 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
           )}
         </AnimatePresence>
         {refused && !captured ? (
-          <span className="uicb-check" role="alert">
+          <span className="uc-field-check" data-tone="warning" role="alert">
             <Icon name="triangle-alert" size="sm" />
             <span>The vault did not take it. Enter it again.</span>
           </span>
         ) : null}
         {persist && !captured ? (
-          <label className="uicb-check-row">
+          <label className="uc-vault-persist">
             <input type="checkbox" checked={tick} disabled={locked} onChange={(e) => setTick(e.target.checked)} />
             <span>
               {persist.label ?? "Save permanently"} as <code>{persist.name}</code>

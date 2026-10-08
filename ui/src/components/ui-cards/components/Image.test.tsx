@@ -11,13 +11,13 @@ describe("Image", () => {
     const img = screen.getByRole("img", { name: "Room at the Lindenhof" });
     expect(img.tagName).toBe("IMG");
     expect(img).toHaveAttribute("loading", "lazy");
-    expect(container.querySelector(".uicb-img-box")).toBeInTheDocument();
+    expect(container.querySelector(".uc-img-box")).toBeInTheDocument();
   });
 
   it("refuses http:", () => {
     const { container } = render(<Image {...host("i")} url="http://example.com/room.jpg" description="Room" />);
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByRole("img", { name: "Room" }).classList.contains("uicb-img-placeholder")).toBe(true);
+    expect(screen.getByRole("img", { name: "Room" }).classList.contains("uc-img-placeholder")).toBe(true);
   });
 
   it("refuses an SVG, whatever the protocol", () => {

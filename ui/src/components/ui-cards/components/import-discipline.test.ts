@@ -47,7 +47,7 @@ describe("import discipline", () => {
 
   it("sees the components it is about to check", () => {
     expect(files.some((file) => file.endsWith("Button.tsx"))).toBe(true);
-    expect(files.some((file) => file.endsWith("cards.css"))).toBe(true);
+    expect(files.some((file) => file.endsWith("components.css"))).toBe(true);
     expect(specifiers(path.join(componentsDir, "Button.tsx"))).toContain("framer-motion");
   });
 

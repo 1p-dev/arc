@@ -1,8 +1,6 @@
 import { Children, isValidElement, type ReactElement, type ReactNode, useState } from "react";
 import { AnimatePresence, motion, Reorder } from "framer-motion";
 
-import { cn } from "@/lib/utils";
-
 import { useFormField } from "./form-context-b";
 import type { ComponentProps } from "./props-b";
 import { EASE, Icon, LiveRegion, SPRING, useReduce } from "./shared-b";
@@ -74,14 +72,14 @@ export default function SortableList(props: ComponentProps<SortableListProps>) {
   const n = ordered.length;
 
   return (
-    <div className="uicb-sortable-wrap">
-      <Reorder.Group axis="y" values={ordered} onReorder={(xs: Item[]) => (locked ? undefined : emit(xs.map((it) => it.id)))} as="ul" className="uicb-sortable" aria-label={label}>
+    <div className="uc-sortable-wrap">
+      <Reorder.Group axis="y" values={ordered} onReorder={(xs: Item[]) => (locked ? undefined : emit(xs.map((it) => it.id)))} as="ul" className="uc-sortable" aria-label={label}>
         {ordered.map((it, i) => (
           <Reorder.Item
             key={it.id}
             value={it}
             as="li"
-            className={cn("uicb-sort-item", locked && "uicb-sort-item-locked")}
+            className="uc-sort-item"
             style={{ borderRadius: 12 }}
             dragListener={!locked}
             whileDrag={reduce || locked ? {} : { boxShadow: "var(--uc-sh-floating)", scale: 1.02 }}
@@ -106,7 +104,7 @@ export default function SortableList(props: ComponentProps<SortableListProps>) {
               {!locked ? (
                 <motion.span
                   key="grip"
-                  className="uicb-sort-grip"
+                  className="uc-sort-grip"
                   aria-hidden="true"
                   data-grip=""
                   initial={{ width: 24, opacity: 1, x: 0, marginRight: -4 }}
@@ -119,19 +117,19 @@ export default function SortableList(props: ComponentProps<SortableListProps>) {
                 </motion.span>
               ) : null}
             </AnimatePresence>
-            <span className="uicb-sort-n uicb-round" aria-hidden="true">
+            <span className="uc-sort-n uc-round" aria-hidden="true">
               {i + 1}
             </span>
-            <span className="uicb-sr">
+            <span className="uc-sr">
               Position {i + 1} of {n}.
             </span>
-            <div className="uicb-sort-t">{it.node}</div>
+            <div className="uc-sort-t">{it.node}</div>
           </Reorder.Item>
         ))}
       </Reorder.Group>
       <AnimatePresence initial={false}>
         {!locked ? (
-          <motion.p key="help" className="uicb-sort-help" exit={{ opacity: 0, height: 0, marginTop: 0 }} transition={{ duration: reduce ? 0 : 0.2 }}>
+          <motion.p key="help" className="uc-sort-help" exit={{ opacity: 0, height: 0, marginTop: 0 }} transition={{ duration: reduce ? 0 : 0.2 }}>
             Drag the handle, or focus an item and press Alt + Up or Down.
           </motion.p>
         ) : null}

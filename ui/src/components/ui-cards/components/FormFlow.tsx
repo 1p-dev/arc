@@ -135,47 +135,47 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
 
   return (
     <FormFlowContext.Provider value={api}>
-      <div className="uicb-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
-        <div className="uicb-form-head-row">
+      <div className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
+        <div className="uc-form-head-row">
           {title || sub || description || answered ? (
-          <div className="uicb-form-head">
+          <div className="uc-form-head">
             <div>
               {title ? (
-                <p className="uicb-form-title" id={titleId}>
+                <p className="uc-form-title" id={titleId}>
                   {title}
                 </p>
               ) : null}
-              {sub ? <p className="uicb-form-sub">{sub}</p> : null}
-              {description ? <p className="uicb-form-sub">{description}</p> : null}
+              {sub ? <p className="uc-form-sub">{sub}</p> : null}
+              {description ? <p className="uc-form-sub">{description}</p> : null}
             </div>
             {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
           </div>
           ) : null}
           {n > 1 ? (
-            <div className="uicb-steps-dots" aria-hidden="true">
+            <div className="uc-form-progress" aria-hidden="true">
               {pages.map((_, i) => (
-                <div key={i} className="uicb-seg-line">
+                <div key={i} className="uc-form-progress-bar">
                   <i style={{ transform: `scaleX(${i <= current ? 1 : 0})` }} />
                 </div>
               ))}
             </div>
           ) : null}
         </div>
-        <Measured dep={`${current}:${locked}`} className="uicb-form-body">
-          <div className="uicb-form-stage">
+        <Measured dep={`${current}:${locked}`} className="uc-form-body">
+          <div className="uc-form-stage">
             <AnimatePresence mode="sync" initial={false} custom={dir}>
-              <motion.div key={current} className="uicb-form-step" custom={dir} variants={variants} initial="enter" animate="center" exit="exit" transition={reduce ? { duration: 0.12 } : SPRING_STEP}>
+              <motion.div key={current} className="uc-form-step" custom={dir} variants={variants} initial="enter" animate="center" exit="exit" transition={reduce ? { duration: 0.12 } : SPRING_STEP}>
                 {pages[current]}
               </motion.div>
             </AnimatePresence>
           </div>
         </Measured>
-        <div className="uicb-form-foot">
-          <div className="uicb-foot">
-            <span className="uicb-foot-text">
+        <div className="uc-form-foot">
+          <div className="uc-foot">
+            <span className="uc-foot-text">
               {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" label="Back" readOnly={current === 0 || locked || busy} action={{ event: { name: "back" } }} onAction={() => go(current - 1)} /> : null}
             </span>
-            <span className="uicb-foot-actions">
+            <span className="uc-foot-actions">
               {allowSkip ? <Button {...childHost(props, "skip")} variant="borderless" label={skipLabel ?? "Skip"} readOnly={locked || busy} action={{ event: { name: "skip" } }} onAction={doSkip} /> : null}
               <Button
                 {...childHost(props, "submit")}
