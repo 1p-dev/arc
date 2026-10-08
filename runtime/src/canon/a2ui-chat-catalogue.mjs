@@ -500,8 +500,12 @@ export const COMPONENTS = Object.freeze({
       // Fewest and most picks, with multipleSelection.
       min: p("number"),
       max: p("number"),
+      // A row template child (coordinator grant, 2026-10-08): `{ componentId, path }` over a list as long as
+      // `options`, drawn inside each option in place of its own fields, so a selector can draw any row (the
+      // flights grid, a stay with its strip of pictures); the options still carry each pick's value and title.
+      children: p("children"),
     }),
-    children: "none",
+    children: "list",
   }),
   Stepper: Object.freeze({
     props: Object.freeze({

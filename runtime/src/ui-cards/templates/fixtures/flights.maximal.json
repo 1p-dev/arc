@@ -54,8 +54,7 @@
           "children": [
             "title",
             "description",
-            "choices",
-            "rules"
+            "choices"
           ]
         },
         {
@@ -74,6 +73,151 @@
           }
         },
         {
+          "id": "flight-duration",
+          "component": "Text",
+          "text": {
+            "path": "duration"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-stops",
+          "component": "Text",
+          "text": {
+            "path": "stops"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-departure",
+          "component": "Text",
+          "text": {
+            "path": "departure"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "flight-from",
+          "component": "Text",
+          "text": {
+            "path": "from"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-out",
+          "component": "Column",
+          "children": [
+            "flight-departure",
+            "flight-from"
+          ],
+          "weight": 3
+        },
+        {
+          "id": "flight-middle",
+          "component": "Column",
+          "children": [
+            "flight-duration",
+            "flight-stops"
+          ],
+          "align": "center",
+          "weight": 2
+        },
+        {
+          "id": "flight-arrival",
+          "component": "Text",
+          "text": {
+            "path": "arrival"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "flight-to",
+          "component": "Text",
+          "text": {
+            "path": "to"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-in",
+          "component": "Column",
+          "children": [
+            "flight-arrival",
+            "flight-to"
+          ],
+          "weight": 3
+        },
+        {
+          "id": "flight-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "flight-price-note",
+          "component": "Text",
+          "text": {
+            "path": "priceNote"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-side",
+          "component": "Column",
+          "children": [
+            "flight-price",
+            "flight-price-note"
+          ],
+          "align": "end",
+          "weight": 2
+        },
+        {
+          "id": "flight-row",
+          "component": "Row",
+          "children": [
+            "flight-out",
+            "flight-middle",
+            "flight-in",
+            "flight-side"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "flight-fine",
+          "component": "Text",
+          "text": {
+            "path": "fine"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-rules-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "rules"
+          }
+        },
+        {
+          "id": "flight-rules",
+          "component": "Disclosure",
+          "summary": {
+            "path": "rulesLabel"
+          },
+          "child": "flight-rules-facts"
+        },
+        {
+          "id": "flight-body",
+          "component": "Column",
+          "children": [
+            "flight-row",
+            "flight-fine",
+            "flight-rules"
+          ]
+        },
+        {
           "id": "choices",
           "component": "ChoiceCards",
           "options": {
@@ -89,73 +233,30 @@
               "name": "choose"
             }
           },
-          "chooseLabel": "Book"
-        },
-        {
-          "id": "rule-title",
-          "component": "Text",
-          "text": {
-            "path": "title"
-          },
-          "variant": "h5"
-        },
-        {
-          "id": "rule-facts",
-          "component": "FactList",
-          "facts": {
-            "path": "facts"
-          }
-        },
-        {
-          "id": "rule-set",
-          "component": "Column",
-          "children": [
-            "rule-title",
-            "rule-facts"
-          ]
-        },
-        {
-          "id": "rule-sets",
-          "component": "List",
+          "chooseLabel": "Book",
           "children": {
-            "componentId": "rule-set",
-            "path": "/rules"
+            "componentId": "flight-body",
+            "path": "/flights"
           }
-        },
-        {
-          "id": "rules",
-          "component": "Disclosure",
-          "summary": {
-            "path": "/detailsLabel"
-          },
-          "child": "rule-sets"
         }
       ]
     },
     "data": {
       "title": "London to Munich, Fri 17 Oct",
       "description": "1 adult, economy.",
-      "options": [
+      "flights": [
         {
           "value": "nw-0715",
-          "title": "07:15 → 10:05",
-          "description": "LHR → MUC · 1h 50m · Direct · Light, cabin bag only",
+          "departure": "07:15",
+          "arrival": "10:05",
+          "from": "LHR",
+          "to": "MUC",
           "price": "£142",
-          "meta": "Northwind · NW 412 · return £263"
-        },
-        {
-          "value": "sk-0940",
-          "title": "09:40 → 14:55",
-          "description": "LGW → MUC · 4h 15m · 1 stop in AMS",
-          "price": "£98",
-          "meta": "Skylark"
-        }
-      ],
-      "detailsLabel": "Fare rules",
-      "rules": [
-        {
-          "title": "07:15 LHR → MUC",
-          "facts": [
+          "priceNote": "return £263",
+          "duration": "1h 50m",
+          "stops": "Direct",
+          "fine": "Northwind · NW 412 · Light, cabin bag only",
+          "rules": [
             {
               "label": "Bags",
               "value": "1 cabin bag up to 8 kg"
@@ -164,7 +265,29 @@
               "label": "Changes",
               "value": "Not permitted"
             }
-          ]
+          ],
+          "rulesLabel": "Fare rules"
+        },
+        {
+          "value": "sk-0940",
+          "departure": "09:40",
+          "arrival": "14:55",
+          "from": "LGW",
+          "to": "MUC",
+          "price": "£98",
+          "duration": "4h 15m",
+          "stops": "1 stop in AMS",
+          "fine": "Skylark"
+        }
+      ],
+      "options": [
+        {
+          "value": "nw-0715",
+          "title": "07:15 LHR → MUC · £142"
+        },
+        {
+          "value": "sk-0940",
+          "title": "09:40 LGW → MUC · £98"
         }
       ]
     },

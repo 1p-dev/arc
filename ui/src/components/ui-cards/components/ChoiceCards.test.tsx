@@ -154,4 +154,44 @@ describe("ChoiceCards", () => {
     // A card with neither draws no empty top line.
     expect(cards[1]?.querySelector(".uc-choice-top")).toBeNull();
   });
+
+  it("draws each option's slot of a row template child in place of its own fields, keeping the pick, the ring and the footer", () => {
+    const h = host("flights");
+    const flights = [
+      { value: "f1", title: "07:15 LHR → MUC · £142" },
+      { value: "f2", title: "09:40 LGW → MUC · £98" },
+    ];
+    render(
+      <ChoiceCards {...h} options={flights} columns={1} action={{ event: { name: "choose" } }} chooseLabel="Book">
+        <div className="slot">
+          <b>07:15</b> to <b>10:05</b>
+          <button type="button" onClick={(event) => event.stopPropagation()}>
+            Fare rules
+          </button>
+        </div>
+        <div className="slot">
+          <b>09:40</b> to <b>14:55</b>
+          <button type="button" onClick={(event) => event.stopPropagation()}>
+            Fare rules
+          </button>
+        </div>
+      </ChoiceCards>,
+    );
+    const rows = screen.getAllByRole("radio");
+    expect(rows.map((row) => row.querySelector(".uc-choice-slot .slot")?.textContent)).toEqual(["07:15 to 10:05Fare rules", "09:40 to 14:55Fare rules"]);
+    // The option's own fields give way to the slot.
+    expect(rows[0]?.querySelector(".uc-choice-title")).toBeNull();
+    // A click or a key on a control inside the slot is that control's: no pick.
+    const toggle = screen.getAllByRole("button", { name: "Fare rules" })[1] as HTMLElement;
+    fireEvent.click(toggle);
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    fireEvent.keyDown(toggle, { key: " " });
+    expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+    // The option itself still picks, by click and by key, and the footer names it in the option's words.
+    fireEvent.keyDown(rows[1] as HTMLElement, { key: "Enter" });
+    expect(rows[1]).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Selected: 09:40 LGW → MUC · £98")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { value: "f2" } });
+  });
 });

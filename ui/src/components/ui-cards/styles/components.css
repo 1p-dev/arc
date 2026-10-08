@@ -1168,6 +1168,12 @@
   background: var(--uc-success);
   box-shadow: none;
 }
+/* An option drawn by the selector's row template child (the flights grid): the slot takes the row */
+.ui-card .uc-choice-slot {
+  display: block;
+  flex: 1 1 0%;
+  min-width: 0;
+}
 /* A card's top line: its meta on the left and its badge on the right, above the title (never over it) */
 .ui-card .uc-choice-top {
   display: flex;

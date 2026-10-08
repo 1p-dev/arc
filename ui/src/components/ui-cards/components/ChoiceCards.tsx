@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Children, useState } from "react";
 
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
@@ -44,6 +44,12 @@ export type ChoiceCardsProps = {
   /** Fewest and most picks, with multipleSelection. */
   min?: number;
   max?: number;
+  /**
+   * The rendered row template child, one per option in the options' order (the canon's `children`): each is
+   * drawn inside its option in place of the option's own fields, so a selector can draw any row (the flights
+   * grid); the option keeps its value, its title for the footer, its ring, its tick and its keys.
+   */
+  children?: React.ReactNode;
   /** The common share of a Row (the compare's pick under its option columns). */
   weight?: number;
 } & CardState;
@@ -69,7 +75,9 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * rows). As cards, an option opens with its meta line and its badge on one
  * top line (the demo's "Most picked" and Recommended, an idea's time and its
  * kind), then the title, the price and the description; the badge never sits
- * over the title.
+ * over the title. With a row template child each option draws its slot of it
+ * instead of its own fields (the flights grid); a key or a click on a control
+ * inside a slot (a Fare rules toggle, a link) stays that control's.
  */
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density, weight } = props;
@@ -106,6 +114,8 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
     emit([...sel, v]);
   };
 
+  // A row template child: one rendered slot per option, drawn in place of the option's own fields.
+  const slots = Children.toArray(props.children);
   const ids = options.map((o) => o.value);
   const bind = useRovingGroup(ids, sel[0] ?? null, locked, pick);
   const titles = sel.map((v) => options.find((o) => o.value === v)?.title ?? v);
@@ -134,8 +144,9 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
       {/* A picture in an option opens the lightbox on a click; the option keeps Tab, the arrows and Enter. */}
       <PicturesOpen value="pointer">
       <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={cols ? "" : undefined} style={style}>
-        {options.map((o) => {
+        {options.map((o, index) => {
           const selected = sel.includes(o.value);
+          const slot = slots[index];
           const b = bind(o.value);
           const badge = o.badge ? (
             <span className="uc-badge" data-tone={o.tone && o.tone !== "neutral" ? o.tone : undefined}>
@@ -159,11 +170,23 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               data-density={density === "compact" ? "compact" : undefined}
               tabIndex={b.tabIndex}
               ref={b.ref}
-              onKeyDown={b.onKeyDown}
+              onKeyDown={(event) => {
+                // A key on a control inside the option (a Fare rules toggle, a link) is that control's.
+                if (event.target === event.currentTarget) b.onKeyDown(event);
+              }}
               onFocus={b.onFocus}
               onClick={() => pick(o.value)}
             >
-              {rows ? (
+              {slot !== undefined ? (
+                <>
+                  {multiple && rows ? (
+                    <span className="uc-choice-tick uc-round" aria-hidden="true">
+                      {selected ? <ChromeIcon name="check" size="sm" /> : null}
+                    </span>
+                  ) : null}
+                  <span className="uc-choice-slot">{slot}</span>
+                </>
+              ) : rows ? (
                 <>
                   {multiple ? (
                     <span className="uc-choice-tick uc-round" aria-hidden="true">
