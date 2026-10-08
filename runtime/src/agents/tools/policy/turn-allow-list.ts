@@ -103,9 +103,6 @@ export const OPEN_TURN_WITHHELD_TOOLS: readonly string[] = [
   "timer",
   "todo",
   "user_prompt",
-  // Cards have no renderer on a public link either (stage 1 is webchat only).
-  "ui_show",
-  "ui_update",
   "operator_notify",
   "onboarding_complete",
   "suggestion_record",
