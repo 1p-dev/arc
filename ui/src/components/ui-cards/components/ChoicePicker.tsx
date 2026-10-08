@@ -4,6 +4,12 @@
  * or tick rows (the shadcn RadioGroup and Checkbox, which carry their own
  * keyboard behaviour). `allowCustom` adds an own-answer option with a text
  * field; `max` holds the count and `filterable` adds a filter box.
+ *
+ * The answer's shape follows the field: `multipleSelection` answers with a
+ * list; one choice answers with a string, the type a single-choice field is
+ * seeded with (the user-prompt template's `""`), so the door's seeded-type
+ * check takes the press. A single choice bound to a list (A2UI's own shape,
+ * which the option-list template seeds as `[]`) keeps answering with a list.
  */
 import { useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
@@ -19,14 +25,15 @@ import { failingChecks, weightStyle, type ChoiceOption, type ComponentProps, typ
 
 export interface ChoicePickerProps extends FieldProps {
   options: ChoiceOption[];
-  value: string[];
+  /** The pick: a list for `multipleSelection`; a string for one choice, or a list of one where the card binds it to a list. */
+  value: string | string[];
   variant?: "multipleSelection" | "mutuallyExclusive";
   displayStyle?: "checkbox" | "chips";
   filterable?: boolean;
   allowCustom?: boolean;
   min?: number;
   max?: number;
-  onChange?: (value: string[]) => void;
+  onChange?: (value: string | string[]) => void;
 }
 
 const CUSTOM = "\u0000custom";
@@ -64,7 +71,12 @@ export default function ChoicePicker({
   const ids = useFieldIds(description, failing);
   const customId = useId();
   const all = useMemo(() => cleanOptions(options), [options]);
-  const selected = useMemo(() => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []), [value]);
+  const selected = useMemo(
+    () => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : typeof value === "string" && value ? [value] : []),
+    [value],
+  );
+  const listShaped = multiple || Array.isArray(value);
+  const answer = (picked: string[]): string | string[] => (listShaped ? picked : (picked[0] ?? ""));
   const known = useMemo(() => new Set(all.map((option) => option.value)), [all]);
   const customValue = selected.find((item) => !known.has(item)) ?? "";
   const [customOpen, setCustomOpen] = useState(customValue.length > 0);
@@ -76,14 +88,14 @@ export default function ChoicePicker({
   // Inside a FormFlow: the submit carries the selection, and `required` or `min` hold it until enough is chosen.
   const need = Math.max(required === true ? 1 : 0, typeof min === "number" && Number.isFinite(min) ? Math.floor(min) : 0);
   const form = useFormField(id, {
-    getValue: () => selected,
+    getValue: () => answer(selected),
     blocking: () => selected.length < need || failing.length > 0,
     instant: !multiple,
   });
   const readOnly = hostReadOnly || form.locked;
 
   const emit = (next: string[]) => {
-    onChange?.(next);
+    onChange?.(answer(next));
     form.changed();
   };
   const pick = (optionValue: string) => {

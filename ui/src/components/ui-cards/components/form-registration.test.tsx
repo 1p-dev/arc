@@ -81,14 +81,21 @@ describe("form registration", () => {
     expect(form.api.changed).toHaveBeenCalledWith("agree");
   });
 
-  it("ChoicePicker holds the submit until min is met and is instant for one choice", () => {
+  it("ChoicePicker holds the submit until min is met, is instant for one choice and reports it as a string", () => {
     const form = fakeForm();
-    inForm(form.api, <ChoicePicker {...host({ id: "contact" })} label="Contact" options={OPTIONS} value={[]} min={1} displayStyle="chips" />);
+    const { rerender } = inForm(form.api, <ChoicePicker {...host({ id: "contact" })} label="Contact" options={OPTIONS} value="" min={1} displayStyle="chips" />);
     expect(form.blocked.get("contact")).toBe(true);
     expect(form.fields.get("contact")?.instant).toBe(true);
-    expect(form.fields.get("contact")?.getValue?.()).toEqual([]);
+    expect(form.fields.get("contact")?.getValue?.()).toBe("");
     fireEvent.click(screen.getByRole("radio", { name: "Phone" }));
     expect(form.api.changed).toHaveBeenCalledWith("contact");
+    rerender(
+      <FormFlowContext.Provider value={form.api}>
+        <ChoicePicker {...host({ id: "contact" })} label="Contact" options={OPTIONS} value="phone" min={1} displayStyle="chips" />
+      </FormFlowContext.Provider>,
+    );
+    expect(form.fields.get("contact")?.getValue?.()).toBe("phone");
+    expect(form.blocked.get("contact")).toBe(false);
   });
 
   it("ChoicePicker with several choices is not instant and reports the list", () => {

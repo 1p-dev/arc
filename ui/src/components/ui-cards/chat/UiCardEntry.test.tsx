@@ -304,8 +304,8 @@ describe("the chat mount", () => {
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     const values = (gateway.calls("agent")[0].uiResponse as { values: Record<string, unknown> }).values;
     expect(values["answers/address"]).toBe("me@example.com");
-    // The merged ChoicePicker writes a list for a single choice too; the acceptor types a value by the template's seed.
-    expect(values["answers/account"]).toEqual(["admin"]);
+    // One choice answers with a string, the type the user-prompt template seeds (`answers.account: ""`), so the acceptor's seeded-type check takes it.
+    expect(values["answers/account"]).toBe("admin");
     expect(Object.keys(values).sort()).toEqual(["answers/account", "answers/address"]);
   });
 

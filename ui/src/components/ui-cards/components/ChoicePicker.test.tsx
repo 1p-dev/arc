@@ -10,9 +10,10 @@ const OPTIONS = [
   { label: "Post", value: "post" },
 ];
 
-function Controlled(props: Partial<ChoicePickerProps> & Partial<HostProps> & { initial?: string[]; spy?: (value: string[]) => void }) {
-  const { initial = [], spy, ...rest } = props;
-  const [value, setValue] = useState<string[]>(initial);
+/** Seeded the way the templates seed: one choice as a string (`""`), several as a list. */
+function Controlled(props: Partial<ChoicePickerProps> & Partial<HostProps> & { initial?: string | string[]; spy?: (value: string | string[]) => void }) {
+  const { initial = props.variant === "multipleSelection" ? [] : "", spy, ...rest } = props;
+  const [value, setValue] = useState<string | string[]>(initial);
   return (
     <ChoicePicker
       {...host()}
@@ -43,7 +44,7 @@ describe("ChoicePicker as chips", () => {
     expect(radios[1].tabIndex).toBe(0);
     expect(radios[0].tabIndex).toBe(-1);
     fireEvent.click(radios[1]);
-    expect(spy).toHaveBeenCalledWith(["phone"]);
+    expect(spy).toHaveBeenCalledWith("phone");
     expect(radios[1]).toHaveAttribute("aria-checked", "true");
     expect(radios[1]).toHaveAttribute("title", "We call back within an hour");
   });
@@ -70,13 +71,13 @@ describe("ChoicePicker as chips", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Other" }));
     const input = screen.getByLabelText("Your own answer");
     fireEvent.change(input, { target: { value: "Carrier pigeon" } });
-    expect(spy).toHaveBeenLastCalledWith(["Carrier pigeon"]);
+    expect(spy).toHaveBeenLastCalledWith("Carrier pigeon");
     expect(screen.getByRole("radio", { name: "Other" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("leaves the tab order and refuses presses when read only", () => {
     const spy = vi.fn();
-    render(<Controlled displayStyle="chips" readOnly initial={["email"]} spy={spy} />);
+    render(<Controlled displayStyle="chips" readOnly initial="email" spy={spy} />);
     const radios = screen.getAllByRole("radio");
     expect(radios.every((radio) => radio.tabIndex === -1)).toBe(true);
     expect(radios.every((radio) => radio.getAttribute("aria-disabled") === "true")).toBe(true);
@@ -100,7 +101,7 @@ describe("ChoicePicker as a list", () => {
     expect(screen.getByRole("radiogroup", { name: "Contact" })).toBeInTheDocument();
     const phone = screen.getByRole("radio", { name: /Phone/ });
     fireEvent.click(phone);
-    expect(spy).toHaveBeenCalledWith(["phone"]);
+    expect(spy).toHaveBeenCalledWith("phone");
     expect(phone).toHaveAttribute("aria-checked", "true");
     expect(screen.getByText("We call back within an hour")).toBeInTheDocument();
   });
@@ -124,5 +125,41 @@ describe("ChoicePicker as a list", () => {
   it("marks the group required when min is at least one", () => {
     render(<Controlled label="Contact" min={1} />);
     expect(screen.getByRole("radiogroup", { name: "Contact" })).toHaveAttribute("aria-required", "true");
+  });
+});
+
+describe("ChoicePicker's answer shape", () => {
+  it("answers one choice with a string, the type a single-choice field is seeded with, and shows a seeded string", () => {
+    const spy = vi.fn();
+    render(<Controlled label="Contact" initial="post" spy={spy} />);
+    expect(screen.getByRole("radio", { name: /Post/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: /Email/ }));
+    expect(spy).toHaveBeenLastCalledWith("email");
+    expect(screen.getByRole("radio", { name: /Email/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("answers an own answer for one choice with a string, empty until something is typed", () => {
+    const spy = vi.fn();
+    render(<Controlled allowCustom spy={spy} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+    expect(spy).toHaveBeenLastCalledWith("");
+    fireEvent.change(screen.getByLabelText("Your own answer"), { target: { value: "Fax" } });
+    expect(spy).toHaveBeenLastCalledWith("Fax");
+  });
+
+  it("answers several with a list", () => {
+    const spy = vi.fn();
+    render(<Controlled displayStyle="chips" variant="multipleSelection" spy={spy} />);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    expect(spy).toHaveBeenLastCalledWith(["phone"]);
+  });
+
+  it("keeps a list for one choice bound to a list, A2UI's own shape that the option-list template seeds", () => {
+    const spy = vi.fn();
+    render(<Controlled displayStyle="chips" initial={[]} spy={spy} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Phone" }));
+    expect(spy).toHaveBeenLastCalledWith(["phone"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Email" }));
+    expect(spy).toHaveBeenLastCalledWith(["email"]);
   });
 });
