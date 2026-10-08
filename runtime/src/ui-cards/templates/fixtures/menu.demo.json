@@ -1,0 +1,320 @@
+{
+  "input": {
+    "name": "menu",
+    "data": {
+      "title": "Ember & Rye · Dinner",
+      "description": "Prices include VAT · 12.5% service added",
+      "priceCurrency": "GBP",
+      "sections": [
+        {
+          "name": "Small plates",
+          "items": [
+            {
+              "name": "Charred leeks, romesco",
+              "price": 7.5,
+              "description": "Hazelnut, smoked paprika, grilled sourdough.",
+              "diet": [
+                "V",
+                "VG"
+              ],
+              "image": "https://images.example.com/demo/charred-leeks-romesco.png"
+            },
+            {
+              "name": "Crispy squid",
+              "price": 9,
+              "description": "Lemon aioli, chilli, spring onion.",
+              "diet": [
+                {
+                  "text": "GF",
+                  "tone": "warning"
+                }
+              ],
+              "image": "https://images.example.com/demo/crispy-squid.png"
+            }
+          ]
+        },
+        {
+          "name": "Mains",
+          "items": [
+            {
+              "name": "Lamb shoulder",
+              "price": 24,
+              "description": "Slow-roasted, white beans, salsa verde.",
+              "diet": [
+                {
+                  "text": "GF",
+                  "tone": "warning"
+                }
+              ],
+              "image": "https://images.example.com/demo/lamb-shoulder.png"
+            },
+            {
+              "name": "Wild mushroom orzo",
+              "price": 17,
+              "description": "Parmesan, thyme, crispy shallots.",
+              "diet": [
+                "V"
+              ],
+              "image": "https://images.example.com/demo/wild-mushroom-orzo.png"
+            }
+          ]
+        },
+        {
+          "name": "Puddings",
+          "items": [
+            {
+              "name": "Burnt honey tart",
+              "price": 8,
+              "description": "Crème fraîche, bee pollen.",
+              "diet": [
+                "V"
+              ],
+              "image": "https://images.example.com/demo/burnt-honey-tart.png"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "sections"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "dish-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "dish-mark",
+          "component": "Badge",
+          "label": {
+            "path": "label"
+          },
+          "tone": {
+            "path": "tone"
+          }
+        },
+        {
+          "id": "dish-diet",
+          "component": "Row",
+          "children": {
+            "componentId": "dish-mark",
+            "path": "diet"
+          }
+        },
+        {
+          "id": "dish-head",
+          "component": "Row",
+          "children": [
+            "dish-name",
+            "dish-diet"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "dish-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "dish-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "dish-main",
+          "component": "Column",
+          "children": [
+            "dish-head",
+            "dish-description"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "dish-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "dish-row",
+          "component": "Row",
+          "children": [
+            "dish-image",
+            "dish-main",
+            "dish-price"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "dish",
+          "component": "Card",
+          "child": "dish-row"
+        },
+        {
+          "id": "section-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "section-dishes",
+          "component": "List",
+          "children": {
+            "componentId": "dish",
+            "path": "items"
+          }
+        },
+        {
+          "id": "section",
+          "component": "Column",
+          "children": [
+            "section-name",
+            "section-dishes"
+          ]
+        },
+        {
+          "id": "sections",
+          "component": "Column",
+          "children": {
+            "componentId": "section",
+            "path": "/sections"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Ember & Rye · Dinner",
+      "description": "Prices include VAT · 12.5% service added",
+      "sections": [
+        {
+          "name": "Small plates",
+          "items": [
+            {
+              "title": "Charred leeks, romesco",
+              "price": "£7.50",
+              "description": "Hazelnut, smoked paprika, grilled sourdough.",
+              "diet": [
+                {
+                  "label": "V",
+                  "tone": "success"
+                },
+                {
+                  "label": "VG",
+                  "tone": "success"
+                }
+              ],
+              "image": "https://images.example.com/demo/charred-leeks-romesco.png",
+              "alt": "Charred leeks, romesco"
+            },
+            {
+              "title": "Crispy squid",
+              "price": "£9",
+              "description": "Lemon aioli, chilli, spring onion.",
+              "diet": [
+                {
+                  "label": "GF",
+                  "tone": "warning"
+                }
+              ],
+              "image": "https://images.example.com/demo/crispy-squid.png",
+              "alt": "Crispy squid"
+            }
+          ]
+        },
+        {
+          "name": "Mains",
+          "items": [
+            {
+              "title": "Lamb shoulder",
+              "price": "£24",
+              "description": "Slow-roasted, white beans, salsa verde.",
+              "diet": [
+                {
+                  "label": "GF",
+                  "tone": "warning"
+                }
+              ],
+              "image": "https://images.example.com/demo/lamb-shoulder.png",
+              "alt": "Lamb shoulder"
+            },
+            {
+              "title": "Wild mushroom orzo",
+              "price": "£17",
+              "description": "Parmesan, thyme, crispy shallots.",
+              "diet": [
+                {
+                  "label": "V",
+                  "tone": "success"
+                }
+              ],
+              "image": "https://images.example.com/demo/wild-mushroom-orzo.png",
+              "alt": "Wild mushroom orzo"
+            }
+          ]
+        },
+        {
+          "name": "Puddings",
+          "items": [
+            {
+              "title": "Burnt honey tart",
+              "price": "£8",
+              "description": "Crème fraîche, bee pollen.",
+              "diet": [
+                {
+                  "label": "V",
+                  "tone": "success"
+                }
+              ],
+              "image": "https://images.example.com/demo/burnt-honey-tart.png",
+              "alt": "Burnt honey tart"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Ember & Rye · Dinner"
+  }
+}

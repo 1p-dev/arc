@@ -1019,6 +1019,11 @@
   letter-spacing: 0;
   text-align: right;
 }
+/* A figure straight at the end of a row card (a dish's price) keeps its width and stays on one line */
+.ui-card .uc-card[data-tier="row"] > .uc-row > .uc-text:last-child:not(:first-child) {
+  flex: none;
+  white-space: nowrap;
+}
 .ui-card .uc-card[data-tier="row"] .uc-link {
   font-size: 12.5px;
   white-space: nowrap;
