@@ -522,6 +522,54 @@ describe("the chat mount", () => {
     expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
   });
 
+  it("treats a refused reopen like a refused answer: the door's sentence on the card, the card read again", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    // Another tab reopened the card first: the door refuses this reopen as not_answered.
+    let answer: (res: RpcResponse) => void = () => {};
+    const original = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => (method === "agent" ? new Promise<RpcResponse>((resolve) => (answer = resolve)) : original(method, params)));
+    mount(gateway);
+    const cross = await screen.findByRole("button", { name: "Change answer" });
+    await act(async () => {
+      cross.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    // While the reopen is out the cross is gone, so it cannot be pressed twice; the card stays locked.
+    expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
+    expect(screen.getByText("Answered")).toBeInTheDocument();
+
+    gateway.card = record({ state: "open", round: 2, revision: 2 });
+    await act(async () => {
+      answer({
+        ok: false,
+        error: { code: "INVALID_REQUEST", message: "This card is open already. Check it and answer again.", details: { reason: "not_answered", state: "open", uiId: UI_ID } },
+      });
+    });
+    expect(await screen.findByText("This card is open already. Check it and answer again.")).toBeInTheDocument();
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
+    expect(await confirmButton()).toBeEnabled();
+    expect(screen.queryByText("Answered")).toBeNull();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("brings the cross back with the reason when a reopen is refused and the card has not moved", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    gateway.agentResponse = {
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "This card changed while it was being reopened. Check it and try again.", details: { reason: "not_answered", state: "answered" } },
+    };
+    mount(gateway);
+    const cross = await screen.findByRole("button", { name: "Change answer" });
+    await act(async () => {
+      cross.click();
+    });
+    expect(await screen.findByText("This card changed while it was being reopened. Check it and try again.")).toBeInTheDocument();
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Change answer" })).toBeEnabled();
+  });
+
   it("offers no reopen to a chat that does not own the card, and none for a closed card", async () => {
     const gateway = new FakeGateway();
     gateway.card = record({ state: "answered", sessionKey: "agent:other:aa:elsewhere" });

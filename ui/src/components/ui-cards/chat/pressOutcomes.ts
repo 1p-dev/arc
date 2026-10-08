@@ -21,6 +21,7 @@ export type PressRefusalCode =
   | "stale_round"
   | "stale_revision"
   | "not_open"
+  | "not_answered"
   | "rate_limited";
 
 export type PressOutcome = { ok: true } | { ok: false; reason: string; code?: PressRefusalCode };

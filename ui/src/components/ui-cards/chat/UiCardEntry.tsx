@@ -82,7 +82,8 @@ function Skeleton() {
   return <div data-ui-cards="skeleton" aria-busy="true" className="min-h-24" />;
 }
 
-type Press = { key: string; revision: number; action: string; preview: string; refusal?: string };
+/** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
+type Press = { key: string; revision: number; action: string; preview: string; reopens: boolean; refusal?: string };
 
 export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRunning, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
@@ -131,13 +132,13 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
 
   const send = useCallback(
-    (event: UiPress) => {
+    (event: UiPress, reopens = false) => {
       if (!record || !uiId) return;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
       const declared = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.values);
       const key = crypto.randomUUID();
       const preview = pressPreviewText(record.title, event.name, declared);
-      setPress({ key, revision: record.revision, action: event.name, preview });
+      setPress({ key, revision: record.revision, action: event.name, preview, reopens });
       void (async () => {
         // The answer waits for its secrets to be staged, and is not sent when one failed (DESIGN 7).
         const captures = record.finalActions.includes(event.name) ? await vault.settle() : ({ ok: true, values: {} } as const);
@@ -177,9 +178,10 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
     [record, uiId, sendMessage, refresh, vault],
   );
 
-  // A press is over once the record has moved past it (answered, pending, reopened, a new revision).
+  // A press is over once the record has moved past it: an answer once the card is no longer open (pending, answered,
+  // closed), a reopen once it is open again; either once the revision has moved on.
   let activePress = press;
-  if (press && !press.refusal && record && (record.state !== "open" || record.revision !== press.revision)) {
+  if (press && !press.refusal && record && (record.revision !== press.revision || (press.reopens ? record.state === "open" : record.state !== "open"))) {
     activePress = null;
     setPress(null);
   }
@@ -258,8 +260,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
                 id="answered"
                 text={record.state === "closed" ? "Closed" : "Answered"}
                 reopenable={record.state === "answered"}
-                onAction={(event) => send({ ...event, values: {} })}
-                readOnly={!owner}
+                onAction={(event) => send({ ...event, values: {} }, true)}
+                readOnly={!owner || sending}
                 density={density}
                 live
               />
