@@ -1,10 +1,14 @@
 /**
- * What an agent that holds `ui_show` is told about cards: the nano layer (a few
- * lines saying it can show rather than tell, naming the tool, the quick list
- * and the `ui-cards` skill) and the quick-access list of templates
- * (planning/ui-cards/AGENT-TEACHING.md section 1, TEMPLATES.md "The quick-access
- * list"). An agent that does not hold the tool, and every sandboxed agent, is
- * told nothing and pays nothing: the section is empty and nothing is read.
+ * What an agent that holds `ui_show` is told about cards on every turn: two
+ * lines and the names of the templates it can fill, about a hundred tokens
+ * (planning/ui-cards DECISIONS 49). Nothing else about cards rides every
+ * turn. A template is taught when the agent reaches for it: `ui_show` with a
+ * template and no data, or `ui_templates get <name>`, returns its fields,
+ * what to show for its kind of data and an example
+ * (`ui-cards/registry/guide.ts`); building a card from components is the
+ * `ui-cards` skill's. An agent that does not hold the tool, and every
+ * sandboxed agent, is told nothing and pays nothing: the section is empty
+ * and nothing is read.
  *
  * WHERE IT SITS. In the terminal block (`appendFinalSystemContext`), after the
  * `## Available Tools` table, never in the shared cached prefix: which agents
@@ -50,6 +54,9 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /** The tool whose holders see this section. */
 export const UI_SHOW_TOOL = "ui_show";
+
+/** The tool that changes a shown card in place. */
+export const UI_UPDATE_TOOL = "ui_update";
 
 /** The on-demand skill that teaches building a card from components. */
 export const UI_CARDS_SKILL = "ui-cards";
@@ -115,24 +122,22 @@ export function resetQuickListTemplateSourceForTests(): void {
   sourceState.source = undefined;
 }
 
-/** The nano layer: every agent that holds `ui_show` carries exactly these bytes. */
+/** The nano layer: every agent that holds `ui_show` carries exactly these bytes, then the template names. */
 export const UI_CARDS_NANO = [
   "## Cards",
-  "",
-  `You can show things as well as tell them. When you have options to choose from, results, items with pictures or prices, a form to fill in, or progress to report, show a card with \`${UI_SHOW_TOOL}\` instead of writing it out.`,
-  `Fill a template from the quick list below by name (\`${UI_SHOW_TOOL}\` with \`template\`, \`data\` and \`title\`). If none fits, load the \`${UI_CARDS_SKILL}\` skill and build the card from components.`,
+  `Show choices, results, items, forms or progress as a card with \`${UI_SHOW_TOOL}\`, not as text; \`${UI_UPDATE_TOOL}\` changes a shown card in place.`,
+  `\`${UI_SHOW_TOOL}\` with only \`template\` teaches that template; the \`${UI_CARDS_SKILL}\` skill builds your own card.`,
 ].join("\n");
 
-/** The quick list's heading, which the nano layer points at. */
-const QUICK_LIST_HEADING = "### Quick list";
+/** What the names-only list of templates starts with. */
+const QUICK_LIST_LEAD = "Templates: ";
 
 const NEVER_LISTED: ReadonlySet<string> = new Set(QUICK_LIST_NEVER_LISTED);
 
 /**
- * A cell's text as a table row carries it: one line, whitespace collapsed,
- * control and invisible formatting characters removed, no backticks, a pipe
- * escaped. Nothing a template's strings contain can end the row, open a code
- * span that swallows the next cell, or start a heading of its own.
+ * A template's one-line text as a search result or a quick-list row carries
+ * it: one line, whitespace collapsed, control and invisible formatting
+ * characters removed, no backticks, a pipe escaped.
  */
 function cellText(value: unknown): string {
   if (typeof value !== "string") {
@@ -147,12 +152,11 @@ function cellText(value: unknown): string {
 }
 
 /**
- * Why a template cannot be a row of the table, or undefined when it can: an
- * empty use-for or data shape, or a row's content over the canon's cap,
- * measured on the text as the row carries it. The renderer asks this of
- * every row, and `ui_quicklist set` asks it of every name it is given
- * (`ui-cards/registry/quick-list.ts`), so the tool never accepts a list the
- * renderer would then move off the table.
+ * Why a template cannot be on a project's quick list, or undefined when it
+ * can: an empty use-for or data shape, or its one-line text over the canon's
+ * cap. The section names templates only, but `ui_quicklist set` still asks
+ * this of every name it is given (`ui-cards/registry/quick-list.ts`), so a
+ * listed template always has the line `ui_templates search` shows for it.
  */
 export function quickListRowProblem(template: QuickListTemplate): string | undefined {
   const useFor = cellText(template.useFor);
@@ -168,22 +172,22 @@ export function quickListRowProblem(template: QuickListTemplate): string | undef
 }
 
 /**
- * Render the quick list from a template list: the templates `rowOrder` names
- * that the list carries, in that order, as table rows (the canon's default
- * ten unless a project's own list is given); every other template named on
- * the closing line. Pure. Empty when there is nothing to name.
+ * Render the template names the section lists, from a template list: the
+ * names `rowOrder` gives that the list carries, in that order (the canon's
+ * default ten unless a project's own list is given), then every other
+ * template by name, sorted, up to the canon's caps, then how many more there
+ * are. Pure. Empty when there is nothing to name.
  *
- * A template whose name is not a slug is left out altogether (the agent could
- * not pass it back). A row with no use-for or data shape, or whose content is
- * over the canon's row cap, is not clipped: the template moves to the closing
- * line, still usable by name, and `warn` says which and why.
+ * A template whose name is not a slug is left out (the agent could not pass
+ * it back), and `warn` says so; one never listed (`user-prompt`) is left out
+ * quietly.
  */
 export function renderQuickList(
   templates: readonly QuickListTemplate[],
   warn: (message: string) => void = (message) => console.warn(message),
   rowOrder: readonly string[] = QUICK_LIST_DEFAULT_TEMPLATES,
 ): string {
-  const byName = new Map<string, QuickListTemplate>();
+  const known = new Set<string>();
   for (const template of Array.isArray(templates) ? templates : []) {
     const name = typeof template?.name === "string" ? template.name : "";
     if (!QUICK_LIST_NAME_PATTERN.test(name) || name.length > QUICK_LIST_NAME_MAX_CHARS) {
@@ -192,50 +196,20 @@ export function renderQuickList(
       );
       continue;
     }
-    if (NEVER_LISTED.has(name) || byName.has(name)) {
-      continue;
+    if (!NEVER_LISTED.has(name)) {
+      known.add(name);
     }
-    byName.set(name, template);
   }
-
-  const rows: string[] = [];
-  const inRows = new Set<string>();
-  for (const name of rowOrder) {
-    if (rows.length >= QUICK_LIST_MAX_ROWS) {
-      break;
-    }
-    const template = byName.get(name);
-    if (!template) {
-      continue;
-    }
-    const why = quickListRowProblem(template);
-    if (why) {
-      warn(`[ui-cards] quick list: \`${name}\` named on the closing line instead of a row: ${why}`);
-      continue;
-    }
-    rows.push(`| \`${name}\` | ${cellText(template.useFor)} | \`${cellText(template.dataShape)}\` |`);
-    inRows.add(name);
-  }
-
-  // Sorted by name, so the closing line does not depend on the order the
-  // source happened to list its templates in.
-  const rest = [...byName.keys()].filter((name) => !inRows.has(name)).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (rows.length === 0 && rest.length === 0) {
+  const first = [...new Set(rowOrder)].filter((name) => known.has(name)).slice(0, QUICK_LIST_MAX_ROWS);
+  // Sorted by name, so the list does not depend on the order the source happened to list its templates in.
+  const rest = [...known].filter((name) => !first.includes(name)).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const names = [...first, ...rest];
+  if (names.length === 0) {
     return "";
   }
-  const lines = [QUICK_LIST_HEADING];
-  if (rows.length > 0) {
-    lines.push("", "| Template | Use for | Data |", "| --- | --- | --- |", ...rows);
-  }
-  if (rest.length > 0) {
-    const named = rest.slice(0, QUICK_LIST_MAX_MORE_NAMES);
-    const more = rest.length - named.length;
-    lines.push(
-      "",
-      `Also by name: ${named.map((name) => `\`${name}\``).join(", ")}${more > 0 ? `, and ${more} more` : ""}.`,
-    );
-  }
-  return lines.join("\n");
+  const shown = names.slice(0, QUICK_LIST_MAX_ROWS + QUICK_LIST_MAX_MORE_NAMES);
+  const more = names.length - shown.length;
+  return `${QUICK_LIST_LEAD}${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
 }
 
 /** The current list from the registered source, or undefined when there is none or it failed. */
@@ -368,5 +342,5 @@ export async function buildUiCardsSection(params: {
     return "";
   }
   const quickList = await resolveSessionQuickList(params.agentId, params.sessionKey);
-  return quickList ? `${UI_CARDS_NANO}\n\n${quickList}` : UI_CARDS_NANO;
+  return quickList ? `${UI_CARDS_NANO}\n${quickList}` : UI_CARDS_NANO;
 }

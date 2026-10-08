@@ -2312,28 +2312,12 @@ describe("cards: the nano layer and the session's quick list", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "",
-    "You can show things as well as tell them. When you have options to choose from, results, items with pictures or prices, a form to fill in, or progress to report, show a card with `ui_show` instead of writing it out.",
-    "Fill a template from the quick list below by name (`ui_show` with `template`, `data` and `title`). If none fits, load the `ui-cards` skill and build the card from components.",
+    "Show choices, results, items, forms or progress as a card with `ui_show`, not as text; `ui_update` changes a shown card in place.",
+    "`ui_show` with only `template` teaches that template; the `ui-cards` skill builds your own card.",
   ].join("\n");
-  const QUICK_TEN = [
-    "### Quick list",
-    "",
-    "| Template | Use for | Data |",
-    "| --- | --- | --- |",
-    "| `choice-cards` | 2 to 12 options to pick from, with pictures or prices | `{options: [{id, title, description?, image?, price?}]}` |",
-    "| `form` | Several answers at once: text, choices, secrets | `{fields: [{name, label, type, options?, required?}]}` |",
-    "| `confirm` | A yes or no before an action, with an editable message | `{body, message?, confirmLabel?, cancelLabel?}` |",
-    "| `status` | Progress on a task: steps done, current step, what next | `{steps: [{label, state}], note?}` |",
-    "| `results` | Web results, sources or news, with links | `{items: [{title, url, snippet?, source?}]}` |",
-    "| `items` | Products, films, people or ideas, with pictures | `{items: [{name, image?, price?, description?}], choose?}` |",
-    "| `compare` | 2 to 4 options side by side with a verdict | `{options: [{name, attributes}], verdict?}` |",
-    "| `places` | Places and restaurants with rating, hours and distance | `{places: [{name, address, ratingValue?, hours?}]}` |",
-    "| `schedule` | A plan by day or week: a trip, a workout, an agenda | `{days: [{label, items: [{time?, title}]}], approve?}` |",
-    "| `steps` | How-to steps, a recipe or a checklist to tick off | `{steps: [{title, detail?}], submit?}` |",
-  ].join("\n");
-  const CARDS = `${CARDS_NANO}\n\n${QUICK_TEN}`;
-  const CARDS_WITH_HOTELS = `${CARDS}\n\nAlso by name: \`hotels\`.`;
+  const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
+  const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;
+  const CARDS_WITH_HOTELS = `${CARDS_NANO}\nTemplates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps, hotels.`;
 
   const COORD = "agent:coordinator:aa:cards";
   let root: string;

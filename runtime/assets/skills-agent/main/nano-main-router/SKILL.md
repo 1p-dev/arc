@@ -34,8 +34,6 @@ anything, `agent-sandboxed-explain` is available to every agent.
 
 ## Interaction extensions
 
-**When you need the user to choose, confirm, or supply structured input, show a card with `ui_show` in webchat (the `choice-cards`, `confirm` and `user-prompt` templates cover almost every case; the quick list in your prompt names the rest); on another channel use the interaction native to it when it fits; otherwise use `user_prompt`.** Channel skills own native controls, such as `channel-telegram` inline buttons for short one-tap choices. Never write numbered or bulleted options in plain text when a native control or form is available. Use `user_prompt` for secrets (always `type: "secret"`), multiple fields, key/value config, and choices the active channel cannot represent. Read the `user-prompt` skill for the decision guide and field types.
-
 **To reach the operator when they are not watching** (from a flow, cron, job, or async context), and to set up channels (Telegram, Slack, WhatsApp, email), read the `communication` skill.
 
 **On memory-pressure warnings, or before heavy parallel/background work, load `resource-guard`** -- `oc_resource_status` shows the container's live envelope; the skill is the load-shedding playbook.
