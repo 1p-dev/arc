@@ -11,20 +11,40 @@
  *   subpath               reaches                                   unsafe idioms
  *   .                     @preact/signals-core, zod, zod-to-json-schema   none (the root index has no Lit either)
  *   ./catalog             zod, zod-to-json-schema                   none   used here
- *   ./state               @preact/signals-core, zod, zod-to-json-schema   none   used here (types only)
- *   ./processing          @preact/signals-core, zod, zod-to-json-schema   none   used here
+ *   ./state               @preact/signals-core, zod, zod-to-json-schema   none   used here
+ *   ./processing          @preact/signals-core, zod, zod-to-json-schema   none   not used (see "The applier")
  *   ./resolution          @preact/signals-core, zod                 none   used here (./rendering is an alias)
  *   ./reactivity          @preact/signals-core                      none   used here
- *   ./validation          @preact/signals-core, zod, zod-to-json-schema   none
+ *   ./validation          @preact/signals-core, zod, zod-to-json-schema   none   used here (PayloadValidator)
  *   ./validating          zod, zod-to-json-schema                   none
  *   ./adapters            zod                                       none
  *   ./rpc                 @preact/signals-core, zod                 none
- *   ./expressions ./errors ./events ./semver   nothing              none
+ *   ./expressions ./events ./semver   nothing                       none
+ *   ./errors              nothing                                   none   used here
  *   ./v0_9                + lit, @lit/context, validate-color       unsafeHTML (basic_catalog/directives/markdown.js)   never
  *   ./v0_9/basic_catalog  as ./v0_9                                 unsafeHTML                                          never
  *   ./v0_9/universal      + lit                                     none                                                never
  *   ./v0_8 ./v0_8/basic_catalog ./v1_0 ./v1_0/basic_catalog   zod (+ signals)   none   other protocol versions, unused
  *   ./data/* ./types/* ./styles/*   v0.8 files, no externals                      unused
+ *
+ * The applier. Cards speak v0.9.1 only, and the four messages a card needs
+ * (`createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`)
+ * are applied here straight onto the engine's own `SurfaceModel`, as
+ * `MessageProcessor` applies them, with the engine's own `PayloadValidator`
+ * checking each component against the catalogue. `MessageProcessor` is not
+ * used: its default version-adapter factory is a static import of the v0.8,
+ * v0.9 and v1.0 adapters and their message schemas, and it brings the RPC
+ * handler and the capabilities generator, about 57 KB minified (16 KB gzip)
+ * of the cards chunk that a v0.9.1 card never runs
+ * (planning/ui-cards/lanes/perf.md). What the processor did for a v0.9 card
+ * and this does too: every message's shape is checked before any is applied,
+ * a component is validated before any is applied, an unknown type is admitted
+ * (the default strictness: no validation config) and drawn as a diagnostic by
+ * the resolver, a refused message changes nothing and is reported. What it did
+ * that cards never use and this does not: theme validation (no theme schema),
+ * composition constraints (no catalogue entry declares allowed parents or
+ * children), topology checks (only with a validation config), renderer
+ * function calls and agent RPC.
  *
  * What the package does not export through a Lit-free subpath: the v0.9 zod prop
  * helpers (`dynamicString`, `childList`, `componentId`) and `markChildRef`. They
@@ -40,7 +60,7 @@
  * `{ component: { Text: {...} } }` envelope at this version.
  */
 import { Catalog, type ComponentApi, type FunctionImplementation } from "@a2ui/web_core/catalog";
-import { MessageProcessor, type ProcessableMessage } from "@a2ui/web_core/processing";
+import { A2uiStateError, A2uiValidationError } from "@a2ui/web_core/errors";
 import {
   NodeResolver,
   ResolvedBinding,
@@ -51,7 +71,8 @@ import {
   type ComponentNode,
 } from "@a2ui/web_core/resolution";
 import { effect, getValue, peekValue, type Signal } from "@a2ui/web_core/reactivity";
-import type { A2uiErrorPayload, ActionPayload, SurfaceModel } from "@a2ui/web_core/state";
+import { ComponentModel, SurfaceModel, type A2uiErrorPayload, type ActionPayload } from "@a2ui/web_core/state";
+import { PayloadValidator } from "@a2ui/web_core/validation";
 import { z } from "zod";
 import { A2UI_VERSION } from "./canon";
 
@@ -61,7 +82,7 @@ export { A2UI_VERSION };
 export type WireComponent = { id: string; component: string; [prop: string]: unknown };
 
 export type A2uiMessage =
-  | { version: typeof A2UI_VERSION; createSurface: { surfaceId: string; catalogId: string; sendDataModel?: boolean } }
+  | { version: typeof A2UI_VERSION; createSurface: { surfaceId: string; catalogId: string; theme?: unknown; sendDataModel?: boolean } }
   | { version: typeof A2UI_VERSION; updateComponents: { surfaceId: string; components: WireComponent[] } }
   | { version: typeof A2UI_VERSION; updateDataModel: { surfaceId: string; path?: string; value?: unknown } }
   | { version: typeof A2UI_VERSION; deleteSurface: { surfaceId: string } };
@@ -165,42 +186,69 @@ export type EngineOptions = {
   onError?: (error: UiError) => void;
 };
 
+// The v0.9 message shapes, as the engine's own v0.9 schema states them
+// (`v0_9/schema/server-to-client.js`, reachable only through the Lit-bearing
+// `./v0_9` subpath): checked for every message before any is applied.
+const v09 = z.enum(["v0.9", "v0.9.1"]);
+const surfaceId = z.string();
+const messageSchema = z.union([
+  z.object({ version: v09, createSurface: z.object({ surfaceId, catalogId: z.string(), theme: z.any().optional(), sendDataModel: z.boolean().optional() }).strict() }).strict(),
+  z.object({ version: v09, updateComponents: z.object({ surfaceId, components: z.array(z.record(z.string(), z.any())).min(1) }).strict() }).strict(),
+  z.object({ version: v09, updateDataModel: z.object({ surfaceId, path: z.string().optional(), value: z.any().optional() }).strict() }).strict(),
+  z.object({ version: v09, deleteSurface: z.object({ surfaceId }).strict() }).strict(),
+]);
+const MESSAGE_KINDS = ["createSurface", "deleteSurface", "updateComponents", "updateDataModel"] as const;
+
+/** A message's shape, or the refusal the processor would have given it. */
+function checkMessage(message: unknown): A2uiMessage {
+  if (!message || typeof message !== "object" || Array.isArray(message)) throw new A2uiValidationError("Invalid v0.9 message: expected an object.");
+  const present = MESSAGE_KINDS.filter((kind) => kind in message);
+  if (present.length !== 1) {
+    throw new A2uiValidationError(`Invalid v0.9 message: message must contain exactly one update action: ${MESSAGE_KINDS.join(", ")}.`);
+  }
+  const result = messageSchema.safeParse(message);
+  if (!result.success) {
+    const issues = result.error.issues.map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`).join("; ");
+    throw new A2uiValidationError(`Invalid v0.9 message: ${issues}`, result.error);
+  }
+  return message as A2uiMessage;
+}
+
+/** The catalogue a wire component names for itself, if any (the processor reads both spellings). */
+const catalogueIdOf = (component: Record<string, unknown>): unknown => component.catalogId ?? component.catalogID;
+
 /**
- * One engine per host: a catalogue of views, a message processor and the
- * surfaces it holds. `process` never throws: a refused message comes back as
- * `{ ok: false }` and goes to `onError` too.
+ * One engine per host: a catalogue of views and the surfaces it holds, each
+ * the engine's own `SurfaceModel`. `process` never throws: a refused message
+ * comes back as `{ ok: false }`, goes to `onError` too, and changes nothing.
  */
 export class Engine {
   readonly catalogue: Catalog<ViewApi, FunctionImplementation>;
-  private readonly processor: MessageProcessor<ViewApi>;
+  private readonly surfaces = new Map<string, EngineSurface>();
+  private readonly validator: PayloadValidator;
+  private readonly onAction: (action: ActionPayload) => void;
   private readonly report: (error: UiError) => void;
+  private readonly created = new Set<(surface: EngineSurface) => void>();
   private readonly subscriptions: Array<{ unsubscribe(): void }> = [];
 
   constructor(options: EngineOptions) {
     this.report = options.onError ?? (() => {});
     this.catalogue = new Catalog<ViewApi, FunctionImplementation>(options.catalogueId, A2UI_VERSION, options.views, []);
-    this.processor = new MessageProcessor<ViewApi>([this.catalogue], (action: ActionPayload) => {
+    // No validation config: the engine's default strictness, an unknown type admitted and drawn as a diagnostic.
+    this.validator = new PayloadValidator(this.catalogue);
+    this.onAction = (action) =>
       options.onAction({
         name: action.name,
         context: action.context ?? {},
         surfaceId: action.surfaceId,
         sourceComponentId: action.sourceComponentId,
       });
-    });
-    this.subscriptions.push(
-      this.processor.onSurfaceCreated((surface) => {
-        this.subscriptions.push(
-          surface.onError.subscribe((error: A2uiErrorPayload) => {
-            this.report({ code: error.code, message: error.message, surfaceId: error.surfaceId ?? surface.id });
-          }),
-        );
-      }),
-    );
   }
 
   process(messages: A2uiMessage[]): ProcessResult {
     try {
-      this.processor.processMessages(messages as unknown as ProcessableMessage[]);
+      // Every message's shape first, so a malformed one refuses the batch before anything changed.
+      for (const message of messages.map(checkMessage)) this.apply(message);
       return { ok: true };
     } catch (err) {
       const error = toUiError(err);
@@ -209,18 +257,79 @@ export class Engine {
     }
   }
 
+  private apply(message: A2uiMessage): void {
+    if ("createSurface" in message) return this.createSurface(message.createSurface);
+    if ("updateComponents" in message) return this.updateComponents(message.updateComponents.surfaceId, message.updateComponents.components);
+    if ("updateDataModel" in message) {
+      const { surfaceId, path, value } = message.updateDataModel;
+      this.existing(surfaceId).dataModel.set(path || "/", value);
+      return;
+    }
+    const surface = this.surfaces.get(message.deleteSurface.surfaceId);
+    if (!surface) return;
+    this.surfaces.delete(surface.id);
+    surface.dispose();
+  }
+
+  private createSurface({ surfaceId, catalogId, theme, sendDataModel }: { surfaceId: string; catalogId: string; theme?: unknown; sendDataModel?: boolean }): void {
+    if (catalogId !== this.catalogue.id) throw new A2uiStateError(`Catalog not found: ${catalogId}`);
+    if (this.surfaces.has(surfaceId)) throw new A2uiStateError(`Surface ${surfaceId} already exists.`);
+    const surface: EngineSurface = new SurfaceModel<ViewApi, FunctionImplementation>(surfaceId, this.catalogue, undefined, theme as never, sendDataModel ?? false);
+    this.surfaces.set(surfaceId, surface);
+    surface.onAction.subscribe(this.onAction);
+    this.subscriptions.push(
+      surface.onError.subscribe((error: A2uiErrorPayload) => {
+        this.report({ code: error.code, message: error.message, surfaceId: error.surfaceId ?? surface.id });
+      }),
+    );
+    for (const handler of this.created) handler(surface);
+  }
+
+  /** Validates every component against the catalogue, then applies them all: a refused one changes nothing. */
+  private updateComponents(surfaceId: string, components: Array<Record<string, unknown>>): void {
+    const surface = this.existing(surfaceId);
+    for (const component of components) {
+      const { id } = component;
+      const catalogue = catalogueIdOf(component);
+      if (typeof catalogue === "string" && catalogue && catalogue !== this.catalogue.id) {
+        throw new A2uiValidationError(`Unknown catalog ID '${catalogue}' for component '${String(id)}'. Available catalogs: ${this.catalogue.id}`);
+      }
+      this.validator.validateComponent(component, typeof id === "string" ? surface.componentsModel.get(id)?.type : undefined);
+    }
+    // As the processor applies them: the props are everything beside `id` and `component`.
+    for (const { id, component, ...properties } of components) {
+      const key = id as string;
+      const existing = surface.componentsModel.get(key);
+      const type = typeof component === "string" && component ? component : existing?.type;
+      if (!type) throw new A2uiValidationError(`Cannot create component ${key} without a type.`);
+      if (existing && existing.type === type) {
+        existing.properties = properties;
+        continue;
+      }
+      if (existing) surface.componentsModel.removeComponent(key);
+      surface.componentsModel.addComponent(new ComponentModel(key, type, properties, this.catalogue));
+    }
+  }
+
+  private existing(surfaceId: string): EngineSurface {
+    const surface = this.surfaces.get(surfaceId);
+    if (!surface) throw new A2uiStateError(`Surface not found for message: ${surfaceId}`);
+    return surface;
+  }
+
   surface(id: string): EngineSurface | undefined {
-    return this.processor.getSurface(id);
+    return this.surfaces.get(id);
   }
 
   onSurfaceCreated(handler: (surface: EngineSurface) => void): () => void {
-    const sub = this.processor.onSurfaceCreated(handler);
-    return () => sub.unsubscribe();
+    this.created.add(handler);
+    return () => this.created.delete(handler);
   }
 
+  /** Stops reporting, as the processor's dispose did; the surfaces go with the engine. */
   dispose(): void {
     for (const sub of this.subscriptions.splice(0)) sub.unsubscribe();
-    this.processor.dispose();
+    this.created.clear();
   }
 }
 

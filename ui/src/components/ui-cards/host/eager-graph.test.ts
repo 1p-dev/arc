@@ -51,11 +51,15 @@ describe("the cards chunk and the eager graph", () => {
     expect(chunk.files).toContain(SURFACE);
     expect(chunk.files).toContain("src/components/ui-cards/host/registry.ts");
     expect(chunk.files).toContain("src/components/ui-cards/components/Button.tsx");
+    // The applier works on the engine's state model directly: no `./processing`, whose version-adapter
+    // factory pulls the v0.8 and v1.0 adapters and message schemas, the RPC handler and the capability generator.
     expect(chunk.packages.filter(isEngine)).toEqual([
       "@a2ui/web_core/catalog",
-      "@a2ui/web_core/processing",
+      "@a2ui/web_core/errors",
       "@a2ui/web_core/reactivity",
       "@a2ui/web_core/resolution",
+      "@a2ui/web_core/state",
+      "@a2ui/web_core/validation",
     ]);
   });
 
@@ -72,12 +76,14 @@ describe("the cards chunk and the eager graph", () => {
     expect(home.packages.filter(isEngine)).toEqual([]);
   });
 
-  it("imports the package from the adapter and nowhere else in ui/src", () => {
+  it("imports the package from the adapter and nowhere else in ui/src, but for the applier's parity test", () => {
     const importers = sourceFiles(path.join(uiRoot, "src"))
       .filter((file) => /\bfrom\s*["']@a2ui\/|import\s*\(\s*["']@a2ui\//.test(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(uiRoot, file))
       .sort();
-    expect(importers).toEqual([ENGINE]);
+    // engine.parity.test.ts runs the engine's own MessageProcessor (Lit-free `./processing`) as the
+    // reference the lean applier is held to; it is a test and never reaches a chunk.
+    expect(importers).toEqual(["src/components/ui-cards/host/engine.parity.test.ts", ENGINE]);
   });
 
   it("imports the canon catalogue from host/canon.ts and nowhere else in ui/src", () => {
