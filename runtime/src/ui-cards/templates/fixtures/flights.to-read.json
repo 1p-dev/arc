@@ -44,27 +44,71 @@
           ]
         },
         {
-          "id": "flight-title",
+          "id": "flight-stops",
           "component": "Text",
           "text": {
-            "path": "title"
+            "path": "stops"
           },
-          "variant": "h5"
+          "variant": "caption"
         },
         {
-          "id": "flight-description",
+          "id": "flight-departure",
           "component": "Text",
           "text": {
-            "path": "description"
-          }
+            "path": "departure"
+          },
+          "variant": "h4"
         },
         {
-          "id": "flight-main",
+          "id": "flight-from",
+          "component": "Text",
+          "text": {
+            "path": "from"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-out",
           "component": "Column",
           "children": [
-            "flight-title",
-            "flight-description"
-          ]
+            "flight-departure",
+            "flight-from"
+          ],
+          "weight": 3
+        },
+        {
+          "id": "flight-middle",
+          "component": "Column",
+          "children": [
+            "flight-stops"
+          ],
+          "align": "center",
+          "weight": 2
+        },
+        {
+          "id": "flight-arrival",
+          "component": "Text",
+          "text": {
+            "path": "arrival"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "flight-to",
+          "component": "Text",
+          "text": {
+            "path": "to"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "flight-in",
+          "component": "Column",
+          "children": [
+            "flight-arrival",
+            "flight-to"
+          ],
+          "weight": 3
         },
         {
           "id": "flight-price",
@@ -72,28 +116,38 @@
           "text": {
             "path": "price"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "flight-side",
           "component": "Column",
           "children": [
             "flight-price"
-          ]
+          ],
+          "align": "end",
+          "weight": 2
         },
         {
           "id": "flight-row",
           "component": "Row",
           "children": [
-            "flight-main",
+            "flight-out",
+            "flight-middle",
+            "flight-in",
             "flight-side"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "flight-card",
+          "component": "Card",
+          "child": "flight-row"
         },
         {
           "id": "flight-list",
           "component": "List",
           "children": {
-            "componentId": "flight-row",
+            "componentId": "flight-card",
             "path": "/flights"
           }
         },
@@ -142,15 +196,21 @@
       "flights": [
         {
           "value": "07:15 LHR → MUC",
-          "title": "07:15 → 10:05",
-          "description": "LHR → MUC · Direct",
-          "price": "£142"
+          "departure": "07:15",
+          "arrival": "10:05",
+          "from": "LHR",
+          "to": "MUC",
+          "price": "£142",
+          "stops": "Direct"
         },
         {
           "value": "09:40 LGW → MUC",
-          "title": "09:40 → 14:55",
-          "description": "LGW → MUC · 2 stops",
-          "price": "£98"
+          "departure": "09:40",
+          "arrival": "14:55",
+          "from": "LGW",
+          "to": "MUC",
+          "price": "£98",
+          "stops": "2 stops"
         }
       ],
       "detailsLabel": "Fare rules",

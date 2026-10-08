@@ -93,18 +93,16 @@
         {
           "value": "ember",
           "title": "Ember & Rye",
-          "description": "Modern British · ££ · 4.7 ★ (812)",
           "image": "https://images.example.com/food/ember.jpg",
-          "imageAlt": "Charred leeks on a plate",
-          "meta": "0.4 mi",
+          "alt": "Charred leeks on a plate",
+          "meta": "Modern British · ££ · 4.7 ★ (812) · 0.4 mi",
           "badge": "Open until 23:00",
           "tone": "success"
         },
         {
           "value": "saffron",
           "title": "Little Saffron",
-          "description": "Persian · ££ · 4.6 ★ (1,264)",
-          "meta": "0.7 mi",
+          "meta": "Persian · ££ · 4.6 ★ (1,264) · 0.7 mi",
           "badge": "Closes soon",
           "tone": "warning"
         }

@@ -52,7 +52,23 @@
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
+        },
+        {
+          "id": "offer-main",
+          "component": "Column",
+          "children": [
+            "offer-title"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "offer-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
         },
         {
           "id": "offer-link",
@@ -70,30 +86,17 @@
           "children": {
             "componentId": "offer-link",
             "path": "links"
-          }
-        },
-        {
-          "id": "offer-main",
-          "component": "Column",
-          "children": [
-            "offer-title",
-            "offer-links"
-          ]
-        },
-        {
-          "id": "offer-price",
-          "component": "Text",
-          "text": {
-            "path": "price"
           },
-          "variant": "h5"
+          "justify": "end"
         },
         {
           "id": "offer-side",
           "component": "Column",
           "children": [
-            "offer-price"
-          ]
+            "offer-price",
+            "offer-links"
+          ],
+          "align": "end"
         },
         {
           "id": "offer-row",
@@ -101,13 +104,19 @@
           "children": [
             "offer-main",
             "offer-side"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "offer-card",
+          "component": "Card",
+          "child": "offer-row"
         },
         {
           "id": "offer-list",
           "component": "List",
           "children": {
-            "componentId": "offer-row",
+            "componentId": "offer-card",
             "path": "/offers"
           }
         }

@@ -78,7 +78,7 @@
           "title": "Late-night jazz at the Old Vic",
           "description": "A trio from Lisbon, with a late bar.",
           "image": "https://images.example.com/events/jazz.jpg",
-          "imageAlt": "Late-night jazz at the Old Vic",
+          "alt": "Late-night jazz at the Old Vic",
           "price": "£18",
           "meta": "Fri 17 Oct, 21:00 – 23:30 · Bristol Old Vic",
           "badge": "Few left",

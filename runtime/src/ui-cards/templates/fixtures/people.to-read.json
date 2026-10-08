@@ -28,19 +28,19 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "people"
+            "person-list"
           ]
         },
         {
-          "id": "person-name",
+          "id": "person-title",
           "component": "Text",
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
-          "id": "person-role",
+          "id": "person-meta",
           "component": "Text",
           "text": {
             "path": "meta"
@@ -48,12 +48,24 @@
           "variant": "caption"
         },
         {
-          "id": "person-phone",
-          "component": "Text",
-          "text": {
-            "path": "phone"
+          "id": "person-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
           },
-          "variant": "caption"
+          "description": {
+            "path": "alt"
+          },
+          "variant": "avatar"
+        },
+        {
+          "id": "person-main",
+          "component": "Column",
+          "children": [
+            "person-title",
+            "person-meta"
+          ],
+          "weight": 1
         },
         {
           "id": "person-link",
@@ -71,42 +83,37 @@
           "children": {
             "componentId": "person-link",
             "path": "links"
-          }
+          },
+          "justify": "end"
         },
         {
-          "id": "person-image",
-          "component": "Image",
-          "url": {
-            "path": "image"
-          },
-          "description": {
-            "path": "alt"
-          },
-          "variant": "avatar"
-        },
-        {
-          "id": "person-main",
+          "id": "person-side",
           "component": "Column",
           "children": [
-            "person-name",
-            "person-role",
-            "person-phone",
             "person-links"
-          ]
+          ],
+          "align": "end"
         },
         {
-          "id": "person",
+          "id": "person-row",
           "component": "Row",
           "children": [
             "person-image",
-            "person-main"
-          ]
+            "person-main",
+            "person-side"
+          ],
+          "align": "start"
         },
         {
-          "id": "people",
+          "id": "person-card",
+          "component": "Card",
+          "child": "person-row"
+        },
+        {
+          "id": "person-list",
           "component": "List",
           "children": {
-            "componentId": "person",
+            "componentId": "person-card",
             "path": "/people"
           }
         }
@@ -117,14 +124,13 @@
         {
           "value": "Priya Shah",
           "title": "Priya Shah",
-          "meta": "Commercial lawyer · Shah & Co",
+          "meta": "Commercial lawyer · Shah & Co · 020 7946 0000",
           "links": [
             {
               "label": "priya@example.com",
               "href": "mailto:priya@example.com"
             }
-          ],
-          "phone": "020 7946 0000"
+          ]
         },
         {
           "value": "Lex",

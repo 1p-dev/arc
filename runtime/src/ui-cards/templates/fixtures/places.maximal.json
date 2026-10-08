@@ -39,7 +39,7 @@
           "component": "Column",
           "children": [
             "title",
-            "places"
+            "place-list"
           ]
         },
         {
@@ -49,39 +49,6 @@
             "path": "/title"
           },
           "variant": "h3"
-        },
-        {
-          "id": "place-name",
-          "component": "Text",
-          "text": {
-            "path": "title"
-          },
-          "variant": "h5"
-        },
-        {
-          "id": "place-line",
-          "component": "Text",
-          "text": {
-            "path": "description"
-          }
-        },
-        {
-          "id": "place-meta",
-          "component": "Text",
-          "text": {
-            "path": "meta"
-          },
-          "variant": "caption"
-        },
-        {
-          "id": "place-badge",
-          "component": "Badge",
-          "label": {
-            "path": "badge/label"
-          },
-          "tone": {
-            "path": "badge/tone"
-          }
         },
         {
           "id": "place-hours",
@@ -100,39 +67,55 @@
           "variant": "caption"
         },
         {
-          "id": "place-link",
-          "component": "Link",
-          "href": {
-            "path": "href"
-          },
-          "label": {
-            "path": "label"
-          }
-        },
-        {
-          "id": "place-links",
-          "component": "Row",
-          "children": {
-            "componentId": "place-link",
-            "path": "links"
-          }
-        },
-        {
           "id": "place-details",
           "component": "Column",
           "children": [
             "place-hours",
-            "place-phone",
-            "place-links"
+            "place-phone"
           ]
         },
         {
           "id": "place-more",
           "component": "Disclosure",
           "summary": {
-            "path": "/detailsLabel"
+            "path": "more"
           },
           "child": "place-details"
+        },
+        {
+          "id": "place-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "place-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "place-head",
+          "component": "Row",
+          "children": [
+            "place-title",
+            "place-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "place-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
         },
         {
           "id": "place-image",
@@ -149,26 +132,59 @@
           "id": "place-main",
           "component": "Column",
           "children": [
-            "place-name",
-            "place-line",
+            "place-head",
             "place-meta",
-            "place-badge",
             "place-more"
-          ]
+          ],
+          "weight": 1
         },
         {
-          "id": "place",
+          "id": "place-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "place-links",
+          "component": "Row",
+          "children": {
+            "componentId": "place-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "place-side",
+          "component": "Column",
+          "children": [
+            "place-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "place-row",
           "component": "Row",
           "children": [
             "place-image",
-            "place-main"
-          ]
+            "place-main",
+            "place-side"
+          ],
+          "align": "start"
         },
         {
-          "id": "places",
+          "id": "place-card",
+          "component": "Card",
+          "child": "place-row"
+        },
+        {
+          "id": "place-list",
           "component": "List",
           "children": {
-            "componentId": "place",
+            "componentId": "place-card",
             "path": "/places"
           }
         }
@@ -180,8 +196,7 @@
         {
           "value": "tate",
           "title": "Tate Modern",
-          "description": "Art museum · Free · 4.6 ★ (98,000)",
-          "meta": "0.6 mi · Bankside",
+          "meta": "Art museum · Free · 4.6 ★ (98,000) · 0.6 mi · Bankside",
           "badge": {
             "label": "Open now",
             "tone": "success"
@@ -199,16 +214,15 @@
             }
           ],
           "details": "Every day 10:00 to 18:00",
-          "phone": "020 7946 0888"
+          "phone": "020 7946 0888",
+          "more": "Details"
         },
         {
           "value": "design",
           "title": "Design Museum",
-          "description": "Design museum · 4.5 ★",
-          "meta": "2.8 mi"
+          "meta": "Design museum · 4.5 ★ · 2.8 mi"
         }
-      ],
-      "detailsLabel": "Details"
+      ]
     },
     "finalActions": [],
     "wait": false,

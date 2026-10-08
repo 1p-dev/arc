@@ -17,36 +17,43 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "people"
+            "person-list"
           ]
         },
         {
-          "id": "person-name",
+          "id": "person-title",
           "component": "Text",
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "person-main",
           "component": "Column",
           "children": [
-            "person-name"
-          ]
+            "person-title"
+          ],
+          "weight": 1
         },
         {
-          "id": "person",
+          "id": "person-row",
           "component": "Row",
           "children": [
             "person-main"
-          ]
+          ],
+          "align": "start"
         },
         {
-          "id": "people",
+          "id": "person-card",
+          "component": "Card",
+          "child": "person-row"
+        },
+        {
+          "id": "person-list",
           "component": "List",
           "children": {
-            "componentId": "person",
+            "componentId": "person-card",
             "path": "/people"
           }
         }

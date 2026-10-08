@@ -27,7 +27,7 @@
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "event-meta",
@@ -43,20 +43,27 @@
           "children": [
             "event-title",
             "event-meta"
-          ]
+          ],
+          "weight": 1
         },
         {
           "id": "event-row",
           "component": "Row",
           "children": [
             "event-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "event-card",
+          "component": "Card",
+          "child": "event-row"
         },
         {
           "id": "event-list",
           "component": "List",
           "children": {
-            "componentId": "event-row",
+            "componentId": "event-card",
             "path": "/events"
           }
         }

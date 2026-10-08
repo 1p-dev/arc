@@ -28,43 +28,19 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "hotels"
+            "hotel-list"
           ]
         },
         {
-          "id": "hotel-name",
+          "id": "hotel-title",
           "component": "Text",
           "text": {
             "path": "title"
           },
-          "variant": "h5"
-        },
-        {
-          "id": "hotel-address",
-          "component": "Text",
-          "text": {
-            "path": "description"
-          },
-          "variant": "caption"
-        },
-        {
-          "id": "hotel-total",
-          "component": "Text",
-          "text": {
-            "path": "price"
-          },
           "variant": "h4"
         },
         {
-          "id": "hotel-nightly",
-          "component": "Text",
-          "text": {
-            "path": "priceNote"
-          },
-          "variant": "caption"
-        },
-        {
-          "id": "hotel-rating",
+          "id": "hotel-meta",
           "component": "Text",
           "text": {
             "path": "meta"
@@ -72,32 +48,78 @@
           "variant": "caption"
         },
         {
+          "id": "hotel-main",
+          "component": "Column",
+          "children": [
+            "hotel-title",
+            "hotel-meta"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "hotel-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "hotel-price-note",
+          "component": "Text",
+          "text": {
+            "path": "priceNote"
+          },
+          "variant": "caption"
+        },
+        {
           "id": "hotel-link",
           "component": "Link",
           "href": {
-            "path": "links/0/href"
+            "path": "href"
           },
           "label": {
-            "path": "links/0/label"
+            "path": "label"
           }
         },
         {
-          "id": "hotel",
-          "component": "Column",
-          "children": [
-            "hotel-name",
-            "hotel-address",
-            "hotel-total",
-            "hotel-nightly",
-            "hotel-rating",
-            "hotel-link"
-          ]
+          "id": "hotel-links",
+          "component": "Row",
+          "children": {
+            "componentId": "hotel-link",
+            "path": "links"
+          },
+          "justify": "end"
         },
         {
-          "id": "hotels",
-          "component": "Grid",
+          "id": "hotel-side",
+          "component": "Column",
+          "children": [
+            "hotel-price",
+            "hotel-price-note",
+            "hotel-links"
+          ],
+          "align": "end"
+        },
+        {
+          "id": "hotel-row",
+          "component": "Row",
+          "children": [
+            "hotel-main",
+            "hotel-side"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "hotel-card",
+          "component": "Card",
+          "child": "hotel-row"
+        },
+        {
+          "id": "hotel-list",
+          "component": "List",
           "children": {
-            "componentId": "hotel",
+            "componentId": "hotel-card",
             "path": "/hotels"
           }
         }
@@ -108,8 +130,7 @@
         {
           "value": "The Lindenhof",
           "title": "The Lindenhof",
-          "description": "Altstadt",
-          "meta": "4.6 ★",
+          "meta": "Altstadt · 4.6 ★",
           "price": "€612",
           "priceNote": "gesamt · €204 pro Nacht",
           "links": [

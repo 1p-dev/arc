@@ -1,8 +1,11 @@
 /**
  * Card: the surface tier (contact shadow plus glow, 17 px squircle corners).
  * A Card inside another Card takes the inner tier (the lighter inset shadow
- * and the 12 px radius), so nested surfaces read as one layered object. The
- * host renders the card's `child` reference and hands it over under that name.
+ * and the 12 px radius), so nested surfaces read as one layered object. A Card
+ * that is an item of a List is a row of that list (`data-tier="row"`): the
+ * inner tier's light surface, each row on its own, as the list templates draw
+ * their items (DECISIONS 44 and 46). The host renders the card's `child`
+ * reference and hands it over under that name.
  */
 import { createContext, useContext, type ReactNode } from "react";
 import { weightStyle, type ComponentProps } from "./types";
@@ -12,20 +15,29 @@ export interface CardProps {
 }
 
 const CardDepth = createContext(0);
+const Listed = createContext(false);
+
+/** Marks what it wraps as the items of a List: a Card directly inside is a row card. */
+export function ListedItems({ children }: { children: ReactNode }) {
+  return <Listed.Provider value>{children}</Listed.Provider>;
+}
 
 export default function Card({ child, children, accessibility, weight, density }: ComponentProps<CardProps>) {
   const depth = useContext(CardDepth);
+  const listed = useContext(Listed);
   return (
     <CardDepth.Provider value={depth + 1}>
-      <section
-        className="uc-card" data-view="Card"
-        data-tier={depth > 0 ? "inner" : "surface"}
-        data-density={density}
-        style={weightStyle(weight)}
-        aria-label={accessibility?.label}
-      >
-        {child ?? children}
-      </section>
+      <Listed.Provider value={false}>
+        <section
+          className="uc-card" data-view="Card"
+          data-tier={listed ? "row" : depth > 0 ? "inner" : "surface"}
+          data-density={density}
+          style={weightStyle(weight)}
+          aria-label={accessibility?.label}
+        >
+          {child ?? children}
+        </section>
+      </Listed.Provider>
     </CardDepth.Provider>
   );
 }

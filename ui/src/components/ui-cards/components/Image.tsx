@@ -24,13 +24,22 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
  * origin) and not an SVG; anything else draws the placeholder with the
  * description, so a card never breaks and never loads what it should not.
  * The variant's aspect box is reserved before the bytes arrive; the image
- * loads lazily.
+ * loads lazily. No source at all (a list item without a picture, its row
+ * bound to a picture the others have) draws the empty box, so the rows still
+ * line up, and says nothing: nothing is missing, there is no picture.
  */
 export default function Image({ url, description, fit = "cover", variant = "largeFeature" }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
   const safe = isSafeMediaUrl(url);
   const text = typeof description === "string" ? description : "";
   const v: ImageVariant = typeof variant === "string" && VARIANTS.has(variant) ? variant : "largeFeature";
+  if (typeof url !== "string" || url.trim() === "") {
+    return (
+      <figure className="uc-figure" data-variant={v} data-empty="true" aria-hidden="true">
+        <div className="uc-img-box" />
+      </figure>
+    );
+  }
   return (
     <figure className="uc-figure" data-variant={v}>
       <div className="uc-img-box">
@@ -39,7 +48,7 @@ export default function Image({ url, description, fit = "cover", variant = "larg
         ) : (
           <div className="uc-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
             <ChromeIcon name="image-off" />
-            {text && v !== "icon" && v !== "avatar" ? <span>{text}</span> : null}
+            {text && v !== "icon" && v !== "avatar" && v !== "smallFeature" ? <span>{text}</span> : null}
           </div>
         )}
       </div>

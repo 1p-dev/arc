@@ -48,13 +48,11 @@
         },
         {
           "id": "result-title",
-          "component": "Link",
-          "href": {
-            "path": "links/0/href"
-          },
-          "label": {
+          "component": "Text",
+          "text": {
             "path": "title"
-          }
+          },
+          "variant": "h4"
         },
         {
           "id": "result-meta",
@@ -89,21 +87,56 @@
             "result-title",
             "result-meta",
             "result-description"
-          ]
+          ],
+          "weight": 1
+        },
+        {
+          "id": "result-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "result-links",
+          "component": "Row",
+          "children": {
+            "componentId": "result-link",
+            "path": "links"
+          },
+          "justify": "end"
+        },
+        {
+          "id": "result-side",
+          "component": "Column",
+          "children": [
+            "result-links"
+          ],
+          "align": "end"
         },
         {
           "id": "result-row",
           "component": "Row",
           "children": [
             "result-image",
-            "result-main"
-          ]
+            "result-main",
+            "result-side"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "result-card",
+          "component": "Card",
+          "child": "result-row"
         },
         {
           "id": "result-list",
           "component": "List",
           "children": {
-            "componentId": "result-row",
+            "componentId": "result-card",
             "path": "/results"
           }
         }
@@ -123,7 +156,7 @@
           "alt": "mobile.de: Germany's largest car market",
           "links": [
             {
-              "label": "mobile.de: Germany's largest car market",
+              "label": "Open",
               "href": "https://www.mobile.de/"
             }
           ]
@@ -139,7 +172,7 @@
           "alt": "AutoScout24: new and used cars",
           "links": [
             {
-              "label": "AutoScout24: new and used cars",
+              "label": "Open",
               "href": "https://www.autoscout24.de/"
             }
           ]

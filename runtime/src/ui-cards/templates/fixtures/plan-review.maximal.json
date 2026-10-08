@@ -289,7 +289,7 @@
               "value": "buns",
               "title": "Cardamom bun bake",
               "image": "https://images.example.com/food/buns.jpg",
-              "imageAlt": "Cardamom bun bake",
+              "alt": "Cardamom bun bake",
               "meta": "Behind the scenes, Wed 10:30"
             },
             {

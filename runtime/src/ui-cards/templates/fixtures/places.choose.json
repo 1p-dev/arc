@@ -55,16 +55,14 @@
         {
           "value": "tate",
           "title": "Tate Modern",
-          "description": "Art museum",
-          "meta": "0.6 mi",
+          "meta": "Art museum · 0.6 mi",
           "badge": "Open now",
           "tone": "success"
         },
         {
           "value": "design",
           "title": "Design Museum",
-          "description": "Design museum",
-          "meta": "2.8 mi"
+          "meta": "Design museum · 2.8 mi"
         }
       ]
     },

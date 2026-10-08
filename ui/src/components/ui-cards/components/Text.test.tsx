@@ -55,8 +55,11 @@ describe("Text", () => {
     expect(screen.getByText("after")).toBeInTheDocument();
   });
 
-  it("renders a non-string text as empty rather than throwing", () => {
+  it("draws nothing for a missing text rather than throwing, and a number as its digits", () => {
+    // A row bound to a part only some items carry draws nothing for the others (list-rows.test.tsx).
     const { container } = render(<Text {...host()} text={undefined as unknown as string} />);
-    expect(container.querySelector(".uc-text")).not.toBeNull();
+    expect(container.querySelector(".uc-text")).toBeNull();
+    render(<Text {...host()} text={42 as unknown as string} />);
+    expect(screen.getByText("42").closest(".uc-text")).not.toBeNull();
   });
 });

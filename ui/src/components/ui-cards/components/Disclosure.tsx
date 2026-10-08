@@ -71,6 +71,8 @@ export default function Disclosure({ summary, child, open, children, accessibili
     return () => controls.stop();
   }, [isOpen, reduce]);
 
+  // A row bound to a summary only some items carry (a place with hours) shows no empty toggle for the others.
+  if (typeof summary !== "string" || summary.trim() === "") return null;
   return (
     <Collapsible open={isOpen} onOpenChange={setOpen} className="uc-disc" data-view="Disclosure" style={weightStyle(weight)} data-density={density}>
       <CollapsibleTrigger asChild>

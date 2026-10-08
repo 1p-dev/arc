@@ -43,6 +43,13 @@
 .ui-card .uc-card[data-tier="inner"][data-density="compact"] {
   padding: 10px 12px;
 }
+/* A row card: one item of a list on its own light surface (Card.tsx, DECISIONS 44 and 46) */
+.ui-card .uc-card[data-tier="row"] {
+  padding: 12px;
+}
+.ui-card .uc-card[data-tier="row"][data-density="compact"] {
+  padding: 10px;
+}
 
 /* ── Text ─────────────────────────────────────────────────────────────── */
 .ui-card .uc-text {
@@ -260,6 +267,37 @@
   border-top: 1px solid var(--uc-hair);
   padding-top: 10px;
   margin-top: 10px;
+}
+/* Rows on their own surfaces need no hairline between them, only a little air */
+.ui-card .uc-list[data-direction="vertical"] > li:has(> .uc-card[data-tier="row"]) + li {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 8px;
+}
+/* Inside a row card the row reads as one line of a list: the picture, the text taking the room left, the end
+   column (price, links); its text column is tight, as the demo's rows are, and nothing wraps under the picture */
+.ui-card .uc-card[data-tier="row"] .uc-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.ui-card .uc-card[data-tier="row"] .uc-row .uc-row {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.ui-card .uc-card[data-tier="row"] .uc-column {
+  gap: 2px;
+}
+.ui-card .uc-card[data-tier="row"] .uc-text[data-variant="h4"] {
+  line-height: 1.35;
+}
+.ui-card .uc-card[data-tier="row"] .uc-text[data-variant="body"] {
+  font-size: 13px;
+  line-height: 1.45;
+  margin-top: 2px;
+}
+.ui-card .uc-card[data-tier="row"] .uc-link {
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 .ui-card .uc-list[data-direction="horizontal"] {
   flex-direction: row;
@@ -1538,12 +1576,22 @@ html[data-uc-lock="true"] {
   aspect-ratio: 1;
   border-radius: 50%;
 }
+/* A thumbnail: a fixed box, so rows line up with or without a picture, and never squeezed by the text beside it */
 .ui-card .uc-figure[data-variant="smallFeature"] {
-  max-width: 160px;
+  width: 72px;
+  flex: none;
 }
 .ui-card .uc-figure[data-variant="smallFeature"] .uc-img-box {
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1;
   border-radius: 10px;
+}
+.ui-card .uc-figure[data-variant="avatar"] {
+  flex: none;
+}
+@container uic (max-width: 440px) {
+  .ui-card .uc-figure[data-variant="smallFeature"] {
+    width: 56px;
+  }
 }
 .ui-card .uc-figure[data-variant="mediumFeature"] {
   max-width: 320px;

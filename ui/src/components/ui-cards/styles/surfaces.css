@@ -27,8 +27,8 @@
   border-radius: var(--uc-radius);
 }
 
-/* Inner: a surface inside a card */
-.ui-card .uc-card[data-tier="inner"] {
+/* Inner: a surface inside a card, and each row of a list on its own (a Card listed in a List, a choice) */
+.ui-card .uc-card:is([data-tier="inner"], [data-tier="row"]) {
   box-shadow: var(--uc-sh-inner);
   border-radius: var(--uc-radius-sm);
 }

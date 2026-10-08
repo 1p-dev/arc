@@ -33,33 +33,8 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "places"
+            "place-list"
           ]
-        },
-        {
-          "id": "place-name",
-          "component": "Text",
-          "text": {
-            "path": "title"
-          },
-          "variant": "h5"
-        },
-        {
-          "id": "place-line",
-          "component": "Text",
-          "text": {
-            "path": "description"
-          }
-        },
-        {
-          "id": "place-badge",
-          "component": "Badge",
-          "label": {
-            "path": "badge/label"
-          },
-          "tone": {
-            "path": "badge/tone"
-          }
         },
         {
           "id": "place-hours",
@@ -78,6 +53,67 @@
           "variant": "caption"
         },
         {
+          "id": "place-details",
+          "component": "Column",
+          "children": [
+            "place-hours",
+            "place-phone"
+          ]
+        },
+        {
+          "id": "place-more",
+          "component": "Disclosure",
+          "summary": {
+            "path": "more"
+          },
+          "child": "place-details"
+        },
+        {
+          "id": "place-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "place-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "place-head",
+          "component": "Row",
+          "children": [
+            "place-title",
+            "place-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "place-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-main",
+          "component": "Column",
+          "children": [
+            "place-head",
+            "place-meta",
+            "place-more"
+          ],
+          "weight": 1
+        },
+        {
           "id": "place-link",
           "component": "Link",
           "href": {
@@ -93,47 +129,36 @@
           "children": {
             "componentId": "place-link",
             "path": "links"
-          }
-        },
-        {
-          "id": "place-details",
-          "component": "Column",
-          "children": [
-            "place-hours",
-            "place-phone",
-            "place-links"
-          ]
-        },
-        {
-          "id": "place-more",
-          "component": "Disclosure",
-          "summary": {
-            "path": "/detailsLabel"
           },
-          "child": "place-details"
+          "justify": "end"
         },
         {
-          "id": "place-main",
+          "id": "place-side",
           "component": "Column",
           "children": [
-            "place-name",
-            "place-line",
-            "place-badge",
-            "place-more"
-          ]
+            "place-links"
+          ],
+          "align": "end"
         },
         {
-          "id": "place",
+          "id": "place-row",
           "component": "Row",
           "children": [
-            "place-main"
-          ]
+            "place-main",
+            "place-side"
+          ],
+          "align": "start"
         },
         {
-          "id": "places",
+          "id": "place-card",
+          "component": "Card",
+          "child": "place-row"
+        },
+        {
+          "id": "place-list",
           "component": "List",
           "children": {
-            "componentId": "place",
+            "componentId": "place-card",
             "path": "/restaurants"
           }
         }
@@ -144,7 +169,7 @@
         {
           "value": "Ember & Rye",
           "title": "Ember & Rye",
-          "description": "Modern British · ££ · 4.7 ★ (812)",
+          "meta": "Modern British · ££ · 4.7 ★ (812)",
           "links": [
             {
               "label": "Map",
@@ -152,19 +177,19 @@
             }
           ],
           "details": "Mon to Sat 12:00 to 23:00",
-          "phone": "020 7946 0001"
+          "phone": "020 7946 0001",
+          "more": "Details"
         },
         {
           "value": "Harbour Noodle Bar",
           "title": "Harbour Noodle Bar",
-          "description": "Japanese · £",
+          "meta": "Japanese · £",
           "badge": {
             "label": "Closes soon",
             "tone": "warning"
           }
         }
-      ],
-      "detailsLabel": "Details"
+      ]
     },
     "finalActions": [],
     "wait": false

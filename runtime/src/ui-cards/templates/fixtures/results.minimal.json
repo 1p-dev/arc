@@ -26,27 +26,34 @@
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "result-main",
           "component": "Column",
           "children": [
             "result-title"
-          ]
+          ],
+          "weight": 1
         },
         {
           "id": "result-row",
           "component": "Row",
           "children": [
             "result-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "result-card",
+          "component": "Card",
+          "child": "result-row"
         },
         {
           "id": "result-list",
           "component": "List",
           "children": {
-            "componentId": "result-row",
+            "componentId": "result-card",
             "path": "/results"
           }
         }

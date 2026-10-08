@@ -79,7 +79,7 @@
           "title": "Priya Shah",
           "description": "Reviewed our last two supplier contracts.",
           "image": "https://images.example.com/people/priya.jpg",
-          "imageAlt": "Priya Shah",
+          "alt": "Priya Shah",
           "meta": "Commercial lawyer · Shah & Co · 020 7946 0000",
           "badge": "Available this week",
           "tone": "success"
@@ -90,7 +90,7 @@
           "image": {
             "avatar": "lex"
           },
-          "imageAlt": "Lex",
+          "alt": "Lex",
           "meta": "Legal agent · Easy"
         }
       ]

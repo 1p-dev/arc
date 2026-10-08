@@ -83,6 +83,8 @@ const PLUGINS = [remarkGfm, remarkBreaks];
 
 function Text({ text, variant, tone, maxLines, accessibility, weight, density: _density }: ComponentProps<TextProps>) {
   const source = typeof text === "string" ? text : text == null ? "" : String(text);
+  // A part an item does not have (a row bound to a description only some rows carry) is not drawn at all.
+  if (source.trim() === "") return null;
   const kind: TextVariant = typeof variant === "string" && VARIANTS.has(variant) ? (variant as TextVariant) : "body";
   const lines = typeof maxLines === "number" && Number.isFinite(maxLines) && maxLines >= 1 ? Math.floor(maxLines) : undefined;
   const style = {

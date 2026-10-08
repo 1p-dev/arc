@@ -45,6 +45,8 @@ export default function Badge({ label, tone, busy, icon, accessibility, weight, 
   const pulsing = useOnScreen(ref, Boolean(busy) && live);
   const Glyph = typeof icon === "string" ? iconFor(icon) : null;
   const text = typeof label === "string" ? label : label == null ? "" : String(label);
+  // A row bound to a badge only some items carry draws no empty pill.
+  if (text.trim() === "" && !Glyph && !busy) return null;
   return (
     <span
       ref={ref}

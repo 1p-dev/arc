@@ -50,22 +50,7 @@
           "text": {
             "path": "title"
           },
-          "variant": "h5"
-        },
-        {
-          "id": "finding-description",
-          "component": "Text",
-          "text": {
-            "path": "description"
-          }
-        },
-        {
-          "id": "finding-meta",
-          "component": "Text",
-          "text": {
-            "path": "meta"
-          },
-          "variant": "caption"
+          "variant": "h4"
         },
         {
           "id": "finding-badge",
@@ -76,6 +61,40 @@
           "tone": {
             "path": "badge/tone"
           }
+        },
+        {
+          "id": "finding-head",
+          "component": "Row",
+          "children": [
+            "finding-title",
+            "finding-badge"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "finding-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "finding-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "finding-main",
+          "component": "Column",
+          "children": [
+            "finding-head",
+            "finding-meta",
+            "finding-description"
+          ],
+          "weight": 1
         },
         {
           "id": "finding-link",
@@ -93,31 +112,36 @@
           "children": {
             "componentId": "finding-link",
             "path": "links"
-          }
+          },
+          "justify": "end"
         },
         {
-          "id": "finding-main",
+          "id": "finding-side",
           "component": "Column",
           "children": [
-            "finding-title",
-            "finding-description",
-            "finding-meta",
-            "finding-badge",
             "finding-links"
-          ]
+          ],
+          "align": "end"
         },
         {
           "id": "finding-row",
           "component": "Row",
           "children": [
-            "finding-main"
-          ]
+            "finding-main",
+            "finding-side"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "finding-card",
+          "component": "Card",
+          "child": "finding-row"
         },
         {
           "id": "finding-list",
           "component": "List",
           "children": {
-            "componentId": "finding-row",
+            "componentId": "finding-card",
             "path": "/results"
           }
         }

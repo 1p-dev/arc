@@ -259,14 +259,14 @@
           "value": "kestrel",
           "title": "Kestrel EV",
           "image": "https://images.example.com/cars/kestrel.jpg",
-          "imageAlt": "Kestrel EV",
+          "alt": "Kestrel EV",
           "price": "£31,400"
         },
         {
           "value": "arden",
           "title": "Arden Hybrid",
           "image": "https://images.example.com/cars/arden.jpg",
-          "imageAlt": "Arden Hybrid",
+          "alt": "Arden Hybrid",
           "price": "£28,950"
         },
         {

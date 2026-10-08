@@ -93,20 +93,18 @@
         {
           "value": "lindenhof",
           "title": "The Lindenhof",
-          "description": "Altstadt, 0.3 mi from Marienplatz",
           "image": "https://images.example.com/rooms/lindenhof.jpg",
-          "imageAlt": "A bright double room",
+          "alt": "A bright double room",
           "price": "£612",
-          "meta": "4.6 ★ (1,890) · total · £204 a night",
+          "meta": "Altstadt, 0.3 mi from Marienplatz · 4.6 ★ (1,890) · total · £204 a night",
           "badge": "Free cancellation",
           "tone": "success"
         },
         {
           "value": "isarblick",
           "title": "Hotel Isarblick",
-          "description": "Au-Haidhausen, riverside",
           "price": "£489",
-          "meta": "4.4 ★ · total · £163 a night",
+          "meta": "Au-Haidhausen, riverside · 4.4 ★ · total · £163 a night",
           "badge": "Breakfast included",
           "tone": "info"
         }

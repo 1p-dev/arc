@@ -17,36 +17,43 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "places"
+            "place-list"
           ]
         },
         {
-          "id": "place-name",
+          "id": "place-title",
           "component": "Text",
           "text": {
             "path": "title"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "place-main",
           "component": "Column",
           "children": [
-            "place-name"
-          ]
+            "place-title"
+          ],
+          "weight": 1
         },
         {
-          "id": "place",
+          "id": "place-row",
           "component": "Row",
           "children": [
             "place-main"
-          ]
+          ],
+          "align": "start"
         },
         {
-          "id": "places",
+          "id": "place-card",
+          "component": "Card",
+          "child": "place-row"
+        },
+        {
+          "id": "place-list",
           "component": "List",
           "children": {
-            "componentId": "place",
+            "componentId": "place-card",
             "path": "/places"
           }
         }
