@@ -6,8 +6,10 @@ import {
   closeChromeMcpSession,
   closeChromeMcpSessionVerified,
   evaluateChromeMcpScript,
+  focusChromeMcpTab,
   listChromeMcpSessions,
   listChromeMcpTabs,
+  navigateChromeMcpPage,
   openChromeMcpTab,
   pressChromeMcpKey,
   resetChromeMcpSessionsForTest,
@@ -590,5 +592,35 @@ describe("chrome MCP press_key", () => {
       /^Unknown key "Entr"\. Did you mean "Enter"\?/,
     );
     expect(namesCalled().some((call) => call.name === "press_key")).toBe(false);
+  });
+});
+
+describe("chrome MCP missing tabs", () => {
+  beforeEach(async () => {
+    await resetChromeMcpSessionsForTest();
+  });
+
+  it("names the open pages when a page it navigated is no longer listed", async () => {
+    const { session } = sessionAnswering({ navigate_page: () => ({ content: [] }) });
+    setChromeMcpSessionFactoryForTest(async () => session);
+
+    const navigation = navigateChromeMcpPage({
+      profileName: "chrome-live",
+      targetId: "9",
+      url: "https://example.com/",
+    });
+
+    await expect(navigation).rejects.toThrow(/^tab not found: "9" is not an open tab in this profile\./);
+    await expect(navigation).rejects.toThrow(
+      /Open tabs: 1 https:\/\/developer\.chrome\.com\/blog\/chrome-devtools-mcp-debug-your-browser-session; 2 https:\/\/github\.com\/openclaw\/openclaw\/pull\/45318\./,
+    );
+  });
+
+  it("says what a tab id of this browser looks like when the id is not one", async () => {
+    setChromeMcpSessionFactoryForTest(async () => createFakeSession());
+
+    await expect(focusChromeMcpTab("chrome-live", "A1B2C3")).rejects.toThrow(
+      /^tab not found: "A1B2C3" is not a tab id of this browser, whose tabs are numbered\. List them \(action tabs\)/,
+    );
   });
 });

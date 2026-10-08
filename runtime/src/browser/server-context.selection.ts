@@ -8,6 +8,7 @@ import {
   BrowserTabNotFoundError,
   BrowserTargetAmbiguousError,
   BrowserTargetOwnedByAnotherSessionError,
+  describeOpenTabs,
   describeTabNotFound,
 } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
@@ -203,7 +204,9 @@ export function createProfileSelectionOps({
 
     // Every existing tab belongs to another chat: this one gets its own.
     if (!sessionKey) {
-      throw new BrowserTabNotFoundError();
+      throw new BrowserTabNotFoundError(
+        `tab not found: there is no tab in this profile to use. Open a page first (action open). ${describeOpenTabs(candidates)}`,
+      );
     }
     const opened = await openTab("about:blank");
     claimForSession(opened.targetId, sessionKey, "opened");

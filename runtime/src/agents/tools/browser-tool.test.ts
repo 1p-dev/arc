@@ -1416,17 +1416,20 @@ describe("browser tool act stale target recovery", () => {
     browserClientMocks.browserTabs.mockResolvedValueOnce([{ targetId: "only-tab" }]);
 
     const tool = createBrowserTool();
-    await expect(
-      tool.execute?.("call-1", {
-        action: "act",
-        profile: "user",
-        request: {
-          kind: "click",
-          targetId: "stale-tab",
-          ref: "btn-1",
-        },
-      }),
-    ).rejects.toThrow(/Run action=tabs profile="user"/i);
+    const refused = tool.execute?.("call-1", {
+      action: "act",
+      profile: "user",
+      request: {
+        kind: "click",
+        targetId: "stale-tab",
+        ref: "btn-1",
+      },
+    });
+    await expect(refused).rejects.toThrow(/Run action=tabs profile="user"/i);
+    // The open tabs travel with the refusal, under the prefix callers match on.
+    await expect(refused).rejects.toThrow(
+      /^tab not found: "stale-tab" is not an open tab in profile "user" .*Open tabs: only-tab\./,
+    );
 
     expect(browserActionsMocks.browserAct).toHaveBeenCalledTimes(1);
   });
@@ -1454,11 +1457,15 @@ describe("browser tool act stale target recovery", () => {
     });
   });
 
-  it("refuses to claim a target that is not open", async () => {
-    browserClientMocks.browserTabs.mockResolvedValueOnce([]);
+  it("refuses to claim a target that is not open, naming the tabs that are", async () => {
+    browserClientMocks.browserTabs.mockResolvedValueOnce([
+      { targetId: "tab-xyz", url: "https://example.com/", title: "Example" },
+    ]);
     const tool = createBrowserTool({ agentSessionKey: "agent:main:main" });
 
-    await expect(tool.execute?.("call-1", { action: "claim", targetId: "tab-gone" })).rejects.toThrow(/tab not found/i);
+    await expect(tool.execute?.("call-1", { action: "claim", targetId: "tab-gone" })).rejects.toThrow(
+      /^tab not found: "tab-gone" is not an open tab in this profile\. Open tabs: tab-xyz https:\/\/example\.com\/\.$/,
+    );
     expect(sessionTabRegistryMocks.claimTrackedTargetForSession).not.toHaveBeenCalled();
   });
 

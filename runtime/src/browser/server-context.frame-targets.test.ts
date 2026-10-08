@@ -153,3 +153,18 @@ describe("frame targets in the managed browser (#625)", () => {
     await expect(refused).rejects.not.toThrow(/inside tab/);
   });
 });
+
+describe("no usable tab in the managed browser", () => {
+  it("says there is no tab to use and lists none, instead of a bare tab not found", async () => {
+    // Listed, but with no debugger socket of its own, so it cannot be driven.
+    const { webSocketDebuggerUrl: _socket, ...pageWithoutSocket } = PAGE;
+    targetsMock.list = [pageWithoutSocket];
+    const { profile } = await harness();
+
+    const refused = profile.ensureTabAvailable();
+
+    await expect(refused).rejects.toThrow(
+      /^tab not found: there is no tab in this profile to use\. Open a page first \(action open\)\. Open tabs: none\.$/,
+    );
+  });
+});

@@ -10,6 +10,13 @@ vi.mock("../sessions/root-session-key.js", () => ({
   },
 }));
 import {
+  BrowserTabNotFoundError,
+  describeTabIndexNotFound,
+  describeTabNotFound,
+  describeTabNotFoundUnlisted,
+  describeUnreachableTab,
+} from "./errors.js";
+import {
   __countTrackedSessionBrowserTabsForTests,
   __resetTrackedSessionBrowserTabsForTests,
   claimTrackedTargetForSession,
@@ -122,6 +129,35 @@ describe("session tab registry", () => {
     expect(closeTab).toHaveBeenCalledTimes(2);
     expect(warnings).toEqual([expect.stringContaining("network down")]);
     expect(__countTrackedSessionBrowserTabsForTests()).toBe(0);
+  });
+
+  it("still ignores a close refused with a tab not found that names the open tabs", async () => {
+    for (const targetId of ["tab-a", "tab-b", "tab-c", "tab-d"]) {
+      trackSessionBrowserTab({ sessionKey: "main", targetId });
+    }
+    const tabs = [{ targetId: "tab-z", url: "https://example.test/" }];
+    // Each refusal as the browser client relays it: status, then the message.
+    const refusals = [
+      describeTabNotFound({ targetId: "tab-a", tabs }),
+      describeUnreachableTab({ targetId: "tab-b", url: "https://example.test/b", tabs }),
+      describeTabNotFoundUnlisted({ targetId: "tab-c" }),
+      describeTabIndexNotFound({ index: 3, tabs }),
+    ].map((message) => new Error(`404: ${new BrowserTabNotFoundError(message).message}`));
+    const closeTab = vi.fn();
+    for (const refusal of refusals) {
+      closeTab.mockRejectedValueOnce(refusal);
+    }
+    const warnings: string[] = [];
+
+    const closed = await closeTrackedBrowserTabsForSessions({
+      sessionKeys: ["main"],
+      closeTab,
+      onWarn: (message) => warnings.push(message),
+    });
+
+    expect(closed).toBe(0);
+    expect(closeTab).toHaveBeenCalledTimes(4);
+    expect(warnings).toEqual([]);
   });
 
   describe("claiming a target from another chat", () => {

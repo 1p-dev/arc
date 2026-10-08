@@ -30,6 +30,9 @@ import {
   BrowserTabNotFoundError,
   BrowserTargetUnresponsiveError,
   describeRecoveryClosedTab,
+  describeTabNotFound,
+  describeTabNotFoundUnlisted,
+  describeUnreachableTab,
   describeUnresponsivePage,
 } from "./errors.js";
 import {
@@ -768,14 +771,47 @@ async function resolvePageByTargetIdOrThrow(opts: { cdpUrl: string; targetId: st
   const { browser } = await connectBrowser(opts.cdpUrl);
   const page = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
   if (!page) {
-    throw tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
+    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
   }
   return page;
 }
 
-function tabNotFoundForTarget(cdpUrl: string, targetId: string): BrowserTabNotFoundError {
+/** The tabs the browser lists, as the tabs action names them, or null when it will not say. */
+async function listBrowserPageTabs(cdpUrl: string): Promise<Array<{ targetId: string; url: string }> | null> {
+  try {
+    const targets = await fetchJson<Array<{ id?: string; url?: string; type?: string }>>(
+      appendCdpPath(normalizeCdpHttpBaseForJsonEndpoints(cdpUrl), "/json/list"),
+      2000,
+    );
+    return targets
+      .filter((target) => Boolean(target.id) && (target.type ?? "page") === "page")
+      .map((target) => ({ targetId: target.id ?? "", url: target.url ?? "" }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The "tab not found" for a target Playwright holds no page for. It carries
+ * the tabs the browser lists, so the agent sees what it can switch to, and
+ * says so when the browser lists the very id it asked for (seen on mai on
+ * 2026-10-08: a freshly opened tab failed two snapshots this way, bare).
+ */
+async function tabNotFoundForTarget(cdpUrl: string, targetId: string): Promise<BrowserTabNotFoundError> {
   const closed = findRecoveryClosedTarget(cdpUrl, targetId);
-  return closed ? new BrowserTabNotFoundError(describeRecoveryClosedTab(closed)) : new BrowserTabNotFoundError();
+  if (closed) {
+    return new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
+  }
+  const tabs = await listBrowserPageTabs(cdpUrl);
+  if (!tabs) {
+    return new BrowserTabNotFoundError(describeTabNotFoundUnlisted({ targetId }));
+  }
+  const listed = tabs.find((tab) => tab.targetId === targetId);
+  if (listed) {
+    log.warn(`target ${targetId} is listed by the browser but Playwright holds no page for it (${listed.url})`);
+    return new BrowserTabNotFoundError(describeUnreachableTab({ targetId, url: listed.url, tabs }));
+  }
+  return new BrowserTabNotFoundError(describeTabNotFound({ targetId, tabs }));
 }
 
 export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: string }): Promise<Page> {
@@ -799,7 +835,7 @@ export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: stri
     if (pages.length === 1) {
       return first;
     }
-    throw new BrowserTabNotFoundError();
+    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
   }
   return found;
 }

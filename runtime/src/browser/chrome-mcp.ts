@@ -11,7 +11,7 @@ import { CHROME_MCP_ATTACH_READY_WINDOW_MS } from "./cdp-timeouts.js";
 import { isInsideDirectory, terminateOwnedBrowserProcesses } from "./chrome-mcp-orphans.js";
 import type { ChromeMcpSnapshotNode } from "./chrome-mcp.snapshot.js";
 import type { BrowserTab } from "./client.js";
-import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "./errors.js";
+import { BrowserProfileUnavailableError, BrowserTabNotFoundError, describeTabNotFound } from "./errors.js";
 import { normalizePressKey } from "./key-names.js";
 
 type ChromeMcpStructuredPage = {
@@ -135,7 +135,11 @@ function asPages(value: unknown): ChromeMcpStructuredPage[] {
 function parsePageId(targetId: string): number {
   const parsed = Number.parseInt(targetId.trim(), 10);
   if (!Number.isFinite(parsed)) {
-    throw new BrowserTabNotFoundError();
+    // No page list to hand here; the route's own tab resolution lists them.
+    throw new BrowserTabNotFoundError(
+      `tab not found: "${targetId}" is not a tab id of this browser, whose tabs are numbered. ` +
+        "List them (action tabs) and pass one of those ids.",
+    );
   }
   return parsed;
 }
@@ -616,7 +620,7 @@ async function findPageById(
   const pages = await listChromeMcpPages(profileName, userDataDir);
   const page = pages.find((entry) => entry.id === pageId);
   if (!page) {
-    throw new BrowserTabNotFoundError();
+    throw new BrowserTabNotFoundError(describeTabNotFound({ targetId: String(pageId), tabs: toBrowserTabs(pages) }));
   }
   return page;
 }

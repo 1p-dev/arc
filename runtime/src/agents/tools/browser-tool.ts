@@ -36,6 +36,7 @@ import {
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_EASY_BROWSER_PROFILE_NAME } from "../../browser/constants.js";
 import { createBrowserControlContext, getBrowserControlState } from "../../browser/control-service.js";
+import { describeTabNotFound } from "../../browser/errors.js";
 import {
   finishBrowserLogin,
   getBrowserLoginStatus,
@@ -1617,7 +1618,7 @@ export function createBrowserTool(opts?: {
           const tabs = await browserToolDeps.browserTabs(baseUrl, { profile });
           const match = tabs.find((tab) => tab.targetId === targetId);
           if (!match) {
-            throw new Error("tab not found");
+            throw new Error(describeTabNotFound({ targetId, tabs }));
           }
           const { previousOwner } = browserToolDeps.claimTrackedTargetForSession({
             sessionKey,

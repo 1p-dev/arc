@@ -3,6 +3,7 @@ import { browserAct, browserConsoleMessages } from "../../browser/client-actions
 import { browserSnapshot, browserTabs } from "../../browser/client.js";
 import { resolveBrowserConfig, resolveProfile } from "../../browser/config.js";
 import { DEFAULT_AI_SNAPSHOT_MAX_CHARS } from "../../browser/constants.js";
+import { describeOpenTabs } from "../../browser/errors.js";
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { resolveBrowserActionTransportTimeoutMs } from "../../browser/timeouts.js";
 import { loadConfig } from "../../config/config.js";
@@ -403,8 +404,14 @@ export async function executeActAction(params: {
           { cause: err },
         );
       }
+      const staleId = typeof request.targetId === "string" ? request.targetId.trim() : "";
+      const openTabs = (tabs as Array<{ targetId?: unknown; url?: unknown } | null>)
+        .filter((tab): tab is { targetId: string; url?: unknown } => typeof tab?.targetId === "string")
+        .map((tab) => ({ targetId: tab.targetId, url: typeof tab.url === "string" ? tab.url : undefined }));
       throw new Error(
-        `Chrome tab not found (stale targetId?). Run action=tabs profile="${profile}" and use one of the returned targetIds.`,
+        `tab not found: ${staleId ? `"${staleId}" is` : "the tab this act used is"} not an open tab in profile "${profile}" ` +
+          `(its tab ids can go stale between snapshots). ${describeOpenTabs(openTabs)} ` +
+          `Run action=tabs profile="${profile}" and use one of the returned targetIds.`,
         { cause: err },
       );
     }

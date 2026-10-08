@@ -1,4 +1,4 @@
-import { BrowserProfileUnavailableError, BrowserTabNotFoundError } from "../errors.js";
+import { BrowserProfileUnavailableError, BrowserTabNotFoundError, describeTabIndexNotFound } from "../errors.js";
 import { assertBrowserNavigationAllowed, withBrowserNavigationPolicy } from "../navigation-guard.js";
 import type { BrowserRouteContext, ProfileContext } from "../server-context.js";
 import type { BrowserRequest, BrowserResponse, BrowserRouteRegistrar } from "./types.js";
@@ -190,7 +190,7 @@ export function registerBrowserTabRoutes(app: BrowserRouteRegistrar, ctx: Browse
           const tabs = await profileCtx.listTabs();
           const target = resolveIndexedTab(tabs, index);
           if (!target) {
-            throw new BrowserTabNotFoundError();
+            throw new BrowserTabNotFoundError(describeTabIndexNotFound({ index, tabs }));
           }
           await profileCtx.closeTab(target.targetId);
           return res.json({ ok: true, targetId: target.targetId });
@@ -203,7 +203,7 @@ export function registerBrowserTabRoutes(app: BrowserRouteRegistrar, ctx: Browse
           const tabs = await profileCtx.listTabs();
           const target = tabs[index];
           if (!target) {
-            throw new BrowserTabNotFoundError();
+            throw new BrowserTabNotFoundError(describeTabIndexNotFound({ index, tabs }));
           }
           await profileCtx.focusTab(target.targetId);
           return res.json({ ok: true, targetId: target.targetId });

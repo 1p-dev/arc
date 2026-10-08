@@ -100,6 +100,40 @@ export function describeTabNotFound(params: {
   return parts.join(" ");
 }
 
+/**
+ * A tab the browser lists but the automation connection holds no page for:
+ * it is open, so "not an open tab" would be false, yet nothing can run on it.
+ */
+export function describeUnreachableTab(params: {
+  targetId: string;
+  url?: string;
+  tabs: ReadonlyArray<{ targetId: string; url?: string }>;
+}): string {
+  const where = params.url ? ` (${params.url})` : "";
+  return (
+    `tab not found: "${params.targetId}"${where} is open in the browser, but the automation connection holds no page for it, ` +
+    `so nothing can run on it from here. Close it and open the page again, or use another tab. ${describeOpenTabs(params.tabs)}`
+  );
+}
+
+/** The refusal when the browser would not list its tabs either. */
+export function describeTabNotFoundUnlisted(params: { targetId: string }): string {
+  return (
+    `tab not found: "${params.targetId}" is not a page this browser connection holds, and the browser did not list its tabs. ` +
+    "List them (action tabs) and pass one of those ids."
+  );
+}
+
+/** A tab addressed by its position in the list rather than its id. */
+export function describeTabIndexNotFound(params: {
+  index: number | undefined;
+  tabs: ReadonlyArray<{ targetId: string; url?: string }>;
+}): string {
+  const asked = params.index === undefined ? "there is no tab to use" : `there is no tab at index ${params.index}`;
+  const range = params.tabs.length > 0 ? ` (indexes run from 0 to ${params.tabs.length - 1})` : "";
+  return `tab not found: ${asked}${range}. ${describeOpenTabs(params.tabs)}`;
+}
+
 /** The same refusal when the page was closed by the wedged-renderer recovery. */
 export function describeRecoveryClosedTab(params: {
   targetId: string;
