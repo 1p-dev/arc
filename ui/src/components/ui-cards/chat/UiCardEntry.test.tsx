@@ -985,3 +985,111 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     await waitFor(() => expect(gateway.listeners("ui.cards.changed")).toBe(0));
   });
 });
+
+describe("the head of a card built from components", () => {
+  // The live hotels check (planning/ui-cards/lanes/live-check.md, fault 3): `ui_show` stores a title and a summary with
+  // every card, a template draws them as its head, and a card the agent composed drew neither.
+  const STAYS: CardSpec = {
+    components: [
+      { id: "root", component: "Column", children: ["intro", "stays"] },
+      { id: "intro", component: "Text", variant: "body", text: "My picks for a quiet weekend." },
+      { id: "stays", component: "List", children: ["c1"] },
+      { id: "c1", component: "Card", child: "n1" },
+      { id: "n1", component: "Text", variant: "h3", text: "Casa Ellul" },
+    ],
+  };
+  const TITLE = "Five Valletta stays for a November weekend";
+  const SUMMARY = "Sample dates: Fri 13 to Sun 15 November 2026 · 2 adults, 1 room";
+  const composed = (extra: Partial<CardRecord> = {}) =>
+    record({ title: TITLE, summary: SUMMARY, spec: STAYS, data: {}, finalActions: [], wait: false, ...extra });
+
+  it("draws the record's title and summary over the card, in the reply with no frame", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = composed();
+    mount(gateway);
+    const title = await screen.findByRole("heading", { name: TITLE });
+    const summary = screen.getByText(SUMMARY);
+    const mountEl = document.querySelector('[data-ui-cards="mount"]')!;
+    expect(mountEl).toHaveAttribute("data-frame", "bare");
+    expect(mountEl).not.toHaveClass("uc-frame");
+    // The head comes first: the title, the quiet line under it, then the card.
+    const surface = mountEl.querySelector('[data-ui-cards="surface"]')!;
+    expect(title.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summary.compareDocumentPosition(surface) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("My picks for a quiet weekend.")).toBeInTheDocument();
+  });
+
+  it("draws the title alone when there is no summary, and no head when both are empty", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = composed({ summary: undefined });
+    const view = mount(gateway);
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeInTheDocument();
+    expect(screen.queryByText(SUMMARY)).toBeNull();
+    view.unmount();
+    resetCardRecordsForTest();
+    gateway.card = composed({ title: "", summary: undefined });
+    mount(gateway);
+    expect(await screen.findByText("My picks for a quiet weekend.")).toBeInTheDocument();
+    expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
+    expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Casa Ellul"]);
+  });
+
+  it("draws no second head on a template card, which heads itself", async () => {
+    const gateway = new FakeGateway();
+    const confirm = fixture("confirm.maximal.json");
+    gateway.card = record({ title: confirm.title ?? "Confirm", summary: SUMMARY, spec: confirm.spec, data: confirm.data, finalActions: confirm.finalActions, template: { name: "confirm", version: 1, args: {} } });
+    mount(gateway);
+    await waitFor(() => expect(document.querySelector('[data-ui-cards="surface"]')).not.toBeNull());
+    expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
+    expect(screen.queryByText(SUMMARY)).toBeNull();
+  });
+
+  it("draws no second head where the components open with their own: a heading, the title's own words, or a titled form", async () => {
+    const gateway = new FakeGateway();
+    // The agent's own heading at the top of the card.
+    gateway.card = composed({
+      spec: { components: [{ id: "root", component: "Column", children: ["h", "intro"] }, { id: "h", component: "Text", variant: "h2", text: "Valletta, my picks" }, STAYS.components[1]] },
+    });
+    let view = mount(gateway);
+    expect(await screen.findByRole("heading", { name: "Valletta, my picks" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: TITLE })).toBeNull();
+    view.unmount();
+    resetCardRecordsForTest();
+    // The title's words, bound from the data, as the first line: the card heads itself, and a summary over it
+    // would sit above its own title.
+    gateway.card = composed({
+      spec: { components: [{ id: "root", component: "Column", children: ["t", "intro"] }, { id: "t", component: "Text", text: { path: "/title" } }, STAYS.components[1]] },
+      data: { title: TITLE },
+    });
+    view = mount(gateway);
+    expect(await screen.findByText(TITLE)).toBeInTheDocument();
+    expect(screen.getAllByText(TITLE)).toHaveLength(1);
+    expect(screen.queryByText(SUMMARY)).toBeNull();
+    view.unmount();
+    resetCardRecordsForTest();
+    // The summary's words as the card's first line: the title draws, the summary is not said twice.
+    gateway.card = composed({
+      spec: { components: [{ id: "root", component: "Column", children: ["s", "intro"] }, { id: "s", component: "Text", variant: "caption", text: SUMMARY }, STAYS.components[1]] },
+    });
+    view = mount(gateway);
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeInTheDocument();
+    expect(screen.getAllByText(SUMMARY)).toHaveLength(1);
+    view.unmount();
+    resetCardRecordsForTest();
+    // A form with its own title heads itself.
+    gateway.card = composed({
+      spec: {
+        components: [
+          { id: "root", component: "FormFlow", title: "Your details", action: { event: { name: "send" } }, children: ["name"] },
+          { id: "name", component: "TextField", label: "Your name", value: { path: "/name" } },
+        ],
+      },
+      data: { name: "" },
+      finalActions: ["send"],
+      wait: true,
+    });
+    mount(gateway);
+    expect(await screen.findByText("Your details")).toBeInTheDocument();
+    expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
+  });
+});

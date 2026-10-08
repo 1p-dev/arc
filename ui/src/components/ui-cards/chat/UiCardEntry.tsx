@@ -27,7 +27,9 @@ import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
+import { CardHead } from "./CardHead";
 import { cardFrame } from "./frame";
+import { cardHead } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
@@ -275,6 +277,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
+  // A card built from components carries its title and summary only in the record: the mount draws them as its head.
+  const head = record ? cardHead(record) : null;
 
   return (
     <div
@@ -297,6 +301,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
         >
           <Suspense fallback={<Skeleton height={remembered} />}>
             <CardEntrance animate={entrance}>
+              {head ? <CardHead head={head} /> : null}
               <LazyUiSurface
                 key={surfaceEpoch}
                 card={record}

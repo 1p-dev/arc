@@ -56,6 +56,28 @@
   align-self: flex-end;
 }
 
+/* The head of a card built from components (chat/CardHead.tsx): the record's title and summary, drawn as a template
+   card draws its own, the demo's stays head (card-title over card-sub, 12px to the card under it); no frame */
+.ui-card .uc-head {
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.ui-card .uc-head-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-head-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--uc-muted-fg);
+  overflow-wrap: anywhere;
+}
+
 /* The answered tag: in the card's head, top right, on the title's line (MOTION-AND-SURFACES, locking) */
 .ui-card.uc-mount > .uc-answered {
   position: absolute;
@@ -67,14 +89,14 @@
   right: 18px;
 }
 /* The head keeps room for it, so a long title wraps before the tag */
-.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head) {
+.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head) {
   padding-inline-end: 112px;
 }
 /* A card with no heading gives the tag a line of its own */
-.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head)) {
+.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
   padding-top: 30px;
 }
-.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head)) {
+.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
   padding-top: 48px;
 }
 
