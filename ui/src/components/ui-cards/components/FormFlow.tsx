@@ -231,15 +231,12 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   // A keyboard move's focus lands in the commit that drew the step, before anything else can be typed.
   useLayoutEffect(() => {
     if (focusRequest?.now) placeFocus(focusRequest);
-    // placeFocus reads refs only; the request is the trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest]);
   // A pointer's: once the field's step, tab and disclosure are drawn open, a frame later.
   useEffect(() => {
     if (!focusRequest || focusRequest.now) return;
     const frame = requestAnimationFrame(() => placeFocus(focusRequest));
     return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest]);
 
   // True while a key press is being handled: a move it makes (directly, or by bringing a held field forward) is instant.
