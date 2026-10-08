@@ -1,0 +1,111 @@
+{
+  "input": {
+    "name": "option-list",
+    "data": {
+      "title": "What time for Ember & Rye?",
+      "description": "Tonight, a table for four.",
+      "options": [
+        {
+          "value": "1900",
+          "label": "19:00"
+        },
+        {
+          "value": "1930",
+          "label": "19:30"
+        },
+        {
+          "value": "2015",
+          "label": "20:15"
+        },
+        {
+          "value": "2100",
+          "label": "21:00"
+        }
+      ],
+      "multiple": false,
+      "chooseLabel": "Book this time"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "options",
+            "choose"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "options",
+          "component": "ChoicePicker",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive"
+        },
+        {
+          "id": "choose",
+          "component": "Button",
+          "label": "Book this time",
+          "action": {
+            "event": {
+              "name": "choose"
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "title": "What time for Ember & Rye?",
+      "description": "Tonight, a table for four.",
+      "options": [
+        {
+          "value": "1900",
+          "label": "19:00"
+        },
+        {
+          "value": "1930",
+          "label": "19:30"
+        },
+        {
+          "value": "2015",
+          "label": "20:15"
+        },
+        {
+          "value": "2100",
+          "label": "21:00"
+        }
+      ],
+      "selection": ""
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "What time for Ember & Rye?"
+  }
+}
