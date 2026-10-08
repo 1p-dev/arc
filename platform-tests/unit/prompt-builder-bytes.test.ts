@@ -2297,7 +2297,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
   ].join("\n");
   const RECIPES =
-    "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
+    "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, products, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
@@ -2370,8 +2370,9 @@ describe("cards: the nano layer and the recipe names", () => {
     // The shared prefix is every role's cache key: the section is not in it.
     expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
     expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
-    // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133.
-    expect(Buffer.byteLength(CARDS)).toBe(2204);
+    // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133; ruling 63 makes
+    // 2,204; the products recipe's name adds 10 (lane cards-products).
+    expect(Buffer.byteLength(CARDS)).toBe(2214);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(253);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),

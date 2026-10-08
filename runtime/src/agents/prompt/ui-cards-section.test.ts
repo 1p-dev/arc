@@ -39,7 +39,7 @@ const NANO_SANDBOXED = [
 
 /** The names spelled out, grouped: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
+  "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, products, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
 const SANDBOX_LINE = "Recipes, to pick one: options, question; to ask: confirm, form.";
 
 /** The names in a list line, whatever group they sit in. */
@@ -164,10 +164,11 @@ describe("buildUiCardsSection", () => {
 
   it("stays inside its byte budget: the grouped names and the three lines, a little over a kilobyte", async () => {
     // 1,066 bytes before lane cards-teach-4 (the list 182); 1,133 after (the list 212); 1,400 after the operator's
-    // own layout line (497 to 764 bytes, 2026-10-09).
+    // own layout line (497 to 764 bytes, 2026-10-09); 2,204 with ruling 63's facts sentence and component names; the
+    // products recipe adds 10 to the list (lane cards-products).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(212);
-    expect(Buffer.byteLength(section)).toBe(2204);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(222);
+    expect(Buffer.byteLength(section)).toBe(2214);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(972);
   });
 
