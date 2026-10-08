@@ -5,9 +5,11 @@
  * and a marker from any other door flips nothing.
  */
 
-import { describe, expect, it } from "vitest";
-import type { CardBuildDeps } from "./build.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { type CardBuildDeps, createCardBuilder } from "./build.js";
 import { buildUiResponseMarker } from "./compose.js";
+import { FILL_DETAILS_KEY, fillRecipe } from "./recipes/fill.js";
+import { getRecipe, resetRecipes } from "./recipes/index.js";
 import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { type CardRecord, type CardSpec, RETIRED_CARD_KEY, type ValidateCardStructure } from "./types.js";
 
@@ -380,5 +382,91 @@ describe("answers in the data model, and the change of mind", () => {
     // Control on the same fixture: the operator's own reopen does open it, once.
     const opened = [...entries, pressRow("ok", "p2", "reopen", 1, 1, {}), pressRow("again", "ok", "reopen", 2, 2, {})];
     expect(rebuildSessionCards({ entries: opened, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "open", round: 2, revision: 2 });
+  });
+});
+
+describe("a card filled from a recipe (DECISIONS 68)", () => {
+  const FILLED = "ui_filledfilledfilledfi";
+  const flights = getRecipe("flights")!;
+  const args = { recipe: "flights", title: "London to Munich", data: flights.data };
+  const filled = fillRecipe(flights, args);
+  if (!filled.ok) {
+    throw new Error(JSON.stringify(filled.errors));
+  }
+  afterEach(() => resetRecipes());
+
+  function fillEntries(details?: Record<string, unknown>): TranscriptEntry[] {
+    return [
+      entry({ id: "fa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: args }] } }),
+      entry({
+        id: "fr",
+        parentId: "fa",
+        message: {
+          role: "toolResult",
+          toolCallId: "tf",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: FILLED, status: "waiting", actions: [], final: ["choose"], message: "Card shown." }) }],
+          ...(details ? { details } : {}),
+        },
+      }),
+    ];
+  }
+
+  /** What the live call stored: its filled arguments through the same build, the recipe named and marked filled. */
+  function live(at: string) {
+    if (!filled.ok) {
+      throw new Error("not filled");
+    }
+    const built = createCardBuilder(deps).build(filled.show, { sessionKey: SESSION, agentId: "main" }, { uiId: FILLED, at });
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.errors));
+    }
+    return { ...built.record, recipe: { name: "flights", filled: true } };
+  }
+
+  it("is rebuilt from the card its result kept and the call's own data, as the live call stored it", () => {
+    seq = 0;
+    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: filled.ok && filled.details }), sessionKey: SESSION, agentId: "main", deps });
+    expect(card).toEqual(live("2026-10-07T12:00:02.000Z"));
+  });
+
+  it("keeps the card as it was shown when the recipe has changed since: the kept components, never the recipe's new ones", () => {
+    seq = 0;
+    const older = [
+      { id: "root", component: "Column", children: ["rows"] },
+      { id: "rows", component: "List", children: { componentId: "row", path: "/flights" } },
+      { id: "row", component: "Text", text: { path: "fare" } },
+    ];
+    const kept = { ...(filled.ok ? filled.details : {}), components: older, finalActions: [] };
+    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: kept }), sessionKey: SESSION, agentId: "main", deps });
+    expect(card?.spec.components).toEqual(older);
+    expect(card?.data).toEqual(flights.data);
+    expect(card?.recipe).toEqual({ name: "flights", filled: true });
+  });
+
+  it("is filled again from the recipe as it ships when the result kept nothing, and left out when that recipe is gone", () => {
+    seq = 0;
+    const [card] = rebuildSessionCards({ entries: fillEntries(), sessionKey: SESSION, agentId: "main", deps });
+    expect(card).toEqual(live("2026-10-07T12:00:02.000Z"));
+    seq = 0;
+    resetRecipes("/nonexistent/recipes");
+    expect(rebuildSessionCards({ entries: fillEntries(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+  });
+
+  it("takes updates and answers like any card", () => {
+    seq = 0;
+    const entries = [
+      ...fillEntries({ [FILL_DETAILS_KEY]: filled.ok && filled.details }),
+      entry({ id: "ua", parentId: "fr", message: { role: "assistant", content: [{ type: "toolCall", id: "tu", name: "ui_update", arguments: { uiId: FILLED, patches: [{ op: "set", path: "/flights/0/price", value: "£139" }] } }] } }),
+      entry({ id: "ur", parentId: "ua", message: { role: "toolResult", toolCallId: "tu", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: FILLED, state: "open", round: 1, revision: 2 }) }] } }),
+      userEntry("u1", "ur", `London to Munich: choose\n\n${buildUiResponseMarker(FILLED, { action: "choose", round: 1, revision: 2, values: { selection: "f2" } })}`, {
+        provenance: { kind: "external_user", sourceChannel: "webchat" },
+      }),
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+    expect(card).toMatchObject({ state: "answered", revision: 2, answeredEntryId: "u1", recipe: { name: "flights", filled: true } });
+    const data = (card as CardRecord).data;
+    expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
+    expect(data.selection).toBe("f2");
   });
 });

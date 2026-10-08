@@ -2,6 +2,8 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
+import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill } from "./recipes/fill.js";
+import { getRecipe } from "./recipes/index.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from "./types.js";
 
@@ -19,7 +21,16 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from
  * migration with the old name kept as `recipe`. So the rebuild
  * carries the stored row through as it is (`stored`), with `recipe` named on
  * the fly for a row the previous image wrote, and replays nothing onto it: the
- * row already holds every update and answer. A row that is gone cannot be
+ * row already holds every update and answer.
+ *
+ * A `ui_show` call that filled a recipe (`recipe` and `data`, no components,
+ * DECISIONS 68) is built from the card its result's details kept (`fill`:
+ * the recipe's components, the head and the final actions as they were shown)
+ * and the call's own data, so a recipe changed by a later release never
+ * redraws an older card; a result with no such details is filled again from
+ * the recipe as it ships, and left out when that recipe is gone. Either way
+ * the card carries its recipe's name, marked filled, as the live call stored
+ * it, and is a card like any other after that: updates and answers replay. A row that is gone cannot be
  * drawn again, and the card is left out. An answer writes its values into the data
  * model and a reopen opens an answered card at the next round and revision,
  * through the same helpers the live path uses (`build.ts`). Deterministic: the same transcript gives the
@@ -142,6 +153,21 @@ function toolResultPayload(message: Record<string, unknown>): Record<string, unk
   }
 }
 
+/**
+ * The arguments a filled card was built from: the card its result's details kept, with the call's data and wait,
+ * else the recipe filled again as it ships; null when neither can be had.
+ */
+function filledShowArgs(args: Record<string, unknown>, details: unknown): { name: string; show: Record<string, unknown> } | null {
+  const kept = isPlainObject(details) ? details[FILL_DETAILS_KEY] : undefined;
+  if (isPlainObject(kept) && typeof kept.recipe === "string" && typeof kept.title === "string" && Array.isArray(kept.components)) {
+    const { recipe: name, ...card } = kept;
+    return { name, show: { ...card, data: args.data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
+  }
+  const recipe = typeof args.recipe === "string" ? getRecipe(args.recipe) : undefined;
+  const filled = recipe ? fillRecipe(recipe, args) : null;
+  return recipe && filled?.ok ? { name: recipe.name, show: filled.show } : null;
+}
+
 /** The name a `ui_show` call gave a card shown before recipes, under the retired key; null for a card sent as components. */
 function migratedCardName(args: Record<string, unknown>): string | null {
   const name = args[RETIRED_CARD_KEY];
@@ -244,10 +270,15 @@ export function rebuildSessionCards(params: {
           }
           continue;
         }
-        const built = builder.build(show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
+        const filled = isRecipeFill(show.args) ? filledShowArgs(show.args, message.details) : null;
+        if (isRecipeFill(show.args) && !filled) {
+          continue;
+        }
+        const built = builder.build(filled ? filled.show : show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
         if (built.ok) {
           const allowedSenders = shownAllowedSenders(message);
-          cards.set(uiId, allowedSenders ? { ...built.record, allowedSenders } : built.record);
+          const record = filled ? { ...built.record, recipe: { name: filled.name, filled: true as const } } : built.record;
+          cards.set(uiId, allowedSenders ? { ...record, allowedSenders } : record);
         }
         continue;
       }

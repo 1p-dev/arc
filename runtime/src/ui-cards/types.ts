@@ -33,12 +33,15 @@ export type CardState = "open" | "pending" | "answered" | "closed";
 export type PictureHandle = { src: string };
 
 /**
- * The a2ui recipe a stored card was first shown from, by name. Only a card
- * shown before recipes carries one (DECISIONS 60): the migration kept the
- * name it was shown by here, and the card is its stored components, frozen;
- * a card an agent sends carries none.
+ * The a2ui recipe a stored card came from, by name. A card shown before
+ * recipes carries one (DECISIONS 60): the migration kept the name it was
+ * shown by, and the card is its stored components, frozen. A card an agent
+ * filled from a recipe (`ui_show { recipe, data }`, DECISIONS 68) carries one
+ * marked `filled`: it is the recipe's components over the agent's data, built
+ * and kept like any card sent as components. A card an agent sends as its own
+ * components carries none.
  */
-export type CardRecipeRef = { name: string };
+export type CardRecipeRef = { name: string; filled?: true };
 
 /**
  * The key `ui_show` took a card's name under before recipes (DECISIONS 60), the one place it is spelt. It lives on

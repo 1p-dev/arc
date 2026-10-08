@@ -2,6 +2,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
+import { FILL_DETAILS_KEY, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
@@ -34,6 +35,14 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * retired (`RETIRED_CARD_KEY`; an old chat's history can show one) is refused
  * with the recipe to start from.
  *
+ * `ui_show { recipe, data }` with no components uses the recipe as it is
+ * (DECISIONS 68, `ui-cards/recipes/fill.ts`): the recipe's components over the
+ * agent's data, the agent's head and final actions where it gives them. A
+ * data shape unlike the sample's is refused at pointers into `data`; the card
+ * is then built and stored exactly as a components call would be, carrying
+ * its recipe's name marked filled, and the result's details keep the card as
+ * shown (`fill`) for the rebuild.
+ *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
  * for its name, and `tools_search` lists what it finds) and resolve the
@@ -49,6 +58,8 @@ export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
 /** A sandboxed agent cannot load the skill. */
 export const UI_INVALID_HINT_SANDBOXED = "Fix the listed paths and call ui_show again in this turn, keeping to the recipe's components.";
+/** A recipe filled with data that is not shaped like its sample: the components were never the agent's to fix. */
+export const UI_FILL_INVALID_HINT = "Fix the listed paths in data and call ui_show again in this turn with recipe and data shaped like the recipe's sample.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
@@ -118,9 +129,13 @@ export const UiShowInput = {
   properties: {
     recipe: {
       type: "string",
-      description: "An a2ui recipe's name from the Recipes list. Alone, it returns that finished card to adapt and shows nothing.",
+      description:
+        "An a2ui recipe's name from the Recipes list. Alone, it returns that finished card and shows nothing; with data and no components, it shows the recipe as it is, filled with your data.",
     },
-    title: { type: "string", description: "The card's head: what the card is, in a few words. Required to show a card." },
+    title: {
+      type: "string",
+      description: "The card's head: what the card is, in a few words. Required to show a card from components; a recipe filled with data takes the recipe's when left out.",
+    },
     summary: { type: "string", description: "The line under the title: the fact that frames the rest (dates, place, how many)." },
     components: {
       type: "array",
@@ -129,7 +144,7 @@ export const UiShowInput = {
     },
     data: {
       type: "object",
-      description: "The data model: the values the components bind. A JSON object.",
+      description: "The data model: the values the components bind. A JSON object. With recipe and no components, shaped like the recipe's sample data.",
     },
     wait: {
       type: "boolean",
@@ -199,13 +214,20 @@ export function readRecipeCard(text: string): Record<string, unknown> | null {
   }
 }
 
+/** The recipe by that name when this agent may start from it. */
+function recipeFor(name: string, ctx: UiToolContext): Recipe | undefined {
+  return recipesFor(ctx).includes(name.trim()) ? getRecipe(name) : undefined;
+}
+
 /** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */
 function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
+  const recipe = recipeFor(name, ctx);
+  return recipe ? recipeResult(recipe) : noSuchRecipe(name, ctx);
+}
+
+/** A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. */
+function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
   const allowed = recipesFor(ctx);
-  const recipe = allowed.includes(name.trim()) ? getRecipe(name) : undefined;
-  if (recipe) {
-    return recipeResult(recipe);
-  }
   const suggestion = nearestName(name, allowed);
   return toolText({
     error: "ui_invalid",
@@ -285,35 +307,55 @@ export function createUiTools(deps: UiToolsDeps): {
       if (params[RETIRED_CARD_KEY] !== undefined) {
         return retiredKeyRefused(params[RETIRED_CARD_KEY], ctx);
       }
-      // A recipe asked for on its own is the agent reaching for a card to
-      // start from: it is returned, and nothing is shown or stored.
+      let card: Record<string, unknown>;
+      let filled: Extract<FillOutcome, { ok: true }> | null = null;
       if (typeof params.recipe === "string" && params.components === undefined) {
-        return answerRecipe(params.recipe, ctx);
+        // A recipe asked for on its own is the agent reaching for a card to
+        // start from: it is returned, and nothing is shown or stored.
+        if (params.data === undefined) {
+          return answerRecipe(params.recipe, ctx);
+        }
+        // A recipe with data and no components is the recipe used as it is.
+        const recipe = recipeFor(params.recipe, ctx);
+        if (!recipe) {
+          return noSuchRecipe(params.recipe, ctx);
+        }
+        const outcome = fillRecipe(recipe, params);
+        if (!outcome.ok) {
+          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_FILL_INVALID_HINT });
+        }
+        filled = outcome;
+        card = outcome.show;
+      } else {
+        // The recipe it started from is the agent's own business: the card is its components.
+        card = { ...params };
+        delete card.recipe;
+        if (card.components === undefined) {
+          return invalidResult(
+            [
+              {
+                path: "/components",
+                message: "components are required to show a card",
+                hint: `Start from a recipe: ui_show with only recipe (${recipesFor(ctx).slice(0, 6).join(", ")}, ...).`,
+              },
+            ],
+            ctx.sandboxed === true,
+          );
+        }
       }
       const sessionKey = ctx.sessionKey ?? "";
-      // The recipe it started from is the agent's own business: the card is its components.
-      const card = { ...params };
-      delete card.recipe;
-      if (card.components === undefined) {
-        return invalidResult(
-          [
-            {
-              path: "/components",
-              message: "components are required to show a card",
-              hint: `Start from a recipe: ui_show with only recipe (${recipesFor(ctx).slice(0, 6).join(", ")}, ...).`,
-            },
-          ],
-          ctx.sandboxed === true,
-        );
-      }
       const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
       if (!built.ok) {
-        return invalidResult(built.errors, ctx.sandboxed === true);
+        return filled
+          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_FILL_INVALID_HINT })
+          : invalidResult(built.errors, ctx.sandboxed === true);
       }
       const { declaredActions } = built;
+      // A filled card names the recipe it came from, as a card shown before recipes does, marked filled.
+      const shownCard = filled ? { ...built.record, recipe: { name: filled.details.recipe, filled: true as const } } : built.record;
       // Who may answer it from the channel, stored on the card for the press
       // path and recorded beside the result so a rebuild keeps it.
-      const record = route ? { ...built.record, allowedSenders: route.allowedSenders } : built.record;
+      const record = route ? { ...shownCard, allowedSenders: route.allowedSenders } : shownCard;
       try {
         deps.store.create(record, { transcriptPath: deps.locateTranscript?.(sessionKey) ?? null });
       } catch (error) {
@@ -332,10 +374,14 @@ export function createUiTools(deps: UiToolsDeps): {
       if (route) {
         void deps.channels?.project(record, route);
       }
-      // Who may answer it on a channel, kept in the transcript beside the
-      // result (never sent to the model, left out of the chat's history), so
-      // the rebuild keeps its allowed senders (`ui-cards/rebuild.ts`).
-      return route ? { ...shown, details: { channel: { name: route.channel, allowedSenders: route.allowedSenders } } } : shown;
+      // Kept in the transcript beside the result (never sent to the model,
+      // left out of the chat's history) for the rebuild (`ui-cards/rebuild.ts`):
+      // who may answer it on a channel, and a filled card as it was shown.
+      const details = {
+        ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
+        ...(filled ? { [FILL_DETAILS_KEY]: filled.details } : {}),
+      };
+      return Object.keys(details).length > 0 ? { ...shown, details } : shown;
     },
   });
 

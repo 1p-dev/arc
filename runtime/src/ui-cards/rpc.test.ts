@@ -196,6 +196,24 @@ describe("the wire", () => {
     const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
     expect((payload as { card: CardRecord }).card).not.toHaveProperty("recipe");
   });
+
+  it("keeps a filled card's recipe in the store and sends the card as the components it is, from get, list and a rebuild (DECISIONS 68)", async () => {
+    // The chat reads `recipe` as a card shown before recipes and heads and frames it its own way (chat/head.ts,
+    // chat/frame.ts); a filled card draws as its components sent with that data do.
+    store.create(card({ recipe: { name: "flights", filled: true } }), { transcriptPath: "/tmp/a.jsonl" });
+    expect(store.get(UI_ID)?.recipe).toEqual({ name: "flights", filled: true });
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"flights","filled":true}' });
+    const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+    const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
+    for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
+      expect(sent).toEqual(card());
+    }
+    store.markStaleBySession(SESSION);
+    rebuild.mockReturnValue([card({ recipe: { name: "flights", filled: true }, state: "answered", answeredEntryId: "e1" })]);
+    const [, rebuilt] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
+    expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([card({ state: "answered", answeredEntryId: "e1" })]);
+    expect(store.get(UI_ID)?.recipe).toEqual({ name: "flights", filled: true });
+  });
 });
 
 describe("scope", () => {

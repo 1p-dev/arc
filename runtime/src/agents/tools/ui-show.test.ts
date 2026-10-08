@@ -5,7 +5,19 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS as CANON_LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../../canon/a2ui-chat-catalogue.mjs";
+import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
+import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { migrateEasyDb } from "../../easy-db/schema.js";
+import { easyCatalogueSchema } from "../../ui-cards/catalogue-schema.js";
+import { projectCard } from "../../ui-cards/channels/projection.js";
+import { FILL_DETAILS_KEY } from "../../ui-cards/recipes/fill.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
@@ -14,6 +26,7 @@ import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../..
 import {
   createUiTools,
   readRecipeCard,
+  UI_FILL_INVALID_HINT,
   UI_INVALID_HINT,
   UI_INVALID_HINT_SANDBOXED,
   UI_SHOW_DESCRIPTION,
@@ -364,6 +377,132 @@ describe("ui_show { recipe }", () => {
     }
     expect(UI_SHOW_DESCRIPTION).toContain("ui-cards skill");
     expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toContain("skill");
+  });
+});
+
+describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () => {
+  /** The boot's own build: the canon validator, its data model rules and limits, the A2UI schemas. */
+  const real = (overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) =>
+    tools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: CANON_LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      ...overrides,
+    });
+  const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
+  /** A stored card with its id and creation stamps set aside, to set beside another. */
+  const bare = (card: CardRecord | null) => {
+    const { uiId: _uiId, recipe: _recipe, ...rest } = card as CardRecord;
+    return rest;
+  };
+
+  it("shows the recipe's components over the agent's data, stored exactly as those components sent with that data, its recipe named and the card kept beside the result", async () => {
+    const recipe = getRecipe("results")!;
+    const data = { results: (recipe.data!.results as unknown[]).slice(0, 2) };
+    const uiShow = real().uiShow(ctx);
+    const out = await uiShow.execute("c1", { recipe: "results", title: "Two car sites", summary: "By traffic", data });
+    expect(result(out)).toEqual({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown", actions: [], final: [], message: UI_SHOW_SHOWN_MESSAGE });
+    const composed = await uiShow.execute("c2", { title: "Two car sites", summary: "By traffic", components: recipe.components, data });
+    const fill = store.get("ui_aaaaaaaaaaaaaaaaaaaa");
+    expect(fill?.recipe).toEqual({ name: "results", filled: true });
+    expect(store.get(result(composed).uiId as string)).not.toHaveProperty("recipe");
+    expect(bare(fill)).toEqual(bare(store.get(result(composed).uiId as string)));
+    // What the rebuild draws the card from, never sent to the model.
+    expect(out.details).toEqual({
+      [FILL_DETAILS_KEY]: { recipe: "results", title: "Two car sites", summary: "By traffic", components: recipe.components, finalActions: [] },
+    });
+    expect(composed.details).toBeUndefined();
+  });
+
+  it("takes the recipe's head and final actions where the agent gives none, and waits as the recipe does", async () => {
+    const recipe = getRecipe("flights")!;
+    const out = result(await real().uiShow(ctx).execute("c", { recipe: "flights", data: recipe.data }));
+    expect(out).toMatchObject({ status: "waiting", actions: [], final: ["choose"], message: UI_SHOW_WAITING_MESSAGE });
+    const stored = store.get(out.uiId as string);
+    expect([stored?.title, stored?.summary, stored?.finalActions, stored?.wait]).toEqual([recipe.title, recipe.summary, ["choose"], true]);
+  });
+
+  it("makes a display card of an empty finalActions: the pick is dropped and nothing waits", async () => {
+    const recipe = getRecipe("flights")!;
+    const out = result(await real().uiShow(ctx).execute("c", { recipe: "flights", title: "Morning flights", data: recipe.data, finalActions: [] }));
+    expect(out).toMatchObject({ status: "shown", final: [], message: UI_SHOW_SHOWN_MESSAGE });
+    const stored = store.get(out.uiId as string);
+    expect([stored?.finalActions, stored?.wait]).toEqual([[], false]);
+    const pick = stored?.spec.components.find((component) => component.component === "ChoiceCards");
+    expect(pick).toBeDefined();
+    expect(pick).not.toHaveProperty("action");
+  });
+
+  it("refuses data not shaped like the sample at a pointer into data, with the hint to send it again, and stores nothing", async () => {
+    const validate = vi.fn(validateCardStructure);
+    const out = result(await real({ validate }).uiShow(ctx).execute("c", { recipe: "results", title: "Sites", data: { result: [{ title: "mobile.de" }] } }));
+    expect(out).toEqual({
+      error: "ui_invalid",
+      errors: [expect.objectContaining({ path: "/data/result", hint: expect.stringMatching(/^did you mean "results"\? results takes data shaped like its sample: \{ results: /) })],
+      hint: UI_FILL_INVALID_HINT,
+    });
+    expect(validate).not.toHaveBeenCalled();
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("refuses what the build refuses at its pointer into data, with the same hint", async () => {
+    const recipe = getRecipe("results")!;
+    const [first] = recipe.data!.results as Array<Record<string, unknown>>;
+    const out = result(await real().uiShow(ctx).execute("c", { recipe: "results", title: "Sites", data: { results: [{ ...first, image: "http://insecure.example/a.png" }] } }));
+    expect(out).toMatchObject({ error: "ui_invalid", hint: UI_FILL_INVALID_HINT });
+    expect((out.errors as LocatedError[])[0]?.path).toMatch(/^\/data\/results\/0\/image/);
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("refuses a name that is not a recipe as a fetch does, and reads no path", async () => {
+    const uiShow = real().uiShow(ctx);
+    expect(result(await uiShow.execute("c", { recipe: "flight", data: { flights: [] } }))).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/recipe", message: 'no recipe "flight"', hint: 'did you mean "flights"?' }],
+    });
+    expect(result(await uiShow.execute("c", { recipe: "../recipes/flights", data: {} }))).toMatchObject({ error: "ui_invalid", errors: [{ path: "/recipe" }] });
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("fills a sandboxed agent's asking recipes the same way, with their sample data, and no other recipe", async () => {
+    const jailed = real().uiShow({ ...ctx, agentId: "support", sandboxed: true });
+    for (const name of SANDBOX_RECIPES) {
+      const recipe = getRecipe(name)!;
+      const out = result(await jailed.execute("c", { recipe: name, title: recipe.title, data: recipe.data ?? { nothing: true } }));
+      if (recipe.data) {
+        expect(out, name).toMatchObject({ status: recipe.finalActions ? "waiting" : "shown" });
+        expect(store.get(out.uiId as string)?.recipe, name).toEqual({ name, filled: true });
+      } else {
+        expect(out, name).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data", message: `the ${name} recipe has no data to fill` }] });
+      }
+    }
+    const results = getRecipe("results")!;
+    expect(result(await jailed.execute("c", { recipe: "results", data: results.data }))).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/recipe", message: 'no recipe "results"' }],
+    });
+  });
+
+  it("sends a filled card to a projecting channel as the card it is, reading there as its components do, the channel and the fill beside the result", async () => {
+    const recipe = getRecipe("flights")!;
+    const route = { channel: "telegram", to: "telegram:5550001", allowedSenders: ["operator", "telegram:5550001"] };
+    const project = vi.fn(async () => {});
+    const telegram = { sessionKey: SESSION, agentId: "main", messageChannel: "telegram", messageTo: "telegram:5550001", requesterSenderId: "5550001" };
+    const uiShow = real({ channels: { routeFor: () => route, project } }).uiShow(telegram);
+    const out = await uiShow.execute("c1", { recipe: "flights", title: "London to Munich", data: recipe.data });
+    const filled = store.get(result(out).uiId as string)!;
+    expect(project).toHaveBeenCalledWith(filled, route);
+    expect(out.details).toEqual({
+      channel: { name: "telegram", allowedSenders: route.allowedSenders },
+      [FILL_DETAILS_KEY]: { recipe: "flights", title: "London to Munich", components: recipe.components, finalActions: ["choose"] },
+    });
+    const composed = await uiShow.execute("c2", { title: "London to Munich", components: recipe.components, data: recipe.data, finalActions: ["choose"] });
+    const sent = store.get(result(composed).uiId as string)!;
+    const reading = (card: CardRecord) => JSON.stringify(projectCard(card)).replaceAll(card.uiId, "ui_");
+    expect(projectCard(filled).kind).toBe("buttons");
+    expect(reading(filled)).toBe(reading(sent));
   });
 });
 

@@ -222,13 +222,17 @@ function parseJson<T>(text: string | null, fallback: T): T {
 }
 
 /**
- * The recipe a stored card was first shown from (`{ name }`), from its own column, or from the old `template_json` of
- * a row the previous image wrote: only the name is kept, the card being its stored components (DECISIONS 60).
+ * The recipe a stored card came from (`{ name }`, and `filled` for a card filled from one, DECISIONS 68), from its
+ * own column, or from the old `template_json` of a row the previous image wrote: only the name is kept, the card
+ * being its stored components (DECISIONS 60).
  */
 function recipeOf(row: Row): CardRecord["recipe"] | null {
   const stored = parseJson<unknown>(row.recipe_json, null) ?? parseJson<unknown>(row.template_json, null);
   const name = stored && typeof stored === "object" ? (stored as { name?: unknown }).name : undefined;
-  return typeof name === "string" && name.trim() ? { name: name.trim() } : null;
+  if (typeof name !== "string" || !name.trim()) {
+    return null;
+  }
+  return (stored as { filled?: unknown }).filled === true ? { name: name.trim(), filled: true } : { name: name.trim() };
 }
 
 function rowToRecord(row: Row): CardRecord {
@@ -354,7 +358,7 @@ export function createUiInstancesStore(params: {
       record.summary ?? null,
       JSON.stringify(record.spec),
       JSON.stringify(record.data),
-      record.recipe ? JSON.stringify({ name: record.recipe.name }) : null,
+      record.recipe ? JSON.stringify(record.recipe.filled ? { name: record.recipe.name, filled: true } : { name: record.recipe.name }) : null,
       JSON.stringify(record.finalActions),
       record.wait ? 1 : 0,
       record.round,
