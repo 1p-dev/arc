@@ -92,10 +92,10 @@ describe("describing a press", () => {
   });
 
   it("has its own words for a dismiss and a reopen, never the action name", () => {
-    expect(describeUiResponse(parseUiResponseEntry(`T: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({ text: "Dismissed", kind: "dismiss" });
+    expect(describeUiResponse(parseUiResponseEntry(`T: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({ text: "Dismissed", kind: "dismissed" });
     expect(describeUiResponse(parseUiResponseEntry(`T: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({
       text: "Changed the answer",
-      kind: "reopen",
+      kind: "withdrawn",
     });
   });
 });
@@ -138,13 +138,13 @@ describe("the answer bubble", () => {
     const reopen = parseUiResponseEntry(`Which hotel?: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!;
     render(<UiResponseCard entry={reopen} />);
     const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
-    expect(bubble).toHaveAttribute("data-kind", "reopen");
+    expect(bubble).toHaveAttribute("data-kind", "withdrawn");
     expect(screen.getByText("Changed the answer")).toBeInTheDocument();
     expect(bubble.querySelector(".uc-response-tick svg.lucide-rotate-ccw")).not.toBeNull();
     cleanup();
     const dismiss = parseUiResponseEntry(`Which hotel?: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!;
     render(<UiResponseCard entry={dismiss} />);
-    expect(document.querySelector('[data-ui-cards="response"]')).toHaveAttribute("data-kind", "dismiss");
+    expect(document.querySelector('[data-ui-cards="response"]')).toHaveAttribute("data-kind", "dismissed");
     expect(screen.getByText("Dismissed")).toBeInTheDocument();
     expect(document.querySelector(".uc-response-tick svg.lucide-x")).not.toBeNull();
   });

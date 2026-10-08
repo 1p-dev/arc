@@ -68,11 +68,11 @@
   color: var(--uc-muted-fg);
 }
 /* Changed by a later answer, or the answer withdrawn: dimmed through colour, the tick muted */
-.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"]) {
+.ui-card.uc-response:is([data-superseded="true"], [data-kind="withdrawn"]) {
   color: var(--uc-muted-fg);
 }
 /* A dismiss, a withdrawn answer and a changed one carry a muted glyph: only a standing answer is green */
-.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"], [data-kind="dismiss"]) .uc-response-tick {
+.ui-card.uc-response:is([data-superseded="true"], [data-kind="withdrawn"], [data-kind="dismissed"]) .uc-response-tick {
   background: var(--uc-muted);
   color: var(--uc-muted-fg);
 }

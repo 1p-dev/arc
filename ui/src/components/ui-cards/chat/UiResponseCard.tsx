@@ -17,6 +17,7 @@ import { Check, RotateCcw, X } from "lucide-react";
 import { useAuiState } from "@assistant-ui/store";
 import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
+import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -110,14 +111,14 @@ function plain(value: unknown): string {
 }
 
 /** What kind of press the row was: an answer, the card dismissed, or the answer withdrawn to change it. */
-export type UiResponseKind = "answer" | "dismiss" | "reopen";
+export type UiResponseKind = "answer" | "dismissed" | "withdrawn";
 
 export type UiResponseSummary = { title: string; text: string; kind: UiResponseKind };
 
 /** The words the bubble shows for an entry, with the card's own labels where the record is at hand. */
 export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | null): UiResponseSummary {
   const title = record?.title || entry.title;
-  const kind: UiResponseKind = entry.action === "dismiss" ? "dismiss" : entry.action === "reopen" ? "reopen" : "answer";
+  const kind: UiResponseKind = entry.action === DISMISS_ACTION ? "dismissed" : entry.action === REOPEN_ACTION ? "withdrawn" : "answer";
   const parts: string[] = [];
   for (const [key, value] of Object.entries(entry.values)) {
     const field = record ? fieldFor(record, key) : null;
@@ -129,13 +130,13 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
   }
   // The pressed control's own words lead; without the record, what the press was.
   const label =
-    kind === "reopen"
+    kind === "withdrawn"
       ? "Changed the answer"
-      : ((record && actionLabel(record, entry.action)) ?? (kind === "dismiss" ? "Dismissed" : parts.length ? undefined : "Confirmed"));
+      : ((record && actionLabel(record, entry.action)) ?? (kind === "dismissed" ? "Dismissed" : parts.length ? undefined : "Confirmed"));
   return { title, text: [label, ...parts].filter(Boolean).join(" · "), kind };
 }
 
-const GLYPHS: Record<UiResponseKind, typeof Check> = { answer: Check, dismiss: X, reopen: RotateCcw };
+const GLYPHS: Record<UiResponseKind, typeof Check> = { answer: Check, dismissed: X, withdrawn: RotateCcw };
 
 export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; messageId?: string }) {
   const load = useSyncExternalStore(

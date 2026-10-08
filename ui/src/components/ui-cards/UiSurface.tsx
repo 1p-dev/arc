@@ -21,7 +21,7 @@ import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/con
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { collectFieldValues } from "./host/fieldValues";
-import { isAllowedLinkHref } from "./host/canon";
+import { DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
 import "./styles";
@@ -60,10 +60,14 @@ type Mounted = {
 /** What decides the engine: the card and its spec. The revision only moves the data. */
 const engineKey = (card: CardRecord): string => `${card.uiId}\n${JSON.stringify(card.spec)}`;
 
+/** The reserved presses carry no values: a dismiss closes without an answer, a reopen withdraws one (BUILD.md S5). */
+const CARRIES_NO_VALUES: ReadonlySet<string> = new Set([DISMISS_ACTION, REOPEN_ACTION]);
+
 function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void, key: string): Mounted {
   const mounted: Mounted = { key, revision: card.revision, engine: undefined as never, press: undefined as never, diagnostics: [], listeners: new Set() };
   // The declared fields' values at the moment of the press, whichever way the press arrived.
   const press = (event: UiEvent): UiPress => {
+    if (CARRIES_NO_VALUES.has(event.name)) return { ...event, values: {} };
     const surface = mounted.engine.surface(card.uiId);
     const values = surface ? collectFieldValues(card.spec, (path) => surface.dataModel.get(path)) : {};
     return { ...event, values };

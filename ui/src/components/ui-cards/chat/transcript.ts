@@ -5,6 +5,7 @@
  * keep the text; the marker is a protocol string, so a row that names the card
  * is found without reading anyone's words.
  */
+import { REOPEN_ACTION } from "./reservedActions";
 import { parseUiResponseEntry } from "./uiResponseEntry";
 
 export const UI_RESPONSE_MARKER = "<!-- ui_response:";
@@ -45,7 +46,7 @@ export function lastCardAction(rows: readonly ThreadRow[] | undefined, uiId: str
     const row = rows[index];
     if (!rowMentionsCard(row, uiId)) continue;
     const entry = parseUiResponseEntry(textOf(row), row.metadata?.custom as Record<string, unknown> | undefined);
-    if (entry && entry.uiId === uiId && entry.action !== "reopen") return entry.action;
+    if (entry && entry.uiId === uiId && entry.action !== REOPEN_ACTION) return entry.action;
   }
   return null;
 }

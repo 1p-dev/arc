@@ -343,7 +343,7 @@ describe("the faults from the live run on mai", () => {
     const tick = block(stripped["chat.css"], ".ui-card .uc-response-tick {");
     expect(tick).toMatch(/width:\s*18px/);
     expect(tick).toMatch(/background:\s*var\(--uc-success\)/);
-    const dimmed = rules().find((rule) => rule.file === "chat.css" && rule.selector === '.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"])');
+    const dimmed = rules().find((rule) => rule.file === "chat.css" && rule.selector === '.ui-card.uc-response:is([data-superseded="true"], [data-kind="withdrawn"])');
     expect(dimmed?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
     expect(dimmed?.body).not.toMatch(/opacity/);
     expect(block(stripped["chat.css"], ".ui-card .uc-response-was {")).toMatch(/font-size:\s*11px/);

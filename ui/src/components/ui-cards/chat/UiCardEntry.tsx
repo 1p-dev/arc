@@ -135,7 +135,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
     (event: UiPress, reopens = false) => {
       if (!record || !uiId) return;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
-      const declared = event.name === "dismiss" || event.name === "reopen" ? undefined : nonEmpty(event.values);
+      const declared = nonEmpty(event.values);
       const key = crypto.randomUUID();
       const preview = pressPreviewText(record.title, event.name, declared);
       setPress({ key, revision: record.revision, action: event.name, preview, reopens });

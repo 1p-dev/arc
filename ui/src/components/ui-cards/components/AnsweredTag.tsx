@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 
+import { REOPEN_ACTION } from "../host/canon";
 import type { ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
 
@@ -25,7 +26,7 @@ export default function AnsweredTag({ text, reopenable = true, onAction, readOnl
       <ChromeIcon name="check" size="sm" />
       {typeof text === "string" && text ? text : "Answered"}
       {reopenable && !readOnly ? (
-        <button type="button" className="uc-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
+        <button type="button" className="uc-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: REOPEN_ACTION })}>
           <ChromeIcon name="x" />
         </button>
       ) : null}

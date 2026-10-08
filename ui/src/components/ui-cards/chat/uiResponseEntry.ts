@@ -8,6 +8,8 @@
  * read first, and the marker is the fallback. The chat draws this entry as a
  * compact answer (UiResponseCard.tsx) and never shows the marker.
  */
+import { REOPEN_ACTION } from "./reservedActions";
+
 export const UI_RESPONSE_MARKER_RE = /<!--\s*ui_response:(ui_[a-z2-7]{20})\s+(\{[\s\S]*?\})\s*-->/;
 
 export type UiResponseEntry = {
@@ -74,7 +76,7 @@ export function supersededInThread(rows: readonly ThreadRow[] | undefined, messa
     if (row.role !== "user") continue;
     const later = parseUiResponseEntry(textOf(row), row.metadata?.custom);
     if (!later || later.uiId !== entry.uiId) continue;
-    if (later.action === "reopen" || later.revision > entry.revision) return true;
+    if (later.action === REOPEN_ACTION || later.revision > entry.revision) return true;
   }
   return false;
 }

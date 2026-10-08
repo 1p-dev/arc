@@ -13,7 +13,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import UiSurface from "./UiSurface";
 import type { ComponentProps } from "./components/contract";
-import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS } from "./host/canon";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS, DISMISS_ACTION, REOPEN_ACTION } from "./host/canon";
 import type { CardRecord, CardSpec } from "./host/cardRecord";
 import { VIEWS, VIEW_COMPONENTS, buildViews } from "./host/registry";
 
@@ -145,6 +145,28 @@ describe("UiSurface over the templates lane's fixtures", () => {
 
     rerender(<UiSurface card={{ ...record, revision: 2 }} onAction={() => {}} readOnly={false} />);
     expect((container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement).value).not.toBe("typed by hand");
+  });
+
+  it("sends a dismiss and a reopen with no values, whatever the fields hold", async () => {
+    const onAction = vi.fn();
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["note", "row"] },
+        { id: "note", component: "TextField", label: "Note", value: { path: "/note" } },
+        { id: "row", component: "Row", children: ["cancel", "again"] },
+        { id: "cancel", component: "Button", label: "Not now", action: { event: { name: DISMISS_ACTION } } },
+        { id: "again", component: "Button", label: "Again", action: { event: { name: REOPEN_ACTION } } },
+      ],
+    };
+    render(<UiSurface card={card(spec, { note: "typed" }, { finalActions: [] })} onAction={onAction} readOnly={false} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Again" }));
+    });
+    expect(onAction).toHaveBeenNthCalledWith(1, { name: DISMISS_ACTION, context: {}, values: {} });
+    expect(onAction).toHaveBeenNthCalledWith(2, { name: REOPEN_ACTION, context: {}, values: {} });
   });
 
   it("takes a new revision in place: the same views, a form still on its step, the new data in its fields", () => {
