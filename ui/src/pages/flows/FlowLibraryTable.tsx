@@ -41,6 +41,7 @@ import {
   type FlowSummary,
   type FlowTriggerSummary,
 } from "@/hooks/useFlows";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 type FlowBuildSummary = {
   id: string;
@@ -914,16 +915,16 @@ function FlowRow({
                 <>
               <MetaStrip workspaceId={flow.workspaceId} flowPath={flow.path} build={latestBuild} />
               {flow.parseError && (
-                <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/12 px-3 py-2.5 text-[12px] text-destructive">
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
-                  <span><span className="font-semibold">Parse error:</span> {flow.parseError}</span>
-                </div>
+                <Notice tone="danger" accent>
+                  <AlertTriangle aria-hidden="true" />
+                  <NoticeText><span className="font-semibold">Parse error:</span> {flow.parseError}</NoticeText>
+                </Notice>
               )}
               {!latestBuild && flow.triggers.length > 0 && flow.shape === "state-machine" && (
-                <div className="flex items-start gap-2 rounded-xl border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3 py-2.5 text-[12px] text-[hsl(var(--status-warn))]">
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
-                  <span>No accepted build yet. Compile and accept the flow before triggers will execute.</span>
-                </div>
+                <Notice tone="warning" accent>
+                  <AlertTriangle aria-hidden="true" />
+                  <NoticeText>No accepted build yet. Compile and accept the flow before triggers will execute.</NoticeText>
+                </Notice>
               )}
               <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                 <div className="space-y-4 min-w-0">

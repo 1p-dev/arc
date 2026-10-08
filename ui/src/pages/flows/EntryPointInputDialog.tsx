@@ -25,6 +25,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { coerceEntryPointInput, type EntryPointField } from "./entry-point-input";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 export type EntryPointInputDialogProps = {
   open: boolean;
@@ -132,10 +133,10 @@ export function EntryPointInputDialog({
         </div>
 
         {(errors.length > 0 || refusal) && (
-          <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-            {errors.map((e) => <div key={e}>{e}</div>)}
-            {refusal && <div>{refusal}</div>}
-          </div>
+          <Notice role="alert" tone="danger" accent>
+            {errors.map((e) => <NoticeText key={e}>{e}</NoticeText>)}
+            {refusal && <NoticeText>{refusal}</NoticeText>}
+          </Notice>
         )}
 
         <DialogFooter>

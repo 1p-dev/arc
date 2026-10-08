@@ -1,5 +1,6 @@
 import { Flag } from "lucide-react";
 import type { TaskAssignmentNote as Note } from "@/gateway/jobsApi";
+import { NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 /**
  * Why a task went to its assignee, when the runtime asked the claim to say
@@ -17,21 +18,21 @@ export default function TaskAssignmentNote({ note, assignee }: { note?: Note; as
   return (
     <section
       aria-label="Assignment"
-      className={`rounded-lg border px-3 py-2 text-xs space-y-1 ${flagged ? "border-warning/40 bg-warning/10" : "border-border bg-muted/40"}`}
+      className={noticeClassName({ tone: flagged ? "warning" : "neutral", accent: flagged })}
     >
-      <p className="flex items-center gap-1.5 font-medium text-foreground">
-        {flagged && <Flag className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />}
+      {flagged && <Flag aria-hidden="true" />}
+      <NoticeTitle>
         Assigned to {assignee}
-      </p>
+      </NoticeTitle>
       {named.length > 0 && (
-        <p className="text-muted-foreground">
+        <NoticeText>
           This job names {named.join(", ")} for its work, and {assignee} is not one of them.
-        </p>
+        </NoticeText>
       )}
       {specialists.length > 0 && (
-        <p className="text-muted-foreground">
+        <NoticeText>
           {specialists.length === 1 ? "A specialist" : "Specialists"} for this kind of work {specialists.length === 1 ? "was" : "were"} on the roster: {specialists.join(", ")}.
-        </p>
+        </NoticeText>
       )}
       <p className="text-foreground">{note.reason ? `Reason given: ${note.reason}` : "No reason was given."}</p>
     </section>

@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 
 import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
 import { formatEngramTime } from "@/lib/engram-format";
+import { cn } from "@/lib/utils";
+import { noticeClassName } from "@/components/ui/notice";
 
 export function EngramCoordinatorAlert() {
   const { data, error, capable } = useEngramCoordinator(1);
@@ -12,13 +14,16 @@ export function EngramCoordinatorAlert() {
       <section role="alert" aria-label="Engram coordinator status">
         <Link
           to="/admin/engram"
-          className="flex items-start gap-3 rounded-2xl border border-destructive/35 bg-destructive/10 px-4 py-3 shadow-sm transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn(
+            noticeClassName({ tone: "danger", accent: true }, false),
+            "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
         >
-          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-foreground">Engram status is unavailable</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">The latest coordinator check failed. Review Engram before relying on the last known state.</p>
-            <p className="mt-1 line-clamp-2 text-xs text-destructive">{error}</p>
+            <p className="mt-1 line-clamp-2 text-xs">{error}</p>
           </div>
           <ChevronRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
         </Link>
@@ -70,20 +75,17 @@ export function EngramCoordinatorAlert() {
     >
       <Link
         to="/admin/engram"
-        className={`group flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-          destructive
-            ? "border-destructive/35 bg-destructive/10 hover:bg-destructive/15"
-            : muted
-              ? "border-border bg-muted/50 hover:bg-muted/70"
-              : "border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/15"
-        }`}
+        className={cn(
+          noticeClassName({ tone: destructive ? "danger" : muted ? "neutral" : "warning", accent: !muted }, false),
+          "group flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        )}
       >
-        <Icon aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 ${destructive ? "text-destructive" : muted ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}`} />
+        <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-foreground">{title}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
           {detail && !muted ? (
-            <p className={`mt-1 line-clamp-2 text-xs ${destructive ? "text-destructive" : "text-amber-800 dark:text-amber-300"}`}>
+            <p className="mt-1 line-clamp-2 text-xs">
               {detail}
             </p>
           ) : null}

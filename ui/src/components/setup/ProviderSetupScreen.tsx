@@ -51,6 +51,7 @@ import {
   type ProviderAccountNotes,
   providerLogoSrc,
 } from "@/lib/providerConnectCards";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Provider definitions
@@ -1245,9 +1246,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
               {notice && (
-                <p role="status" className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                  {notice}
-                </p>
+                <Notice role="status" tone="danger" accent>
+                  <NoticeText>{notice}</NoticeText>
+                </Notice>
               )}
               {/* Merged from the old pre-sign-in gate modal: the subscription
                   caveat and authorization-code guidance now render
@@ -1879,9 +1880,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {/* Phase: error */}
           {phase === "error" && (
             <div className="space-y-4">
-              <div role="alert" className="bg-destructive/10 text-destructive rounded-lg px-4 py-3 text-sm">
-                {errorMsg ?? "An unknown error occurred."}
-              </div>
+              <Notice role="alert" tone="danger" accent>
+                <NoticeText>{errorMsg ?? "An unknown error occurred."}</NoticeText>
+              </Notice>
               <div className="flex gap-3">
                 <button
                   onClick={handleBack}

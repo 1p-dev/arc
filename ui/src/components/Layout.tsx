@@ -93,6 +93,7 @@ import {
   type ProviderAlertStates,
 } from "@/lib/provider-alert-mutes";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -175,16 +176,6 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
  * show one item, there is nothing on them to filter, and the box is inactive
  * there anyway.
  */
-/**
- * Alert notices in the header's provider dropdown. They use a deeper red than
- * the --destructive default (which is a red-500), matching the All-projects
- * pill in the project selector -- the lighter red read as pink against the
- * popover. Dark mode stays on red-400: a 700 there is unreadable.
- */
-const PROVIDER_ALERT_NOTICE_CLASS =
-  "h-full rounded-md border border-red-700/30 bg-red-700/10 px-2.5 py-2 text-xs leading-snug "
-  + "text-red-700 dark:border-red-400/30 dark:bg-red-400/10 dark:text-red-400";
-
 const HEADER_SEARCH_PAGES: ReadonlyArray<{
   match: (path: string) => boolean;
   group: string;
@@ -1153,74 +1144,62 @@ function ProviderStatusTab({
         {showAlertNotice && (
           <div className="min-w-0 flex-[1_1_10rem] self-center p-2">
             {providerError || providerIssue ? (
-              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-                <div className="flex items-start gap-2">
-                  <X className="mt-px h-4 w-4 shrink-0 opacity-90" />
-                  <div className="min-w-0">
-                    {providerIssue ? (
-                      <>
-                        <div className="font-medium">{providerIssue.title}</div>
-                        <div>{providerIssue.message}</div>
-                        {providerIssue.detail && (
-                          <div className="mt-0.5 break-words opacity-80">{providerIssue.detail}</div>
-                        )}
-                      </>
-                    ) : signedOut ? (
-                      <>
-                        <div>Signed out: this account's sign-in has expired.</div>
-                        <div>Reconnect it under Settings → Providers to use it again.</div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="font-medium">Provider error</div>
-                        <div className="break-words">{providerError}</div>
-                      </>
+              <Notice tone="danger" accent className="h-full content-start">
+                <X aria-hidden="true" />
+                {providerIssue ? (
+                  <>
+                    <NoticeTitle>{providerIssue.title}</NoticeTitle>
+                    <NoticeText>{providerIssue.message}</NoticeText>
+                    {providerIssue.detail && (
+                      <NoticeText className="mt-0.5 break-words opacity-80">{providerIssue.detail}</NoticeText>
                     )}
-                  </div>
-                </div>
-              </div>
+                  </>
+                ) : signedOut ? (
+                  <>
+                    <NoticeText>Signed out: this account's sign-in has expired.</NoticeText>
+                    <NoticeText>Reconnect it under Settings → Providers to use it again.</NoticeText>
+                  </>
+                ) : (
+                  <>
+                    <NoticeTitle>Provider error</NoticeTitle>
+                    <NoticeText className="break-words">{providerError}</NoticeText>
+                  </>
+                )}
+              </Notice>
             ) : resolvedCooldown ? (
-              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-                <div className="flex items-start gap-2">
-                  <Snowflake className="mt-px h-4 w-4 shrink-0 opacity-90" />
-                  <div className="min-w-0">
-                    <div>Paused, over its usage limit.</div>
-                    <div>
-                      Back in{" "}
-                      <span className="font-semibold tabular-nums">
-                        {formatRemaining(resolvedCooldown.until - nowTick)}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await clearAccountCooldown(gw, resolvedCooldown.profileId);
-                          onStatusRefresh();
-                          toast.success(`${chip.family} cooldown cleared`);
-                        } catch (error) {
-                          toast.error(
-                            `Couldn't clear ${chip.family} cooldown: ${error instanceof Error ? error.message : String(error)}`,
-                          );
-                        }
-                      }}
-                      className="mt-1.5 inline-flex items-center rounded-md border border-red-700/40 px-2 py-0.5 text-xs font-medium transition-colors hover:bg-red-700/15 dark:border-red-400/40 dark:hover:bg-red-400/15"
-                    >
-                      Clear cooldown
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <Notice tone="warning" accent className="h-full content-start">
+                <Snowflake aria-hidden="true" />
+                <NoticeText>Paused, over its usage limit.</NoticeText>
+                <NoticeText>
+                  Back in{" "}
+                  <span className="font-semibold tabular-nums">
+                    {formatRemaining(resolvedCooldown.until - nowTick)}
+                  </span>
+                </NoticeText>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await clearAccountCooldown(gw, resolvedCooldown.profileId);
+                      onStatusRefresh();
+                      toast.success(`${chip.family} cooldown cleared`);
+                    } catch (error) {
+                      toast.error(
+                        `Couldn't clear ${chip.family} cooldown: ${error instanceof Error ? error.message : String(error)}`,
+                      );
+                    }
+                  }}
+                  className="mt-1.5 inline-flex items-center justify-self-start rounded-md border border-border px-2 py-0.5 text-xs font-medium transition-colors hover:bg-muted"
+                >
+                  Clear cooldown
+                </button>
+              </Notice>
             ) : alertStateKey ? (
-              <div className={PROVIDER_ALERT_NOTICE_CLASS}>
-                <div className="flex items-start gap-2">
-                  <Activity className="mt-px h-4 w-4 shrink-0 opacity-90" />
-                  <div className="min-w-0">
-                    <div className="font-medium">Usage alert</div>
-                    <div>Provider usage is at 85% or above.</div>
-                  </div>
-                </div>
-              </div>
+              <Notice tone="warning" accent className="h-full content-start">
+                <Activity aria-hidden="true" />
+                <NoticeTitle>Usage alert</NoticeTitle>
+                <NoticeText>Provider usage is at 85% or above.</NoticeText>
+              </Notice>
             ) : null}
 
           </div>

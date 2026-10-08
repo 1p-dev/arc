@@ -37,6 +37,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ChevronDown, Copy, FlaskConical, Info, Loader2, PlugZap, RefreshCw } from "lucide-react";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Types (runtime endpoints.list payload)
@@ -299,43 +300,41 @@ export default function Endpoints() {
           }
         />
 
-        <div className="flex items-start gap-2.5 rounded-lg border border-[hsl(var(--status-info)/0.3)] bg-[hsl(var(--status-info)/0.1)] px-4 py-2.5">
-          <FlaskConical className="mt-0.5 h-9 w-9 shrink-0 text-[hsl(var(--status-info))]" />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-foreground">Early access</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              LLM Endpoints is still in active development. It works, but please don't depend on it
-              for mission-critical work just yet.
-            </p>
-          </div>
-        </div>
+        <Notice tone="info" accent>
+          <FlaskConical aria-hidden="true" />
+          <NoticeTitle>Early access</NoticeTitle>
+          <NoticeText>
+            LLM Endpoints is still in active development. It works, but please don't depend on it
+            for mission-critical work just yet.
+          </NoticeText>
+        </Notice>
 
         {missingMethod ? (
-          <div className="rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-4 py-3">
-            <div className="text-sm font-semibold text-foreground">Your runtime doesn't support endpoints yet</div>
-            <div className="text-xs text-muted-foreground mt-0.5">
+          <Notice tone="warning" accent>
+            <NoticeTitle>Your runtime doesn't support endpoints yet</NoticeTitle>
+            <NoticeText>
               This page needs a newer version of the Easy runtime. Update the runtime, then reload this page.
-            </div>
-          </div>
+            </NoticeText>
+          </Notice>
         ) : error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 flex items-start gap-3">
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-foreground">Couldn't load endpoints</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{error}</div>
-            </div>
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </div>
+          <Notice tone="danger" accent>
+            <NoticeTitle>Couldn't load endpoints</NoticeTitle>
+            <NoticeText>{error}</NoticeText>
+            <NoticeEnd>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
         ) : null}
 
         {!missingMethod && (
           <>
             {/* The keys moved to Security. An operator who came here for them
                 needs a way on, not a page that simply no longer mentions them. */}
-            <div className="flex items-start gap-2.5 rounded-lg border border-brand-icon/25 bg-brand-icon/5 px-3 py-2.5 text-xs text-muted-foreground">
-              <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-brand-icon" />
-              <span>
+            <Notice tone="info" accent>
+              <Info aria-hidden="true" />
+              <NoticeText>
                 The keys apps authenticate with live on{" "}
                 <Link
                   to="/admin/api-keys"
@@ -344,8 +343,8 @@ export default function Endpoints() {
                   API keys
                 </Link>
                 , under Security. Create one there before connecting an app.
-              </span>
-            </div>
+              </NoticeText>
+            </Notice>
 
             {/* Endpoint cards -- genuinely heterogeneous per-protocol panels,
                 so cards are warranted here. */}

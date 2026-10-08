@@ -17,6 +17,7 @@ import {
   ONBOARDING_SESSION_KEY,
   ONBOARDING_SESSION_PATH,
 } from "@/lib/onboardingSession";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const ChatArtifactWorkspace = lazyWithRetry(
   () => import("@/components/chat-artifacts/ChatArtifactWorkspace"),
@@ -393,20 +394,16 @@ function BootstrapErrorBanner({
   }
 
   return (
-    <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-4 shrink-0">
-      <div className="max-w-2xl mx-auto space-y-3">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
-          <div className="space-y-1 min-w-0">
-            <p className="text-sm font-medium text-destructive">
-              Your AI provider returned an error
-            </p>
-            <p className="text-sm text-muted-foreground break-words">
-              {displayError}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 pl-8">
+    <div className="px-4 pt-3 shrink-0">
+      <Notice tone="danger" accent className="max-w-2xl mx-auto">
+        <AlertTriangle aria-hidden="true" />
+        <NoticeTitle>
+          Your AI provider returned an error
+        </NoticeTitle>
+        <NoticeText>
+          {displayError}
+        </NoticeText>
+        <div className="flex items-center gap-2 mt-3">
           <button
             type="button"
             onClick={onRetry}
@@ -423,7 +420,7 @@ function BootstrapErrorBanner({
             Manage providers
           </button>
         </div>
-      </div>
+      </Notice>
     </div>
   );
 }

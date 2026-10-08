@@ -53,6 +53,7 @@ import {
   residualNameForMount,
   type PressureState,
 } from "@/monitors/system-resources";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * /admin/resources — the resource monitor page (#138 phase 1).
@@ -1180,19 +1181,18 @@ export default function SystemResources() {
         />
 
         {governor?.enabled && governor.posture !== "normal" ? (
-          <div
+          <Notice
             role="status"
-            className={`rounded-lg border px-4 py-3 text-sm ${
-              governor.posture === "halt" || governor.posture === "shed"
-                ? "border-destructive/30 bg-destructive/10 text-destructive"
-                : "border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.1)] text-[hsl(var(--status-warn))]"
-            }`}
+            tone={governor.posture === "halt" || governor.posture === "shed" ? "danger" : "warning"}
+            accent
           >
-            <span className="font-medium">Workload protection: {governor.posture}.</span>{" "}
-            {governor.mode === "dark"
-              ? "Easy is observing these restrictions without enforcing them."
-              : governor.restrictions.join(" ") || "Background work is being reduced until pressure clears."}
-          </div>
+            <NoticeText>
+              <span className="font-medium">Workload protection: {governor.posture}.</span>{" "}
+              {governor.mode === "dark"
+                ? "Easy is observing these restrictions without enforcing them."
+                : governor.restrictions.join(" ") || "Background work is being reduced until pressure clears."}
+            </NoticeText>
+          </Notice>
         ) : null}
 
         {/* Live snapshot strip */}

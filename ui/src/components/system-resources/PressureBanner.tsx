@@ -1,6 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale } from "@/monitors/system-resources";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /**
  * Global slim banner shown while the runtime reports high/critical memory
@@ -24,21 +25,15 @@ export function PressureBanner() {
   if (state !== "high" && state !== "critical") return null;
 
   const critical = state === "critical";
-  const toneClasses = critical
-    ? "border-destructive/30 bg-destructive/10 text-destructive"
-    : "border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]";
 
   return (
     <div className="mx-auto max-w-5xl px-6 pt-4">
-      <div
-        className={`rounded-lg border px-4 py-2 flex items-center gap-2.5 ${toneClasses}`}
-        role="status"
-      >
-        <AlertTriangle className="w-4 h-4 shrink-0" />
-        <p className="text-xs font-medium text-foreground">
+      <Notice tone={critical ? "danger" : "warning"} accent role="status">
+        <AlertTriangle aria-hidden="true" />
+        <NoticeText>
           System under memory pressure — new background jobs may be delayed.
-        </p>
-      </div>
+        </NoticeText>
+      </Notice>
     </div>
   );
 }

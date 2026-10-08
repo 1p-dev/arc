@@ -22,6 +22,7 @@ import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
 import FlowConfigsTable from "@/pages/flows/FlowConfigsTable";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 type Tab = "library" | "runs" | "providers" | "configs";
 
@@ -166,16 +167,14 @@ export default function FlowRuns() {
         </ResponsiveTabHeader>
       }
     >
-      <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-[hsl(var(--status-info)/0.3)] bg-[hsl(var(--status-info)/0.1)] px-4 py-2.5">
-        <FlaskConical className="mt-0.5 h-9 w-9 shrink-0 text-[hsl(var(--status-info))]" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground">Early access</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Flows is still in active development. It works, but please don't depend on it
-            for mission-critical work just yet.
-          </p>
-        </div>
-      </div>
+      <Notice tone="info" accent className="mb-4">
+        <FlaskConical aria-hidden="true" />
+        <NoticeTitle>Early access</NoticeTitle>
+        <NoticeText>
+          Flows is still in active development. It works, but please don't depend on it
+          for mission-critical work just yet.
+        </NoticeText>
+      </Notice>
       {projectScopedTab && !ready && (
         <div role="status" className="py-16 text-center text-sm text-muted-foreground">
           Loading project scope...

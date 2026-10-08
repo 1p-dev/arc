@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import type { VoiceCredentialRecord, VoiceProviderVoiceRecord } from "@/gateway/voiceSettingsApi";
 import { voiceProviderIds, voiceProviderLabel } from "@/lib/voice-providers";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Types (mirrors runtime/src/voice/config.ts AgentVoiceConfig)
@@ -306,18 +307,17 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4">
       {!voiceEnabled && (
-        <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
-          Voice mode is unavailable. Set <code className="font-mono text-xs bg-yellow-500/10 px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the runtime to connect to the shared voice bot.
-        </div>
+        <Notice tone="warning" accent>
+          <NoticeText>
+            Voice mode is unavailable. Set <code className="font-mono text-xs bg-muted px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the runtime to connect to the shared voice bot.
+          </NoticeText>
+        </Notice>
       )}
       {voicePlan?.refused && voicePlan.message && voicePlan.voiceId === serverConfig.ttsVoiceId && (
-        <div
-          role="status"
-          className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-200"
-        >
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{voicePlan.message}</span>
-        </div>
+        <Notice role="status" tone="warning" accent>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>{voicePlan.message}</NoticeText>
+        </Notice>
       )}
       <div className="flex items-start justify-between gap-4">
         <div>

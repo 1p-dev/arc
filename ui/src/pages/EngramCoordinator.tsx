@@ -14,6 +14,7 @@ import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 import { engramTabForPath, type EngramTab } from "@/lib/engram-route";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const TAB_ORDER: EngramTab[] = ["overview", "history", "settings"];
 const TAB_LABELS: Record<EngramTab, string> = {
@@ -123,11 +124,13 @@ export default function EngramCoordinator() {
   if (coordinator.error && coordinator.data === null) {
     return (
       <PageShell stickyHeader={stickyHeader} fullBleedHeader>
-        <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-5 py-6 text-center">
-          <p className="text-sm font-semibold text-foreground">Engram status could not be loaded.</p>
-          <p className="mt-1 text-xs text-muted-foreground">{coordinator.error}</p>
-          <Button className="mt-4" size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
-        </div>
+        <Notice role="alert" tone="danger" accent className="text-center">
+          <NoticeTitle>Engram status could not be loaded.</NoticeTitle>
+          <NoticeText>{coordinator.error}</NoticeText>
+          <div className="mt-4">
+            <Button size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
+          </div>
+        </Notice>
       </PageShell>
     );
   }
@@ -154,13 +157,13 @@ export default function EngramCoordinator() {
     >
       <div data-assist-surface={`Engram > ${TAB_LABELS[tab]}`} className="w-full">
         {coordinator.error ? (
-          <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">The latest Engram refresh failed</p>
-              <p className="mt-0.5 break-words text-xs text-muted-foreground">The last known state remains visible. {coordinator.error}</p>
-            </div>
-            <Button type="button" size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
-          </div>
+          <Notice role="alert" tone="danger" accent className="mb-4">
+            <NoticeTitle>The latest Engram refresh failed</NoticeTitle>
+            <NoticeText>The last known state remains visible. {coordinator.error}</NoticeText>
+            <NoticeEnd>
+              <Button type="button" size="sm" variant="outline" onClick={coordinator.refresh}>Try again</Button>
+            </NoticeEnd>
+          </Notice>
         ) : null}
         {snapshot ? (
           tab === "history" ? (

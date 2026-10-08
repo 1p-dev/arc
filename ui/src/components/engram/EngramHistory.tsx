@@ -18,6 +18,7 @@ import {
   EngramStateBadge,
 } from "./EngramPrimitives";
 import { formatEngramDuration, formatEngramTime } from "@/lib/engram-format";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 
 const PAGE_SIZE = 40;
 const DAILY_PREVIEW_SIZE = 14;
@@ -372,12 +373,14 @@ function RunHistoryList({ slug }: { slug: string | null }) {
   return (
     <>
       {error ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-destructive/20 bg-destructive/10 px-4 py-3">
-          <p className="min-w-0 flex-1 break-words text-xs text-destructive">
+        <Notice role="alert" tone="danger" accent className="mx-4 my-3">
+          <NoticeText>
             Run history could not be updated: {error}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => load(0, "refresh")}>Try again</Button>
-        </div>
+          </NoticeText>
+          <NoticeEnd>
+            <Button type="button" size="sm" variant="outline" onClick={() => load(0, "refresh")}>Try again</Button>
+          </NoticeEnd>
+        </Notice>
       ) : null}
       {slug ? (
         daily.length > 0 ? (

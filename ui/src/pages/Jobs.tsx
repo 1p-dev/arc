@@ -28,6 +28,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 
 // Module-level stable reference: passing a fresh `[remarkGfm]` array
 // literal to ReactMarkdown every render defeats its internal memoisation
@@ -852,42 +853,46 @@ export default function Jobs() {
       const raisedAt = orch.bailedOutAt ?? orch.needsOperatorAt;
       const reason = orch.needsOperatorReason || orch.needsResumeReason;
       return (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-destructive" aria-hidden />
-            <h3 className="text-sm font-semibold text-destructive">Needs attention</h3>
+        <Notice tone="danger" accent>
+          <span className="notice-icon flex items-center justify-center" aria-hidden="true">
+            <span className="w-2 h-2 rounded-full bg-current" />
+          </span>
+          <h3 className="notice-title">Needs attention</h3>
+          <NoticeEnd className="flex items-center gap-2">
             {raisedAt && (
-              <span className="ml-auto text-[11px] text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground">
                 Raised {new Date(raisedAt).toLocaleString()}
               </span>
             )}
             {dismissBtn}
-          </div>
-          <p className="text-sm text-foreground/90 mt-2">
+          </NoticeEnd>
+          <NoticeText>
             Manual intervention is needed. Inspect the runs and tasks, fix or retry failed work, then resume or close the job.
-          </p>
+          </NoticeText>
           {reason && (
             <p className="text-[11px] text-muted-foreground mt-2">
               Reason: {reason}
             </p>
           )}
-        </div>
+        </Notice>
       );
     }
     if (orch?.pendingReview) {
       // Coordinator escalated an operator-only decision (job_request_input).
       return (
-        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-warning shadow-[0_0_4px_hsl(var(--warning))]" aria-hidden />
-            <h3 className="text-sm font-semibold text-warning">Needs your input</h3>
-            <span className="ml-auto text-[11px] text-muted-foreground">
+        <Notice tone="warning" accent>
+          <span className="notice-icon flex items-center justify-center" aria-hidden="true">
+            <span className="w-2 h-2 rounded-full bg-current" />
+          </span>
+          <h3 className="notice-title">Needs your input</h3>
+          <NoticeEnd className="flex items-center gap-2">
+            <span className="text-[11px] text-muted-foreground">
               Asked {new Date(orch.pendingReview.requestedAt).toLocaleString()}
             </span>
             {dismissBtn}
-          </div>
+          </NoticeEnd>
           {orch.pendingReview.summary && (
-            <p className="text-sm text-foreground/90 mt-2">{orch.pendingReview.summary}</p>
+            <NoticeText>{orch.pendingReview.summary}</NoticeText>
           )}
           {orch.pendingReview.questions.length > 0 && (
             <ol className="list-decimal ml-5 mt-2 space-y-1 text-sm text-foreground/80">
@@ -899,7 +904,7 @@ export default function Jobs() {
           <p className="text-[11px] text-muted-foreground mt-3">
             Answer in the originating chat. The coordinator resumes automatically once you do.
           </p>
-        </div>
+        </Notice>
       );
     }
     return null;

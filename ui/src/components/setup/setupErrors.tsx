@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { Info, TriangleAlert } from "lucide-react";
 import { EasyAuthHttpError, EasyAuthNetworkError } from "@/gateway/easyAuthApi";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 export interface ErrorInfo {
   title: string;
@@ -168,33 +169,11 @@ export function ErrorInfoBox({ info, tone = "error" }: { info: ErrorInfo; tone?:
   const isInfo = tone === "info";
   const Icon = isInfo ? Info : TriangleAlert;
   return (
-    <div
-      className={`flex items-start gap-3 rounded-xl border px-4 py-3.5 text-left ${
-        isInfo
-          ? "border-amber-300/50 bg-amber-50/70 dark:border-amber-400/20 dark:bg-amber-400/10"
-          : "border-destructive/20 bg-destructive/10"
-      }`}
-    >
-      <div
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
-          isInfo
-            ? "bg-amber-400/15 text-amber-600 dark:text-amber-400"
-            : "bg-destructive/15 text-destructive"
-        }`}
-      >
-        <Icon className="h-4 w-4" />
-      </div>
-      <div className="space-y-1 min-w-0">
-        <p
-          className={`text-sm font-semibold ${
-            isInfo ? "text-amber-700 dark:text-amber-300" : "text-destructive"
-          }`}
-        >
-          {info.title}
-        </p>
-        <p className="text-sm leading-relaxed text-muted-foreground">{info.description}</p>
-      </div>
-    </div>
+    <Notice tone={isInfo ? "warning" : "danger"} accent className="text-left">
+      <Icon aria-hidden="true" />
+      <NoticeTitle>{info.title}</NoticeTitle>
+      <NoticeText>{info.description}</NoticeText>
+    </Notice>
   );
 }
 

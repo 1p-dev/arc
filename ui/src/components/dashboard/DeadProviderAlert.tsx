@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 
 import { useProviderHealth } from "@/gateway/jobsApi";
 import { providerHealthIndicatesSignedOut, type ProviderAccountIssue } from "@/gateway/providerUsage";
+import { cn } from "@/lib/utils";
+import { noticeClassName } from "@/components/ui/notice";
 
 /**
  * Dead provider sign-ins, surfaced where the operator actually looks.
@@ -49,9 +51,12 @@ export function DeadProviderAlert() {
     <section role="alert" aria-label="Provider sign-in status">
       <Link
         to="/admin/providers"
-        className="flex items-start gap-3 rounded-2xl border border-destructive/35 bg-destructive/10 px-4 py-3 shadow-sm transition-colors hover:bg-destructive/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className={cn(
+          noticeClassName({ tone: "danger", accent: true }, false),
+          "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        )}
       >
-        <KeyRound aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+        <KeyRound aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-foreground">
             {plural ? `${dead.length} provider accounts are signed out` : "A provider account is signed out"}

@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useApiKeyUsage, useUsageData } from "../gateway/jobsApi";
 import { formatCost, formatTokens } from "@/lib/format-usage";
 import { useSetPageSubtitle } from "../contexts/PageSubtitleContext";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const ESTIMATE_NOTICE_KEY = "oc:usage-estimate-notice-dismissed";
 
@@ -37,17 +38,15 @@ function EstimateNotice() {
   };
 
   return (
-    <div className="rounded-lg border border-destructive/30 bg-destructive/12 px-4 py-3">
-      <div className="flex items-start gap-3">
-        <Info className="w-4 h-4 text-destructive mt-0.5 shrink-0" />
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-foreground">These numbers are estimates only.</p>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Turns a subscription or plan serves (a Claude or ChatGPT sign-in, a coding plan) are
-            recorded at $0 from this version on; earlier figures for them are API-equivalent
-            estimates. For real usage and billing, check your provider's usage page directly.
-          </p>
-        </div>
+    <Notice tone="info" accent>
+      <Info aria-hidden="true" />
+      <NoticeTitle>These numbers are estimates only.</NoticeTitle>
+      <NoticeText>
+        Turns a subscription or plan serves (a Claude or ChatGPT sign-in, a coding plan) are
+        recorded at $0 from this version on; earlier figures for them are API-equivalent
+        estimates. For real usage and billing, check your provider's usage page directly.
+      </NoticeText>
+      <NoticeEnd>
         <button
           onClick={handleDismiss}
           className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
@@ -55,8 +54,8 @@ function EstimateNotice() {
         >
           <X className="w-4 h-4" />
         </button>
-      </div>
-    </div>
+      </NoticeEnd>
+    </Notice>
   );
 }
 

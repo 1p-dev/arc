@@ -39,6 +39,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useRerenderAt } from "@/hooks/useRerenderAt";
 import { EngramSection } from "./EngramPrimitives";
+import { Notice, NoticeText, noticeClassName } from "@/components/ui/notice";
 
 function errorMessage(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
@@ -247,12 +248,9 @@ function CoordinatorSettingsForm({
         }
       >
         {!valid ? (
-          <div
-            role="alert"
-            className="border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-xs text-destructive"
-          >
-            Fix the highlighted settings before saving.
-          </div>
+          <Notice role="alert" tone="danger" accent className="mx-4 mt-3">
+            <NoticeText>Fix the highlighted settings before saving.</NoticeText>
+          </Notice>
         ) : null}
         <div className="divide-y divide-border px-4">
           <ToggleSetting
@@ -484,7 +482,10 @@ function SafetyControls({
                 return (
                   <li
                     key={space.slug}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border-l-4 border-l-amber-400 bg-[hsl(var(--status-warn)/0.06)] px-3 py-2"
+                    className={cn(
+                      noticeClassName({ tone: "warning", accent: true }, false),
+                      "flex flex-wrap items-center justify-between gap-3 px-[14px] py-3",
+                    )}
                   >
                     <div className="min-w-0">
                       <Link
@@ -869,16 +870,13 @@ export function EngramSettings({
       </EngramSection>
 
       {snapshot.settings.lastFailureAt ? (
-        <div className="flex gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
-          <AlertTriangle
-            aria-hidden
-            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-          />
-          <p className="min-w-0 break-words text-xs text-muted-foreground">
+        <Notice tone="warning" accent>
+          <AlertTriangle aria-hidden="true" />
+          <NoticeText>
             Last suspicious failure: {formatEngramTime(snapshot.settings.lastFailureAt)}.{" "}
             {snapshot.settings.lastFailureReason ?? "No reason was recorded."}
-          </p>
-        </div>
+          </NoticeText>
+        </Notice>
       ) : null}
     </div>
   );

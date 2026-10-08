@@ -15,6 +15,7 @@ import {
   INSTANCE_RECONNECTING,
   INSTANCE_UNAVAILABLE,
 } from "./setupErrors";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 interface SetupFormProps {
   initialError?: string | null;
@@ -461,10 +462,10 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 button and the box below carry the state, and two things
                 saying "still connecting" is one too many. */}
             {!direct && !gatewayReachable && !retryingConnection && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>Your installation is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</span>
-              </div>
+              <Notice tone="warning" accent>
+                <AlertTriangle aria-hidden="true" />
+                <NoticeText>Your installation is still waking up. You can sign in now and we&rsquo;ll keep trying to connect, it can take up to 10 minutes.</NoticeText>
+              </Notice>
             )}
 
             {/* Sign in button. It keeps spinning through the gaps between

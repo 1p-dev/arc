@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/collapsible";
 import { useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { cn } from "@/lib/utils";
+import { noticeClassName } from "@/components/ui/notice";
 
 function buildMemorySleepRepairPrompt(slugs: readonly string[]): string {
   return (
@@ -47,10 +49,10 @@ export function MemorySleepFaults() {
       <section
         role="alert"
         aria-label="Memory sleep errors"
-        className="overflow-hidden rounded-2xl border border-amber-500/35 bg-amber-500/10 shadow-sm"
+        className={cn(noticeClassName({ tone: "warning", accent: true }, false), "overflow-hidden")}
       >
-        <div className="flex items-start gap-3 px-4 py-3">
-          <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-start gap-3 px-[14px] py-3">
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-foreground">Memory sleep needs attention</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
@@ -82,7 +84,7 @@ export function MemorySleepFaults() {
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="h-8 px-3 text-xs hover:bg-amber-500/10"
+                  className="h-8 px-3 text-xs"
                 >
                   {detailsOpen
                     ? "Hide affected spaces"
@@ -101,12 +103,12 @@ export function MemorySleepFaults() {
           </div>
         </div>
         <CollapsibleContent>
-          <div className="divide-y divide-amber-500/15 border-t border-amber-500/20">
+          <div className="divide-y divide-border border-t border-border">
             {faulted.map((system) => (
               <Link
                 key={system.slug}
                 to={`/manage/memories/${encodeURIComponent(system.slug)}`}
-                className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="group flex items-center gap-3 px-[14px] py-3 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
                 <div className="min-w-0 flex-1">
                   <div className="break-words text-sm font-medium text-foreground">

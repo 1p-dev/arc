@@ -8,6 +8,7 @@ import type {
 } from "@/gateway/engramCoordinatorApi";
 import { cn } from "@/lib/utils";
 import { formatEngramTime } from "@/lib/engram-format";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 /** Amber, because a Space pauses itself: nobody chose this state. */
 export function EngramPausedBadge({ until }: { until: number }) {
@@ -78,57 +79,49 @@ export function EngramPauseBanner({
   const circuitDisabled = settings.circuitDisabledAt !== null;
   if (circuitDisabled) {
     return (
-      <div role="alert" className="flex gap-3 rounded-xl border-l-4 border-l-destructive border-y border-r border-destructive/30 bg-destructive/10 px-4 py-3">
-        <ShieldAlert aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground">Engram is safety-locked</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Seven consecutive Engram runs failed. An operator must review the cause and explicitly re-enable Engram.
-          </p>
-          {settings.circuitDisabledReason ? (
-            <p className="mt-1 break-words text-xs text-destructive">{settings.circuitDisabledReason}</p>
-          ) : null}
-        </div>
-      </div>
+      <Notice role="alert" tone="danger" accent>
+        <ShieldAlert aria-hidden="true" />
+        <NoticeTitle>Engram is safety-locked</NoticeTitle>
+        <NoticeText>
+          Seven consecutive Engram runs failed. An operator must review the cause and explicitly re-enable Engram.
+        </NoticeText>
+        {settings.circuitDisabledReason ? (
+          <p className="mt-1 break-words text-xs">{settings.circuitDisabledReason}</p>
+        ) : null}
+      </Notice>
     );
   }
   if (!settings.enabled) {
     return (
-      <div role="status" className="flex gap-3 rounded-xl border-l-4 border-l-muted-foreground border-y border-r border-border bg-muted/50 px-4 py-3">
-        <CirclePause aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-        <div>
-          <p className="text-sm font-semibold text-foreground">Engram is switched off</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">No new sleep runs will start until an operator switches it on.</p>
-        </div>
-      </div>
+      <Notice role="status">
+        <CirclePause aria-hidden="true" />
+        <NoticeTitle>Engram is switched off</NoticeTitle>
+        <NoticeText>No new sleep runs will start until an operator switches it on.</NoticeText>
+      </Notice>
     );
   }
   if (pause.code === "cooldown") {
     return (
-      <div role="alert" className="flex gap-3 rounded-xl border-l-4 border-l-amber-400 border-y border-r border-amber-500/30 bg-amber-500/10 px-4 py-3">
-        <AlertTriangle aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-foreground">Safety cooldown in progress</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            New runs are paused until {formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.
-          </p>
-          {settings.lastFailureReason ? (
-            <p className="mt-1 break-words text-xs text-amber-800 dark:text-amber-300">{settings.lastFailureReason}</p>
-          ) : null}
-        </div>
-      </div>
+      <Notice role="alert" tone="warning" accent>
+        <AlertTriangle aria-hidden="true" />
+        <NoticeTitle>Safety cooldown in progress</NoticeTitle>
+        <NoticeText>
+          New runs are paused until {formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.
+        </NoticeText>
+        {settings.lastFailureReason ? (
+          <p className="mt-1 break-words text-xs">{settings.lastFailureReason}</p>
+        ) : null}
+      </Notice>
     );
   }
   if (pause.paused) {
     return (
-      <div role="status" className="flex gap-3 rounded-xl border-l-4 border-l-amber-400 border-y border-r border-amber-500/30 bg-amber-500/10 px-4 py-3">
-        <CirclePause aria-hidden className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-foreground">New runs are paused</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{pause.reason ?? "Engram will resume when the pause clears."}</p>
-          {action ? <div className="mt-3">{action}</div> : null}
-        </div>
-      </div>
+      <Notice role="status" tone="warning" accent>
+        <CirclePause aria-hidden="true" />
+        <NoticeTitle>New runs are paused</NoticeTitle>
+        <NoticeText>{pause.reason ?? "Engram will resume when the pause clears."}</NoticeText>
+        {action ? <div className="mt-3">{action}</div> : null}
+      </Notice>
     );
   }
   return null;
