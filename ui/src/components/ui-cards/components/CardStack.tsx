@@ -7,7 +7,7 @@ import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
-import { SPRING_DECK, useReduce } from "./motion";
+import { EASE, SPRING_DECK, useReduce } from "./motion";
 import Segmented from "./Segmented";
 
 export type CardStackProps = {
@@ -106,8 +106,11 @@ type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: numbe
  * scroll under the card is locked on its own scrolling container with that
  * container's gutter kept (scroll-lock.ts); Esc and blank space
  * close (or drop a focused card first); focus is trapped and returned; one
- * 270 ms bounce-0 move with no stagger. A focused card grows by real size;
- * Choose is the small button; the chosen card is on top as the fan collapses.
+ * 270 ms bounce-0 move with no stagger. A focused card grows by real size
+ * into the reading surface (DECISIONS 54) and covers the fan at every width:
+ * the other cards stay where they lie in the fan and fade out, out of the
+ * tab order and the accessibility tree, until it is put back. Choose is the
+ * small button; the chosen card is on top as the fan collapses.
  */
 export default function CardStack(props: ComponentProps<CardStackProps>) {
   const { id, choose, action, label, answered, busy, readOnly, children } = props;
@@ -232,7 +235,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         if (focusRef.current) setFocus(null);
         else closeCurrent();
       } else if (e.key === "Tab" && overlay.current) {
-        const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]'));
+        const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]')).filter((node) => !node.closest("[inert]"));
         if (!nodes.length) return;
         const i = nodes.indexOf(document.activeElement as HTMLElement);
         if (e.shiftKey && i <= 0) {
@@ -278,18 +281,16 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
   const fanPos = (i: number, ord: Item[]): Pose => {
     const k = i - (n - 1) / 2;
-    if (focus) {
-      const fi = ord.findIndex((it) => it.id === focus);
-      // The opened card: centred at the column's width, its top a little under the bar, never scaled.
-      if (ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, scale: 1, zIndex: 20 };
-      const d = i - fi;
-      return { x: d * (narrow ? 26 : 64) + Math.sign(d) * (narrow ? 70 : 170), y: 24, rotate: d * 4, scale: 0.94, zIndex: 10 - Math.abs(d) };
-    }
+    // The opened card: centred at the column's width, its top a little under the bar, never scaled, over every other.
+    // The others keep their places in the fan, hidden under it (`covered` below), so nothing else moves.
+    if (focus && ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, scale: 1, zIndex: 20 + n };
     return narrow
       ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, scale: 1, zIndex: 10 - Math.abs(Math.round(k)) }
       : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, scale: 1, zIndex: 10 + i };
   };
   const t = reduce ? { duration: 0 } : SPRING_DECK;
+  // A covered card fades rather than springs (opacity never springs): out as the opened card grows, back as it returns.
+  const fade = { ...t, opacity: { duration: reduce ? 0 : 0.18, ease: EASE } };
   const shadow = "var(--uc-sh-raised)";
   const shadowLift = "var(--uc-sh-floating)";
   const ord = orderFor(chosen);
@@ -397,20 +398,31 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                       const p = fanPos(i, ord);
                       const s = stackPose(n - 1 - i);
                       const focused = focus === it.id;
+                      // Under the opened card: hidden at every width, so none shows beneath or beside it on a phone.
+                      const covered = focus !== null && !focused;
                       return (
                         <motion.div
                           key={it.id}
                           className="uc-rcard uc-fan-card"
                           role="button"
-                          tabIndex={0}
+                          tabIndex={covered ? -1 : 0}
                           aria-pressed={focused ? "true" : "false"}
                           aria-label={`Card ${items.indexOf(it) + 1} of ${n}`}
+                          aria-hidden={covered ? "true" : undefined}
+                          {...(covered ? { inert: "" } : {})}
                           ref={(el) => {
                             cardRefs.current[it.id] = el;
                           }}
-                          style={{ position: "absolute", borderRadius: 20, zIndex: centred ? p.zIndex : i, boxShadow: focused ? shadowLift : shadow, width: focused ? openW : undefined }}
-                          animate={centred ? { x: p.x, y: p.y, rotate: p.rotate, scale: p.scale } : { x: s.x, y: s.y, rotate: s.r, scale: 1 }}
-                          transition={t}
+                          style={{
+                            position: "absolute",
+                            borderRadius: 20,
+                            zIndex: centred ? p.zIndex : i,
+                            boxShadow: focused ? shadowLift : shadow,
+                            width: focused ? openW : undefined,
+                            pointerEvents: covered ? "none" : undefined,
+                          }}
+                          animate={centred ? { x: p.x, y: p.y, rotate: p.rotate, scale: p.scale, opacity: covered ? 0 : 1 } : { x: s.x, y: s.y, rotate: s.r, scale: 1, opacity: 1 }}
+                          transition={fade}
                           onClick={(e) => {
                             e.stopPropagation();
                             setFocus(focused ? null : it.id);

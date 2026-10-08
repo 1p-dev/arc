@@ -169,6 +169,41 @@ describe("CardStack", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
   });
 
+  it("covers the fan with the opened card at every width: the other cards leave the screen and the tab order until it is put back", async () => {
+    // The live check on mai (planning/ui-cards/lanes/live-check-2.md, item 8): at 390 the fanned cards showed beneath
+    // the opened one. The opened card is the reading surface (DECISIONS 54); the fan behind it is hidden, at any width.
+    for (const width of [390, 1280]) {
+      window.innerWidth = width;
+      const view = render(
+        <CardStack {...host("stack")} label="3 car sites">
+          {cards()}
+        </CardStack>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+      const dialog = await screen.findByRole("dialog", { name: "3 car sites" });
+      const card = screen.getByRole("button", { name: "Card 2 of 3" });
+      fireEvent.click(card);
+      expect(card).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getAllByRole("button", { name: /^Card \d of 3$/ })).toEqual([card]);
+      const others = [...dialog.querySelectorAll<HTMLElement>(".uc-fan-card")].filter((other) => other !== card);
+      expect(others).toHaveLength(2);
+      for (const other of others) {
+        expect(other).toHaveAttribute("aria-hidden", "true");
+        expect(other).toHaveAttribute("tabindex", "-1");
+        // A tap where a hidden card lies reaches the stage behind it, which puts the opened card back.
+        expect(other.style.pointerEvents).toBe("none");
+      }
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(card).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getAllByRole("button", { name: /^Card \d of 3$/ })).toHaveLength(3);
+      for (const other of others) {
+        expect(other).not.toHaveAttribute("aria-hidden");
+        expect(other).toHaveAttribute("tabindex", "0");
+      }
+      view.unmount();
+    }
+  });
+
   it("Choose emits the action with the chosen id, closes, and puts the chosen card on top of the deck", async () => {
     const h = host("stack");
     const { container } = render(
