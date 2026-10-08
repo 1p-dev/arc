@@ -165,6 +165,35 @@ function sanitise(impl: View, props: Record<string, unknown>): Record<string, un
   return out;
 }
 
+/**
+ * A deck (CardStack) draws its children as cards and reports the chosen one
+ * by its key, which for a template's item is the engine's instance id
+ * (`deck-card-[/items/2]`), a list position. The pick a card answers with is
+ * that item's `value` (else `id`) in the data model, as the templates write
+ * it, so the agent receives "coogis", never a position; a child that is not
+ * an item, or an item with neither, keeps its instance id.
+ */
+function deckPicks(children: unknown, surface: EngineSurface) {
+  const nodes = (Array.isArray(children) ? children : []).filter(isNode) as EngineNode[];
+  const valueOf = (node: EngineNode): string => {
+    for (const key of ["value", "id"]) {
+      const value = node.dataPath && node.dataPath !== "/" ? surface.dataModel.get(`${node.dataPath}/${key}`) : undefined;
+      if (typeof value === "string" && value) return value;
+    }
+    return node.instanceId;
+  };
+  return {
+    toValue: (instance: unknown) => {
+      const node = nodes.find((candidate) => candidate.instanceId === instance);
+      return node ? valueOf(node) : instance;
+    },
+    toInstance: (value: unknown) => {
+      if (typeof value !== "string" || !value) return value;
+      return nodes.find((candidate) => valueOf(candidate) === value)?.instanceId ?? value;
+    },
+  };
+}
+
 const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   const surface = useContext(SurfaceContext);
   const host = useContext(HostContext);
@@ -222,13 +251,19 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   // resolves its context against the data model. A component that built its
   // own event (a selection footer, a form submit: the declared context plus
   // what it adds) has its bindings resolved here and goes to the host as it is.
+  // A deck's cards are a template's items: the stack names them by their instance, the pick is the item's own value.
+  const picks = impl.name === "CardStack" && surface ? deckPicks(props.children, surface) : null;
   const onAction = (event: UiEvent) => {
     const closure = closures.get(event);
     if (closure) closure();
-    else host.onAction({ name: event.name, context: resolveContext(event.context, surface, node.dataPath) });
+    else {
+      const context = picks && event.context && "value" in event.context ? { ...event.context, value: picks.toValue(event.context.value) } : event.context;
+      host.onAction({ name: event.name, context: resolveContext(context, surface, node.dataPath) });
+    }
   };
   const setValue = setters.get("value");
-  const onChange = setValue ? (value: unknown) => setValue(value) : undefined;
+  const onChange = setValue ? (value: unknown) => setValue(picks ? picks.toValue(value) : value) : undefined;
+  if (picks) rendered.value = picks.toInstance(rendered.value);
 
   return (
     <Impl

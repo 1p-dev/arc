@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactElement, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Children, isValidElement, type CSSProperties, type ReactElement, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
@@ -22,8 +22,28 @@ export type CardStackProps = {
 
 type Item = { id: string; node: ReactNode };
 
-const CARD_W = 236;
-const CARD_H = 268;
+/**
+ * A card of the deck: its picture with the item's details below it (DECISIONS 44). The width is fixed;
+ * the height is the tallest face's own, up to CARD_H, so a deck of short faces is a short deck. Kept in
+ * step with styles/components.css (`--uc-card-h`).
+ */
+const CARD_W = 240;
+const CARD_H = 300;
+
+/** The tallest face's natural height, up to CARD_H; nothing measured (no layout, as in a test) keeps CARD_H. */
+function tallestFace(deck: HTMLElement | null): number {
+  let tallest = 0;
+  for (const card of deck?.querySelectorAll<HTMLElement>(".uc-rcard") ?? []) {
+    const face = card.querySelector<HTMLElement>(".uc-rcard-face");
+    if (!face) continue;
+    const style = getComputedStyle(face);
+    let height = (face.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0;
+    height += Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+    for (const after of [...card.children].filter((child) => child !== face)) height += (after as HTMLElement).offsetHeight;
+    tallest = Math.max(tallest, height);
+  }
+  return tallest > 0 ? Math.min(CARD_H, Math.ceil(tallest)) : CARD_H;
+}
 
 function childId(child: ReactNode, i: number): string {
   if (isValidElement(child)) {
@@ -48,10 +68,36 @@ function stackPose(depth: number): { r: number; x: number; y: number } {
   return { r: sign * (9 + (depth - 4) * 2), x: sign * (26 + (depth - 4) * 2), y: 14 + (depth - 4) * 5 };
 }
 
+/**
+ * How far the deck's turned and shifted cards reach past the top card's box,
+ * from the same poses the deck draws: the stage holds exactly that, so the
+ * deck is the card's own surface, sized to its content, never a deck floating
+ * in an empty frame (DECISIONS 44).
+ */
+function deckSpill(n: number, cardH: number): { left: number; right: number; top: number; bottom: number } {
+  const out = { left: 0, right: 0, top: 0, bottom: 0 };
+  for (let depth = 0; depth < n; depth += 1) {
+    const { r, x, y } = stackPose(depth);
+    const turn = (Math.abs(r) * Math.PI) / 180;
+    const halfW = (CARD_W / 2) * Math.cos(turn) + (cardH / 2) * Math.sin(turn);
+    const halfH = (CARD_W / 2) * Math.sin(turn) + (cardH / 2) * Math.cos(turn);
+    out.left = Math.max(out.left, halfW - CARD_W / 2 - x);
+    out.right = Math.max(out.right, halfW - CARD_W / 2 + x);
+    out.top = Math.max(out.top, halfH - cardH / 2 - y);
+    out.bottom = Math.max(out.bottom, halfH - cardH / 2 + y);
+  }
+  return { left: Math.ceil(out.left), right: Math.ceil(out.right), top: Math.ceil(out.top), bottom: Math.ceil(out.bottom) };
+}
+
 type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: number };
 
 /**
- * Children as a deck of cards that opens to a fullscreen fan. The fan's
+ * Children as a deck of cards that opens to a fullscreen fan. The deck is the
+ * card's own surface, its stage exactly as large as the turned cards reach
+ * (`deckSpill`), and each face draws its child in full under a fixed height,
+ * the child's long lines clamped; the fan's focused card grows to show them
+ * whole. The caption under the deck counts the cards; the label names the
+ * deck to a screen reader and titles the fan. The fan's
  * anchor animates from the deck's measured rect to the viewport centre and
  * back, with the deck's cards kept mounted underneath, so the return lands
  * exactly. One shadow value animates with the move; the scrim fades; the
@@ -86,6 +132,20 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRef = useRef<string | null>(null);
   focusRef.current = focus;
+
+  // The deck hugs its faces: measured once drawn, and again once the fonts have come in.
+  const [cardH, setCardH] = useState(CARD_H);
+  useLayoutEffect(() => {
+    const measure = () => setCardH(tallestFace(deckBtn.current));
+    measure();
+    let live = true;
+    void document.fonts?.ready.then(() => {
+      if (live) measure();
+    });
+    return () => {
+      live = false;
+    };
+  });
 
   useEffect(() => {
     const f = () => setW(window.innerWidth);
@@ -216,7 +276,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const ord = orderFor(chosen);
   const chosenItem = items.find((it) => it.id === chosen);
   const titleId = `${id}-fan-title`;
-  const centre = { x: Math.max(0, (w - CARD_W) / 2), y: Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - CARD_H / 2) };
+  const centre = { x: Math.max(0, (w - CARD_W) / 2), y: Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2) };
+  const spill = deckSpill(n, cardH);
+  const sized = { "--uc-card-h": `${cardH}px` } as CSSProperties;
 
   const face = (it: Item, opts: { focused?: boolean; inFan?: boolean }) => (
     <>
@@ -243,8 +305,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   );
 
   return (
-    <div className="uc-stack">
-      <div className="uc-deck-stage">
+    <div className="uc-stack" style={sized}>
+      <div className="uc-deck-stage" style={{ padding: `${spill.top}px ${spill.right}px ${spill.bottom}px ${spill.left}px` }}>
         <button ref={deckBtn} type="button" className="uc-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onClick={openDeck}>
           {ord.map((it, i) => {
             const s = stackPose(n - 1 - i);
@@ -263,18 +325,18 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           })}
         </button>
       </div>
-      <p className="uc-deck-caption">
+      <p className="uc-deck-caption" style={{ width: CARD_W + spill.left + spill.right }}>
         {chosenItem ? (
           <>
             <b>Chosen:</b> card {items.indexOf(chosenItem) + 1} of {n}
           </>
         ) : (
-          <b>{label ?? `${n} cards`}</b>
+          <b>{n} cards</b>
         )}
       </p>
       {open && typeof document !== "undefined"
         ? createPortal(
-            <div className="ui-card uc-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={overlay} data-view={view}>
+            <div className="ui-card uc-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={overlay} data-view={view} style={sized}>
               <motion.div className="uc-overlay-scrim" onClick={() => (focus ? setFocus(null) : closeCurrent())} initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.22 }} />
               <motion.div className="uc-overlay-bar" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
                 <span className="uc-overlay-title" id={titleId}>

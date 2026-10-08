@@ -1319,18 +1319,20 @@
   position: relative;
 }
 
-/* ── CardStack: the deck, and the fullscreen fan or grid over a scrim ── */
+/* ── CardStack: the deck, and the fullscreen fan or grid over a scrim ──
+   The deck is the card's own surface: the stage is the top card's box plus exactly what the turned cards
+   reach past it (padding set from the poses in CardStack.tsx), at the reply's left edge, never centred in
+   an empty frame (DECISIONS 44). A card is CARD_W wide and as tall as the tallest face, up to CARD_H
+   (CardStack.tsx sets --uc-card-h on the stack and on the fan). */
 .ui-card .uc-deck-stage {
   position: relative;
-  height: 340px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
 }
 .ui-card .uc-deck {
   position: relative;
-  width: 236px;
-  height: 268px;
+  width: 240px;
+  height: var(--uc-card-h, 300px);
   cursor: pointer;
   border: 0;
   background: none;
@@ -1345,6 +1347,7 @@
 }
 .ui-card .uc-deck-caption {
   text-align: center;
+  max-width: 100%;
   margin: 2px 0 0;
   color: var(--uc-muted-fg);
   font-size: 12.5px;
@@ -1357,8 +1360,8 @@
 .ui-card .uc-rcard {
   position: absolute;
   inset: 0;
-  width: 236px;
-  height: 268px;
+  width: 240px;
+  height: var(--uc-card-h, 300px);
   background: var(--uc-surface);
   overflow: hidden;
   display: flex;
@@ -1368,7 +1371,7 @@
 .ui-card .uc-rcard[aria-pressed="true"] {
   height: auto;
   bottom: auto;
-  min-height: 268px;
+  min-height: var(--uc-card-h, 300px);
 }
 .ui-card .uc-rcard-face {
   display: flex;
@@ -1391,6 +1394,20 @@
 .ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face {
   overflow: visible;
   padding-bottom: 6px;
+}
+/* A face: the picture, then the item's details; the meta and the description are clamped on the deck, and a
+   focused card in the fan, or a card in the grid, shows them whole */
+.ui-card .uc-rcard-face .uc-column {
+  gap: 3px;
+}
+.ui-card .uc-rcard-face .uc-text[data-variant="body"] {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.ui-card :is(.uc-rcard[aria-pressed="true"], .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
 }
 .ui-card .uc-rcard-chosen {
   padding: 0 14px 10px;
@@ -1470,8 +1487,8 @@
 }
 .ui-card .uc-fan-anchor {
   position: absolute;
-  width: 236px;
-  height: 268px;
+  width: 240px;
+  height: var(--uc-card-h, 300px);
   left: 0;
   top: 0;
 }
@@ -1490,15 +1507,7 @@
   position: relative;
   inset: auto;
   width: auto;
-  height: 240px;
-}
-.ui-card .uc-fan-grid .uc-rcard[aria-pressed="true"] {
   height: auto;
-}
-@media (max-width: 640px) {
-  .ui-card .uc-deck-stage {
-    height: 320px;
-  }
 }
 /* While the fan is open the page does not scroll, and the scrollbar's gutter is kept so nothing shifts on close */
 html[data-uc-lock="true"] {
