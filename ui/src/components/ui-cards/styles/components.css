@@ -1537,6 +1537,41 @@
   height: auto;
   bottom: auto;
   min-height: var(--uc-card-h, 300px);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The opened card is the reading surface (DECISIONS 54): the chat column's width at real size (CardStack.tsx sets
+   it), the picture as wide as the card, the whole text at the reply's sizes, and the item's links as buttons; on a
+   face, a preview, the links are not shown */
+.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-link) {
+  display: none;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-figure[data-variant="mediumFeature"] {
+  max-width: none;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-text[data-variant="h4"] {
+  font-size: 16px;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face .uc-text[data-variant="body"] {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-row:has(> .uc-link) {
+  gap: 8px;
+  margin-top: 6px;
+}
+.ui-card .uc-rcard[aria-pressed="true"] .uc-row:has(> .uc-link) > .uc-link {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--uc-surface);
+  box-shadow: var(--uc-sh-chip);
+  color: var(--uc-fg);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
 }
 .ui-card .uc-rcard-face {
   display: flex;
@@ -1558,7 +1593,8 @@
 }
 .ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face {
   overflow: visible;
-  padding-bottom: 6px;
+  gap: 6px;
+  padding: 10px 10px 6px;
 }
 /* A face: the picture, then the item's details; the meta and the description are clamped on the deck, and a
    focused card in the fan, or a card in the grid, shows them whole */

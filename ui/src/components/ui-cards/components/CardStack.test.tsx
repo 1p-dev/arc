@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import CardStack from "./CardStack";
+import Image from "./Image";
+import { host as hostA } from "./test-host";
 import { host } from "./test-host-b";
 
 function cards() {
@@ -175,5 +177,41 @@ describe("CardStack", () => {
     expect(document.activeElement).toBe(nodes[0]);
     fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
     expect(document.activeElement).toBe(nodes[nodes.length - 1]);
+  });
+
+  it("opens a fanned card as the reading surface: the chat column's width, its pictures viewable, the faces previews (DECISIONS 54)", async () => {
+    const column = document.createElement("div");
+    column.className = "ui-card uc-mount";
+    document.body.appendChild(column);
+    column.getBoundingClientRect = () => ({ left: 0, top: 0, right: 680, bottom: 0, width: 680, height: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const faces = ["Kestrel", "Arden", "Vela"].map((name) => (
+      <div key={name} id={name}>
+        <Image {...hostA()} url={`https://images.example.com/${name}.png`} description={name} variant="mediumFeature" />
+        {name}
+      </div>
+    ));
+    render(
+      <CardStack {...host("stack")} label="3 cars">
+        {faces}
+      </CardStack>,
+      { container: column },
+    );
+    // On the deck a picture is part of the card: the deck is the one button.
+    expect(column.querySelectorAll("button.uc-img-open")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 cars" }));
+    const dialog = await screen.findByRole("dialog", { name: "3 cars" });
+    expect(dialog.querySelectorAll("button.uc-img-open")).toHaveLength(0);
+    const card = screen.getByRole("button", { name: "Card 2 of 3" });
+    fireEvent.click(card);
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    // Opened: as wide as the column the deck sits in, and its picture opens full screen.
+    expect(card.style.width).toBe("680px");
+    expect(card.querySelectorAll("button.uc-img-open")).toHaveLength(1);
+    expect(dialog.querySelectorAll("button.uc-img-open")).toHaveLength(1);
+    fireEvent.click(card.querySelector("button.uc-img-open") as Element);
+    expect(await screen.findByRole("dialog", { name: "Arden" })).toBeInTheDocument();
+    // The picture's own click never closes or refocuses the fan around it.
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    column.remove();
   });
 });

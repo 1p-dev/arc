@@ -156,9 +156,14 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     return () => window.removeEventListener("resize", f);
   }, []);
 
+  // The opened card is as wide as the chat column the deck sits in (DECISIONS 54), measured when the fan opens.
+  const [openW, setOpenW] = useState(CARD_W);
   const measure = () => {
     const r = deckBtn.current?.getBoundingClientRect();
     if (r) setDeckRect({ left: r.left, top: r.top });
+    const column = deckBtn.current?.closest(".uc-mount") ?? deckBtn.current?.parentElement?.parentElement;
+    const width = column ? Math.round(column.getBoundingClientRect().width) : CARD_W;
+    setOpenW(Math.max(CARD_W, Math.min(width, window.innerWidth - 24)));
   };
   const openDeck = () => {
     if (n === 0) return;
@@ -268,13 +273,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     requestAnimationFrame(() => close());
   };
 
+  const centreY = Math.round(Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2));
   const narrow = w < 700;
   const spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
   const fanPos = (i: number, ord: Item[]): Pose => {
     const k = i - (n - 1) / 2;
     if (focus) {
       const fi = ord.findIndex((it) => it.id === focus);
-      if (ord[i].id === focus) return { x: 0, y: -16, rotate: 0, scale: 1, zIndex: 20 };
+      // The opened card: centred at the column's width, its top a little under the bar, never scaled.
+      if (ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, scale: 1, zIndex: 20 };
       const d = i - fi;
       return { x: d * (narrow ? 26 : 64) + Math.sign(d) * (narrow ? 70 : 170), y: 24, rotate: d * 4, scale: 0.94, zIndex: 10 - Math.abs(d) };
     }
@@ -288,7 +295,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const ord = orderFor(chosen);
   const chosenItem = items.find((it) => it.id === chosen);
   const titleId = `${id}-fan-title`;
-  const centre = { x: Math.max(0, (w - CARD_W) / 2), y: Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2) };
+  // Whole pixels, so a card at rest in the fan, and the opened card, never sits its text on a fraction.
+  const centre = { x: Math.round(Math.max(0, (w - CARD_W) / 2)), y: centreY };
   const spill = deckSpill(n, cardH);
   const sized = { "--uc-card-h": `${cardH}px` } as CSSProperties;
 
@@ -400,7 +408,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                           ref={(el) => {
                             cardRefs.current[it.id] = el;
                           }}
-                          style={{ position: "absolute", borderRadius: 20, zIndex: centred ? p.zIndex : i, boxShadow: focused ? shadowLift : shadow }}
+                          style={{ position: "absolute", borderRadius: 20, zIndex: centred ? p.zIndex : i, boxShadow: focused ? shadowLift : shadow, width: focused ? openW : undefined }}
                           animate={centred ? { x: p.x, y: p.y, rotate: p.rotate, scale: p.scale } : { x: s.x, y: s.y, rotate: s.r, scale: 1 }}
                           transition={t}
                           onClick={(e) => {
