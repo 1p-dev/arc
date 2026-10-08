@@ -102,6 +102,7 @@ Icons, lucide names only: arrow-left, arrow-right, arrow-up, arrow-down, chevron
 These are what cards fail on.
 
 - **Secrets** go only in a `VaultField` whose `value` binds `/__vault/<name>` (letters, digits, `.`, `-`, `_`), inside a `FormFlow`, which owns the submit. The data never seeds `__vault`, nothing else binds there, and no text, label or default carries a secret. `persist: { "name": "stripe-api-key", "kind": "api-key" }` offers to keep it.
+- **Steps**: a multi-step form is a `FormFlow` with one child per step; `Tabs` switch between views of one thing (weeks, sections), never a form's steps.
 - **Icon-only buttons** need `accessibility: { "label": "Share this idea" }`, saying what the press does.
 - **Ids**: a letter, then letters, digits, `_` or `-`, at most 64 characters.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most 40 characters. `ui_response`, `dismiss`, `reopen` and names starting `__` are reserved.
