@@ -61,6 +61,7 @@
             "path": "/selection"
           },
           "variant": "mutuallyExclusive",
+          "columns": 1,
           "action": {
             "event": {
               "name": "choose"

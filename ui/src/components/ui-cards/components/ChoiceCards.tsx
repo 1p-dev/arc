@@ -29,7 +29,11 @@ export type ChoiceCardsProps = {
   value?: string | string[] | null;
   onChange?: (value: string | string[]) => void;
   variant?: "multipleSelection" | "mutuallyExclusive";
-  /** A fixed column count; by default the columns come from the container's width. */
+  /**
+   * A fixed column count; by default the columns come from the container's width. One column is a list:
+   * each option is drawn as a row, its picture a thumbnail at the start and its price at the end, the way
+   * the list templates draw their rows (DECISIONS 44; the demo's flights and hotels).
+   */
   columns?: number;
   readOnly?: boolean;
   /** The primary action of the selection footer (DECISIONS 28). Without it the cards are a plain input for an enclosing FormFlow. */
@@ -53,7 +57,10 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * one tab stop with roving focus, Enter or Space picks. With an `action` the
  * cards declare themselves as a selector (DECISIONS 28): a footer names the
  * selection in words and carries the primary action, and the answered state
- * locks the group.
+ * locks the group. With `columns: 1` the options are rows: the thumbnail, the
+ * title with its badge, the meta line and the description, the price at the
+ * end; every row keeps the thumbnail's box when any option has a picture, so
+ * the rows line up.
  */
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density } = props;
@@ -109,13 +116,27 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   }
 
   const role = multiple ? "checkbox" : "radio";
-  const style = columns ? ({ "--uc-cols": Math.max(1, Math.floor(columns)) } as React.CSSProperties) : undefined;
+  const cols = columns ? Math.max(1, Math.floor(columns)) : undefined;
+  const rows = cols === 1;
+  const pictured = options.some((o) => Boolean(o.image));
+  const style = cols ? ({ "--uc-cols": cols } as React.CSSProperties) : undefined;
   return (
     <div ref={fieldRef} className="uc-choices-wrap">
-      <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={columns ? "" : undefined} style={style}>
+      <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={cols ? "" : undefined} style={style}>
         {options.map((o) => {
           const selected = sel.includes(o.value);
           const b = bind(o.value);
+          const badge = o.badge ? (
+            <span className="uc-badge" data-tone={o.tone && o.tone !== "neutral" ? o.tone : undefined}>
+              {o.badge}
+            </span>
+          ) : null;
+          const title = (
+            <span className="uc-choice-title">
+              {o.icon ? <Icon {...childHost(props, `${o.value}-icon`)} name={o.icon} size="sm" /> : null}
+              {o.title}
+            </span>
+          );
           return (
             <div
               key={o.value}
@@ -123,6 +144,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               aria-checked={selected ? "true" : "false"}
               aria-disabled={locked ? "true" : "false"}
               className="uc-choice uc-sel"
+              data-layout={rows ? "row" : undefined}
               data-density={density === "compact" ? "compact" : undefined}
               tabIndex={b.tabIndex}
               ref={b.ref}
@@ -130,23 +152,33 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               onFocus={b.onFocus}
               onClick={() => pick(o.value)}
             >
-              {o.image ? (
-                <div className="uc-choice-pic">
-                  <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
-                </div>
-              ) : null}
-              <span className="uc-choice-title">
-                {o.icon ? <Icon {...childHost(props, `${o.value}-icon`)} name={o.icon} size="sm" /> : null}
-                {o.title}
-              </span>
-              {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
-              {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
-              {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
-              {o.badge ? (
-                <span className="uc-choice-corner">
-                  <span className="uc-badge" data-tone={o.tone && o.tone !== "neutral" ? o.tone : undefined}>{o.badge}</span>
-                </span>
-              ) : null}
+              {rows ? (
+                <>
+                  {pictured ? <Image {...childHost(props, `${o.value}-image`)} url={o.image ?? ""} description={o.alt ?? ""} variant="smallFeature" /> : null}
+                  <span className="uc-choice-main">
+                    <span className="uc-choice-head">
+                      {title}
+                      {badge}
+                    </span>
+                    {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
+                    {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+                  </span>
+                  {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
+                </>
+              ) : (
+                <>
+                  {o.image ? (
+                    <div className="uc-choice-pic">
+                      <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
+                    </div>
+                  ) : null}
+                  {title}
+                  {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
+                  {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+                  {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
+                  {badge ? <span className="uc-choice-corner">{badge}</span> : null}
+                </>
+              )}
             </div>
           );
         })}

@@ -54,6 +54,7 @@
             "path": "/selection"
           },
           "variant": "multipleSelection",
+          "columns": 1,
           "action": {
             "event": {
               "name": "choose"

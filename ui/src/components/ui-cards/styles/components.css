@@ -43,13 +43,6 @@
 .ui-card .uc-card[data-tier="inner"][data-density="compact"] {
   padding: 10px 12px;
 }
-/* A row card: one item of a list on its own light surface (Card.tsx, DECISIONS 44 and 46) */
-.ui-card .uc-card[data-tier="row"] {
-  padding: 12px;
-}
-.ui-card .uc-card[data-tier="row"][data-density="compact"] {
-  padding: 10px;
-}
 
 /* ── Text ─────────────────────────────────────────────────────────────── */
 .ui-card .uc-text {
@@ -274,31 +267,7 @@
   padding-top: 0;
   margin-top: 8px;
 }
-/* Inside a row card the row reads as one line of a list: the picture, the text taking the room left, the end
-   column (price, links); its text column is tight, as the demo's rows are, and nothing wraps under the picture */
-.ui-card .uc-card[data-tier="row"] .uc-row {
-  flex-wrap: nowrap;
-  gap: 12px;
-}
-.ui-card .uc-card[data-tier="row"] .uc-row .uc-row {
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-.ui-card .uc-card[data-tier="row"] .uc-column {
-  gap: 2px;
-}
-.ui-card .uc-card[data-tier="row"] .uc-text[data-variant="h4"] {
-  line-height: 1.35;
-}
-.ui-card .uc-card[data-tier="row"] .uc-text[data-variant="body"] {
-  font-size: 13px;
-  line-height: 1.45;
-  margin-top: 2px;
-}
-.ui-card .uc-card[data-tier="row"] .uc-link {
-  font-size: 12.5px;
-  white-space: nowrap;
-}
+
 .ui-card .uc-list[data-direction="horizontal"] {
   flex-direction: row;
   gap: 10px;
@@ -958,6 +927,64 @@
   align-items: center;
   gap: 8px;
   flex: none;
+}
+
+/* ── List rows: a row card (a Card listed in a List, Card.tsx) and a choice drawn as a row (ChoiceCards with
+   one column) are the same row, the demo's: the thumbnail, the text taking the room left, the end column (price,
+   links); the text tight, the name and badge on one line, nothing wrapping under the picture (DECISIONS 44) ── */
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice[data-layout="row"]) {
+  padding: 12px;
+}
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice[data-layout="row"])[data-density="compact"] {
+  padding: 10px;
+  gap: 10px;
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-row, .uc-choice[data-layout="row"]) {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-row .uc-row, .uc-choice-head) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-column, .uc-choice-main) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-card .uc-choice-main {
+  flex: 1 1 0%;
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title) {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="caption"], .uc-choice[data-layout="row"] .uc-choice-meta) {
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}
+.ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="body"], .uc-choice[data-layout="row"] .uc-choice-desc) {
+  font-size: 13px;
+  line-height: 1.45;
+  color: inherit;
+  margin-top: 2px;
+}
+.ui-card .uc-choice[data-layout="row"] .uc-choice-price {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-align: right;
+}
+.ui-card .uc-card[data-tier="row"] .uc-link {
+  font-size: 12.5px;
+  white-space: nowrap;
 }
 
 /* ── ChoiceCards: columns from the container, one column when it is narrow ── */

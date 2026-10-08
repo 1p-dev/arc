@@ -32,7 +32,7 @@
             "path": "/selection"
           },
           "variant": "mutuallyExclusive",
-          "columns": 2,
+          "columns": 1,
           "action": {
             "event": {
               "name": "choose"

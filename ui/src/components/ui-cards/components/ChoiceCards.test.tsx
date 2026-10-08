@@ -104,4 +104,37 @@ describe("ChoiceCards", () => {
     render(<ChoiceCards {...host("many")} label="Many" options={many} />);
     expect(screen.getAllByRole("radio")).toHaveLength(12);
   });
+
+  it("draws one column as rows: the thumbnail box, the title with its badge, the meta and description, the price at the end", () => {
+    const h = host("stays");
+    const stays = [
+      { value: "lindenhof", title: "The Lindenhof", image: "https://images.example.com/l.jpg", alt: "A bright room", price: "£612", meta: "Altstadt · 4.6 ★", badge: "Free cancellation", tone: "success" as const },
+      { value: "isarblick", title: "Hotel Isarblick", price: "£489", description: "By the river." },
+    ];
+    const { container } = render(<ChoiceCards {...h} label="Stay" options={stays} columns={1} action={action} chooseLabel="Book" />);
+    const rows = screen.getAllByRole("radio");
+    expect(rows.map((r) => r.getAttribute("data-layout"))).toEqual(["row", "row"]);
+    // Every row keeps the thumbnail's box when any option has a picture, so the rows line up.
+    const figures = container.querySelectorAll(".uc-choice > figure.uc-figure");
+    expect([...figures].map((f) => f.getAttribute("data-variant"))).toEqual(["smallFeature", "smallFeature"]);
+    expect(figures[1]).toHaveAttribute("data-empty", "true");
+    expect(screen.getByRole("img", { name: "A bright room" })).toBeInTheDocument();
+    // The badge sits on the title's line, not in a corner; the price is the row's last part.
+    const head = rows[0].querySelector(".uc-choice-head") as HTMLElement;
+    expect(head.textContent).toBe("The LindenhofFree cancellation");
+    expect(rows[0].querySelector(".uc-choice-corner")).toBeNull();
+    expect(rows[0].lastElementChild).toHaveClass("uc-choice-price");
+    expect(rows[1].querySelector(".uc-choice-desc")?.textContent).toBe("By the river.");
+    // Still a selector: the ring, the footer and the action.
+    fireEvent.click(rows[1]);
+    expect(screen.getByText("Selected: Hotel Isarblick")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Book" }));
+    expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { card: "plans", value: "isarblick" } });
+  });
+
+  it("keeps the card layout for two or more columns and for the container's own", () => {
+    const { container } = render(<ChoiceCards {...host("plans")} options={PLANS} columns={2} />);
+    expect(container.querySelector('[data-layout="row"]')).toBeNull();
+    expect(container.querySelector(".uc-choice-corner")).not.toBeNull();
+  });
 });
