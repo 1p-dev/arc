@@ -346,7 +346,8 @@ describe("the ui-cards skill", () => {
     const building = section("Building from components");
     const paragraphs = building.split("\n\n").map((paragraph) => paragraph.trim());
     expect(paragraphs[0]).toBe("## Building from components");
-    expect(paragraphs[1], "the layout line comes before any component is named").toBe(UI_CARDS_LAYOUT_LINE);
+    // The operator's layout block is three paragraphs (2026-10-09); they open the section as one block.
+    expect(paragraphs.slice(1, 4).join("\n\n"), "the layout block comes before any component is named").toBe(UI_CARDS_LAYOUT_LINE);
     expect(SKILL.split(UI_CARDS_LAYOUT_LINE)).toHaveLength(2);
     // The rule that put several things two-up pushed ten Gozo hotels into small tiles; the model knows how sites show them.
     expect(building).not.toMatch(/^- \*\*Tiles\*\*/m);

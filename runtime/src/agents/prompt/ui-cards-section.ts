@@ -45,8 +45,11 @@ export const UI_CARDS_SKILL = "ui-cards";
  * tiles came from teaching a shape. The `ui-cards` skill opens "Building from
  * components" with the same sentence, pinned to this one by its parity test.
  */
-export const UI_CARDS_LAYOUT_LINE =
-  "Give the person a great visual and UX, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how do websites serving these customers usually show it. Make a choice between tabs, grids, lists and cards sensibly. A small set might just be a few horizontal cards, but products, food, venues and travel usually need big pictures. The UI is expressive, use it to layout data so its easily consumed. Big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.";
+export const UI_CARDS_LAYOUT_LINE = [
+  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.",
+  "Let the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.",
+  "Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
+].join("\n\n");
 
 /**
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
