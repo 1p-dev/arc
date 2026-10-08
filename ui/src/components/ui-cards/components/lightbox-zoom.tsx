@@ -16,6 +16,8 @@ export interface LightboxZoomProps {
   onReady: (api: ZoomApi) => void;
   onScale: (scale: number) => void;
   onNatural: (size: { width: number; height: number }) => void;
+  /** The picture failed to load here (a 404, a blocked host): the lightbox drops it. */
+  onFailed: () => void;
 }
 
 function Ready({ api, onReady }: { api: ReactZoomPanPinchContentRef; onReady: (api: ZoomApi) => void }) {
@@ -25,7 +27,7 @@ function Ready({ api, onReady }: { api: ReactZoomPanPinchContentRef; onReady: (a
   return null;
 }
 
-export default function LightboxZoom({ src, alt, onReady, onScale, onNatural }: LightboxZoomProps) {
+export default function LightboxZoom({ src, alt, onReady, onScale, onNatural, onFailed }: LightboxZoomProps) {
   // A picture already in the cache has its size at once; one still loading reports it from onLoad.
   const measured = useCallback(
     (img: HTMLImageElement | null) => {
@@ -54,7 +56,7 @@ export default function LightboxZoom({ src, alt, onReady, onScale, onNatural }: 
               alt={alt}
               draggable={false}
               onLoad={(event) => onNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-              onError={() => onNatural({ width: 0, height: 0 })}
+              onError={onFailed}
               ref={measured}
             />
           </TransformComponent>

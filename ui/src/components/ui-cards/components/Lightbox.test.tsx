@@ -185,4 +185,26 @@ describe("the lightbox", () => {
     fireEvent.keyDown(dialog, { key: "ArrowRight" });
     expect(dialog).toHaveAccessibleName("Picture 1 of 4: The Lindenhof");
   });
+
+  it("leaves a failed picture out: a strip square that failed is not in the set, and one that fails in the viewer is skipped", async () => {
+    render(
+      <Card {...host()}>
+        <Image {...host()} url={pic("room")} description="The room" variant="smallFeature" />
+        <Image {...host()} url={pic("missing")} description="The terrace" variant="smallFeature" />
+        <Image {...host()} url={pic("view")} description="The view" variant="smallFeature" />
+      </Card>,
+    );
+    // The second picture fails in the card: it draws nothing, and the viewer's set has two.
+    const terrace = screen.getByRole("img", { name: "The terrace" });
+    fireEvent.error(terrace);
+    expect(screen.queryByRole("button", { name: "View picture: The terrace" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAccessibleName("Picture 1 of 2: The room");
+    // A picture that fails in the viewer itself leaves the set, and the next takes its place.
+    await waitFor(() => expect(dialog.querySelector(".uc-lightbox-zoom img")).not.toBeNull());
+    fireEvent.error(dialog.querySelector(".uc-lightbox-zoom img") as Element);
+    expect(dialog).toHaveAccessibleName("The view");
+    expect(dialog.querySelector(".uc-lightbox-count")?.textContent).toBe("");
+  });
 });

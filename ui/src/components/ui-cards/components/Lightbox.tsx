@@ -72,9 +72,12 @@ function grow(el: HTMLElement, start: Pose, from: number, to: number, scrim: HTM
   });
 }
 
-export default function Lightbox({ pictures, index: first, opener, onClose }: LightboxProps) {
+export default function Lightbox({ pictures: given, index: first, opener, onClose }: LightboxProps) {
   const reduce = useReduce();
-  const [index, setIndex] = useState(() => Math.min(Math.max(first, 0), Math.max(pictures.length - 1, 0)));
+  // A picture that fails to load here leaves the set: the arrows and the counter skip it.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const pictures = given.filter((picture) => !failed.has(picture.src));
+  const [index, setIndex] = useState(() => Math.min(Math.max(first, 0), Math.max(given.length - 1, 0)));
   const [scale, setScale] = useState(1);
   const [shown, setShown] = useState(false);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
@@ -85,7 +88,8 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
   const zoom = useRef<ZoomApi | null>(null);
   const closing = useRef(false);
   const swipe = useRef<{ x: number; y: number } | null>(null);
-  const picture = pictures[index];
+  const at = Math.min(index, Math.max(pictures.length - 1, 0));
+  const picture = pictures[at];
   const count = pictures.length;
   const onReady = useCallback((api: ZoomApi) => {
     zoom.current = api;
@@ -94,6 +98,15 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
   const onNatural = useCallback((size: { width: number; height: number }) => {
     setNatural((current) => (current && current.width === size.width && current.height === size.height ? current : size));
   }, []);
+  const onFailed = useCallback(() => {
+    if (!picture) return;
+    setFailed((current) => new Set(current).add(picture.src));
+    setNatural(null);
+  }, [picture]);
+  // Nothing left to show: the viewer closes.
+  useEffect(() => {
+    if (pictures.length === 0) onClose();
+  }, [pictures.length, onClose]);
   const fit = natural ? fitRect(natural, viewport) : null;
 
   // The scroll under it is locked with its gutter kept, in the same commit as it opens and closes.
@@ -142,7 +155,7 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
       zoom.current?.reset();
       setScale(1);
       setNatural(null);
-      setIndex((current) => (current + step + count) % count);
+      setIndex((current) => (Math.min(current, count - 1) + step + count) % count);
     },
     [count],
   );
@@ -202,7 +215,7 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
       className="ui-card uc-lightbox"
       role="dialog"
       aria-modal="true"
-      aria-label={count > 1 ? `Picture ${index + 1} of ${count}${picture.alt ? `: ${picture.alt}` : ""}` : picture.alt || "Picture"}
+      aria-label={count > 1 ? `Picture ${at + 1} of ${count}${picture.alt ? `: ${picture.alt}` : ""}` : picture.alt || "Picture"}
       data-zoom={scale > 1 ? "in" : "fit"}
       data-shown={shown ? "true" : undefined}
       onKeyDown={(event) => {
@@ -216,7 +229,7 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
       <div ref={scrim} className="uc-lightbox-scrim" onClick={close} />
       <div className="uc-lightbox-bar">
         <span className="uc-lightbox-count uc-tnum" aria-hidden={count < 2 ? "true" : undefined}>
-          {count > 1 ? `${index + 1} / ${count}` : ""}
+          {count > 1 ? `${at + 1} / ${count}` : ""}
         </span>
         <span className="uc-lightbox-tools">
           <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom out" onClick={() => zoom.current?.zoomOut()} disabled={scale <= 1}>
@@ -239,6 +252,7 @@ export default function Lightbox({ pictures, index: first, opener, onClose }: Li
             onReady={onReady}
             onScale={setScale}
             onNatural={onNatural}
+            onFailed={onFailed}
           />
         </Suspense>
       </div>

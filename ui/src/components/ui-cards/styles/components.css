@@ -1936,24 +1936,6 @@
 .ui-card .uc-figure[data-variant="header"] .uc-img-box {
   aspect-ratio: 21 / 9;
 }
-.ui-card .uc-img-placeholder {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--uc-muted-fg);
-  font-size: 12px;
-  padding: 12px;
-  text-align: center;
-}
-.ui-card .uc-img-placeholder .uc-icon {
-  width: 20px;
-  height: 20px;
-}
-
 /* ── AudioPlayer: a compact 44 px row, play, seek, time; never autoplay ── */
 .ui-card .uc-audio {
   display: flex;

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import Image from "./Image";
@@ -14,16 +14,16 @@ describe("Image", () => {
     expect(container.querySelector(".uc-img-box")).toBeInTheDocument();
   });
 
-  it("refuses http:", () => {
+  it("refuses http: and draws nothing for it", () => {
     const { container } = render(<Image {...host("i")} url="http://example.com/room.jpg" description="Room" />);
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByRole("img", { name: "Room" }).classList.contains("uc-img-placeholder")).toBe(true);
+    expect(container.innerHTML).toBe("");
   });
 
-  it("refuses an SVG, whatever the protocol", () => {
+  it("refuses an SVG, whatever the protocol, and draws nothing for it", () => {
     const { container } = render(<Image {...host("i")} url="https://example.com/logo.svg?x=1" description="Logo" />);
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByRole("img", { name: "Logo" })).toBeInTheDocument();
+    expect(container.innerHTML).toBe("");
   });
 
   it("refuses data:, javascript: and protocol-relative sources, and accepts a same-origin path", () => {
@@ -36,8 +36,20 @@ describe("Image", () => {
     expect(isSafeMediaUrl("")).toBe(false);
   });
 
-  it("falls back to a labelled placeholder when there is no description", () => {
-    render(<Image {...host("i")} url="http://example.com/x.png" />);
-    expect(screen.getByRole("img", { name: "Image unavailable" })).toBeInTheDocument();
+  it("draws nothing once its picture fails to load (a 404 or a blocked host): no grey box, no alt text block", () => {
+    for (const url of ["https://images.example.com/missing.png", "https://blocked.example/room.png"]) {
+      const { container, unmount } = render(<Image {...host("i")} url={url} description="La Falconeria, the terrace" variant="smallFeature" />);
+      const img = container.querySelector("img") as HTMLImageElement;
+      expect(img).not.toBeNull();
+      fireEvent.error(img);
+      expect(container.innerHTML).toBe("");
+      expect(screen.queryByText("La Falconeria, the terrace")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("keeps the empty box only for an item with no picture at all, so the rows still line up", () => {
+    const { container } = render(<Image {...host("i")} url="" description="No picture" variant="smallFeature" />);
+    expect(container.querySelector("figure.uc-figure[data-empty='true']")).not.toBeNull();
   });
 });

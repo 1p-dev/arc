@@ -1,7 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 import type { ComponentProps } from "./props-b";
-import { ChromeIcon } from "./icons";
 import Lightbox from "./Lightbox";
 import { collectPictures, type LightboxPicture } from "./lightbox-geometry";
 import { isSafeMediaUrl } from "./shared-b";
@@ -37,8 +36,9 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
 
 /**
  * A picture in a card. The source must be `https:` (or a path on this
- * origin) and not an SVG; anything else draws the placeholder with the
- * description, so a card never breaks and never loads what it should not.
+ * origin) and not an SVG; a picture refused for its source, or one that fails
+ * to load (a 404, a blocked host), draws nothing at all, so a card never
+ * breaks, never loads what it should not, and never shows a grey box.
  * The variant's aspect box is reserved before the bytes arrive; the image
  * loads lazily. No source at all (a list item without a picture, its row
  * bound to a picture the others have) draws the empty box, so the rows still
@@ -60,12 +60,15 @@ export default function Image({ url, description, fit = "cover", variant = "larg
       </figure>
     );
   }
+  // A picture that is refused or fails to load draws nothing: no grey box, no alt text block, no gap in a strip or a
+  // grid (a tile keeps its text, a row loses its thumbnail column); the lightbox skips it (live hotels check, 2026-10-08).
+  if (!safe || failed) return null;
   const picture = <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
   const openable = open !== "off" && v !== "icon";
   return (
     <figure className="uc-figure" data-variant={v}>
       <div className="uc-img-box">
-        {safe && !failed && openable ? (
+        {openable ? (
           <button
             type="button"
             className="uc-img-open"
@@ -81,13 +84,8 @@ export default function Image({ url, description, fit = "cover", variant = "larg
           >
             {picture}
           </button>
-        ) : safe && !failed ? (
-          picture
         ) : (
-          <div className="uc-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
-            <ChromeIcon name="image-off" />
-            {text && v !== "icon" && v !== "avatar" && v !== "smallFeature" ? <span>{text}</span> : null}
-          </div>
+          picture
         )}
       </div>
       {viewing ? <Lightbox pictures={viewing.pictures} index={viewing.index} opener={viewing.opener} onClose={() => setViewing(null)} /> : null}

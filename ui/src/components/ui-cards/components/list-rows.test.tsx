@@ -107,9 +107,9 @@ describe("a thumbnail", () => {
     expect(figure.querySelector("img, [role='img']")).toBeNull();
   });
 
-  it("still says a refused picture is unavailable, without its words squeezed into the small box", () => {
-    render(<Image {...host()} url="http://example.com/a.jpg" description="Villa Bologna" variant="smallFeature" />);
-    expect(screen.getByRole("img", { name: "Villa Bologna" })).toBeInTheDocument();
+  it("draws no thumbnail at all for a refused picture: no grey box, no words squeezed into it (the live hotels check)", () => {
+    const { container } = render(<Image {...host()} url="http://example.com/a.jpg" description="Villa Bologna" variant="smallFeature" />);
+    expect(container.innerHTML).toBe("");
     expect(screen.queryByText("Villa Bologna")).toBeNull();
   });
 });
