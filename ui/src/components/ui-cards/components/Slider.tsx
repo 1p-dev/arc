@@ -37,6 +37,7 @@ export default function Slider({ id, label, description, required, min, max, val
   const locked = readOnly || form.locked;
   return (
     <FieldShell
+      view="Slider"
       ids={ids}
       label={label}
       description={description}

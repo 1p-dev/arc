@@ -2,7 +2,7 @@
  * The components-a registry: the catalogue's name for each of the twenty
  * primitive components, for the host to merge with registry-b (seam S8).
  */
-import type { ComponentType } from "react";
+import type { FC } from "react";
 import Badge from "./Badge";
 import Button from "./Button";
 import Card from "./Card";
@@ -23,9 +23,11 @@ import Slider from "./Slider";
 import Tabs from "./Tabs";
 import Text from "./Text";
 import TextField from "./TextField";
+import type { ComponentProps } from "./contract";
 
+/** The host's `AnyComponent` shape (host/registry.ts), so the slot takes this record as it is. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type CardComponent = ComponentType<any>;
+export type CardComponent = FC<ComponentProps<any>>;
 
 /** The name the host's import slot expects (`host/registry.ts`). */
 export const registryA: Readonly<Record<string, CardComponent>> = Object.freeze({

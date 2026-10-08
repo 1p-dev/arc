@@ -17,7 +17,7 @@ export default function List({ children, direction, align, accessibility, weight
   const items = Children.toArray(children);
   return (
     <ul
-      className="uc-list"
+      className="uc-list" data-view="List"
       data-direction={dir}
       data-density={density}
       style={{ ...weightStyle(weight), alignItems: a ? ALIGN_CSS[a] : undefined }}

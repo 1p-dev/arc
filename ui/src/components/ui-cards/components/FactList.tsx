@@ -33,7 +33,7 @@ export default function FactList({ facts, columns, accessibility, weight, densit
   const rows = Array.isArray(facts) ? facts.filter((fact) => fact && typeof fact === "object" && typeof fact.label === "string") : [];
   const cols = columns === 2 ? "2" : undefined;
   return (
-    <dl className="uc-facts" data-columns={cols} data-density={density} style={weightStyle(weight)} aria-label={accessibility?.label}>
+    <dl className="uc-facts" data-view="FactList" data-columns={cols} data-density={density} style={weightStyle(weight)} aria-label={accessibility?.label}>
       {rows.map((fact, index) => {
         const Glyph = typeof fact.icon === "string" ? iconFor(fact.icon) : null;
         return (

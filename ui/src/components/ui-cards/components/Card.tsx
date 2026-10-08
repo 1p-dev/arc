@@ -18,7 +18,7 @@ export default function Card({ child, children, accessibility, weight, density }
   return (
     <CardDepth.Provider value={depth + 1}>
       <section
-        className="uc-card"
+        className="uc-card" data-view="Card"
         data-tier={depth > 0 ? "inner" : "surface"}
         data-density={density}
         style={weightStyle(weight)}

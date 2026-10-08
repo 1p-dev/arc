@@ -25,6 +25,7 @@ export default function Icon({ name, size, accessibility, weight }: ComponentPro
       className="uc-icon"
       data-size={size === "sm" ? "sm" : undefined}
       data-icon={name}
+      data-view="Icon"
       strokeWidth={2}
       aria-hidden={label ? undefined : true}
       role={label ? "img" : undefined}

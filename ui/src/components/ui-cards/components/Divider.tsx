@@ -11,5 +11,5 @@ export interface DividerProps {
 
 export default function Divider({ axis, weight }: ComponentProps<DividerProps>) {
   const orientation = axis === "vertical" ? "vertical" : "horizontal";
-  return <Separator orientation={orientation} className="uc-divider" style={weightStyle(weight)} />;
+  return <Separator orientation={orientation} className="uc-divider" data-view="Divider" style={weightStyle(weight)} />;
 }

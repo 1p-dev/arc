@@ -15,7 +15,7 @@ export default function Column({ children, justify, align, accessibility, weight
   const a = alignOf(align);
   return (
     <div
-      className="uc-column"
+      className="uc-column" data-view="Column"
       data-density={density}
       data-justify={j}
       style={{

@@ -22,7 +22,7 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
   const Glyph = typeof icon === "string" ? iconFor(icon) : null;
   if (!isAllowedLinkHref(address)) {
     return (
-      <span className="uc-link-text" style={weightStyle(weight)} title={address || undefined}>
+      <span className="uc-link-text" data-view="Link" style={weightStyle(weight)} title={address || undefined}>
         {Glyph ? <Glyph className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
         {text}
       </span>
@@ -36,6 +36,7 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
   return (
     <a
       className="uc-link"
+      data-view="Link"
       href={address}
       target="_blank"
       rel="noopener noreferrer"

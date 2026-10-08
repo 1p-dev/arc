@@ -71,7 +71,7 @@ export default function Disclosure({ summary, child, open, children, accessibili
   }, [isOpen, reduce]);
 
   return (
-    <Collapsible open={isOpen} onOpenChange={setOpen} className="uc-disc" style={weightStyle(weight)} data-density={density}>
+    <Collapsible open={isOpen} onOpenChange={setOpen} className="uc-disc" data-view="Disclosure" style={weightStyle(weight)} data-density={density}>
       <CollapsibleTrigger asChild>
         <button
           type="button"

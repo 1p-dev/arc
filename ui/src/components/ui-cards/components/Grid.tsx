@@ -24,7 +24,7 @@ export default function Grid({ children, columns, accessibility, weight, density
   }
   return (
     <div
-      className="uc-grid"
+      className="uc-grid" data-view="Grid"
       data-density={density}
       data-columns={max}
       style={style as CSSProperties}

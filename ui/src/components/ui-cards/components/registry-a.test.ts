@@ -1,3 +1,5 @@
+import { COMPONENTS } from "../host/canon";
+import { VIEW_COMPONENTS, buildViews } from "../host/registry";
 import REGISTRY_A, { registryA } from "./registry-a";
 
 const NAMES = [
@@ -38,5 +40,15 @@ describe("registry-a", () => {
 
   it("is also the named export the host's import slot names", () => {
     expect(registryA).toBe(REGISTRY_A);
+  });
+
+  it("names only catalogue components, so the host's slot can take it as it is", () => {
+    for (const name of NAMES) expect(COMPONENTS, name).toHaveProperty(name);
+    const views = buildViews(COMPONENTS, { ...VIEW_COMPONENTS, ...registryA });
+    expect(views.map((view) => view.name).sort()).toEqual(Object.keys(COMPONENTS).sort());
+    for (const name of NAMES) {
+      const view = views.find((candidate) => candidate.name === name);
+      expect(view?.view, name).toBe(registryA[name]);
+    }
   });
 });

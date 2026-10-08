@@ -25,7 +25,7 @@ export default function CheckBox({ id, label, description, required, value, chec
   });
   const locked = readOnly || form.locked;
   return (
-    <div className="uc-field" data-density={density} style={weightStyle(weight)}>
+    <div className="uc-field" data-view="CheckBox" data-density={density} style={weightStyle(weight)}>
       <div className="uc-check" data-disabled={locked ? "true" : undefined}>
         <Checkbox
           id={ids.control}

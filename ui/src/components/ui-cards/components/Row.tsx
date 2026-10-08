@@ -16,7 +16,7 @@ export default function Row({ children, justify, align, accessibility, weight, d
   const a = alignOf(align);
   return (
     <div
-      className="uc-row"
+      className="uc-row" data-view="Row"
       data-density={density}
       data-justify={j}
       style={{

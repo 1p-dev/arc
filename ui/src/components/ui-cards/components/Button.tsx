@@ -139,7 +139,7 @@ export default function Button({
   return (
     <motion.button
       type="button"
-      className="uc-btn uc-btn-measured"
+      className="uc-btn uc-btn-measured" data-view="Button"
       data-variant={variantOf(variant)}
       data-tone={toneOf(tone)}
       data-size={size === "sm" ? "sm" : undefined}

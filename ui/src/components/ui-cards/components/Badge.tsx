@@ -48,7 +48,7 @@ export default function Badge({ label, tone, busy, icon, accessibility, weight, 
   return (
     <span
       ref={ref}
-      className={cn(badgeVariants({ variant: "outline" }), "uc-badge")}
+      className={cn(badgeVariants({ variant: "outline" }), "uc-badge")} data-view="Badge"
       data-tone={toneOf(tone) ?? "neutral"}
       data-busy={busy ? "true" : undefined}
       data-pulse={pulsing ? "true" : undefined}

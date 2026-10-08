@@ -91,6 +91,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   } as CSSProperties;
   const shared = {
     className: "uc-text",
+    "data-view": "Text",
     "data-variant": kind,
     "data-tone": toneOf(tone),
     "data-clamp": lines ? "true" : undefined,

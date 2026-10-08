@@ -1,25 +1,20 @@
 /**
- * The protocol allow-list for anything a card can open: `https:` and `mailto:`
- * only, as the canon's LINK_PROTOCOLS (planning/ui-cards/DESIGN.md section 1:
- * `openUrl` is not registered and links go only through an Easy `Link`). A
- * literal href is refused by the validator before storage; a bound one reaches
- * the renderer, which asks here before drawing an anchor.
+ * The protocol allow-list for anything a card can open is the canon's
+ * (`LINK_PROTOCOLS`, `https:` and `mailto:`, reached through `host/canon`;
+ * planning/ui-cards/DESIGN.md section 1: `openUrl` is not registered and links
+ * go only through an Easy `Link`). A literal href is refused by the validator
+ * before storage; a bound one reaches the renderer, which asks here before
+ * drawing an anchor. This wrapper adds only the renderer's hygiene: the value
+ * is trimmed and held to the canon's 2048-character cap for an href.
  */
+import { isAllowedLinkHref as canonAllows } from "../host/canon";
 
-const ALLOWED_PROTOCOLS: ReadonlySet<string> = new Set(["https:", "mailto:"]);
+const MAX_HREF_CHARS = 2048;
 
-/** True for an absolute `https:` or `mailto:` URL that the URL parser accepts. */
+/** True for a trimmed `https:` or `mailto:` URL within the href cap that the canon accepts. */
 export function isAllowedLinkHref(value: unknown): boolean {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
-  if (trimmed.length === 0 || trimmed.length > 2048) return false;
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return false;
-  }
-  if (!ALLOWED_PROTOCOLS.has(url.protocol)) return false;
-  if (url.protocol === "https:" && url.hostname.length === 0) return false;
-  return true;
+  if (trimmed.length === 0 || trimmed.length > MAX_HREF_CHARS) return false;
+  return canonAllows(trimmed);
 }

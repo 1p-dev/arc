@@ -12,6 +12,8 @@ import type { FieldIds } from "./field-ids";
 import type { CheckResult, Density } from "./types";
 
 interface FieldShellProps {
+  /** The catalogue name, stamped as `data-view` on the root as every component does. */
+  view: string;
   ids: FieldIds;
   label: string | undefined;
   description?: string;
@@ -26,7 +28,7 @@ interface FieldShellProps {
   children: ReactNode;
 }
 
-export function FieldShell({ ids, label, description, required, failing, density, as, value, className, children }: FieldShellProps) {
+export function FieldShell({ view, ids, label, description, required, failing, density, as, value, className, children }: FieldShellProps) {
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
   const mark = required ? (
     <span className="uc-field-req" aria-hidden="true">
@@ -34,7 +36,7 @@ export function FieldShell({ ids, label, description, required, failing, density
     </span>
   ) : null;
   return (
-    <div className={cn("uc-field", className)} data-density={density}>
+    <div className={cn("uc-field", className)} data-view={view} data-density={density}>
       {labelText || value !== undefined ? (
         <div className="uc-field-head">
           {labelText ? (

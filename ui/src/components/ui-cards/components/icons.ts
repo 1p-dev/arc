@@ -1,11 +1,10 @@
 /**
- * The icons a card may draw: the canon's 49 lucide names, each mapped to the
- * installed lucide-react component. The canon catalogue
- * (`runtime/src/canon/a2ui-chat-catalogue.mjs`, `ICONS`) owns the list; this
- * map must hold exactly those names and `icons.parity.test.ts` pins it against
- * the canon whenever the file is in the tree. A name outside the map (which
- * includes the canon's reserved lock, key, shield and payment icons) draws
- * nothing.
+ * The icons a card may draw. The canon catalogue owns the allow-list
+ * (`ICONS`, reached through `host/canon`); this file owns only the glyph for
+ * each name, the installed lucide-react component. A name outside the canon's
+ * list (which includes its reserved lock, key, shield and payment icons)
+ * draws nothing; `icons.parity.test.ts` pins that every canon name has a
+ * glyph and the map carries no other.
  */
 import {
   ArrowDown,
@@ -59,8 +58,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { ICONS } from "../host/canon";
 
-const ICON_MAP: Readonly<Record<string, LucideIcon>> = Object.freeze({
+/** The lucide glyph for each name the canon allows. */
+const GLYPHS: Readonly<Record<string, LucideIcon>> = Object.freeze({
   "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
   "arrow-up": ArrowUp,
@@ -112,13 +113,18 @@ const ICON_MAP: Readonly<Record<string, LucideIcon>> = Object.freeze({
   utensils: Utensils,
 });
 
-/** The allow-list, in the canon's order. */
-export const ICON_NAMES: readonly string[] = Object.freeze(Object.keys(ICON_MAP));
+/** The allow-list, the canon's, in its order. */
+export const ICON_NAMES: readonly string[] = ICONS;
+
+/** The names this file has a glyph for, for the parity pin. */
+export const GLYPH_NAMES: readonly string[] = Object.freeze(Object.keys(GLYPHS));
+
+const ALLOWED: ReadonlySet<string> = new Set(ICONS);
 
 /** The lucide component for an allowed name, or null for any other string. */
 export function iconFor(name: unknown): LucideIcon | null {
-  if (typeof name !== "string") return null;
-  return Object.prototype.hasOwnProperty.call(ICON_MAP, name) ? ICON_MAP[name] : null;
+  if (typeof name !== "string" || !ALLOWED.has(name)) return null;
+  return Object.prototype.hasOwnProperty.call(GLYPHS, name) ? GLYPHS[name] : null;
 }
 
 const warned = new Set<string>();

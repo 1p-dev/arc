@@ -6,6 +6,11 @@
  * with a bounce-0 spring of about 250 ms on a layer below the labels, so it
  * never overlaps a neighbour and the words only change colour. Built on the
  * shadcn ToggleGroup (Radix), which carries the roles and the roving focus.
+ *
+ * Two callers: the host, which passes the full S8 props and whose `label` is
+ * the field's visible question (the control then registers with a FormFlow),
+ * and another component's chrome (CardStack's Fan or Grid chooser), which
+ * passes no host props and whose `label` is the group's accessible name.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "framer-motion";
@@ -14,7 +19,7 @@ import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
 import { SPRING_QUICK, useReduce } from "./motion";
-import { failingChecks, weightStyle, type ChoiceOption, type ComponentProps, type FieldProps } from "./types";
+import { failingChecks, weightStyle, type ChoiceOption, type CommonProps, type ComponentProps, type FieldProps, type HostProps } from "./types";
 
 export interface SegmentedProps extends FieldProps {
   options: ChoiceOption[];
@@ -22,19 +27,27 @@ export interface SegmentedProps extends FieldProps {
   onChange?: (value: string) => void;
 }
 
-export default function Segmented({ id, label, description, required, options, value, checks, onChange, accessibility, weight, readOnly, density }: ComponentProps<SegmentedProps>) {
+interface ControlProps {
+  options: ChoiceOption[];
+  value: string;
+  onChange?: (value: string) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
+  labelledBy?: string;
+  describedBy?: string;
+  required?: boolean;
+}
+
+function cleanOptions(options: unknown): ChoiceOption[] {
+  return Array.isArray(options) ? options.filter((option) => option && typeof option.value === "string" && typeof option.label === "string") : [];
+}
+
+/** The track, the thumb and the segments; no field chrome, no form registration. */
+export function SegmentedControl({ options, value, onChange, disabled, ariaLabel, labelledBy, describedBy, required }: ControlProps) {
   const reduce = useReduce();
-  const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
-  const items = useMemo(
-    () => (Array.isArray(options) ? options.filter((option) => option && typeof option.value === "string" && typeof option.label === "string") : []),
-    [options],
-  );
+  const items = useMemo(() => cleanOptions(options), [options]);
   const values = useMemo(() => items.map((option) => option.value), [items]);
   const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
-  // A segmented control always shows a chosen word, so only a failing check holds a submit; one press is an answer.
-  const form = useFormField(id, { getValue: () => current, blocking: () => failing.length > 0, instant: true });
-  const locked = readOnly || form.locked;
   const track = useRef<HTMLDivElement>(null);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
@@ -57,13 +70,12 @@ export default function Segmented({ id, label, description, required, options, v
   }, [measure]);
 
   const choose = (next: string) => {
-    if (locked || !next || next === current) return;
+    if (disabled || !next || next === current) return;
     onChange?.(next);
-    form.changed();
   };
 
   const onKeyDown = (option: string) => (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (locked) return;
+    if (disabled) return;
     const index = values.indexOf(option);
     let next: string | undefined;
     switch (event.key) {
@@ -92,45 +104,77 @@ export default function Segmented({ id, label, description, required, options, v
   };
 
   return (
-    <FieldShell ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group">
-      <div style={weightStyle(weight)}>
-        <ToggleGroup
-          ref={track}
-          type="single"
-          value={current}
-          onValueChange={(next) => choose(next)}
-          disabled={locked}
-          className="uc-seg"
-          aria-labelledby={label ? ids.label : undefined}
-          aria-label={accessibility?.label}
-          aria-describedby={ids.describedBy}
-          aria-required={required ? true : undefined}
+    <ToggleGroup
+      ref={track}
+      type="single"
+      value={current}
+      onValueChange={(next) => choose(next)}
+      disabled={disabled}
+      className="uc-seg"
+      // The track is not a tab stop: the chosen segment is (Radix would otherwise give the root tabindex 0 and forward focus).
+      tabIndex={-1}
+      aria-labelledby={labelledBy}
+      aria-label={ariaLabel}
+      aria-describedby={describedBy}
+      aria-required={required ? true : undefined}
+    >
+      {thumb ? (
+        <motion.span className="uc-seg-thumb" aria-hidden="true" initial={false} animate={{ x: thumb.x, width: thumb.width }} transition={reduce ? { duration: 0 } : SPRING_QUICK} />
+      ) : null}
+      {items.map((option) => (
+        <ToggleGroupItem
+          key={option.value}
+          value={option.value}
+          className="uc-seg-item"
+          ref={(el) => {
+            refs.current[option.value] = el;
+          }}
+          onKeyDown={onKeyDown(option.value)}
+          tabIndex={disabled ? -1 : option.value === current ? 0 : -1}
         >
-          {thumb ? (
-            <motion.span
-              className="uc-seg-thumb"
-              aria-hidden="true"
-              initial={false}
-              animate={{ x: thumb.x, width: thumb.width }}
-              transition={reduce ? { duration: 0 } : SPRING_QUICK}
-            />
-          ) : null}
-          {items.map((option) => (
-            <ToggleGroupItem
-              key={option.value}
-              value={option.value}
-              className="uc-seg-item"
-              ref={(el) => {
-                refs.current[option.value] = el;
-              }}
-              onKeyDown={onKeyDown(option.value)}
-              tabIndex={locked ? -1 : option.value === current ? 0 : -1}
-            >
-              {option.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+          {option.label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** The catalogue component: the field chrome around the control, registered with the nearest FormFlow. */
+function SegmentedField({ id, label, description, required, options, value, checks, onChange, accessibility, weight, readOnly, density }: ComponentProps<SegmentedProps>) {
+  const failing = failingChecks(checks);
+  const ids = useFieldIds(description, failing);
+  const values = cleanOptions(options).map((option) => option.value);
+  const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
+  // A segmented control always shows a chosen word, so only a failing check holds a submit; one press is an answer.
+  const form = useFormField(id, { getValue: () => current, blocking: () => failing.length > 0, instant: true });
+  const locked = readOnly || form.locked;
+  return (
+    <FieldShell view="Segmented" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group">
+      <div style={weightStyle(weight)}>
+        <SegmentedControl
+          options={options}
+          value={current}
+          disabled={locked}
+          ariaLabel={accessibility?.label}
+          labelledBy={label ? ids.label : undefined}
+          describedBy={ids.describedBy}
+          required={required}
+          onChange={(next) => {
+            onChange?.(next);
+            form.changed();
+          }}
+        />
       </div>
     </FieldShell>
   );
+}
+
+export type SegmentedComponentProps = SegmentedProps & CommonProps & Partial<HostProps>;
+
+export default function Segmented(props: SegmentedComponentProps) {
+  if (props.id === undefined) {
+    // Chrome use from another component: no host props, `label` is the accessible name.
+    return <SegmentedControl options={props.options} value={props.value} onChange={props.onChange} disabled={props.readOnly} ariaLabel={props.label ?? props.accessibility?.label} />;
+  }
+  return <SegmentedField {...(props as ComponentProps<SegmentedProps>)} />;
 }
