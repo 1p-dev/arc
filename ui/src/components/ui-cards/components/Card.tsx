@@ -5,9 +5,11 @@
  * that is an item of a List is a row of that list (`data-tier="row"`): the
  * inner tier's light surface, each row on its own, as the list templates draw
  * their items (DECISIONS 44 and 46). A Card that is a cell of a Grid is a
- * tile (`data-tier="tile"`): the surface tier with a tile's tighter padding,
- * the demo's stat tiles, where a heading reads as the figure. The host renders
- * the card's `child` reference and hands it over under that name.
+ * tile (`data-tier="tile"`): the surface tier with a tile's tighter padding.
+ * A tile that opens with its name on an overline is a stat tile, the demo's
+ * figures, where a heading reads as the figure; any other keeps its Grid's
+ * columns (Grid.tsx). The host renders the card's `child` reference and hands
+ * it over under that name.
  */
 import { createContext, useContext, type ReactNode } from "react";
 import { weightStyle, type ComponentProps } from "./types";

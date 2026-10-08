@@ -106,7 +106,7 @@ describe("Grid", () => {
     );
     const grid = container.firstElementChild as HTMLElement;
     expect(grid).toHaveAttribute("data-columns", "2");
-    expect(grid.style.getPropertyValue("--uc-grid-min")).toBe("max(180px, calc((100% - 10px) / 2))");
+    expect(grid.style.getPropertyValue("--uc-grid-min")).toBe("max(var(--uc-grid-floor), calc((100% - 10px) / 2))");
   });
 
   it("lets the container decide when no cap is given", () => {

@@ -43,8 +43,9 @@
 .ui-card .uc-card[data-tier="inner"][data-density="compact"] {
   padding: 10px 12px;
 }
-/* A tile (a Card in a Grid, the demo's stat tiles): tight padding, its name on one muted line, its figure strong,
-   and the line under the figure (a note or a pill) holding its height so a pill that appears later moves nothing */
+/* A tile (a Card in a Grid): tight padding. A stat tile (the status, stats and recipe templates' figures, the demo's
+   stat tiles) has its name on one muted line, its figure strong, and the line under the figure (a note or a pill)
+   holding its height so a pill that appears later moves nothing */
 .ui-card .uc-card[data-tier="tile"] {
   padding: 12px 14px;
 }
@@ -311,11 +312,17 @@
   flex: none;
 }
 
+/* A grid fills as many cells as fit, each at least the floor wide; `columns` caps them (Grid.tsx's --uc-grid-min) */
 .ui-card .uc-grid {
+  --uc-grid-floor: 180px;
   display: grid;
   gap: 10px;
   min-width: 0;
-  grid-template-columns: repeat(auto-fill, minmax(min(var(--uc-grid-min, 180px), 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--uc-grid-min, var(--uc-grid-floor)), 100%), 1fr));
+}
+/* A grid of tiles (Cards: an agent's picture tiles): a cell may be as narrow as 140px, so tiles stay two-up on a phone */
+.ui-card .uc-grid:has(> .uc-card[data-tier="tile"]) {
+  --uc-grid-floor: 140px;
 }
 .ui-card .uc-grid > * {
   min-width: 0;
@@ -378,17 +385,18 @@
   color: var(--uc-muted-fg);
 }
 
-/* A grid of tiles: up to four to a row on a wide reply, two on a phone (the demo's stat tiles) */
-.ui-card .uc-grid:has(> .uc-card[data-tier="tile"]) {
+/* A grid of stat tiles, a tile that opens with its name on an overline: up to four to a row on a wide reply, two on a
+   phone (the demo's stat tiles). Any other grid keeps the columns it was given */
+.ui-card .uc-grid:has(> .uc-card[data-tier="tile"] > .uc-column > .uc-text[data-variant="overline"]:first-child) {
   grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - 30px) / 4)), 1fr));
 }
 
-/* Narrow cards stack the grid and the two-column facts */
+/* Narrow cards stack a grid and the two-column facts; tiles stay two-up while a cell keeps its floor */
 @container uic (max-width: 420px) {
-  .ui-card .uc-grid {
+  .ui-card .uc-grid:not(:has(> .uc-card[data-tier="tile"])) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ui-card .uc-grid:has(> .uc-card[data-tier="tile"]) {
+  .ui-card .uc-grid:has(> .uc-card[data-tier="tile"] > .uc-column > .uc-text[data-variant="overline"]:first-child) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ui-card .uc-facts[data-columns="2"] {

@@ -104,8 +104,8 @@ const GAINED = [
   "--uc-scrim-thumb-fg",
 ];
 const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
-/** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim. */
-const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb"];
+/** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell. */
+const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor"];
 
 describe("the stylesheet family", () => {
   it("is five files, each opening with a header that says what it owns", () => {
