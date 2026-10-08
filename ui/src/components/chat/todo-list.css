@@ -42,11 +42,15 @@
   display: grid;
   place-items: center;
   flex: none;
+  height: 24px;
   height: 1lh;
   color: var(--uc-muted-fg);
 }
 
-/* The rows: no hairlines, a little air, the mark centred on the first line of text however far the text wraps */
+/* The rows: no hairlines, a little air, the mark centred on the first line of text however far the text wraps.
+   A phone's column is narrow, so the text breaks anywhere rather than run past the edge (a long path or link), and
+   the line boxes the mark and the spinner centre in carry a pixel height first for a WebKit without `lh` (iOS
+   before 16.4), the line height of `text-sm` and `text-base` */
 .ui-card .todo-items {
   display: flex;
   flex-direction: column;
@@ -65,6 +69,7 @@
   display: grid;
   place-items: center;
   flex: none;
+  height: 20px;
   height: 1lh;
 }
 .ui-card .todo-body {
@@ -89,7 +94,8 @@
   overflow-wrap: anywhere;
 }
 
-/* The marks: one cell, each in its own tone, the row's state showing one of them */
+/* The marks: one cell, each in its own tone, the row's state showing one of them. The failed mark takes the danger
+   tone's text colour, as the stepper's error ring does: the dark theme's danger fill is too dim for a stroke */
 .ui-card .todo-mark > * {
   grid-area: 1 / 1;
   display: grid;
@@ -107,7 +113,7 @@
   color: var(--uc-success);
 }
 .ui-card .todo-mark-failed {
-  color: var(--uc-danger);
+  color: var(--uc-danger-fg);
 }
 .ui-card .todo-item[data-status="pending"] .todo-mark-pending,
 .ui-card .todo-item[data-status="in_progress"] .todo-mark-active,

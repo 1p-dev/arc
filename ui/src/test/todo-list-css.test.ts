@@ -82,6 +82,26 @@ describe("todo-list.css", () => {
     }
   });
 
+  it("holds a phone's narrow column: text breaks rather than overflows, and the mark keeps to the first line without `lh`", () => {
+    const body = (selector: string) => rules(css).find((rule) => rule.selector === selector)?.body ?? "";
+    for (const selector of [".ui-card .todo-text", ".ui-card .todo-note"]) expect(body(selector), selector).toMatch(/overflow-wrap:\s*anywhere/);
+    for (const selector of [".ui-card .todo-item", ".ui-card .todo-body"]) expect(body(selector), selector).toMatch(/min-width:\s*0/);
+    // A pixel line box first (text-sm's 20px, text-base's 24px), then `1lh` where the browser has it.
+    expect(body(".ui-card .todo-mark")).toMatch(/height:\s*20px;\s*height:\s*1lh;/);
+    expect(body(".ui-card .todo-spinner")).toMatch(/height:\s*24px;\s*height:\s*1lh;/);
+    // Nothing fixes a width that a 320px column could not hold.
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:min-)?width:\s*(?!0\b)\d/);
+  });
+
+  it("colours the marks as the demo's status list and stepper: success, brand, muted, and the danger text tone", () => {
+    const color = (selector: string) => rules(css).find((rule) => rule.selector === selector)?.body.match(/color:\s*([^;]+);/)?.[1];
+    expect(color(".ui-card .todo-mark-done")).toBe("var(--uc-success)");
+    expect(color(".ui-card .todo-mark-active")).toBe("var(--uc-brand)");
+    expect(color(".ui-card .todo-mark-pending")).toBe("var(--uc-muted-fg)");
+    // The dark theme's danger fill is too dim for a stroke (tokens.css, the stepper's error ring).
+    expect(color(".ui-card .todo-mark-failed")).toBe("var(--uc-danger-fg)");
+  });
+
   it("shows exactly one mark for each of the tool's four states", () => {
     for (const [status, mark] of [
       ["pending", "pending"],
