@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { noticeClassName, type NoticeTone } from "@/components/ui/notice";
 import { cn } from "@/lib/utils";
 
 type ToasterProps = ComponentProps<typeof Sonner>;
@@ -35,10 +36,11 @@ interface ToastCardProps {
   className?: string;
 }
 
-const toneClassNames: Record<ToastTone, string> = {
-  default: "text-muted-foreground",
-  warning: "text-amber-500",
-  destructive: "text-destructive",
+/** The toast's tone on the notice surface: the icon takes the tone's shade. */
+const TOAST_TONE: Record<ToastTone, NoticeTone> = {
+  default: "neutral",
+  warning: "warning",
+  destructive: "danger",
 };
 
 /**
@@ -85,7 +87,8 @@ function ToastCard({
       onClick={onClick}
       onKeyDown={activateFromKeyboard}
       className={cn(
-        "relative flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden rounded-lg border border-border bg-background p-4 text-foreground shadow-lg shadow-black/10 dark:shadow-black/30",
+        noticeClassName({ tone: TOAST_TONE[tone], floating: true }, false),
+        "flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden py-3 pl-[14px] pr-4",
         (closeAction || onClick) && "pr-10",
         onClick && "cursor-pointer",
         className,
@@ -94,16 +97,16 @@ function ToastCard({
       {icon ? (
         <div
           aria-hidden="true"
-          className={cn("mt-0.5 shrink-0 [&>svg]:h-5 [&>svg]:w-5", toneClassNames[tone])}
+          className="mt-0.5 shrink-0 text-[hsl(var(--notice-icon))] [&>svg]:h-4 [&>svg]:w-4"
         >
           {icon}
         </div>
       ) : null}
 
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-foreground">{title}</div>
+        <div className="notice-title">{title}</div>
         {description ? (
-          <div className={cn("mt-0.5 text-sm text-muted-foreground", descriptionClassName)}>
+          <div className={cn("mt-0.5 text-muted-foreground", descriptionClassName)}>
             {description}
           </div>
         ) : null}
@@ -169,10 +172,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
         closeButton
         className="toaster group"
         toastOptions={{
+          // The notice surface on the floating tier (components/ui/notice.tsx); the type's tone colours the icon
           classNames: {
-            toast:
-              "group toast group-[.toaster]:rounded-lg group-[.toaster]:border group-[.toaster]:border-border group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:shadow-lg group-[.toaster]:shadow-black/10 dark:group-[.toaster]:shadow-black/30",
+            toast: `group toast ${noticeClassName({ floating: true }, false)}`,
+            title: "notice-title",
             description: "group-[.toast]:text-muted-foreground",
+            icon: "text-[hsl(var(--notice-icon))]",
+            success: "notice-success",
+            info: "notice-info",
+            warning: "notice-warning",
+            error: "notice-danger",
             closeButton:
               "group-data-[dismissible=false]:hidden group-data-[type=loading]:hidden group-[.toast]:border-border group-[.toast]:bg-background group-[.toast]:text-muted-foreground group-[.toast]:shadow-sm",
             actionButton:

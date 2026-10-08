@@ -32,13 +32,9 @@ describe("ToastCard", () => {
     );
 
     const card = screen.getByRole("status");
-    expect(card).toHaveClass(
-      "rounded-lg",
-      "border-border",
-      "bg-background",
-      "shadow-lg",
-      "shadow-black/10",
-    );
+    // The notice surface on the floating tier (ruling 65), its tone colouring the icon
+    expect(card).toHaveClass("notice-surface", "notice-floating", "notice-warning");
+    expect(card).not.toHaveClass("border", "shadow-lg");
     expect(screen.getByTestId("toast-progress")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Reload now" }));

@@ -12,6 +12,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
+import { noticeClassName } from "@/components/ui/notice";
+import { cn } from "@/lib/utils";
 import type { ApiKeyExposureWarningController } from "@/hooks/useApiKeyExposureWarning";
 
 export function ApiKeyExposureWarningDialog({
@@ -33,7 +35,7 @@ export function ApiKeyExposureWarningDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center justify-center gap-2 sm:justify-start">
-            <ShieldAlert className="h-5 w-5 text-destructive" aria-hidden="true" />
+            <ShieldAlert className="h-5 w-5 text-[hsl(var(--tone-danger-fg))]" aria-hidden="true" />
             Possible API key in this message
           </AlertDialogTitle>
           <AlertDialogDescription>
@@ -62,7 +64,7 @@ export function ApiKeyExposureWarningDialog({
 
         <label
           htmlFor={warningCheckboxId}
-          className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-border bg-muted/30 p-3 text-left"
+          className={cn(noticeClassName({}, false), "flex min-h-11 cursor-pointer items-start gap-3 px-[14px] py-3 text-left")}
         >
           <Checkbox
             id={warningCheckboxId}
