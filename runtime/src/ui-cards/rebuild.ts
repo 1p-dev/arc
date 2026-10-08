@@ -4,6 +4,7 @@ import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reop
 import { parseUiResponseMarkers } from "./compose.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
+import { USER_PROMPT_TOOL_NAME, userPromptShowArgs } from "./user-prompt-alias.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
@@ -217,6 +218,10 @@ export function rebuildSessionCards(params: {
       for (const call of toolCalls(message)) {
         if (call.name === UI_SHOW_TOOL) {
           shows.set(call.id, { args: call.args });
+        } else if (call.name === USER_PROMPT_TOOL_NAME) {
+          // A user_prompt shown as a card replays as the ui_show it made; a
+          // result with no uiId stayed on today's card and is skipped below.
+          shows.set(call.id, { args: userPromptShowArgs(call.args) });
         } else if (call.name === UI_UPDATE_TOOL && typeof call.args.uiId === "string") {
           updates.set(call.id, { uiId: call.args.uiId, args: call.args });
         }

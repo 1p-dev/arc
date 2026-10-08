@@ -6,6 +6,7 @@ import type { SaveUserPromptVaultCredentialInput, SavedUserPromptVaultCredential
 import {
   type AcceptUiResponseInput,
   type AcceptUiResponseResult,
+  type CardAnswerComposer,
   normalizeUiResponse,
   type UiResponseAcceptor,
   type UiResponseRefusal,
@@ -79,6 +80,8 @@ export type CardVault = {
   withPromotion(
     accept: UiResponseAcceptor,
     store: UiInstancesStore,
+    /** The acceptor's own composer for cards that answer in another shape (a user-prompt card), handed the saved references. */
+    composeAnswer?: CardAnswerComposer,
   ): (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
 };
 
@@ -166,7 +169,7 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
     },
   });
 
-  const withPromotion = (accept: UiResponseAcceptor, store: UiInstancesStore) => {
+  const withPromotion = (accept: UiResponseAcceptor, store: UiInstancesStore, composeAnswer?: CardAnswerComposer) => {
     return async (input: AcceptUiResponseInput): Promise<AcceptUiResponseResult> => {
       const response = normalizeUiResponse(input.uiResponse);
       const raw = response?.values ?? {};
@@ -287,6 +290,8 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       }
 
       const refs = new Map<string, VaultRef>();
+      // What each save gave back, by the field's vault name: a user-prompt card's answer names the saved item when it was kept.
+      const secrets: Record<string, { ref: VaultRef; persisted?: Record<string, unknown> }> = {};
       let service: VaultService;
       try {
         service = await deps.service();
@@ -321,6 +326,10 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
             { service, context: captureContext(lockedCard.projectId) },
           );
           refs.set(entry.key, saved.ref);
+          secrets[entry.field.name] = {
+            ref: saved.ref,
+            ...(persist ? { persisted: { name: saved.name, ref: saved.ref, secretRef: saved.ref } } : {}),
+          };
           log().info("card vault capture promoted", {
             uiId: lockedCard.uiId,
             sessionKey: input.sessionKey,
@@ -352,13 +361,15 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
       for (const [key, value] of Object.entries(raw)) {
         values[key] = isVaultValueKey(key) ? refs.get(key) : value;
       }
-      const composed = composeUiResponseText({
-        card: lockedCard,
-        action: response.action,
-        round: lockedCard.round,
-        revision: lockedCard.revision,
-        values,
-      });
+      const composed =
+        composeAnswer?.({ card: lockedCard, action: response.action, values: rest, secrets }) ??
+        composeUiResponseText({
+          card: lockedCard,
+          action: response.action,
+          round: lockedCard.round,
+          revision: lockedCard.revision,
+          values,
+        });
       return { ...accepted, message: composed.text, marker: composed.marker };
     };
   };

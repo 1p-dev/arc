@@ -722,7 +722,8 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createListFlowsTool(workspaceCallerContext(ctx)));
 
   // --- User prompt (interactive UI input) ---
-  api.registerTool((_ctx: any) => createUserPromptTool());
+  // On a web chat turn the form is a card through ui_show (ui-cards slice 2).
+  api.registerTool((ctx: any) => createUserPromptTool(ctx, { uiShow: (toolCtx) => uiCardsTools()?.uiShow(toolCtx) ?? null }));
   // --- UI cards (planning/ui-cards): the tools exist before the boot install and
   // run the installed runtime's tools, refusing by name before it ---
   api.registerTool((ctx: any) => createUiShowTool(ctx, uiCardsTools));
