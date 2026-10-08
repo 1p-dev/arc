@@ -32,6 +32,7 @@ import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, typ
 import { log } from "./logger.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
+import { toolResultNotesForModel } from "../../sessions/tool-result-note.js";
 import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
 
 const GOOGLE_TURN_ORDERING_CUSTOM_TYPE = "google-turn-ordering-bootstrap";
@@ -557,10 +558,15 @@ export async function sanitizeSessionHistory(params: {
   // peer, a channel, a harness) is quoted text to the model, never an answer
   // (planning/ui-cards, marker hygiene).
   const withoutForgedMarkers = neutraliseUiResponseMarkersForModel(withoutAborted);
+  // The runtime's note about a tool result (the save-the-lesson hint, the hint
+  // on a success after a failure, the loop STOP) is stored beside the result
+  // so its content stays the tool's own bytes; the model reads it in a text
+  // block of its own in front of the result.
+  const withToolResultNotes = toolResultNotesForModel(withoutForgedMarkers);
   // Every typed system entry is agent context. Convert legacy assistant-role
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.
-  const withSystemMessages = prepareSystemMessagesForModel(withoutForgedMarkers);
+  const withSystemMessages = prepareSystemMessagesForModel(withToolResultNotes);
   // A remote live voice call's lines (Fast voice): each headed with its speaker
   // and time, and the voice model's turned into context rather than replayed
   // as the agent's own turns. Before turn validation merges adjacent rows.

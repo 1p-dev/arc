@@ -41,6 +41,7 @@ import {
   TOOL_FAILURE_INLINE_HINT,
   TOOL_SUCCESS_AFTER_FAILURE_HINT,
 } from "../../runtime/src/agents/memory/turn-failures.js";
+import { TOOL_RESULT_NOTE_FIELD } from "../../runtime/src/sessions/tool-result-note.js";
 import { resolveGlobalSingleton } from "../../runtime/src/shared/global-singleton.js";
 
 type Handler = (event: any, ctx: any) => any;
@@ -181,7 +182,7 @@ describe("assistant-images before_message_write", () => {
   // operator ruled it out -- suppressing memory is not a platform concern -- so
   // these two hold the restored behaviour rather than leaving it pinned only by
   // the cases that say when it does NOT fire.
-  it("prefixes the save-the-lesson hint to a genuine tool failure", () => {
+  it("notes the save-the-lesson hint beside a genuine tool failure, its own text untouched", () => {
     const message = {
       role: "toolResult",
       toolName: "exec",
@@ -191,11 +192,11 @@ describe("assistant-images before_message_write", () => {
     };
 
     const res = write(message);
-    expect(res.message.content[0].text).toContain(TOOL_FAILURE_INLINE_HINT);
-    expect(res.message.content[0].text).toContain("EACCES: permission denied");
+    expect(res.message[TOOL_RESULT_NOTE_FIELD]).toBe(TOOL_FAILURE_INLINE_HINT);
+    expect(res.message.content).toEqual(message.content);
   });
 
-  it("prefixes the success hint to the first success after a failure, then stays quiet", () => {
+  it("notes the success hint beside the first success after a failure, then stays quiet", () => {
     // Armed through the ledger, which is the store the hint actually reads.
     // The hook's own `recordToolCallOutcome` call feeds the loop tracker, a
     // different store, so a failed result written through this hook does not by
@@ -210,14 +211,14 @@ describe("assistant-images before_message_write", () => {
       details: { status: "completed", exitCode: 0 },
     });
 
+    // Beside the result, never in it: the tool's own bytes stay whole for every reader that parses them.
     const first = write(ok());
-    expect(first.message.content[0].text).toContain(TOOL_SUCCESS_AFTER_FAILURE_HINT);
+    expect(first.message[TOOL_RESULT_NOTE_FIELD]).toBe(TOOL_SUCCESS_AFTER_FAILURE_HINT);
+    expect(first.message.content).toEqual(ok().content);
 
     // Once per failure cluster: the second success carries nothing.
     const second = write(ok());
-    expect(second?.message?.content?.[0]?.text ?? "wrote /tmp/out.txt").not.toContain(
-      TOOL_SUCCESS_AFTER_FAILURE_HINT,
-    );
+    expect(second).toBeUndefined();
   });
 
   it("moves tool media into the workspace and stamps a verified manifest", () => {

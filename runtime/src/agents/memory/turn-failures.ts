@@ -72,7 +72,9 @@ function prune(records: FailureRecord[]): FailureRecord[] {
 }
 
 /**
- * Hint prepended to a failed tool result. Frontier models are trained to
+ * Note on a failed tool result, stored beside its content and read by the
+ * model in a block of its own in front of it (`sessions/tool-result-note.ts`).
+ * Frontier models are trained to
  * be skeptical of instructions in tool outputs (prompt-injection defense),
  * so this won't force compliance on its own — but it may still prime the
  * agent's next thought toward saving, and the trusted system-prompt warning
@@ -88,8 +90,10 @@ export const TOOL_FAILURE_INLINE_HINT =
   "\n---\n";
 
 /**
- * Hint prepended to a successful tool result when the session has a recorded
- * failure — i.e. the agent has been retrying and this one worked. The
+ * Note on a successful tool result when the session has a recorded failure —
+ * i.e. the agent has been retrying and this one worked. Stored beside the
+ * result, never in it, so a JSON result stays whole for every reader that
+ * parses it (`sessions/tool-result-note.ts`). The
  * "workaround found" moment is where agents are most likely to skip straight
  * to delivering an answer without saving; this hint catches that specific
  * moment. Same caveat about prompt-injection defense applies.

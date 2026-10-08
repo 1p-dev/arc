@@ -20,6 +20,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { type SavedAssistantImage, detectAssistantImages, saveAssistantImages } from "./assistant-images.js";
 import { resolveGeneratedMediaDestination, resolveGeneratedMediaDir } from "./generated-media-destination.js";
+import { withToolResultNote } from "./tool-result-note.js";
 
 /** Flatten a tool-result message body (+ runtime error) to scannable text for
  *  the failure-loop tracker. Covers string and content-array shapes. */
@@ -42,8 +43,8 @@ function extractToolResultText(content: unknown, error: unknown): string {
 
 /**
  * Install the two hooks that handle assistant-generated and tool-generated
- * images, plus the tool-result inline hint prepending logic that piggybacks
- * on the same `before_message_write` event:
+ * images, plus the tool-result note for the model that piggybacks on the
+ * same `before_message_write` event:
  *
  *   - `llm_output` (async) — for assistant messages that contain native
  *     image blocks (GPT-4o, Gemini), decode each block, save the bytes
@@ -54,10 +55,12 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *
  *       1. For `toolResult` messages, gather any `mediaUrls` from
  *          `details.media` into `globalThis.__toolMediaCache` so the next
- *          assistant message can attach them. Also prepend
- *          `TOOL_FAILURE_INLINE_HINT` for failures, or
- *          `TOOL_SUCCESS_AFTER_FAILURE_HINT` for the FIRST success after a
- *          recorded failure (consumed via `consumeSuccessHint`).
+ *          assistant message can attach them. Also note
+ *          `TOOL_FAILURE_INLINE_HINT` beside a failure, or
+ *          `TOOL_SUCCESS_AFTER_FAILURE_HINT` beside the FIRST success after a
+ *          recorded failure (consumed via `consumeSuccessHint`), in the
+ *          message's own field, never in its content
+ *          (`sessions/tool-result-note.ts`).
  *       2. For `assistant` messages, drain both caches (assistant + tool)
  *          and build a single `<chat-attachments>` manifest stamped into
  *          the last text block. Files are moved into the workspace's
@@ -230,9 +233,9 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
         }
       }
 
-      // Prepend a leading hint to tool results when relevant. Frontier
-      // models may down-weight these as potential prompt-injection, but
-      // they can still prime the next thought toward saving — belt +
+      // Note a hint for the model beside the tool result when relevant.
+      // Frontier models may down-weight these as potential prompt-injection,
+      // but they can still prime the next thought toward saving — belt +
       // braces alongside the trusted system-prompt warning.
       //   - failure                       → TOOL_FAILURE_INLINE_HINT
       //   - success after recorded failure → TOOL_SUCCESS_AFTER_FAILURE_HINT
@@ -299,24 +302,10 @@ export function installAssistantImagesHook(api: EasyPluginApi): void {
           prefix = TOOL_SUCCESS_AFTER_FAILURE_HINT;
         }
         if (prefix) {
-          const c = msg.content;
-          let newContent: unknown = c;
-          if (typeof c === "string") {
-            newContent = prefix + c;
-          } else if (Array.isArray(c)) {
-            const arr = c;
-            const firstTextIdx = arr.findIndex(
-              (b) => b && typeof b === "object" && (b.type === "text" || typeof b.text === "string"),
-            );
-            if (firstTextIdx >= 0) {
-              newContent = arr.map((b, i) => (i === firstTextIdx ? { ...b, text: prefix + (b.text ?? "") } : b));
-            } else {
-              newContent = [{ type: "text", text: prefix.trimEnd() }, ...arr];
-            }
-          }
-          if (newContent !== c) {
-            return { message: { ...msg, content: newContent } };
-          }
+          // Beside the result, never in it: the content stays the bytes the
+          // tool returned, and the model reads the note in a block of its own
+          // when history is replayed (sessions/tool-result-note.ts).
+          return { message: withToolResultNote(msg, prefix) };
         }
       } catch {
         /* never break the hook chain on hint injection */
