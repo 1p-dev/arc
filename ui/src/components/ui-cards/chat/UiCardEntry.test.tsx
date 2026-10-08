@@ -280,6 +280,24 @@ describe("the chat mount", () => {
     expect(String(sent.message).split("\n")[0]).toBe("Which hotel?: choose");
   });
 
+  it("answers the option-list template's one choice with a string, the shape it is seeded with", async () => {
+    // The template seeds a single choice as "" (user-prompt does the same), and ChoicePicker answers in that shape.
+    const list = fixture("option-list.minimal.json");
+    expect(list.data.selection).toBe("");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Pick a size", spec: list.spec, data: list.data, finalActions: list.finalActions });
+    mount(gateway);
+    const choose = await screen.findByRole("button", { name: "Choose" });
+    await act(async () => {
+      screen.getByRole("radio", { name: "Medium" }).click();
+    });
+    await act(async () => {
+      choose.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect((gateway.calls("agent")[0].uiResponse as { values: Record<string, unknown> }).values).toEqual({ selection: "m" });
+  });
+
   it("carries a FormFlow submit's fields, chosen and typed through the real ChoicePicker and TextField views", async () => {
     // Composed from the user-prompt fixtures: the choice fixture's ChoicePicker and the text fixture's TextField under one FormFlow.
     const choice = fixture("user-prompt.choice.json");

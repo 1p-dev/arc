@@ -154,7 +154,7 @@ describe("ChoicePicker's answer shape", () => {
     expect(spy).toHaveBeenLastCalledWith(["phone"]);
   });
 
-  it("keeps a list for one choice bound to a list, A2UI's own shape that the option-list template seeds", () => {
+  it("keeps a list for one choice bound to a list, A2UI's own shape that a card composed by hand may seed", () => {
     const spy = vi.fn();
     render(<Controlled displayStyle="chips" initial={[]} spy={spy} />);
     fireEvent.click(screen.getByRole("radio", { name: "Phone" }));
