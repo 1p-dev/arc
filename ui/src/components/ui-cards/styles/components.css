@@ -1138,10 +1138,17 @@
   font-size: 12px;
   color: var(--uc-muted-fg);
 }
-.ui-card .uc-choice-corner {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+/* A card's top line: its meta on the left and its badge on the right, above the title (never over it) */
+.ui-card .uc-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+  min-width: 0;
+}
+.ui-card .uc-choice-top > .uc-choice-meta {
+  min-width: 0;
 }
 .ui-card .uc-choice-pic {
   margin: -14px -14px 4px;

@@ -1,0 +1,400 @@
+{
+  "input": {
+    "name": "plan-review",
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you",
+      "steps": [
+        "Theme",
+        "Ideas",
+        "Review posts"
+      ],
+      "current": 1,
+      "weeks": [
+        {
+          "id": "w39",
+          "name": "This week · Sep 21 to 27",
+          "headline": "Back to school bakes",
+          "status": {
+            "text": "Scheduled",
+            "tone": "success"
+          },
+          "current": 3,
+          "ideas": [
+            {
+              "id": "flapjacks",
+              "name": "Lunchbox flapjacks",
+              "description": "A five-ingredient bake for busy mornings.",
+              "meta": "8:00 AM",
+              "badge": {
+                "text": "Tip",
+                "tone": "success"
+              }
+            },
+            {
+              "id": "loaves",
+              "name": "Two loaves, one price",
+              "description": "Our sourdough deal for the first week back.",
+              "meta": "12:00 PM",
+              "badge": {
+                "text": "Offer",
+                "tone": "brand"
+              }
+            },
+            {
+              "id": "early",
+              "name": "Meet the early shift",
+              "description": "Who turns the ovens on at half five.",
+              "meta": "5:30 AM",
+              "badge": {
+                "text": "Behind the scenes",
+                "tone": "warning"
+              }
+            }
+          ]
+        },
+        {
+          "id": "w40",
+          "name": "Next week · Sep 28 to Oct 4",
+          "headline": "Autumn on the counter",
+          "status": {
+            "text": "Ready for you",
+            "tone": "info"
+          },
+          "current": 1,
+          "ideas": [
+            {
+              "id": "flat-white",
+              "name": "How we pour a flat white",
+              "description": "Three steps to silky milk at home, from our head barista.",
+              "meta": "8:00 AM",
+              "badge": {
+                "text": "Tip",
+                "tone": "success"
+              }
+            },
+            {
+              "id": "buns",
+              "name": "Cardamom bun bake",
+              "description": "Knots, proofing and a very busy oven at 5 am.",
+              "meta": "10:30 AM",
+              "badge": {
+                "text": "Behind the scenes",
+                "tone": "warning"
+              }
+            },
+            {
+              "id": "galette",
+              "name": "Berry galette is back",
+              "description": "Our late-summer galette returns for the weekend.",
+              "meta": "3:00 PM",
+              "badge": {
+                "text": "Announcement",
+                "tone": "danger"
+              }
+            }
+          ]
+        }
+      ],
+      "approveLabel": "Approve & Generate"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "weeks",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "week-0-progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/weeks/0/current"
+          }
+        },
+        {
+          "id": "week-0-status",
+          "component": "Badge",
+          "label": {
+            "path": "/weeks/0/status/label"
+          },
+          "tone": {
+            "path": "/weeks/0/status/tone"
+          }
+        },
+        {
+          "id": "week-0-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/0/headline"
+          },
+          "variant": "h2"
+        },
+        {
+          "id": "week-0-head",
+          "component": "Column",
+          "children": [
+            "week-0-status",
+            "week-0-headline"
+          ]
+        },
+        {
+          "id": "week-0-ideas",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/weeks/0/options"
+          },
+          "value": {
+            "path": "/keep/w39"
+          },
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "week-0",
+          "component": "Column",
+          "children": [
+            "week-0-progress",
+            "week-0-head",
+            "week-0-ideas"
+          ]
+        },
+        {
+          "id": "week-1-progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/weeks/1/current"
+          }
+        },
+        {
+          "id": "week-1-status",
+          "component": "Badge",
+          "label": {
+            "path": "/weeks/1/status/label"
+          },
+          "tone": {
+            "path": "/weeks/1/status/tone"
+          }
+        },
+        {
+          "id": "week-1-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/1/headline"
+          },
+          "variant": "h2"
+        },
+        {
+          "id": "week-1-head",
+          "component": "Column",
+          "children": [
+            "week-1-status",
+            "week-1-headline"
+          ]
+        },
+        {
+          "id": "week-1-ideas",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/weeks/1/options"
+          },
+          "value": {
+            "path": "/keep/w40"
+          },
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "week-1",
+          "component": "Column",
+          "children": [
+            "week-1-progress",
+            "week-1-head",
+            "week-1-ideas"
+          ]
+        },
+        {
+          "id": "weeks",
+          "component": "Tabs",
+          "tabs": [
+            {
+              "title": {
+                "path": "/weeks/0/name"
+              },
+              "child": "week-0"
+            },
+            {
+              "title": {
+                "path": "/weeks/1/name"
+              },
+              "child": "week-1"
+            }
+          ]
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Approve & Generate",
+          "action": {
+            "event": {
+              "name": "approve"
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you",
+      "steps": [
+        {
+          "label": "Theme"
+        },
+        {
+          "label": "Ideas"
+        },
+        {
+          "label": "Review posts"
+        }
+      ],
+      "current": 1,
+      "weeks": [
+        {
+          "name": "This week · Sep 21 to 27",
+          "options": [
+            {
+              "value": "flapjacks",
+              "title": "Lunchbox flapjacks",
+              "description": "A five-ingredient bake for busy mornings.",
+              "meta": "8:00 AM",
+              "badge": "Tip",
+              "tone": "success"
+            },
+            {
+              "value": "loaves",
+              "title": "Two loaves, one price",
+              "description": "Our sourdough deal for the first week back.",
+              "meta": "12:00 PM",
+              "badge": "Offer",
+              "tone": "brand"
+            },
+            {
+              "value": "early",
+              "title": "Meet the early shift",
+              "description": "Who turns the ovens on at half five.",
+              "meta": "5:30 AM",
+              "badge": "Behind the scenes",
+              "tone": "warning"
+            }
+          ],
+          "headline": "Back to school bakes",
+          "status": {
+            "label": "Scheduled",
+            "tone": "success"
+          },
+          "current": 3
+        },
+        {
+          "name": "Next week · Sep 28 to Oct 4",
+          "options": [
+            {
+              "value": "flat-white",
+              "title": "How we pour a flat white",
+              "description": "Three steps to silky milk at home, from our head barista.",
+              "meta": "8:00 AM",
+              "badge": "Tip",
+              "tone": "success"
+            },
+            {
+              "value": "buns",
+              "title": "Cardamom bun bake",
+              "description": "Knots, proofing and a very busy oven at 5 am.",
+              "meta": "10:30 AM",
+              "badge": "Behind the scenes",
+              "tone": "warning"
+            },
+            {
+              "value": "galette",
+              "title": "Berry galette is back",
+              "description": "Our late-summer galette returns for the weekend.",
+              "meta": "3:00 PM",
+              "badge": "Announcement",
+              "tone": "danger"
+            }
+          ],
+          "headline": "Autumn on the counter",
+          "status": {
+            "label": "Ready for you",
+            "tone": "info"
+          },
+          "current": 1
+        }
+      ],
+      "keep": {
+        "w39": [
+          "flapjacks",
+          "loaves",
+          "early"
+        ],
+        "w40": [
+          "flat-white",
+          "buns",
+          "galette"
+        ]
+      }
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true,
+    "title": "Autopilot"
+  }
+}

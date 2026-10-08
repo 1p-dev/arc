@@ -63,7 +63,10 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * locks the group. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
  * end; every row keeps the thumbnail's box when any option has a picture, so
- * the rows line up.
+ * the rows line up. As cards, an option opens with its meta line and its badge on one
+ * top line (the demo's "Most picked" and Recommended, an idea's time and its
+ * kind), then the title, the price and the description; the badge never sits
+ * over the title.
  */
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density, weight } = props;
@@ -175,11 +178,15 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                       <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
                     </div>
                   ) : null}
+                  {o.meta || badge ? (
+                    <span className="uc-choice-top">
+                      {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : <span />}
+                      {badge}
+                    </span>
+                  ) : null}
                   {title}
                   {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
-                  {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
-                  {badge ? <span className="uc-choice-corner">{badge}</span> : null}
                 </>
               )}
             </div>

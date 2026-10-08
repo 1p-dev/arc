@@ -73,7 +73,6 @@
           "children": [
             "title",
             "description",
-            "progress",
             "weeks",
             "actions"
           ]
@@ -94,22 +93,14 @@
           }
         },
         {
-          "id": "progress",
+          "id": "week-0-progress",
           "component": "Stepper",
           "steps": {
             "path": "/steps"
           },
           "current": {
-            "path": "/current"
+            "path": "/weeks/0/current"
           }
-        },
-        {
-          "id": "week-0-headline",
-          "component": "Text",
-          "text": {
-            "path": "/weeks/0/headline"
-          },
-          "variant": "h4"
         },
         {
           "id": "week-0-status",
@@ -122,13 +113,20 @@
           }
         },
         {
+          "id": "week-0-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/0/headline"
+          },
+          "variant": "h2"
+        },
+        {
           "id": "week-0-head",
-          "component": "Row",
+          "component": "Column",
           "children": [
-            "week-0-headline",
-            "week-0-status"
-          ],
-          "justify": "spaceBetween"
+            "week-0-status",
+            "week-0-headline"
+          ]
         },
         {
           "id": "week-0-ideas",
@@ -145,17 +143,20 @@
           "id": "week-0",
           "component": "Column",
           "children": [
+            "week-0-progress",
             "week-0-head",
             "week-0-ideas"
           ]
         },
         {
-          "id": "week-1-headline",
-          "component": "Text",
-          "text": {
-            "path": "/weeks/1/headline"
+          "id": "week-1-progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
           },
-          "variant": "h4"
+          "current": {
+            "path": "/weeks/1/current"
+          }
         },
         {
           "id": "week-1-status",
@@ -168,13 +169,20 @@
           }
         },
         {
+          "id": "week-1-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/1/headline"
+          },
+          "variant": "h2"
+        },
+        {
           "id": "week-1-head",
-          "component": "Row",
+          "component": "Column",
           "children": [
-            "week-1-headline",
-            "week-1-status"
-          ],
-          "justify": "spaceBetween"
+            "week-1-status",
+            "week-1-headline"
+          ]
         },
         {
           "id": "week-1-ideas",
@@ -191,6 +199,7 @@
           "id": "week-1",
           "component": "Column",
           "children": [
+            "week-1-progress",
             "week-1-head",
             "week-1-ideas"
           ]
@@ -275,7 +284,8 @@
           "status": {
             "label": "Scheduled",
             "tone": "success"
-          }
+          },
+          "current": 2
         },
         {
           "name": "Next week",
@@ -304,7 +314,8 @@
           "status": {
             "label": "Ready for you",
             "tone": "info"
-          }
+          },
+          "current": 2
         }
       ],
       "keep": {
