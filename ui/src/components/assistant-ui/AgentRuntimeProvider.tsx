@@ -277,7 +277,7 @@ interface ChatComposerCtx {
    * assistant-ui's restore-the-cancelled-message-into-the-input behaviour.
    */
   stopNonce: number;
-  /** Send a message programmatically (used by UserPromptCard). */
+  /** Send a message programmatically (a card press). */
   sendMessage: (
     text: string,
     extraSystemPrompt?: string,

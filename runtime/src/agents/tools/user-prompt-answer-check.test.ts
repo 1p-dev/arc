@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { composeUiResponseText } from "../../ui-cards/compose.js";
 import {
   checkAgentCommandUserPromptAnswer,
   checkQueuedSteerUserPromptAnswer,
@@ -85,6 +86,39 @@ describe("checkUserPromptAnswer", () => {
     expect(transcriptPath).not.toHaveBeenCalled();
     expect(log.info).not.toHaveBeenCalled();
     expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("never checks a card answer, the only answer a new turn carries (user_prompt is retired): no read, no log, no note", () => {
+    const log = recordingLog();
+    const transcriptPath = vi.fn(() => "/nonexistent/never-read.jsonl");
+    const card = { uiId: "ui_abcdefghijklmnopqrst", title: "Deploy now?" };
+    const answers = [
+      composeUiResponseText({ card, action: "confirm", round: 1, revision: 1, values: {} }).text,
+      composeUiResponseText({
+        card,
+        action: "submit",
+        round: 1,
+        revision: 2,
+        values: {
+          "answers/target": "production",
+          "__vault/token": { source: "vault", provider: "easy", id: "item-1" },
+        },
+      }).text,
+    ];
+    for (const text of answers) {
+      expect(text).toContain("<!-- ui_response:");
+      expect(checkUserPromptAnswer(operatorCheck(text, transcriptPath), { log })).toBeUndefined();
+    }
+    expect(transcriptPath).not.toHaveBeenCalled();
+    expect(log.info).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+    // Control: the old marker on the same path is still read and verified.
+    const transcript = writeTranscript([userLine("deploy?"), issuedLine()]);
+    checkUserPromptAnswer(
+      operatorCheck(formAnswer(), () => transcript),
+      { log },
+    );
+    expect(log.info).toHaveBeenCalledTimes(1);
   });
 
   it("passes the operator's answer to a pending prompt and logs it as verified", () => {

@@ -80,7 +80,8 @@ type Segment =
   | { kind: "divider"; key: string }
   | { kind: "media"; key: string; parts: UserContentPart[] }
   | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
-  | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+  /** An old `user_prompt` call from history, drawn read-only. */
+  | { kind: "user-prompt"; key: string; args: Record<string, unknown>; result: unknown }
   /** An agent card (`ui_show`), drawn by the ui-cards mount (planning/ui-cards/BUILD.md S7). */
   | { kind: "ui-card"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
   | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
@@ -202,10 +203,8 @@ function useMessageSegments(message: MessageState) {
       push({
         kind: "user-prompt",
         key: `user-prompt:${part.toolCallId ?? promptIndex}`,
-        toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
-        isRunning: part.result === undefined && !part.isError && isRunning,
       });
       promptIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "ui_show") {
@@ -567,13 +566,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
     if (seg.kind === "user-prompt") {
       return (
-        <UserPromptCardWrapper
-          args={seg.args}
-          toolCallId={seg.toolCallId}
-          result={seg.result}
-          isRunning={seg.isRunning}
-          agentId={agentName}
-        />
+        <UserPromptCardWrapper args={seg.args} result={seg.result} />
       );
     }
     if (seg.kind === "ui-card") {

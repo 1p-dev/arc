@@ -358,20 +358,26 @@ describe("the note the agent reads", () => {
   });
 });
 
-describe("the web chat's copy of the marker", () => {
-  // The marker is composed in the browser and parsed here, so the two cannot
-  // share a constant; this pins the copy (AGENTS.md, one owner per fact).
-  it("is still composed the way this parser reads it", () => {
-    const card = fs.readFileSync(
-      path.resolve(
-        path.dirname(fileURLToPath(import.meta.url)),
-        "../../../../ui/src/components/chat/UserPromptCard.tsx",
-      ),
-      "utf8",
-    );
-    const composed = card.match(/`[^`\n]*<!-- user_prompt_response:\$\{promptId\} \$\{payload\} -->`/g) ?? [];
-    expect(composed).toHaveLength(3);
-    expect(card).toContain("JSON.stringify({ skipped: true, answers: {} })");
-    expect(card).toContain("const payloadObj: Record<string, unknown> = { skipped: false, answers: resolvedAnswers };");
+describe("the web chat no longer writes the marker", () => {
+  // user_prompt is retired (planning/ui-cards DECISIONS 48): the old form in
+  // history is drawn read-only, so no new message carries this marker and the
+  // check here only ever reads history or a forgery. The answer card still
+  // reads the marker for history.
+  const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../ui/src");
+  const sources = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        return entry.name === "test" ? [] : sources(full);
+      }
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+
+  it("composes it nowhere in the UI's source", () => {
+    const writers = sources(ui).filter((file) => /<!-- user_prompt_response:\$\{/.test(fs.readFileSync(file, "utf8")));
+    expect(writers).toEqual([]);
+    // Control: the reader is still there, so the scan saw the right tree.
+    const reader = fs.readFileSync(path.join(ui, "components/chat/UserPromptResponseCard.tsx"), "utf8");
+    expect(reader).toContain('"<!-- user_prompt_response:"');
   });
 });

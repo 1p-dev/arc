@@ -1,6 +1,6 @@
 // Rich assistant content: the tool and reasoning detail panels the progress
-// log opens to, the carbon-style claw/cli_mirror console, and the user_prompt
-// tool-call wrapper. Which step is on now, and the order they happened in,
+// log opens to, the carbon-style claw/cli_mirror console, and the wrapper that
+// draws an old user_prompt call from history. Which step is on now, and the order they happened in,
 // live in ProgressLine and ProgressLog; this module renders one step's detail.
 
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -28,9 +28,6 @@ import {
   type UserPromptArgs,
   type UserPromptResult,
 } from "@/components/chat/UserPromptCard";
-import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useProject } from "@/contexts/ProjectContext";
-import { useGateway } from "@/gateway/hooks";
 import { isToolResultOmission } from "@/lib/tool-result-omission";
 import { friendlyToolName } from "@/lib/tool-names";
 import { isClawExec } from "@/lib/progress-entries";
@@ -251,31 +248,9 @@ export const ReasoningDetail = ({
   </ActivityDetail>
 );
 
-/* Wrapper that connects UserPromptCard to the chat sendMessage. */
-export const UserPromptCardWrapper = ({
-  args,
-  toolCallId,
-  result,
-  isRunning,
-  agentId,
-}: {
-  args: Record<string, unknown>;
-  /** Stable tool-call id, used as the dedup key for submitted state (#33). */
-  toolCallId?: string;
-  result: unknown;
-  isRunning: boolean;
-  /** Passed through to the vault so owner agents get the 15-min TTL. */
-  agentId?: string;
-}) => {
-  const { sendMessage } = useChatComposer();
-  const gateway = useGateway();
-  // A read, so the scope: under All projects it is undefined and the card
-  // takes no project, which is what the vault import expects there. Reading
-  // selectedProjectId here logged a warning on every card rendered under All
-  // projects.
-  const { enabled: projectsEnabled, scopeProjectId } = useProject();
-
-  // Parse the tool result if it's a JSON string
+/* Wrapper that draws an old user_prompt call from history, read-only. */
+export const UserPromptCardWrapper = ({ args, result }: { args: Record<string, unknown>; result: unknown }) => {
+  // The tool result as persisted: an object, or a JSON string.
   const parsedResult = useMemo(() => {
     if (!result) return undefined;
     if (typeof result === "object") return result as Record<string, unknown>;
@@ -289,26 +264,7 @@ export const UserPromptCardWrapper = ({
     return undefined;
   }, [result]);
 
-  const handleSubmit = useCallback(
-    (text: string, displayText: string) => {
-      void sendMessage(text, undefined, undefined, displayText);
-    },
-    [sendMessage],
-  );
-
-  return (
-    <UserPromptCard
-      args={args as unknown as UserPromptArgs}
-      toolCallId={toolCallId}
-      result={parsedResult as UserPromptResult | undefined}
-      isRunning={isRunning}
-      onSubmit={handleSubmit}
-      gatewayHttpBaseUrl={gateway.httpBaseUrl}
-      gatewayHttpToken={gateway.token /* secret-scan-ok */}
-      agentId={agentId}
-      projectId={projectsEnabled ? scopeProjectId : undefined}
-    />
-  );
+  return <UserPromptCard args={args as UserPromptArgs} result={parsedResult as UserPromptResult | undefined} />;
 };
 
 // Keep these for assistant-ui's component system (used as fallback)

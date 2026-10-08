@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { UserPromptCard } from "@/components/chat/UserPromptCard";
 
 /**
@@ -41,12 +41,7 @@ describe("user prompt malformed fields", () => {
     it(`renders a notice instead of crashing: ${name}`, () => {
       expect(() =>
         render(
-          <UserPromptCard
-            args={{ fields } as { fields?: unknown }}
-            toolCallId={`malformed-${name}`}
-            isRunning
-            onSubmit={vi.fn()}
-          />,
+          <UserPromptCard args={{ fields } as { fields?: unknown }} result={{ promptId: "p1", status: "waiting" }} />,
         ),
       ).not.toThrow();
 
@@ -61,10 +56,7 @@ describe("user prompt malformed fields", () => {
     const { container } = render(
       <UserPromptCard
         args={{ fields: { item: { type: "choice", name: "c" } } } as { fields?: unknown }}
-        toolCallId="settled-malformed"
         result={{ promptId: "p1", status: "error" }}
-        isRunning={false}
-        onSubmit={vi.fn()}
       />,
     );
 
@@ -77,9 +69,6 @@ describe("user prompt malformed fields", () => {
         args={{
           fields: [{ label: "junk, no id" }, { id: "name", type: "text", label: "Your name" }],
         }}
-        toolCallId="mixed-validity"
-        isRunning
-        onSubmit={vi.fn()}
       />,
     );
 

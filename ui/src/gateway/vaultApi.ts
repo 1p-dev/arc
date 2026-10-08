@@ -332,22 +332,6 @@ export type VaultCaptureIntent =
       itemId: string;
       metadata: VaultItemMetadata;
       expiresAt?: number;
-    }
-  | {
-      operation: "user-prompt";
-      projectId?: string;
-      agentId?: string;
-      promptId: string;
-      fieldId: string;
-      fieldLabel: string;
-      persist?: {
-        name: string;
-        title?: string;
-        description?: string;
-        kind?: VaultItemKind;
-        tags?: string[];
-        aliases?: string[];
-      };
     };
 
 export async function captureVaultMaterial(

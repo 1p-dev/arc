@@ -122,7 +122,7 @@ describe("the ui_show registration in the assistant message", () => {
     renderToolMessage("user_prompt", args, result);
     expect(captured.card).toHaveLength(0);
     expect(captured.prompt).toHaveLength(1);
-    expect(captured.prompt[0]).toMatchObject({ args, toolCallId: "call-1", result });
+    expect(captured.prompt[0]).toMatchObject({ args, result });
   });
 
   it("history: an old user_prompt result, an object or a string without a uiId, keeps today's form", () => {
