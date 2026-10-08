@@ -167,7 +167,7 @@ so fix and retry rather than giving up.
 
 The recipe:
 
-1. Collect the key with `user_prompt` (a **secret** field). It returns a native vault reference, not the raw key. Pass that reference straight to the trusted tool as `credentialRef`; never resolve it yourself.
+1. Collect the key with a **secret** field in a `form` card (`ui_show`). The answer carries a native vault reference, not the raw key. Pass that reference straight to the trusted tool as `credentialRef`; never resolve it yourself.
 2. `action: "discover"` with `baseUrl` (+ `credentialRef`, `apiType`): fetches the endpoint's
    live model list. Writes nothing — show the operator what came back. If it returns
    NONE, that is an auth or URL problem (wrong key / wrong base URL): fix it and retry.

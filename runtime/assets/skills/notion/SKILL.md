@@ -18,7 +18,7 @@ Use the Notion API to create/read/update pages, data sources (databases), and bl
 
 1. Create an integration at https://notion.so/my-integrations
 2. Share target pages/databases with your integration (click "..." → "Connect to" → your integration name).
-3. Load `vault-use`. Search for the Notion item, or collect the token through a `user_prompt` secret field.
+3. Load `vault-use`. Search for the Notion item, or collect the token through a `secret` field in a `form` card.
 4. Run each request through `easy-vault`, using the returned command reference in the bearer header. An existing grant works immediately; otherwise request access with `oc_vault`.
 
 ## API Basics

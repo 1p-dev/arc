@@ -265,6 +265,7 @@ const RETIRED_UNIVERSAL_SKILLS = [
   "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
   "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
   "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
+  "user-prompt", // -> removed 2026-10-08: the tool is retired; cards replace it (ui-cards DECISIONS 48)
 ];
 
 /**

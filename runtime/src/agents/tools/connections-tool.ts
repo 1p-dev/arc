@@ -19,7 +19,7 @@ const VaultRefSchema = Type.Object(
   {
     additionalProperties: false,
     description:
-      "Native Vault reference returned by a persistent user_prompt secret field. Raw client JSON is never accepted.",
+      "Native Vault reference from the secret field of the setup form card. Raw client JSON is never accepted.",
   },
 );
 
@@ -40,7 +40,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "catalogue lists connection adapters and their user_prompt-compatible setup forms. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "catalogue lists connection adapters and their setup forms, each shown as a form card (ui_show template form). requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -168,7 +168,7 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then render each selected adapter setup step through user_prompt at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step as a form card (ui_show template form, the step's form as data) at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
@@ -265,7 +265,7 @@ export function createConnectionsTool(
             return failure(
               "credential_ref_required",
               "A native Easy Vault reference is required to start a connection.",
-              "Capture the client configuration with a persistent user_prompt secret field and pass its Vault reference.",
+              "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
               "config",
             );
           }

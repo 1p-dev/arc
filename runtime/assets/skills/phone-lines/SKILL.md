@@ -28,7 +28,7 @@ A phone line lets an agent take telephone calls and place them. The telephone ne
 easy-vault env LINE_KEY='vault:{item-id}' sh -c 'curl -s https://api.example/credential -H "Authorization: Bearer $PROVIDER_KEY" -d "{\"apiKey\": \"$LINE_KEY\"}"'
 ```
 
-Keep the expansion inside the quoted `sh -c`; an outer-shell `$LINE_KEY` is expanded before `easy-vault` runs and sends nothing. The provider's own API key is a vault item too (captured with `user_prompt`), so a request that needs both carries two `env` assignments. Never `printf`, `echo`, `cat` or paste a secret, never write one to a file, never put a value in tool arguments or in chat: references only. A value that reaches the transcript has leaked, and the line must be removed and registered again. The full reference contract is `vault-use`.
+Keep the expansion inside the quoted `sh -c`; an outer-shell `$LINE_KEY` is expanded before `easy-vault` runs and sends nothing. The provider's own API key is a vault item too (captured with a `secret` field in a `form` card), so a request that needs both carries two `env` assignments. Never `printf`, `echo`, `cat` or paste a secret, never write one to a file, never put a value in tool arguments or in chat: references only. A value that reaches the transcript has leaked, and the line must be removed and registered again. The full reference contract is `vault-use`.
 
 **The provider gets the tenant's `/v1` URL and that key, as its custom LLM.** Providers append `/chat/completions`. Every turn of every call on that line arrives there, authenticated by the key, and is answered by the agent the key is scoped to.
 
@@ -79,7 +79,7 @@ Registering is the chat's work: do it rather than describing a screen. Once a li
 - `test` proves the line end to end before a real caller does.
 - `control` drives the live call through the stored recipe: speak, append a message, end.
 
-The provider's own API key is a secret: capture it with `user_prompt`, which writes it to the vault and returns a reference, never a value in chat. Load `vault-router` for how references work here.
+The provider's own API key is a secret: capture it with a `secret` field in a `form` card, which writes it to the vault and answers with a reference, never a value in chat. Load `vault-router` for how references work here.
 
 ## Worked recipe: Vapi
 

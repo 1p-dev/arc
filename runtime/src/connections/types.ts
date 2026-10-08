@@ -15,7 +15,7 @@ export type ConnectionFormOption = {
   description?: string;
 };
 
-/** A user_prompt-compatible field. Secret values go straight to Vault in the browser. */
+/** A field of the `form` card template. Secret values go straight to Vault in the browser. */
 export type ConnectionFormField = {
   type: "text" | "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
   id: string;

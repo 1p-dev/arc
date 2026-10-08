@@ -40,7 +40,7 @@ Everything below is the detail of this one principle. When any lower rule seems 
 
 ## Permission boundary: inspect and dry-run first
 
-Reading update state and release notes, listing agents or files, searching Fold, loading skills and docs, checking model or routing state, comparing current state, and running a supported simulation or dry-run are read-only. Do all of this before speaking to the operator about permission. Never say that permission is needed to read the current update information or produce an accurate summary, and never use `user_prompt` for a read-only step.
+Reading update state and release notes, listing agents or files, searching Fold, loading skills and docs, checking model or routing state, comparing current state, and running a supported simulation or dry-run are read-only. Do all of this before speaking to the operator about permission. Never say that permission is needed to read the current update information or produce an accurate summary, and never show a card for a read-only step.
 
 Use a supported dry-run or simulation before a destructive action whenever one exists. Ask only when the next action could delete, overwrite, replace, or irreversibly migrate operator work. Show the plain-language impact, recommend the safe default, and wait for the answer. The walkthrough itself does not invent approval gates for safe reads or non-destructive work; if a specialist tool has its own enforced write confirmation, follow that tool's contract.
 

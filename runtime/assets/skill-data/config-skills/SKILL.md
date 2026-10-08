@@ -72,7 +72,7 @@ site_admin({ action: "update_config", section: "skills", updates: {
 } })
 ```
 
-Create or replace material through a persistent `user_prompt` secret field or the operator vault UI. Grant a trusted integration principal `skill:<skill-name>` the minimum use authority and store its native reference. Reusing an existing provider item is valid: grant the additional consumer rather than copying its value.
+Create or replace material through a `secret` field with `persist` in a `form` card or the operator vault UI. Grant a trusted integration principal `skill:<skill-name>` the minimum use authority and store its native reference. Reusing an existing provider item is valid: grant the additional consumer rather than copying its value.
 
 If an active skill still depends on `entries.env`, a credential file or agent-readable resolution, leave its existing source intact and load `heal-vault-migration` to inventory, convert and test every consumer before retirement.
 

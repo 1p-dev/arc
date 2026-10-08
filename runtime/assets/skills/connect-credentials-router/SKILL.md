@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 # Connect & Credentials Router
 
-A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the runtime-owned `connections` catalogue. It publishes the adapter's staged `user_prompt` forms and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
+A thin map for "connect / hook up / authenticate / store a key / add my secret." Start named business connections with the runtime-owned `connections` catalogue. It publishes the adapter's staged setup forms (shown as `form` cards) and capabilities, so a new service normally adds an adapter manifest rather than another agent tool. Load the named walkthrough skill when the catalogue adapter points to one.
 
 ## The rule that fixes the common failure
 
@@ -23,7 +23,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 | The request | Load |
 |---|---|
-| Store a bare secret / API key / password for Easy to keep and reuse (no dedicated connect skill exists) | `user-prompt` (`user_prompt type:secret` + persist), then `vault-router` for use, grants or legacy conversion |
+| Store a bare secret / API key / password for Easy to keep and reuse (no dedicated connect skill exists) | a `secret` field with `persist` in a `form` card (`ui_show`), then `vault-router` for use, grants or legacy conversion |
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
 | Connect a cloud DRIVE so its folders sync into a workspace -- Google Drive / Dropbox / OneDrive / Box file sync ("sync my Drive folder", "attach Dropbox to my workspace") | `cloud-drives` |
@@ -38,6 +38,6 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 ## Three things to get right
 
-- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `user_prompt` secret field with `persist` for a bare secret. Load `vault-router` for agent use or an existing legacy source.
+- **One durable store** (see `nano-agent-security`): new long-lived credentials and secure notes live in the encrypted vault. A catalogue adapter returns a stable connection reference while Vault retains the credential material and exact use grants. Render the adapter's staged forms unchanged. Use a `secret` field with `persist` in a `form` card for a bare secret. Load `vault-router` for agent use or an existing legacy source.
 - **A model provider has its own data terms.** Before you connect one, the customer confirms they have checked them: `models-providers` has the statement to say and what counts as a yes.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

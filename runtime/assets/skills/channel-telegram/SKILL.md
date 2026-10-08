@@ -53,7 +53,7 @@ The optional styles are `success`, `primary`, and `danger`. `secondary` is not s
 
 For cron and other saved prompts, require the buttons explicitly and include the payload shape. A generic instruction to 'send a Telegram message' may produce plain text. When `oc_message` sends the visible reply, do not repeat the same message in the ordinary assistant response.
 
-Use `user-prompt` for form semantics that buttons cannot provide, such as multiple fields or secure secret entry. Never collect a secret in Telegram text or `callback_data`.
+A card shown with `ui_show` on a Telegram turn is projected here: a choice or a confirmation becomes this message with buttons, and a form or a secret field becomes a link to answer it in Easy. Never collect a secret in Telegram text or `callback_data`.
 
 ## Hard Limits
 

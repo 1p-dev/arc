@@ -96,6 +96,6 @@ Nothing here is required. Load a companion only when you reach the thing it cove
 | Trigger | Load |
 |---|---|
 | You want to understand why your orchestrator briefs you this way, or you are about to become one | `orchestrating-parallel-agents` |
-| Your brief allows you to ask the operator something, and you need the field types | `user-prompt` |
+| Your brief allows you to ask the operator something with a card beyond the quick list | `ui-cards` |
 | The effort taught something durable and reusable | `skill-learning` |
 | You were spawned as a task worker inside a formal job, not as a helper | `job-worker` - the job contract differs from this one, and it is large |

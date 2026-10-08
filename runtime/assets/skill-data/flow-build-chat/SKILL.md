@@ -62,10 +62,7 @@ Five phases, in order. The three "shape-agnostic things to do" below
 (Read → Inventory → Close gaps) live inside **Build it out**. The rest of the
 arc — lint, clarify findings, summary, UI check — is on you to run after.
 
-1. **Build it out WITH the operator.** One question at a time. Use the
-   `user_prompt` tool when you have a real choice to put to them — highlight
-   the question, offer 2-4 concrete options, **always keep an "other" box** so
-   they can override. Don't bury the question in a wall of prose.
+1. **Build it out WITH the operator.** One question at a time. Ask with a card (`ui_show`) when you have a real choice to put to them — highlight the question, offer 2-4 concrete options, **always add an optional text field for anything else** so they can override. Don't bury the question in a wall of prose.
 2. **Lint once, after the batch.** When the build-out has resolved every open
    gap and FLOW.md / REVIEW.md / bindings are in their final shape, run
    `flowdown_lint` ONCE. Structural results return immediately and semantic
@@ -149,10 +146,7 @@ Output a single "have X / missing Y" summary to yourself (not yet to operator).
 
 ## 3. Close every gap WITH the operator, then record to REVIEW.md
 
-**Cadence:** one question at a time. Use `user_prompt` for any real choice
-(highlight the question, 2-4 options, always keep an "Other" box). No walls
-of prose, no compound "tell me X and Y and Z" turns — the operator answers
-one thing, you record it, move to the next. See "The arc" above.
+**Cadence:** one question at a time. Ask with a card for any real choice (highlight the question, 2-4 options, always an optional text field for anything else). No walls of prose, no compound "tell me X and Y and Z" turns — the operator answers one thing, you record it, move to the next. See "The arc" above.
 
 Two classes of gap, handle differently:
 
@@ -162,10 +156,7 @@ Two classes of gap, handle differently:
   OK?"), then proceed.
 - **Un-defaultable** (recipient/roster/credential binding): no safe default. Resolve WITH the operator before continuing. A missing contact list, missing durable credential access, a stale binding or a missing list member all need an answer or an action. For a credential, resolving means coming away with its identity -- a `connectionRef` or a `bindingId` -- not just confirmation that access exists: "you are authorised" is not something a compiler can bind to.
 
-Execute the `## Setup` steps the same way: read the instruction, ask the
-operator any answers it needs, take the actions you can (populate `list_team`,
-  collect a new secret through `user_prompt` and assign it once to the required agent or project,
-  etc.), confirm.
+Execute the `## Setup` steps the same way: read the instruction, ask the operator any answers it needs, take the actions you can (populate `list_team`, collect a new secret through a `form` card and assign it once to the required agent or project, etc.), confirm.
 
 **Record EVERY decision and action to `REVIEW.md`** before moving past it:
 

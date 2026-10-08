@@ -82,8 +82,8 @@ export const LIMITS = Object.freeze({
   maxTextChars: 4000,
   maxLabelChars: 80,
   // A form field's label is a question ("Which of these should I book for
-  // you, and should I use the company card?"), and today's user_prompt puts
-  // no cap on it; buttons, badges, options and tabs stay at maxLabelChars.
+  // you, and should I use the company card?"), and the forms agents write
+  // run long; buttons, badges, options and tabs stay at maxLabelChars.
   maxFieldLabelChars: 400,
 });
 
@@ -570,7 +570,7 @@ export const COMPONENTS = Object.freeze({
       kind: p("enum", { enum: VAULT_ITEM_KINDS }),
       description: fieldDescription,
       required: isRequired,
-      // Today's user_prompt secret field takes a placeholder too.
+      // A form's secret field takes a placeholder too.
       placeholder,
       disablePasswordManager: p("boolean"),
       // The "Save permanently" offer: what the vault stores the capture under.

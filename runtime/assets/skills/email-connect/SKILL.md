@@ -25,7 +25,7 @@ This skill is operator-facing. The full operator-language rules live in `flowdow
 - **No "channel", "account" (in our sense), "provider", "adapter", "integration", "plugin".** The operator has **their email** / **their inbox**. *"Let's connect your email"*, *"your inbox is connected"*, *"your work email"*. Not *"the email channel"* or *"the Gmail account"*.
 - **Never name infrastructure pieces.** No `IMAP`, `SMTP`, `port`, `STARTTLS`, `DMARC`, `secretRef`, `vault`, `lifecycle hook`, `dispatch`. Use *"your inbox"*, *"send a test"*, *"the app password"*.
 - **Never volunteer system-risk warnings.** Don't say "this changes live config", "the runtime may fail to start", "someone with shell access will have to fix the file". Operators didn't agree to think about that. Just do it carefully and don't share the worry. Same rule for any "I'm about to call this RPC" play-by-play.
-- **Don't surface field IDs as labels.** When you build a `user_prompt`, the keys/IDs render as field labels. Pick human-readable strings (see Step 2 below).
+- **Don't surface field IDs as labels.** When you build a `form` card, give every field a label; ids are never shown in its place. Pick human-readable strings (see Step 2 below).
 - **Provider brand names** are fine because the operator knows them: Gmail, Fastmail, iCloud, Outlook, Proton, "custom".
 
 If a section of this skill below uses internal words, that's instruction *to you* — don't parrot it to the operator.
@@ -50,7 +50,7 @@ Pick the matching section below.
 
 ### Step 2: Tell them where to get the app password, then prompt
 
-Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then call `user_prompt`.
+Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a `form` card (`ui_show` with the `form` template).
 
 | Provider | What to say |
 |---|---|
@@ -61,56 +61,62 @@ Tell them what they need to do on the provider's site (text below the table is w
 | Proton | *"Proton needs Proton Bridge running on this machine. Use the password Bridge shows you, not your normal Proton password."* |
 | Custom | *"I'll ask you for the server settings too — check your provider's docs for the incoming and outgoing server."* |
 
-This is a **two-call** flow. The first call collects the labelled string fields as paginated slides (one per question, each with its own title and description). The second call (after you've read `short-label` from the first response) collects the app password as a `secret` with `persist.default: true` so the IMAP plugin can re-read it after restarts.
+This is a **two-card** flow. The first card collects the labelled string fields one per page, each with its own label and description. The second (after you've read `shortLabel` from the first answer) collects the app password as a `secret` with `persist.default: true` so the IMAP plugin can re-read it after restarts.
 
-**Never crowd labelled string fields into a single `key-value` widget.** `key-value` is for arbitrary user-defined keys (env vars, headers); for fixed-meaning labelled inputs use multiple `text` fields and let the form auto-paginate.
+**Never crowd labelled string fields into a single `key-value` field.** `key-value` is for arbitrary user-defined keys (env vars, headers); for fixed-meaning labelled inputs use multiple `text` fields and let the form page through them.
 
 ```
-user_prompt({
+ui_show({
+  template: "form",
   title: "Connect your inbox",
-  description: "Three quick details, then your app password.",
-  fields: [
-    {
-      type: "text",
-      id: "address",
-      label: "Your email address",
-      description: "The inbox you want Easy to read and reply from.",
-      placeholder: "you@gmail.com",
-      required: true
-    },
-    {
-      type: "text",
-      id: "displayName",
-      label: "Your name",
-      description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
-      placeholder: "Alex Morgan"
-    },
-    {
-      type: "text",
-      id: "shortLabel",
-      label: "Short label for this inbox",
-      description: "A lower-case slug Easy uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
-      placeholder: "gmail",
-      required: true
-    }
-  ]
+  data: {
+    description: "Three quick details, then your app password.",
+    fields: [
+      {
+        type: "text",
+        id: "address",
+        label: "Your email address",
+        description: "The inbox you want Easy to read and reply from.",
+        placeholder: "you@example.com",
+        required: true
+      },
+      {
+        type: "text",
+        id: "displayName",
+        label: "Your name",
+        description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
+        placeholder: "Alex Morgan"
+      },
+      {
+        type: "text",
+        id: "shortLabel",
+        label: "Short label for this inbox",
+        description: "A lower-case slug Easy uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
+        placeholder: "gmail",
+        required: true
+      }
+    ]
+  }
 })
 ```
 
-Then, once you have the response and know `shortLabel`:
+Then, once you have the answer and know `shortLabel`:
 
 ```
-user_prompt({
+ui_show({
+  template: "form",
   title: "App password",
-  description: "Paste the app password you generated above. Easy stores it locally so it can reconnect after restarts (tick **Save permanently** -- already on by default).",
-  fields: [
-    {
-      type: "secret",
-      id: "password",
-      label: "App password",
-      persist: { "name": "email-<shortLabel>", "default": true }
-    }
-  ]
+  data: {
+    description: "Paste the app password you generated above. Easy keeps it in its vault so it can reconnect after restarts.",
+    fields: [
+      {
+        type: "secret",
+        id: "password",
+        label: "App password",
+        persist: { "name": "email-<shortLabel>", "default": true }
+      }
+    ]
+  }
 })
 ```
 
@@ -118,11 +124,11 @@ Notes for you (don't narrate):
 
 - The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address (`alex@example.com` → `gmail`) and don't ask twice.
 - `persist.name` is `email-<shortLabel>`. The encrypted item lives in the persistent vault and the trusted email integration resolves its native reference server-side after restarts. Say *"saving it where Easy can find it next time"* if you need to say anything at all.
-- For Custom IMAP/SMTP, after the secret call, ask host/port/secure via another `user_prompt` with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
+- For Custom IMAP/SMTP, after the secret card, ask host/port/secure with another `form` card with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
 
 ### Step 3: Write the config (silent)
 
-The `password` field's response includes a `persisted.password.secretRef` you drop into the `pass` slots below. Build the account config and apply:
+The answer's `__vault/password` line carries the native reference you drop into the `pass` slots below. Build the account config and apply:
 
 **What a `pass` slot accepts.** A vault `secretRef` (`{source, provider, id}`) is the shape to write, and the runtime resolves it before the channel reads its config. The older `{type: "env"|"file"|"exec"}` refs still work for accounts configured that way, so leave them alone unless you are deliberately moving an account onto the vault. The channel is the runtime's bundled `email` extension (`runtime/extensions/email`), and its account schema, `pass` slots included, is that extension's `src/config-schema.ts`.
 
@@ -186,7 +192,7 @@ A Microsoft 365 work or school mailbox signs in with OAuth2 (XOAUTH2), not a pas
 The gateway owns the connection: it runs the Microsoft sign-in, keeps the refresh token in the vault, refreshes access tokens and signs in to IMAP and SMTP with them. You drive it through the `connections` tool, adapter `microsoft-365`, and the email account then names the connection instead of carrying a password.
 
 1. `connections({ action: "requirements", adapter: "microsoft-365", options: { tenant: "<directory id or common>", clientId: "<app id if known>" } })` returns the `callbackUrl`, the scopes and the permission names. Give the administrator these steps, with the callback URL filled in: in the Microsoft Entra admin centre, **App registrations → New registration**, single-tenant; under **Authentication** add a **Web** platform whose redirect URI is the callback URL; under **API permissions** add delegated **Office 365 Exchange Online → IMAP.AccessAsUser.All** and **SMTP.Send** plus **Microsoft Graph → openid, email, offline_access**, and grant admin consent if the tenant requires it; under **Certificates & secrets** create a client secret and copy its **value** (it is shown once; note its expiry). From **Overview** they also need the **Application (client) ID** and **Directory (tenant) ID**. In the Exchange admin centre the mailbox must have **IMAP** and **Authenticated SMTP** enabled (mailbox → Manage email apps); both are off by default on newer tenants.
-2. Render the adapter's two setup steps from `connections({ action: "catalogue", adapter: "microsoft-365" })` through `user_prompt`: the options step (client ID, tenant ID) as text fields, then the credentials step, whose secret field captures the client secret value with `persist.default: true`. The response's `persisted.credentialRef.secretRef` is the `credentialRef`.
+2. Render the adapter's two setup steps from `connections({ action: "catalogue", adapter: "microsoft-365" })` as `form` cards: the options step (client ID, tenant ID) as text fields, then the credentials step, whose secret field captures the client secret value with `persist.default: true`. The answer's `__vault/credentialRef` reference is the `credentialRef`.
 3. `connections({ action: "start", adapter: "microsoft-365", credentialRef, options: { clientId, tenant } })` returns `authorizationUrl`. Show it: *"Open this link, sign in with the mailbox you want connected, and approve."* The chat receives *Microsoft 365 mailbox connected as <address>* when it completes; `connections({ action: "status", adapter: "microsoft-365", connectionId })` says the same and returns the stable `connectionRef`.
 4. Write the account (Step 3 shape) with `auth` in place of both `pass` slots:
 
@@ -218,7 +224,7 @@ Behind the scenes you can also run `operator_channel_config({ action: "test", ch
 
 ## Moving an existing account onto the vault (agent-facing)
 
-An account whose `pass` is an older `{type: "file"|"env"|"exec"}` ref moves onto the vault by **re-capturing the password through the Step 2 `user_prompt` secret call**, then patching the returned `secretRef` into both `pass` slots. That prompt is the only way a password becomes a vault item.
+An account whose `pass` is an older `{type: "file"|"env"|"exec"}` ref moves onto the vault by **re-capturing the password through the Step 2 secret card**, then patching the returned reference into both `pass` slots. That card is the only way a password becomes a vault item.
 
 There is no path that lifts the existing secret out of its file for you. `easy-vault import` runs its source command as an isolated principal that cannot read the operator's home directory, so a source command pointing at a credential file there fails with `exit status 1`, and `oc_vault_manage` is not in your tool policy. Both are the trust boundary doing its job, so treat "I cannot read the old secret" as the expected answer and go back to the operator for the password.
 
@@ -230,7 +236,7 @@ Some operators want Easy to **send** mail but not receive it -- or want a sendin
 
 To the operator: *"I can send through a sending service -- which one, and do you have the sending details (server, username, key) and a from-address?"* Brand names are fine; don't say "SMTP relay".
 
-Collect the server/username/key (key as a `secret`) and the from-address via `user_prompt`, then patch an **outbound-only** account:
+Collect the server/username/key (key as a `secret`) and the from-address with a `form` card, then patch an **outbound-only** account:
 
 ```
 runtime({ action: "config.patch", raw: JSON.stringify({

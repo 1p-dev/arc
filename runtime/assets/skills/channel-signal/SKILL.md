@@ -25,7 +25,7 @@ Signal shows no buttons. `operator_ask` with `options` arrives as a numbered lis
 
 A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Easy`, and the operator answers it in Easy.
 
-Use `user-prompt` for a form or a secret. Never collect a secret in Signal.
+Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Easy, where you show a `form` card. Never collect a secret in Signal.
 
 ## Files and reactions
 

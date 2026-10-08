@@ -53,7 +53,7 @@ disable-model-invocation: true
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
-- Adding/connecting an AI provider with a key the user gave you → collect it with a `user_prompt` secret field and pass the returned native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the runtime for it.
+- Adding/connecting an AI provider with a key the user gave you → collect it with a `secret` field in a `form` card and pass the answer's native vault reference to `providers action=connect`; the trusted tool validates and stores it server-side. Never resolve it, add it through ENV/config or restart the runtime for it.
 
 - Vault-native installs skip migration; existing ENV/files stay usable and their mirrored Vault items keep legacy-wide access until checked conversion. Load `vault-router`.
 

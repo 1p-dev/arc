@@ -54,7 +54,7 @@ This skill is for the other direction.
 
 ## What this is for
 
-The **operator** is the human who owns this system -- the person agents, flows, and jobs are ultimately working for. Most of the time they're in a chat session with you directly, and normal chat or `user_prompt` is enough. But lots of work runs *without* them watching: scheduled jobs, flows paused on approval, long-running research, webhooks firing overnight. When any of that needs a human decision, a heads-up, or a go/no-go, it needs a way to reach the operator **wherever they actually are** -- their phone, their laptop, their inbox -- not just the chat window they've long since closed.
+The **operator** is the human who owns this system -- the person agents, flows, and jobs are ultimately working for. Most of the time they're in a chat session with you directly, and normal chat or a card (`ui_show`) is enough. But lots of work runs *without* them watching: scheduled jobs, flows paused on approval, long-running research, webhooks firing overnight. When any of that needs a human decision, a heads-up, or a go/no-go, it needs a way to reach the operator **wherever they actually are** -- their phone, their laptop, their inbox -- not just the chat window they've long since closed.
 
 This skill is that way. It owns three things:
 

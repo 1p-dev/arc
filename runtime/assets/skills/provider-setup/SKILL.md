@@ -81,11 +81,9 @@ query, etc.).
 
 Concrete, copy-pasteable instructions in plain English.
 
-If a credential is needed, prompt with `user_prompt` `secret` field *before* sending the operator into the source admin (so they have it to paste). Use `persist` with a stable name and searchable metadata so the credential survives in the encrypted vault. The creating agent has immediate access in the current project; assign another target once only if needed, then prepare an exact provider binding for the destination and operations. Binding preparation is enforcement, not another operator approval. Store only that binding ID in `credentialBindings`.
+If a credential is needed, ask with a `secret` field in a `form` card *before* sending the operator into the source admin (so they have it to paste). Use `persist` with a stable name and searchable metadata so the credential survives in the encrypted vault. The creating agent has immediate access in the current project; assign another target once only if needed, then prepare an exact provider binding for the destination and operations. Binding preparation is enforcement, not another operator approval. Store only that binding ID in `credentialBindings`.
 
-For "which mailbox / which channel / which Slack workspace" choices,
-use `user_prompt` `choice` fields with the actual options, not
-free-text.
+For "which mailbox / which channel / which Slack workspace" choices, ask with a `choice-cards` card (or `choice` fields in a `form`) with the actual options, not free-text.
 
 ### 3. Capture a sample event
 

@@ -1308,7 +1308,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           JSON.stringify(visibleMessage) + ". " +
           "Explain the problem briefly and give the user the exact next step in chat. " +
           "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") to inspect the saved provider and voice. " +
-          "If the credential needs replacing, load the voice-setup skill and collect it with user_prompt type:secret. " +
+          "If the credential needs replacing, load the voice-setup skill and collect it with a secret field in a form card. " +
           "Do not ask the user to paste an API key into ordinary chat.",
         "Voice call ended: " + visibleMessage,
       );
@@ -1358,7 +1358,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
             "Set up voice calling",
             "The user tapped the voice call button but no voice API keys are configured. " +
               "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
-              "Let them choose OpenAI or ElevenLabs, and collect any API key only with user_prompt type:secret.",
+              "Let them choose OpenAI or ElevenLabs, and collect any API key only with a secret field in a form card.",
             "Set up voice calling",
           );
         }

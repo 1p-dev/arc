@@ -21,7 +21,7 @@ Trello needs two different values in each authenticated request: an API key and
 a user token. Never export them, read them from a file, put them in a URL or ask
 the user to paste them into chat.
 
-Collect each value through a secret `user_prompt`, store the returned references in the current project, then load `vault-use`. Run Trello requests through `easy-vault` with both command references in the required `key` and `token` query fields. The creating agent can use them immediately; request access if another agent or project needs them. Leave existing `TRELLO_API_KEY` / `TRELLO_TOKEN` setups intact and load `heal-vault-migration` before converting their consumers.
+Collect each value through a `secret` field in a `form` card, store the returned references in the current project, then load `vault-use`. Run Trello requests through `easy-vault` with both command references in the required `key` and `token` query fields. The creating agent can use them immediately; request access if another agent or project needs them. Leave existing `TRELLO_API_KEY` / `TRELLO_TOKEN` setups intact and load `heal-vault-migration` before converting their consumers.
 
 Get the API key and generate its user token at https://trello.com/app-key.
 

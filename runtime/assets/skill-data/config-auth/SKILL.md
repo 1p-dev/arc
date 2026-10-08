@@ -81,7 +81,7 @@ When a profile fails with a billing-related error:
 ### Add a fallback account / set failover order -- the `providers` tool
 
 ```
-// first collect the key with user_prompt persist:true; it returns metadata + this native ref
+// first collect the key with a form card's secret field (persist); the answer carries this native ref
 providers({ action: "connect", provider: "openai", label: "fallback", credentialRef: <persisted.api_key.secretRef> })
 
 // then set which account the fallback engine tries first

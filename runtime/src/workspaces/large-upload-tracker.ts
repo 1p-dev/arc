@@ -231,7 +231,7 @@ export function renderLargeUploadSection(items: LargeUploadItem[]): string {
     "size it up first (do NOT blindly unpack a big archive), then work out what",
     "they want -- build a memory space / knowledge base from it, organise it,",
     "process or analyse it, or just store it. If the intent isn't already obvious",
-    "from the conversation, ask with `user_prompt` before doing the work.",
+    "from the conversation, ask with a card (`ui_show`) before doing the work.",
     "",
   ];
   for (const item of items) {

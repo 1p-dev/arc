@@ -22,7 +22,7 @@ Skills have a frontmatter block that declares the name, a short description (use
 Three ways a skill reaches an agent:
 
 1. **Force-loaded:** the skill is always in the prompt for this role. Used for small, essential rules (the nano-skills) and for core routing skills.
-2. **Hinted:** the skill name + description is in the prompt, so the agent knows it exists and can decide to read it. Used for commonly relevant skills such as `things-we-can-do`, `user-prompt` and `easy-system`.
+2. **Hinted:** the skill name + description is in the prompt, so the agent knows it exists and can decide to read it. Used for commonly relevant skills such as `things-we-can-do` and `easy-system`.
 3. **Searched:** the skill is discovered via the `skills_search` tool (or the unified `context_search`). Used for long-tail / domain skills.
 
 The default is to keep skills lean and searchable. Only promote a skill to hinted or force-loaded if it's genuinely always-useful for the role.

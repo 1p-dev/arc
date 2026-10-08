@@ -39,11 +39,7 @@ this. BotFather answers it by asking for a URL, so an operator who wanders in
 gets stuck on *"Send me the Mini App URL"* with nothing to give. `/empty` backs
 out.
 
-**Never accept a token pasted into chat.** If one appears anyway, say so
-plainly, have them hit **Revoke** on that bot's panel, and take the replacement
-through a secure field -- a leaked bot token is full control of that bot.
-Capture it with `user_prompt` using `type: "secret"` so it persists as a native
-reference (see `user-prompt`); the config stores that reference, never the value.
+**Never accept a token pasted into chat.** If one appears anyway, say so plainly, have them hit **Revoke** on that bot's panel, and take the replacement through a secure field -- a leaked bot token is full control of that bot. Capture it with a `secret` field in a `form` card (`ui_show`) so it is kept as a native reference; the config stores that reference, never the value.
 
 Ask which it is -- **test bot or the live one** -- before writing anything.
 

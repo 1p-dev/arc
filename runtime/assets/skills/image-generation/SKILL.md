@@ -37,7 +37,7 @@ For richer catalogue detail (release date, grades, descriptions), the `models` t
 
 A provider marked **`needs key configuration`** (or one that isn't listed) needs a key. To add one:
 
-1. Ask the user for the key in a secure `user_prompt` secret field. It returns a native vault reference; the raw key never enters chat.
+1. Ask the user for the key in a `secret` field in a `form` card. The answer carries a native vault reference; the raw key never enters chat.
 2. Call **`providers` with `action=connect`, `provider=<id>`** (id from `providers action=available`) and that native reference as `credentialRef`. The trusted tool validates and links it server-side, writes the reference into auth-profiles and applies **LIVE**.
 3. Verify with `image_generate action="list"` or a generation. The native reference is reusable during setup and is not auto-consumed. These trusted server-side actions do not open an agent broker session.
 

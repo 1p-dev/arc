@@ -15,7 +15,7 @@ function connectedGoogleItem() {
 }
 
 describe("generic connection service", () => {
-  it("publishes staged user_prompt forms from the adapter catalogue", async () => {
+  it("publishes staged setup forms from the adapter catalogue", async () => {
     const service = createConnectionService({
       callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
       deliver: vi.fn(),

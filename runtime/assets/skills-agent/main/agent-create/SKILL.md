@@ -123,8 +123,7 @@ then build. Ask only what you don't already know:
    you hold.
 7. **Team?** Only for a trusted internal agent when the instance runs teams (a `team-skill` exists): propose which team the agent joins, usually obvious from its role and the roster. A sandboxed agent is standalone, so never ask. No team skill on the instance? Skip this question entirely; don't introduce teams here.
 
-Everything else -- ID, tools -- you derive or default. Don't open
-`user_prompt` for minor fields; ask in chat.
+Everything else -- ID, tools -- you derive or default. Don't show a card for minor fields; ask in chat.
 
 **Once those are answered, build the whole agent in one go.** The answers are your approval, with no further confirmation between steps. Run in sequence without pausing: `agent_forge` with the confirmed `project_id` -> verify Project membership -> skill picks -> channel binding (if sandbox) -> primary `memory_system_create` + hydration (unless they opted out) -> agreed shared context connections -> agreed credential access -> Fold verify -> internal-agent team registration (if teams are set up) -> confirmation (`agent-verify`). Then hand back the agent's link (`/agents/<agentId>`) with a one-line summary.
 

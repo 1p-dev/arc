@@ -28,7 +28,7 @@ New connections use the tenant's Google Workspace OAuth app. The encrypted vault
 
 Completing a connection does not alter a standalone `gws` keyring or ordinary shell environment. A bare `gws` command may therefore select stale local state and is never a valid connected operation; every schema or API command must use the structured execution fields below.
 
-Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus secure `user_prompt`; it does not require a separate Easy settings page.
+Do not run `gws auth login`, `gws auth setup`, `gcloud auth login` or `gws auth status` on the instance. Do not ask the operator to paste credentials, tokens or verification codes. If no connected Google Workspace Vault item exists, return to the parent `google-workspace` skill and run its same-chat guided setup. That flow uses `connections` plus a secure `form` card; it does not require a separate Easy settings page.
 
 For every operation:
 

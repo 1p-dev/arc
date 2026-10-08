@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * Everything here is agent-visible or operator-visible. The error codes are a
  * contract the tool's own description tells the agent to react to
- * (`no_credential` -> collect a key with `user_prompt`, save it through
+ * (`no_credential` -> collect a key with a form card's secret field, save it through
  * `voice_setup`, retry), and the `audioTag` and `compact` fields are what the
  * web UI renders at the tool call's position.
  *

@@ -129,7 +129,7 @@ If the operator hasn't already confirmed this specific change in this conversati
 1. State exactly which path(s) you will write and the value(s). One line: `models.providers.foo.api: openai-completions`.
 2. State the restart impact ("the runtime will restart and reconnect").
 3. State the failure mode ("if this is wrong, the runtime won't start and recovery needs shell on the host").
-4. Get explicit `yes` via `user_prompt` -- not a casual "ok?".
+4. Get explicit `yes` with a `confirm` card -- not a casual "ok?".
 5. **Only then** call `config.patch` / `easy config set` / file-edit.
 
 Routing rule from [nano-config-safety](../nano-config-safety/SKILL.md): if the operator is not technically advanced or hasn't been directed to make this change by an admin, **do not write**. Refer them to their admin.
@@ -169,7 +169,7 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 - **`gateway.bind: "custom"`** requires `gateway.customBindHost`. Together. Without the host, the runtime has nothing to bind to. Both go in one batch.
 - **`gateway.auth.mode`** changes can lock you out. If you set `"token"` without a working token, or `"trusted-proxy"` without a trustedProxies list, you can no longer authenticate to the runtime. Confirm the auth path works before the restart.
 - **`agents.list[].id`** must remain stable. Bindings, approvals, session routing, and the dashboard all key off it. Renaming is a major migration, not a config edit.
-- **`channels.<provider>.token`** -- always a native vault reference, never a raw string. Capture it with a persistent `user_prompt` secret field and write only the returned `secretRef`; external ENV/file adapters are an explicit operator choice, not the default.
+- **`channels.<provider>.token`** -- always a native vault reference, never a raw string. Capture it with a `secret` field with `persist` in a `form` card and write only the returned reference; external ENV/file adapters are an explicit operator choice, not the default.
 - **`tools.elevated.enabled: true`** without a narrow `tools.elevated.allowFrom` exposes elevated actions to any sender in the channel. Pair them.
 - **`bindings[]`** -- agent id must exist in `agents.list[]`. Otherwise routing silently fails at runtime (the binding loads but matches go to a non-existent agent).
 - **`plugins.entries.<id>.enabled: true`** requires the plugin to be installed (see `plugins.installs.<id>`). Enabling an uninstalled plugin fails on load.

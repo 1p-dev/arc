@@ -341,7 +341,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a `user_prompt` secret field, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success, put the exact spoken wording in your normal reply text. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, collect the key with a secret field in a `form` card, pass its native `credentialRef` to `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -389,7 +389,7 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       if (availableProviders.length === 0) {
         return fail(
           "no_credential",
-          "No TTS provider credential configured. Collect an ElevenLabs or OpenAI API key with user_prompt type:secret, then save its native reference with voice_setup({ action: 'save_credential', provider, credentialRef }) and retry.",
+          "No TTS provider credential configured. Collect an ElevenLabs or OpenAI API key with a secret field in a form card (ui_show), then save its native reference with voice_setup({ action: 'save_credential', provider, credentialRef }) and retry.",
           {
             supportedProviders: SUPPORTED,
             recommended: "elevenlabs",

@@ -129,7 +129,7 @@ A flow source whose trigger is a schedule sentence registers a plain-text cron r
 
 | # | Probe | Observe |
 |---|---|---|
-| F.13 | A step gated on operator approval (`user_prompt` with a confirm field) | the run holds `suspended` until the operator answers, and then proceeds -- it does not time out into completion |
+| F.13 | A step gated on operator approval (a `confirm` card) | the run holds `suspended` until the operator answers, and then proceeds -- it does not time out into completion |
 | F.14 | Break the small flow's artifact on purpose (a step whose script exits non-zero) and run it | the trail carries `healing_requested` followed by **exactly one** of `healing_completed` / `healing_failed` / `healing_timed_out`, with the decision drawn from that vocabulary. A trail that stops at `healing_requested` is the silence #479 removed |
 | F.15 | `flow_patch` the broken step, then run again | the patched build runs clean and the previous build is still listed |
 

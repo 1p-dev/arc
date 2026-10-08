@@ -1,22 +1,15 @@
 /**
- * The Google Workspace options form reaches the UI only through the agent's
- * `user_prompt` call, so the UI has no import path to the manifest. Its test
- * renders ui/src/test/fixtures/google-workspace-options-step.json, which is the
- * manifest's own options step; this file fails when the two drift. When the
- * form changes, regenerate it: `UPDATE_UI_FIXTURE=1 npx vitest run <this file>`
- * from runtime/.
+ * The Google Workspace options form, as the manifest states it and as the
+ * agent shows it: a `form` card (`ui_show` with the `form` template, the
+ * step's form as `data`). Every adapter step's expansion is pinned in
+ * `setup-forms.cards.test.ts`; this file pins the options step's own
+ * questions.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { LIMITS } from "../canon/a2ui-chat-catalogue.mjs";
+import { expandTemplate } from "../ui-cards/templates/index.js";
 import { GMAIL_SETTINGS } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
-
-const UI_FIXTURE = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../../ui/src/test/fixtures/google-workspace-options-step.json",
-);
 
 function optionsForm() {
   const step = GOOGLE_WORKSPACE_CONNECTION_MANIFEST.setup.steps.find((entry) => entry.stage === "options");
@@ -61,11 +54,21 @@ describe("Google Workspace options form", () => {
     });
   });
 
-  it("is the form the UI test renders", () => {
-    const expected = `${JSON.stringify(optionsForm(), null, 2)}\n`;
-    if (process.env.UPDATE_UI_FIXTURE === "1") {
-      fs.writeFileSync(UI_FIXTURE, expected);
+  it("draws Gmail settings on the card as its own confirm, with its labels, after the access level", () => {
+    const expanded = expandTemplate("form", { ...optionsForm() } as Record<string, unknown>, { limits: LIMITS });
+    expect(expanded.ok).toBe(true);
+    if (!expanded.ok) {
+      return;
     }
-    expect(fs.readFileSync(UI_FIXTURE, "utf8"), "regenerate with UPDATE_UI_FIXTURE=1").toBe(expected);
+    const fields = expanded.spec.components.filter((component) => component.id.startsWith("field-"));
+    expect(fields.map((component) => component.component)).toEqual([
+      "ChoicePicker",
+      "ChoicePicker",
+      "ChoicePicker",
+      "ChoicePicker",
+      "ConfirmField",
+    ]);
+    expect(fields.at(-1)).toMatchObject({ confirmLabel: "Turn on", denyLabel: "Leave off" });
+    expect(fields.at(-1)?.value).toEqual({ path: "/answers/gmailSettings" });
   });
 });

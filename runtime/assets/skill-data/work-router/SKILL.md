@@ -74,7 +74,7 @@ Most requests resolve in this **decision test** -- take the first branch that ap
    - Multi-part, needs exploration or several agents, or the scope is unclear, and the operator is HERE -- or they asked you to orchestrate, coordinate, lead it or "get a few agents on this" -> **ORCHESTRATE**. You are the orchestrator, in this chat. Nobody else is.
    - The same multi-part work, but it is meant to run WITHOUT them -- "in the background", "I'm going out", "tell me when it's done", hours of unattended work, a durable plan with approval gates -> **JOB**.
 
-**Two tiers genuinely fit and you cannot pick?** Do not guess and do not silently default -- ask the operator with `user_prompt`, framed in plain language (see Step 3). This is different from the mid-work escape hatch: if you start in a light tier and discover the work is bigger, re-classify upward immediately (INLINE -> JOB, CRON -> FLOW) without asking.
+**Two tiers genuinely fit and you cannot pick?** Do not guess and do not silently default -- ask the operator with a card, framed in plain language (see Step 3). This is different from the mid-work escape hatch: if you start in a light tier and discover the work is bigger, re-classify upward immediately (INLINE -> JOB, CRON -> FLOW) without asking.
 
 **Worked examples** -- the boundaries that trip people up:
 
@@ -126,7 +126,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `oc_cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
 
-**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `user_prompt` secret field. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-router`.
+**Critical -- never bake credentials into a skill, agent prompt, command or flow body.** Collect through a `secret` field in a `form` card. Trusted server-side integrations accept the native reference; agent-controlled commands use its immutable `vault:{item-id}` form through `easy-vault`. See `vault-router`.
 
 **When to ask the operator first:** for skill / agent / flow authoring, propose the workshop first ("I'll walk through this with you -- ready?") and let them green-light. For one-shot mechanics (run an install, refresh the index), just do it.
 
@@ -221,7 +221,7 @@ One task is one scheduled task however many times or days it runs on: its schedu
 
 **The CRON <-> FLOW line.** Stay in CRON while the recurring work is one agent running one prompt. Cross to FLOW when either is true:
 - **Shape:** the work needs ordering (step 3 after step 2), state across steps, an approval gate, branching, or multi-party communication (message several people, collect, collate).
-- **Cost:** it fires often or loops, where waking a full LLM agent every run is wasteful. A flow compiles its logic once and the runtime executes it deterministically, calling the LLM only where judgement is genuinely needed -- so a high-frequency or looping task is usually *cheaper* as a flow even when a cron could do it. Think of a flow as a mini app, a cron as "wake an agent up and ask it to do a thing". When the trade-off is unclear, surface it to the operator with `user_prompt` -- in plain terms: a quick scheduled task now, or a bit more setup for something cheaper to run **if it's used a lot**. Operator-facing, say "used a lot"; never "fires" / "triggers" / "cron" / "high-frequency" -- that is internal jargon.
+- **Cost:** it fires often or loops, where waking a full LLM agent every run is wasteful. A flow compiles its logic once and the runtime executes it deterministically, calling the LLM only where judgement is genuinely needed -- so a high-frequency or looping task is usually *cheaper* as a flow even when a cron could do it. Think of a flow as a mini app, a cron as "wake an agent up and ask it to do a thing". When the trade-off is unclear, surface it to the operator with a card -- in plain terms: a quick scheduled task now, or a bit more setup for something cheaper to run **if it's used a lot**. Operator-facing, say "used a lot"; never "fires" / "triggers" / "cron" / "high-frequency" -- that is internal jargon.
 
 A scheduled *flow* fires from a cron trigger, and wiring that trigger is META.
 
@@ -260,7 +260,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 
 **Research jobs** (investigate a topic -> a sourced report): name the `deep-research-pro` skill in the `job_create` description and include the operator's answers on goal / angle / depth. The coordinator and its `job-worker-research` agents `skills_load` it when they run -- carry the goal in the brief, not the method.
 
-**When to ask the operator first:** if the scope is ambiguous, the work touches production systems, or you are not confident in the classification, propose the job and ask for confirmation before creating it. Use `user_prompt` with a brief summary of what the job would cover and why you think it needs coordination. If the operator explicitly asked you to create a job, that request is already confirmation; do not ask again.
+**When to ask the operator first:** if the scope is ambiguous, the work touches production systems, or you are not confident in the classification, propose the job and ask for confirmation before creating it. Ask with a `confirm` card with a brief summary of what the job would cover and why you think it needs coordination. If the operator explicitly asked you to create a job, that request is already confirmation; do not ask again.
 
 ---
 
@@ -398,7 +398,7 @@ When you do ask, frame it as a choice the operator already understands instead o
 - **"Want me to run this as a background task?"** -- a job. You hand it off to a coordinator, control returns to the operator immediately, progress flows back through the inbox. Good when the work is big, the operator wants to keep doing other things, and turn-by-turn input isn't needed.
 - **"Or do you want to do this here together?"** -- inline. The operator stays in the loop, can steer at every turn, sees the work as it happens. Good when the work needs frequent decisions, the operator wants to watch / collaborate, or it's small enough to finish in this session.
 
-Use `user_prompt` with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
+Ask with a `choice-cards` card with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
 
 #### Quick scheduled task (CRON) vs flow -- the framing operators understand
 
@@ -407,7 +407,7 @@ When recurring work could go either way, the deciding factor is usually how much
 - **"Want a quick scheduled task?"** -- a cron. Fast to set up; an agent wakes on your schedule and does the thing. Good when it runs now and then and you want a real agent's judgement each time.
 - **"Or shall I build it properly so it is cheaper if it gets used a lot?"** -- a flow. A bit more setup now, but the logic is built once and runs lean, so heavy or frequent use costs far less.
 
-Use `user_prompt` with both options, one sentence each.
+Ask with a `choice-cards` card with both options, one sentence each.
 
 ### Decide silently
 
@@ -420,7 +420,7 @@ Use `user_prompt` with both options, one sentence each.
 
 ### How to ask
 
-Use `user_prompt`, not prose questions. Present:
+Ask with a card, not prose questions. Present:
 - What the work is (one sentence)
 - Which mechanism you recommend and why (one sentence)
 - The alternative if they disagree
@@ -483,7 +483,7 @@ ORCHESTRATE is not drawn: it sits between DELEGATE and JOB. Several helpers, led
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
-| Operator interaction | `user-prompt` (structured input forms) |
+| Operator interaction | `ui-cards` (cards beyond the quick list's templates) |
 
 ---
 

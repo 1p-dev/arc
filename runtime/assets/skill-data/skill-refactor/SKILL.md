@@ -68,7 +68,7 @@ Propose: turn the existing skill into a thin router (read-only map + triage), an
 
 ## Propose -- format the operator sees
 
-Always show the operator this structure before touching any file. Use `user_prompt` for the accept/veto.
+Always show the operator this structure before touching any file. Use a `confirm` card for the accept/veto.
 
 ```
 ## Refactor proposal: <skill-name>

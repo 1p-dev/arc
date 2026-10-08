@@ -145,8 +145,8 @@ export async function createWebhookEndpoint(
       reason:
         "inbound hooks are disabled on this gateway. An owner agent can switch them " +
         "on: load the config-safety skills, then gateway config.patch the `hooks` path " +
-        "with enabled true and a token (collect the token via user_prompt as a secret " +
-        "field and patch the returned secret ref, never a literal). This restarts the " +
+        "with enabled true and a token (collect the token with a secret field in a form " +
+        "card and patch the returned vault reference, never a literal). This restarts the " +
         "gateway.",
     };
   }

@@ -53,10 +53,7 @@ sources, approval channels, logs, credentials, providers, and permissions.
 Binding values are strict JSON by default. Strings intended to become LLM or
 agent prompt text must live under visibly prefixed `llm:` property names.
 
-When values are missing, agents should collect them with `user_prompt` typed
-forms rather than loose chat. Secrets use `secret` fields, and long-lived
-credentials should be persisted so bindings/provider configs can store a
-`secretRef`.
+When values are missing, agents should collect them with a `form` card (`ui_show`) rather than loose chat. Secrets use `secret` fields, and long-lived credentials should be persisted so bindings/provider configs can store the native reference.
 
 Step-level blockquotes add advisory guidance:
 
@@ -178,7 +175,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 | Set up automatic starts | "run every weekday", "when an email arrives", "watch this API", "connect this webhook" | `provider-setup`, plus `flowdown-tools` | Tell the operator the steps; capture a real sample event; register; activate after explicit approval. |
 | Approve or activate provider | "approve this provider", "turn on this trigger", "is this provider ready?" | `provider-setup`, `flowdown-tools` | Inspect `flow.providers.approval`, explain evidence, activate only after explicit approval and no blockers. |
 | Debug trigger/provider/run | "did not fire", "fired too often", "provider approval failed", "artifact crashed" | `trigger-debugging`, `flowdown-tools`, then `flowdown` or the relevant per-kind worker skill (e.g. `flowdown-compiler-node`) as needed | Debug source trigger, accepted build, provider state, event audit, trigger match, source hash, artifact run, logs, result, and healing. |
-| Credentials or secrets | "connect account", "API key", "password", "OAuth" | `nano-agent-security`, `user-prompt` | Collect secrets through secure prompts/vault references. Never put them in `FLOW.md`, provider notes, or chat. |
+| Credentials or secrets | "connect account", "API key", "password", "OAuth" | `nano-agent-security`, `vault-router` | Collect secrets through a card's secret field and vault references. Never put them in `FLOW.md`, provider notes, or chat. |
 
 ## Creative compositions
 
@@ -187,7 +184,7 @@ Use this map whenever a user mentions flows, Flowdown, `FLOW.md`, compiling, acc
 - **Operator-gated deploy.** A flow runs a safe preflight, then `ASK OPERATOR:` for approval before doing anything destructive.
 - **Flow-calls-job.** A lightweight flow detects a condition and calls `**RUN JOB:**` to hand off the heavy coordinated work to a job; the flow resumes when the job completes.
 - **Sub-flow library.** Keep common subroutines as named flows; other flows call them with `**RUN FLOW:**`. Reuse instead of copy-paste.
-- **Form-driven process.** A flow opens a `user_prompt` in its first step to gather inputs, then proceeds. Good for processes where you want structured input up front rather than mid-run.
+- **Form-driven process.** A flow opens a `form` card in its first step to gather inputs, then proceeds. Good for processes where you want structured input up front rather than mid-run.
 - **Live editing.** With the visualiser open in the right panel, an agent can edit a flow file and the graph redraws. Useful for "watch me change this, is this what you want?" collaboration.
 
 ## Current gaps

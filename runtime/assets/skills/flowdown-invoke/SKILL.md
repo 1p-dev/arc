@@ -83,9 +83,7 @@ For each required field:
 - If the operator provided the value: use it.
 - If the operator didn't but the schema has a `default`: skip it
   (the flow will apply the default).
-- If the operator didn't and there's no default: ask via
-  `user_prompt`. ONE question per missing required field, plain
-  English.
+- If the operator didn't and there's no default: ask with a `form` card. ONE question per missing required field, plain English.
 
 For each optional field: include it if the operator's request
 implied a non-default value; otherwise omit it.

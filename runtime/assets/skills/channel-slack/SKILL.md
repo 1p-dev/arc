@@ -24,7 +24,7 @@ A button or select needs `channels.slack.capabilities.interactiveReplies` set to
 
 With the setting on, add buttons to a reply with `[[slack_buttons: Label:value, Other:other]]` or a select with `[[slack_select: Placeholder | Label:value, Other:other]]`, or send `interactive` buttons with `oc_message`. The text you send with them shows above them. A press reaches this conversation as a Slack interaction system event carrying the value, not as a message from the user, so make each value meaningful to the agent that reads it. Labels are cut at 75 characters.
 
-Use `user-prompt` for anything a button cannot carry, such as several fields or a secret. Never collect a secret in Slack.
+Cards (`ui_show`) are not shown in Slack yet. For anything a button cannot carry, such as several fields or a secret, ask the operator to answer in Easy, where you show a `form` card. Never collect a secret in Slack.
 
 ## Operator questions and approvals
 

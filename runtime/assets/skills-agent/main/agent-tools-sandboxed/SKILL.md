@@ -38,12 +38,7 @@ territory; the value here is 3-7.
 
 ## 1. Register the secret (HTTP tools only)
 
-Alias tools reference no secret -- skip to step 2. For `http` tools:
-collect the credential with a persistent `user_prompt` secret field, then call
-`tool_secret_set({ name, ref })` with the returned native vault reference. Use
-one slot per external system, or per tool where scopes differ. The value never
-passes through the model; the tool references it as `{{secret:<name>}}`.
-`tool_secret_list` shows what already exists so you don't double-register.
+Alias tools reference no secret -- skip to step 2. For `http` tools: collect the credential with a `secret` field with `persist` in a `form` card, then call `tool_secret_set({ name, ref })` with the answer's native vault reference. Use one slot per external system, or per tool where scopes differ. The value never passes through the model; the tool references it as `{{secret:<name>}}`. `tool_secret_list` shows what already exists so you don't double-register.
 
 ## 2. Author the tool
 

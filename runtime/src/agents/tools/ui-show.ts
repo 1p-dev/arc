@@ -41,9 +41,9 @@ export const UI_INVALID_HINT =
 export const UI_INVALID_TEMPLATE_HINT =
   "Fix the listed paths against the template's fields below and call ui_show again in this turn.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
-  "Cards cannot be shown on this channel. Ask in words on this channel, or use user_prompt.";
+  "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
-  "Cards are not available on this runtime right now. Ask in words, or use user_prompt.";
+  "Cards are not available on this runtime right now. Ask in words, and never ask for a secret in chat.";
 
 export const UI_SHOW_GUIDE_MESSAGE =
   "Nothing is shown yet: this is how to fill the template. Call ui_show again with template, title and data in this shape, filled with what you found.";
@@ -104,7 +104,7 @@ export const UiShowInput = {
     summary: { type: "string", description: "One line under the heading, optional." },
     template: {
       type: "string",
-      description: "A template name from the quick list (confirm, choice-cards, user-prompt, ...). Exactly one of template or components.",
+      description: "A template name from the quick list (confirm, choice-cards, form, ...). Exactly one of template or components.",
     },
     data: {
       type: "object",

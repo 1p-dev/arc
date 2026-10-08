@@ -183,7 +183,7 @@ Before touching config, show the warning and get confirmation:
 Then, and only then:
 1. Name exactly what you will change and why (e.g. `some.dotted.path: oldValue → newValue`).
 2. Say this will restart the runtime.
-3. Get explicit yes/no via `user_prompt` -- not a casual "ok?" in chat.
+3. Get explicit yes/no with a `confirm` card -- not a casual "ok?" in chat.
 4. Only on an explicit yes, call `config.patch`.
 
 If you're unsure which category the operator falls into, default to non-technical. You cannot un-break a shut-down platform by apologising.

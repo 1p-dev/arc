@@ -40,7 +40,7 @@ The threshold: would this help an agent who has never seen this task before? If 
 
 ## Training mode (interactive co-design)
 
-This is **not** a fire-and-forget capture. You are co-designing with the operator. Use `user_prompt` for any structured input (purpose statement, trigger phrases, scope choice). Never write numbered options in plain text -- the operator gets a proper form.
+This is **not** a fire-and-forget capture. You are co-designing with the operator. Ask with a card for any structured input (purpose statement, trigger phrases, scope choice). Never write numbered options in plain text -- the operator gets a proper form.
 
 ### Loop
 
@@ -73,7 +73,7 @@ Before step 6, render the full SKILL.md back to the operator and ask: "Does this
 If the skill needs API keys, tokens, OAuth secrets, or any other credential:
 
 - **Do not** hardcode them in the SKILL.md, scripts, or examples, and do not ask the operator to paste them into chat.
-- Collect via `user_prompt` `type: "secret"` -- the value goes to the vault and the skill receives an opaque token. See `user-prompt` and `nano-agent-security`.
+- Collect with a `secret` field in a `form` card -- the value goes to the vault and the skill receives an opaque reference. See `nano-agent-security`.
 - The body references credentials by their vault token name, never the secret itself.
 
 If you catch yourself drafting a skill that bakes in a credential, stop and re-route: that is an `nano-agent-security` concern.

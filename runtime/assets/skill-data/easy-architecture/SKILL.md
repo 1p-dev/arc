@@ -23,7 +23,7 @@ Easy is a multi-agent platform. It gives the user a chat window, a team of named
 - **Jobs** — orchestrated multi-agent work. A coordinator plans, workers execute, the operator approves gates.
 - **Triggers and providers** — approved watchers that notice schedules, emails, webhooks, files, APIs, queues, or other external changes and start accepted flow builds.
 - **Communication** — reach the operator via Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, or in-app.
-- **User prompts** — structured forms the agent can pop to collect input mid-run.
+- **Cards** — choices, confirmations, forms and results the agent shows in the chat; a form collects structured input mid-run.
 
 ## How the pieces compose (creative combinations)
 
@@ -44,8 +44,8 @@ Forge a new agent with a focused role and a tight tool profile. Attach a handful
 ### Memory + learning + context search
 Agents can save what they learn to the memory layer. Future sessions automatically find those memories via `context_search`, which fans out to Fold semantic search, full-text search, and skill stemming in one call. Teach once, know forever.
 
-### Flow + user_prompt + vault
-Inside a flow, collect structured input via `user_prompt` (text / select / multi-select / file / secret). The browser sends secrets directly to the vault. Durable assignment lets the runtime prepare exact broker bindings for flow artefacts, so neither the model nor the generated process receives plaintext; temporary items and sessions retain their own expiry.
+### Flow + form card + vault
+Inside a flow, collect structured input with a `form` card (text / choice / multi-choice / confirm / secret / key-value). The browser sends secrets directly to the vault. Durable assignment lets the runtime prepare exact broker bindings for flow artefacts, so neither the model nor the generated process receives plaintext; temporary items and sessions retain their own expiry.
 
 ### Voice + flow handoff
 Ask the agent to do something over voice; it spawns a flow to handle the long-running work in the background and reads the outcome back to you when it's done.

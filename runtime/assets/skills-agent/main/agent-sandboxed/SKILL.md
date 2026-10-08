@@ -102,8 +102,7 @@ call time — the floor is fixed and narrow:
   and continuity for a returning customer comes from their own sticky session.
   YOU keep every write path: seed its Memory Space at create time, edit ROLE.md
   and the workspace, grant it read access to more systems.
-- **`user_prompt`** (ask the customer), **`operator_notify`** (alert the human operator),
-  **`onboarding_complete`**.
+- **`ui_show`** (ask the customer with a card, built-in templates only), **`operator_notify`** (alert the human operator), **`onboarding_complete`**.
 - **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
   external action, each a fixed verb with a fixed input shape (see
   `agent-tools-sandboxed`).

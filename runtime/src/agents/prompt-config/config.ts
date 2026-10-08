@@ -211,8 +211,8 @@ const HINT_CAP = 13;
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // Main's force-loaded text already names agent-router (nano-main-router),
   // system-knowledge and easy-system (nano-main-identity), schedule-router and
-  // playwright (nano-common-router), user-prompt (nano-main-router), skill-learning
-  // (nano-loop), web-tools (nano-misc) and fold-api (nano-main-router); flow-router,
+  // playwright (nano-common-router), skill-learning (nano-loop), web-tools
+  // (nano-misc) and fold-api (nano-main-router); flow-router,
   // flowdown-tools and cron-scheduling sit behind the work-router and
   // schedule-router gates. google-workspace and agent-ops are bundled skills
   // that search finds when the topic comes up.
@@ -220,7 +220,7 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   // schedule-router and editing-documents are named by nano-common-router.
   coordinator: ["job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   // Workers: lean lists containing only the role's genuinely additive skills.
-  // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
+  // The old platform/meta tail (things-we-can-do, easy-system,
   // google-workspace, web-tools, hosting, ...) is reached for free
   // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
   // from existing workers on boot.
@@ -279,7 +279,6 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "things-we-can-do",
   "agent-ops",
   "easy-system",
-  "user-prompt",
   "skill-learning",
   "fold-api",
   "fold-search",
@@ -298,6 +297,7 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
 /** Retired hinted names stripped for every role, including router roles. */
 export const RETIRED_HINTED_SKILLS: readonly string[] = [
   "context-search", // -> search-router; no replacement default hint
+  "user-prompt", // -> removed 2026-10-08 with its tool; cards replace it (ui-cards DECISIONS 48)
   "work-router", // -> hidden child behind nano-common-router
   "agent-memory", // ordinary saves go straight through nano-saving-memory + save_memory
 ];
@@ -342,7 +342,7 @@ const NANO_CONFIG = ["nano-config-safety"];
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
 const NANO_MAIN_EXTRAS = [
-  "nano-main-router", // main-specific loop extensions (cards, Fold, engram, tech level)
+  "nano-main-router", // main-specific loop extensions (Fold, engram, comms, tech level)
   "nano-main-responsibilities", // main owns restricted platform administration -- points at `responsibilities` for the full list
   "nano-config-safety", // config-change gate
   "nano-services", // services.json registry

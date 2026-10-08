@@ -403,7 +403,7 @@ describe("tool_secret_set", () => {
       }),
     );
     expect(result.error).toBe("raw_secret_rejected");
-    expect(String(result.message)).toContain("user_prompt");
+    expect(String(result.message)).toContain("secret field in a form card");
   });
 
   it("requires both a slot name and a ref", async () => {

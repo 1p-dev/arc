@@ -118,7 +118,7 @@ runtime({ action: "config.patch", raw: JSON.stringify({
 }) })
 ```
 
-**Alternative -- user-supplied token.** When the user wants to choose the token themselves, capture it with a `user_prompt` secret field (`persist: { name: "hooks-shared", default: true }`) and patch the returned native reference the same way. Never ask them to paste a secret into chat.
+**Alternative -- user-supplied token.** When the user wants to choose the token themselves, capture it with a `secret` field in a `form` card (`persist: { name: "hooks-shared", default: true }`) and patch the answer's native reference the same way. Never ask them to paste a secret into chat.
 
 ### 2. Test the endpoint
 
@@ -432,7 +432,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 
 ## Security Checklist
 
-- [ ] **Strong token** — `oc_vault generate` defaults to 32 characters; raise `length` if the caller allows it. User-supplied tokens come in through `user_prompt`, never chat
+- [ ] **Strong token** — `oc_vault generate` defaults to 32 characters; raise `length` if the caller allows it. User-supplied tokens come in through a `form` card, never chat
 - [ ] **Dedicated token** — do NOT reuse the runtime auth token
 - [ ] **HTTPS only** — never expose hooks over plain HTTP
 - [ ] **Restrict agent routing** — set `allowedAgentIds` to limit which agents can be targeted

@@ -321,7 +321,7 @@ Don't preview if the operator only asked for a flat list of flow *names*.
 5. Read it back as if you were the operator. If it feels like code, rewrite.
 6. Run `flowdown_lint`. Structural results return immediately; semantic lint may return `PENDING` and then resume this chat automatically. Do not poll, schedule a timer or treat pending, incomplete, skipped, missing or stale semantic lint as success. If a gateway-restart system message arrives while semantic lint is pending, resume by calling `flowdown_lint` again for the same path and start the lint again from scratch. Fix failures and re-lint the changed source until the semantic result is `PASS`. If lint fires **K1** (large guidance bullets) or **K2** (instructional content detected by LLM), do NOT just rewrite to silence — route through `skill-learning` to create the proposed skill, then come back and replace guidance with `**RUN SKILL:** \`<new-skill>\`` plus a matching `skill:<new-skill>` entry in `## Requires`. See "Extracting instructional content to a skill" below.
 7. Open with `workspace_preview` (mode `wide`); use `panel_command` to focus important steps.
-8. **Offer the next step.** Source on its own doesn't run anything. After a new flow or any edit that changes runtime behaviour (steps, triggers, approvals, recipients, schedules, business rules), end with a `confirm` `user_prompt` asking whether to build it now.
+8. **Offer the next step.** Source on its own doesn't run anything. After a new flow or any edit that changes runtime behaviour (steps, triggers, approvals, recipients, schedules, business rules), end with a `confirm` card asking whether to build it now.
 
 Don't present a flow as done if it passes lint but still reads like pseudo-code.
 

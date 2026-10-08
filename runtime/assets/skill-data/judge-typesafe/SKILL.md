@@ -22,7 +22,7 @@ TypeSafe is not open to the public yet. A key needs an invitation from TypeSafe,
 Either route ends in the same place, and both refuse a bad key on the spot: Easy checks the key with TypeSafe before it saves it, so "connected" means the key works.
 
 - **The customer does it**: Admin > Providers > Add provider > More providers (API key) > TypeSafe (judgement). Keys are created at `https://console.typesafe.ai/settings/keys`.
-- **You do it in chat**: collect the key with a `user_prompt` secret field with `persist`, then `providers` `connect` with provider `typesafe` and the returned vault reference. Load `models-providers` first: it carries the data-terms confirmation every provider connect needs, and the rule that only a clear yes counts.
+- **You do it in chat**: collect the key with a `secret` field with `persist` in a `form` card, then `providers` `connect` with provider `typesafe` and the returned vault reference. Load `models-providers` first: it carries the data-terms confirmation every provider connect needs, and the rule that only a clear yes counts.
 
 Once connected, `providers_info` lists `typesafe` and `judge` answers. There is nothing else to configure.
 

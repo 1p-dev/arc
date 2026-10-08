@@ -418,7 +418,7 @@ describe("rule: text and label caps", () => {
     expect(refused(card({ id: "root", component: "Tabs", tabs: [{ title: "x".repeat(81), child: "t" }] }, text("t", "x")))[0].path).toBe("/components/0/tabs/0/title");
   });
 
-  it("holds a form field's label to maxFieldLabelChars, so a user_prompt question is not refused", () => {
+  it("holds a form field's label to maxFieldLabelChars, so a long form question is not refused", () => {
     const question = "Which of these should I book for you, and should I use the company card or your personal one? ".repeat(4).trim();
     expect(question.length).toBeGreaterThan(LIMITS.maxLabelChars);
     expect(question.length).toBeLessThanOrEqual(LIMITS.maxFieldLabelChars);

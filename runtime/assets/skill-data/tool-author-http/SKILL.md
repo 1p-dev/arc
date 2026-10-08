@@ -34,12 +34,7 @@ impl: {
 
 ## 1. Never inline a secret value
 
-Any header or body field that needs an API key, token, or password uses
-`{{secret:<name>}}`. If the vault slot doesn't exist yet, call
-`user_prompt` with a persistent secret field, then pass its returned native
-vault reference to `tool_secret_set`. Inlining a literal key means it lives in
-plaintext in `definition.json` and gets exposed to anyone who reads the
-file. Don't.
+Any header or body field that needs an API key, token, or password uses `{{secret:<name>}}`. If the vault slot doesn't exist yet, show a `form` card with a `secret` field with `persist`, then pass the answer's native vault reference to `tool_secret_set`. Inlining a literal key means it lives in plaintext in `definition.json` and gets exposed to anyone who reads the file. Don't.
 
 Also: **never reference a secret in the URL**. Secrets in URLs leak into
 logs, tracing systems, and browser referer headers. The validator
@@ -134,12 +129,12 @@ required field, strictly formatted.
 
 **3. Secret:**
 ```
-user_prompt({ fields: [{
+ui_show({ template: "form", title: "ACME API key", data: { fields: [{
   type: "secret",
   id: "acme_api_key",
   label: "ACME API key",
   persist: { name: "acme-api-key", kind: "api-key", default: true }
-}] })
+}] } })
 
 tool_secret_set({
   name: "acme_api_key",

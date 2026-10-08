@@ -128,7 +128,7 @@ Helpers write to each other's standard: long, technical, exhaustive. The operato
 
 **Group the decisions rather than sprinkling them.** Several questions scattered through a long reply get answered partially, or not at all. Collected at the end, they get answered together.
 
-**When there are several decisions, or any needs a specific answer, use `user_prompt` rather than prose.** A form is answered in one pass; a paragraph of questions is answered in fragments. For one simple yes or no, a plain sentence at the end is enough.
+**When there are several decisions, or any needs a specific answer, ask with a `form` card rather than prose.** A form is answered in one pass; a paragraph of questions is answered in fragments. For one simple yes or no, a plain sentence at the end is enough.
 
 **No walls of text.** If a report runs long, the detail belongs in a helper's session or a memory note, not the reply. What the operator wants is the state of things and what is waiting on them.
 
@@ -154,7 +154,7 @@ Nothing here is required up front. The essentials are in this skill; load a comp
 | Trigger | Load |
 |---|---|
 | Starting your first helper, or needing the fuller `teammate` surface - reading a helper's session, taking work back, recovering after a restart | `delegate` |
-| Putting several decisions to the operator as a form, and you need the field types | `user-prompt` |
+| Putting several decisions to the operator as a card beyond the quick list | `ui-cards` |
 | The right specialist does not exist yet | `agent-router` |
 
 **A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.

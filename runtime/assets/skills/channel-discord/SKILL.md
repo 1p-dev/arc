@@ -25,7 +25,7 @@ Send buttons with `oc_message`: `interactive` buttons, or Discord's own `compone
 
 A press on one of your buttons reaches this conversation as a message carrying the button's value (its label, when it has none), marked as a press rather than words the user wrote, so make each value meaningful to the agent that reads it. A button takes one press within 30 minutes of the send; `reusable: true` on the components lets it be pressed again in that time, and `allowedUsers` limits who may press it.
 
-Use `user-prompt` for anything a button cannot carry, such as several fields or a secret. Never collect a secret in Discord.
+Cards (`ui_show`) are not shown in Discord yet. For anything a button cannot carry, such as several fields or a secret, ask the operator to answer in Easy, where you show a `form` card. Never collect a secret in Discord.
 
 ## Operator questions and approvals
 

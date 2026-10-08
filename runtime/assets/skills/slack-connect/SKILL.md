@@ -122,7 +122,7 @@ The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for S
 
 ## Capture and save both tokens
 
-Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then present this two-field secure form. For a named Slack account, replace `default` in the persistence names with its stable account ID.
+Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then present this two-field secure form as a card: `ui_show` with the `form` template, this object as `data`. For a named Slack account, replace `default` in the persistence names with its stable account ID.
 
 ```json
 {
@@ -167,7 +167,7 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
 }
 ```
 
-Call `user_prompt` with that form and stop the turn. On the operator's response, require both `persisted.bot_token.secretRef` and `persisted.app_token.secretRef`. If either persistent reference is absent, do not write a temporary credential into config; explain that Slack must survive restarts and present the secure form again with **Save permanently** selected.
+Show that card and stop the turn. The answer carries `__vault/bot_token` and `__vault/app_token`, each a native reference to an item kept in the vault. If either is absent (the operator skipped), do not write config; present the form again.
 
 Read the current `channels` section with `site_admin(action="get_config", section="channels")`, then write the two returned native references with `site_admin(action="update_config", section="channels", updates={slack: ...})`. For a new default connection, the `slack` value is:
 

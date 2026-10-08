@@ -161,7 +161,7 @@ For full explanations of these routes, read `easy-flows`.
 | Unregister / pause / resume / test-fire a flow trigger (operator-driven trigger admin) | `flowdown-tools` (see "Trigger management — agent tools" section), then the `flow-triggers` toolset. Four tools: `flow_triggers_list`, `flow_triggers_unregister_flow` (keeps `FLOW.md` and build history), `flow_triggers_set_state`, `flow_triggers_fire`. Accepting a new build explicitly registers its current declarations, so there is no agent-facing re-register tool. |
 | Debug a flow run ("why did this run fail / hang / loop?", inspect events, walk parent/child run tree, fire a run from chat) | `flowdown-tools` (see its "Run management — agent tools" section for the `flow-runs` toolset), then the `flow-runs` toolset. |
 | Runtime/artifact failure | `flowdown`, `flowdown-compile`, `flowdown-tools`, then runtime healing evidence |
-| Credentials/secrets | `nano-agent-security`, usually with `user-prompt` |
+| Credentials/secrets | `nano-agent-security`, usually with `vault-router` |
 
 If the route is ambiguous, read `easy-flows` first and make a recommendation instead of asking the operator to classify the work.
 

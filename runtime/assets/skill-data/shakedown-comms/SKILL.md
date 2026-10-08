@@ -69,7 +69,7 @@ Flows have their own deep dive: load `shakedown-flows`. It carries the end-to-en
 | O.1 | `operator_notify` | lands in the operator's inbox |
 | O.2 | `operator_ask` | blocks until answered, then returns the answer |
 | O.3 | `operator_open_chat` | the one-click nudge opens the right chat, in the right project |
-| O.4 | `user_prompt` | reaches the operator and the answer returns |
+| O.4 | `ui_show` (a `confirm` card) | reaches the operator and the answer returns |
 | O.5 | `bug-report` composed from text the operator wrote | filed **verbatim**, not rewritten into the template |
 | O.6 | `whoami` and `chat_info` | identity, role, project and session key all correct |
 

@@ -743,7 +743,7 @@ const UPLOADED_FILES = [
   "size it up first (do NOT blindly unpack a big archive), then work out what",
   "they want -- build a memory space / knowledge base from it, organise it,",
   "process or analyse it, or just store it. If the intent isn't already obvious",
-  "from the conversation, ask with `user_prompt` before doing the work.",
+  "from the conversation, ask with a card (`ui_show`) before doing the work.",
   "",
   "  - `inbox/big.zip` (30MB, archive)",
 ].join("\n");
@@ -1885,12 +1885,12 @@ describe("the tools phase", () => {
 
     const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), "lane22-jail-"));
     const configOnDisk = nodePath.join(tmp, "openclaw.json");
-    fs.writeFileSync(configOnDisk, JSON.stringify({ tools: { sandbox: { tools: { allow: ["read", "user_prompt"] } } } }));
+    fs.writeFileSync(configOnDisk, JSON.stringify({ tools: { sandbox: { tools: { allow: ["read", "ui_show"] } } } }));
     state.configFile = configOnDisk;
     state.fsReadSync = [];
     try {
       const fromDisk = await handler(TOOLS_EVENT, { agentId: "jailbot-file", sessionKey: "agent:jailbot-file:aa:1" });
-      expect(fromDisk.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read", "user_prompt"], deny: [] });
+      expect(fromDisk.toolVisibilityInputs.sandboxFloor).toEqual({ persistedAllow: ["read", "ui_show"], deny: [] });
       // The one direct disk read a tools phase makes, and only on this branch.
       expect(state.fsReadSync).toEqual([configOnDisk]);
     } finally {

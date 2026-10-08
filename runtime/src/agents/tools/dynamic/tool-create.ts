@@ -515,7 +515,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
     name: "tool_secret_set",
     label: "Register a secret for dynamic tools",
     description:
-      "Attach an existing Easy Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent user_prompt secret field, then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
+      "Attach an existing Easy Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
     parameters: {
       type: "object",
       additionalProperties: false,
@@ -529,7 +529,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
           properties: {
             source: { type: "string", enum: ["vault"] },
             provider: { type: "string", enum: ["easy"] },
-            id: { type: "string", description: "Opaque vault item ID returned by user_prompt." },
+            id: { type: "string", description: "Opaque vault item ID from the form card's secret answer." },
           },
         },
         description: { type: "string" },
@@ -544,7 +544,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
       if ("value" in params) {
         return err(
           "raw_secret_rejected",
-          "Raw secret values are not accepted. Collect the value with user_prompt and pass its native vault ref.",
+          "Raw secret values are not accepted. Collect the value with a secret field in a form card and pass its native vault ref.",
         );
       }
       const { name, ref, description } = params as {
