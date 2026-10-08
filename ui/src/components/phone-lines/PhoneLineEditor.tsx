@@ -35,6 +35,7 @@ import {
   type PhoneLineSummary,
 } from "@/lib/phone-lines";
 import { cn } from "@/lib/utils";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 export const EDITOR_NOTHING_CHANGED_MESSAGE = "Nothing changed.";
 export const EDITOR_FIXED_MESSAGE =
@@ -212,9 +213,9 @@ export function PhoneLineEditor({ line, onClose, onSaved }: PhoneLineEditorProps
           {/* Stable region: the runtime's refusal lands here, in its own words. */}
           <div role="alert" aria-live="polite" className={cn(serverError ? "block" : "hidden")}>
             {serverError && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {serverError}
-              </p>
+              <Notice tone="danger" accent>
+                <NoticeText>{serverError}</NoticeText>
+              </Notice>
             )}
           </div>
 

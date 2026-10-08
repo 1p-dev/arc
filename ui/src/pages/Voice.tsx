@@ -23,6 +23,7 @@ import { takesAccountVoices, voiceProviderLabel } from "@/lib/voice-providers";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 type TranscriptEntry = {
   source: "user" | "bot";
@@ -623,16 +624,16 @@ export default function VoicePage() {
               </div>
 
               {credentialsError ? (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                  {credentialsError}
-                </div>
+                <Notice tone="danger" accent>
+                  <NoticeText>{credentialsError}</NoticeText>
+                </Notice>
               ) : null}
 
               {error ? (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                  <div className="mb-1 font-medium">Call error</div>
-                  {error}
-                </div>
+                <Notice tone="danger" accent>
+                  <NoticeTitle>Call error</NoticeTitle>
+                  <NoticeText>{error}</NoticeText>
+                </Notice>
               ) : null}
 
               <div className="flex flex-wrap gap-2">

@@ -29,6 +29,7 @@ import { useGateway } from "@/gateway/hooks";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
 import { reconcileProjectEntities, registerProjectEntityCreated, registerProjectEntityDeleted } from "@/monitors/projects";
+import { Notice, NoticeText } from "@/components/ui/notice";
 type View = "list" | "runs";
 
 const CRON_ASSIST_DEF = defineAssist({
@@ -473,9 +474,9 @@ function ResolvedCronJobs() {
       )}
 
       {error && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 mb-4 text-sm text-destructive">
-          {error}
-        </div>
+        <Notice tone="danger" accent className="mb-4">
+          <NoticeText>{error}</NoticeText>
+        </Notice>
       )}
 
       {view === "list" ? (

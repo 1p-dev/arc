@@ -36,6 +36,7 @@ import {
   lastUsedMs,
   staleNote,
 } from "@/pages/devices-utils";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /** Per-role token summary as returned in device.pair.list (raw token redacted). */
 interface DeviceTokenSummary {
@@ -513,9 +514,9 @@ export default function Devices() {
       <div className="space-y-4">
 
         {error && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-            {error}
-          </div>
+          <Notice tone="danger" accent>
+            <NoticeText>{error}</NoticeText>
+          </Notice>
         )}
 
         {/* Pending requests — top of the page, and only while there are any.
@@ -523,7 +524,7 @@ export default function Devices() {
             first offer is to replace the old pairing rather than add a
             duplicate row. */}
         {pending.length > 0 && (
-          <section className="rounded-xl border-2 border-amber-500/40 bg-amber-500/[0.04] p-3 sm:p-4 space-y-3">
+          <Notice tone="warning" accent className="space-y-3">
             <h2 className="text-sm font-semibold text-foreground">
               Pending requests ({pending.length})
             </h2>
@@ -601,7 +602,7 @@ export default function Devices() {
                 );
               })}
             </ul>
-          </section>
+          </Notice>
         )}
 
         {/* This device — pinned at top, clearly marked. On mobile the

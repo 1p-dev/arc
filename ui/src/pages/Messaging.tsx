@@ -21,6 +21,7 @@ import {
   RefreshCcw,
   Send,
 } from "lucide-react";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // channels.status payload shape (subset we use)
@@ -557,14 +558,10 @@ export default function Messaging() {
 
         {/* Top-level error */}
         {error && (
-          <div
-            role="alert"
-            aria-live="polite"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-          >
-            <div className="font-medium mb-0.5">Couldn&rsquo;t load</div>
-            <div className="text-xs opacity-90">{error}</div>
-          </div>
+          <Notice role="alert" aria-live="polite" tone="danger" accent>
+            <NoticeTitle>Couldn&rsquo;t load</NoticeTitle>
+            <NoticeText>{error}</NoticeText>
+          </Notice>
         )}
 
         {loading && !status ? (

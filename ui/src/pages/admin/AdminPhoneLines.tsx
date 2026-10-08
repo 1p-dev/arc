@@ -50,6 +50,7 @@ import {
   type PhoneLineSummary,
   type PhoneLineTestResult,
 } from "@/lib/phone-lines";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 export const PHONE_LINES_UNAVAILABLE_MESSAGE =
   "Phone lines are not available on this runtime yet: it has no phone-line methods. Update the runtime and come back.";
@@ -385,21 +386,21 @@ export default function AdminPhoneLines() {
         </p>
 
         {unavailable && (
-          <div className="rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.08)] px-3 py-3 text-sm text-foreground">
-            {PHONE_LINES_UNAVAILABLE_MESSAGE}
-          </div>
+          <Notice tone="warning" accent>
+            <NoticeText>{PHONE_LINES_UNAVAILABLE_MESSAGE}</NoticeText>
+          </Notice>
         )}
 
         {linesError && (
-          <div role="alert" className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-foreground">Couldn&rsquo;t load the phone lines</div>
-              <div className="mt-0.5 text-xs text-muted-foreground">{linesError}</div>
-            </div>
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </div>
+          <Notice role="alert" tone="danger" accent>
+            <NoticeTitle>Couldn&rsquo;t load the phone lines</NoticeTitle>
+            <NoticeText>{linesError}</NoticeText>
+            <NoticeEnd>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
         )}
 
         {!unavailable && (
@@ -556,9 +557,9 @@ export default function AdminPhoneLines() {
             </div>
 
             {callsError ? (
-              <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-muted-foreground">
-                {callsError}
-              </div>
+              <Notice role="alert" tone="danger" accent>
+                <NoticeText>{callsError}</NoticeText>
+              </Notice>
             ) : !callsLoaded ? (
               <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
                 <Loader2 className="animate-spin" size={16} aria-hidden="true" /> Loading calls…

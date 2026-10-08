@@ -19,6 +19,7 @@ import {
   runCounts,
   runElapsedMs,
 } from "./index-health";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /** Ticks only while a run is live, so an idle page re-renders on nothing. */
 function useNow(active: boolean): number {
@@ -160,10 +161,10 @@ export function SearchIndexPanel({
         ) : null}
 
         {run?.errorText && !active ? (
-          <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-            <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 break-words">{run.errorText}</span>
-          </div>
+          <Notice tone="danger" accent className="mt-3">
+            <AlertTriangle aria-hidden="true" />
+            <NoticeText>{run.errorText}</NoticeText>
+          </Notice>
         ) : null}
       </section>
 
@@ -280,9 +281,9 @@ export function SearchIndexPanel({
         </dl>
 
         {status?.error ? (
-          <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive break-all">
-            <span className="font-semibold">Last error: </span>{status.error}
-          </div>
+          <Notice tone="danger" accent className="break-all">
+            <NoticeText><span className="font-semibold">Last error: </span>{status.error}</NoticeText>
+          </Notice>
         ) : null}
       </section>
     </div>

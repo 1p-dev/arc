@@ -40,6 +40,7 @@ import {
   unlinkEntity,
   type ProjectEntityType,
 } from "@/monitors/projects";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 type Eligibility = "checking" | "mutable" | "owner-bound" | "unavailable";
 
@@ -489,17 +490,19 @@ export function EntityProjectsTab({
       ) : null}
 
       {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm">
-          <p className="text-destructive">{error}</p>
-          <Button
-            className="mt-3"
-            size="sm"
-            variant="outline"
-            onClick={() => void refresh()}
-          >
-            Try again
-          </Button>
-        </div>
+        <Notice tone="danger" accent>
+          <NoticeText>{error}</NoticeText>
+          <div>
+            <Button
+              className="mt-3"
+              size="sm"
+              variant="outline"
+              onClick={() => void refresh()}
+            >
+              Try again
+            </Button>
+          </div>
+        </Notice>
       ) : null}
 
       {projectIds !== null && eligibilityValue === "mutable" && error === null ? (

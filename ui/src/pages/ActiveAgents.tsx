@@ -20,6 +20,7 @@ import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, type Project } from "@/monitors/projects";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText } from "@/components/ui/notice";
 const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   id: "active-agents",
   title: "Active Agents",
@@ -592,9 +593,9 @@ function ResolvedActiveAgents() {
     >
 
       {error ? (
-        <Card className="mb-5 border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          {error}
-        </Card>
+        <Notice tone="danger" accent className="mb-5">
+          <NoticeText>{error}</NoticeText>
+        </Notice>
       ) : null}
 
       {/* The queue and the filters share one row: both are things you read or

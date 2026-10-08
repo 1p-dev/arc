@@ -105,6 +105,7 @@ import {
 import ProjectKnowledgeStickyHeader, {
   PROJECT_KNOWLEDGE_SCOPE_NOTE_CLASS,
 } from "./ProjectKnowledgeStickyHeader";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
@@ -1422,18 +1423,14 @@ function ProjectAdvanced({
 
   return (
     <Card className="overflow-hidden border-destructive/30">
-      <div className="border-b border-destructive/20 bg-destructive/5 p-5">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-          <div>
-            <h2 className="text-base font-semibold">Delete project</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Deletion is handled as a logged assistant workflow so every item
-              can be inspected before anything changes.
-            </p>
-          </div>
-        </div>
-      </div>
+      <Notice tone="danger" accent className="mx-5 mt-5">
+        <AlertTriangle aria-hidden="true" />
+        <h2 className="notice-title">Delete project</h2>
+        <NoticeText>
+          Deletion is handled as a logged assistant workflow so every item
+          can be inspected before anything changes.
+        </NoticeText>
+      </Notice>
       <div className="space-y-5 p-5">
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-lg border border-border p-3">

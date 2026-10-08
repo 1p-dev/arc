@@ -36,6 +36,7 @@ import {
 } from "@/components/workspace/cloudMountPaths";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // CloudFoldersDialog -- the one place to attach cloud folders to a workspace.
@@ -655,22 +656,18 @@ export default function CloudFoldersDialog({
             </div>
 
             {capacityBlock && (
-              <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-destructive">Not enough workspace storage</div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {capacityBlock.message ?? "Choose smaller folders or free some space before syncing."}
-                    </div>
-                    {capacityBlock.sizelessFiles > 0 && (
-                      <div className="mt-1 text-[11px] text-muted-foreground">
-                        {capacityBlock.sizelessFiles} cloud item{capacityBlock.sizelessFiles === 1 ? "" : "s"} did not report a size, so the real total may be higher.
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <Notice role="alert" tone="danger" accent>
+                <AlertTriangle aria-hidden="true" />
+                <NoticeTitle>Not enough workspace storage</NoticeTitle>
+                <NoticeText>
+                  {capacityBlock.message ?? "Choose smaller folders or free some space before syncing."}
+                </NoticeText>
+                {capacityBlock.sizelessFiles > 0 && (
+                  <NoticeText>
+                    {capacityBlock.sizelessFiles} cloud item{capacityBlock.sizelessFiles === 1 ? "" : "s"} did not report a size, so the real total may be higher.
+                  </NoticeText>
+                )}
+              </Notice>
             )}
 
             {results && (

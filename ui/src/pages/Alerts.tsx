@@ -22,6 +22,8 @@ import {
   Inbox,
   History,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Notice, NoticeText, NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Official brand marks. Paths are the single-path simple-icons SVGs (mirror
@@ -401,17 +403,17 @@ export default function Alerts() {
       <div className="space-y-6">
 
       {saveError && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          <div className="font-medium mb-0.5">Couldn&rsquo;t save</div>
-          <div className="text-xs opacity-90">{saveError}</div>
-        </div>
+        <Notice tone="danger" accent>
+          <NoticeTitle>Couldn&rsquo;t save</NoticeTitle>
+          <NoticeText>{saveError}</NoticeText>
+        </Notice>
       )}
 
       {/* Waiting for you -- only renders when non-empty */}
       {pendingRequests.length > 0 && (
-        <section className="rounded-lg border border-[hsl(var(--status-warn))/0.3] bg-[hsl(var(--status-warn))/0.06] p-5">
+        <Notice tone="warning" accent>
           <div className="flex items-center gap-2 mb-4">
-            <Inbox className="w-4 h-4 text-[hsl(var(--status-warn))]" />
+            <Inbox className="w-4 h-4 text-[hsl(var(--notice-icon))]" />
             <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
             <span className="text-xs text-muted-foreground">{pendingRequests.length} pending</span>
           </div>
@@ -425,7 +427,7 @@ export default function Alerts() {
               />
             ))}
           </div>
-        </section>
+        </Notice>
       )}
 
       {loading ? (
@@ -770,7 +772,7 @@ function PendingRow({
   };
 
   return (
-    <div className="rounded-xl border border-[hsl(var(--status-warn))/0.25] bg-card p-5">
+    <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
           <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">{request.question}</p>

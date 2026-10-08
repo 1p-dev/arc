@@ -60,6 +60,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Copy, KeyRound, Loader2, Plus, TerminalSquare, Trash2 } from "lucide-react";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 /**
  * Admin > API keys.
@@ -519,15 +520,15 @@ export default function ApiKeys() {
     >
       <div className="space-y-6" data-assist-surface={`Admin › API keys › ${API_KEYS_TAB_LABELS[tab]}`}>
         {error ? (
-          <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold text-foreground">Couldn't load API keys</div>
-              <div className="mt-0.5 text-xs text-muted-foreground">{error}</div>
-            </div>
-            <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </div>
+          <Notice tone="danger" accent>
+            <NoticeTitle>Couldn't load API keys</NoticeTitle>
+            <NoticeText>{error}</NoticeText>
+            <NoticeEnd>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => void refresh()}>
+                Try again
+              </Button>
+            </NoticeEnd>
+          </Notice>
         ) : null}
 
         {tab === "llm" ? (

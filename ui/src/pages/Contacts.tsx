@@ -64,6 +64,7 @@ import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks
 import { reconcileProjectEntities } from "@/monitors/projects";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime/types.ts
@@ -1433,9 +1434,9 @@ function ContactEditor({
         </section>
 
         {err && (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {err}
-          </div>
+          <Notice tone="danger" accent>
+            <NoticeText>{err}</NoticeText>
+          </Notice>
         )}
       </div>
 

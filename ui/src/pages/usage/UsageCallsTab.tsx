@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, ScrollText } from "lucide-react";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 /**
  * Admin > Usage > API calls.
@@ -129,10 +130,10 @@ export default function UsageCallsTab() {
 
   if (error) {
     return (
-      <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
-        <div className="text-sm font-semibold text-foreground">Couldn't load the call log</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{error}</div>
-      </div>
+      <Notice tone="danger" accent>
+        <NoticeTitle>Couldn't load the call log</NoticeTitle>
+        <NoticeText>{error}</NoticeText>
+      </Notice>
     );
   }
 
