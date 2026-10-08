@@ -538,8 +538,10 @@
 .ui-card .uc-btn[aria-busy="true"] {
   cursor: default;
 }
-/* The measured pill: its width is written in whole pixels (Button.tsx); each state's content is laid out once at the
-   left padding, absolutely, so neither the pill's move nor the wipe between states ever moves or re-lays the glyphs */
+/* The measured pill (Button.tsx, the demo's Btn of 2026-10-08): its width is written as a whole pixel every frame on
+   the main thread; the label is laid out once in its own 20px clip window anchored to the pill's end, opaque, never
+   faded, scaled or blurred, and a change of label is a 20px roll inside the window in whole-pixel steps; nothing is
+   promoted, so the settled frame is the last animated one */
 .ui-card .uc-btn-measured {
   display: inline-block;
   padding: 0;
@@ -549,30 +551,38 @@
 .ui-card .uc-btn-measured[data-size="sm"] {
   padding: 0;
 }
-.ui-card .uc-btn-inner {
+.ui-card .uc-btn-face {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  inset-inline-start: 14px;
+  top: 50%;
+  right: 14px;
+  height: 20px;
+  margin-top: -10px;
+  overflow: hidden;
+}
+.ui-card .uc-btn-measured[data-size="sm"] .uc-btn-face {
+  right: 12px;
+}
+.ui-card .uc-btn-inner {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  height: 20px;
+  line-height: 20px;
   white-space: nowrap;
   min-width: 0;
-  /* An even line box in the 34 px pill: the label's box sits a whole 10 px from the pill's top */
-  line-height: 14px;
 }
-.ui-card .uc-btn-measured[data-size="sm"] .uc-btn-inner {
-  inset-inline-start: 12px;
-}
-/* A weighted pill takes its width from its row: its content stays in the flow, centred */
+/* A weighted pill takes its width from its row: its window stays in the flow, centred */
 .ui-card .uc-btn-measured[data-weighted="true"] {
   display: inline-flex;
+  align-items: center;
   justify-content: center;
   padding: 0 14px;
 }
-.ui-card .uc-btn-measured[data-weighted="true"] .uc-btn-inner {
-  position: static;
+.ui-card .uc-btn-measured[data-weighted="true"] .uc-btn-face {
+  position: relative;
+  top: auto;
+  right: auto;
+  margin-top: 0;
 }
 .ui-card .uc-btn-inner .uc-text {
   display: inline;

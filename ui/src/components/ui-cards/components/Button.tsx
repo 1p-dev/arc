@@ -6,17 +6,21 @@
  * and keep the label, so the card's words stay in the user's language and the
  * pill barely changes width.
  *
- * The glyphs never move and never fade (the operator saw the label shake,
- * shimmer and settle a pixel late on the hotels card's Book, 2026-10-08).
- * Each state's content is laid out once, at the pill's left padding, and
- * never transformed: the swap is a clip wipe, each label fully opaque on the
- * pill's own fill, so Windows keeps ClearType on it all the way. The pill's
- * width is the content's, rounded up to a whole pixel, and a change of width
- * is animated in whole pixels written to the DOM every frame, so the last
- * frame is the settled state exactly. There is no layout projection (it
- * scaled the pill and counter-scaled the label every frame) and no opacity or
- * rise on the text. A weighted button takes its width from its row and keeps
- * its content centred.
+ * The glyphs never fade, never scale and never sit on a fractional pixel (the
+ * operator saw the label shake, shimmer and settle a pixel late on the
+ * hotels card's Book, 2026-10-08; the demo's Btn was fixed the same day,
+ * DEMO-LOG "The measured button, later the same day", and this is its
+ * construction). The label is laid out once in its own 20 px clip window
+ * anchored to the pill's end, opaque throughout. The pill's width is the
+ * label's rounded up to a whole pixel plus the padding, and a change of
+ * width is animated on the main thread, written as a whole pixel every frame
+ * and snapped to its target once within a pixel, so the last animated frame
+ * is the settled one. A change of state or label is a 20 px roll inside the
+ * window (the old label up and out, the new one up and in) in whole-pixel
+ * steps over 180 ms. No layout projection, no WAAPI, no opacity on glyphs, no
+ * will-change: nothing is promoted, so Windows keeps ClearType on the text
+ * all the way. Reduced motion swaps at once. A weighted button takes its
+ * width from its row and keeps its window centred in the flow.
  *
  * The plain button (`PlainButton`) is a separate component with no motion:
  * the demo's shared `.btn` rules broke the plain ones twice (DEMO-LOG), so
@@ -30,7 +34,7 @@
  * answered tag says it.
  */
 import { AnimatePresence, animate, motion, useIsPresent, type HTMLMotionProps } from "framer-motion";
-import { useCallback, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { iconFor, iconLabel } from "./icons";
 import { EASE, useReduce } from "./motion";
 import { failingChecks, toneOf, weightStyle, type ActionRef, type CheckResult, type ComponentProps, type Tone } from "./types";
@@ -85,22 +89,26 @@ function Pill({ pillRef, ...props }: HTMLMotionProps<"button"> & { pillRef?: (el
   return <motion.button {...props} ref={pillRef} aria-hidden={present ? undefined : true} tabIndex={present ? undefined : -1} />;
 }
 
-/** The content keyed by state: the copy wiping out is hidden, so the button's name is read once; the one present is measured. */
-function Content({ measure, ...props }: HTMLMotionProps<"span"> & { measure: (el: HTMLSpanElement | null) => void }) {
-  const present = useIsPresent();
-  return <motion.span {...props} ref={present ? measure : undefined} aria-hidden={present ? undefined : true} />;
+/** The padding either side of the label window: the pill's own, as a plain length (12 px small, 14 px otherwise). */
+export function pillPadding(size: "sm" | "md" | undefined): number {
+  return size === "sm" ? 12 : 14;
 }
 
-/** The pill's width for its content: the content and the padding either side, rounded up to a whole pixel. */
-export function pillWidth(content: number, padding: number): number {
-  return Math.ceil(content + 2 * padding - 0.01);
+/** The pill's width for its label: the label rounded up to a whole pixel, and the padding either side. */
+export function pillWidth(label: number, padding: number): number {
+  return Math.ceil(label - 0.01) + 2 * padding;
+}
+
+/** One frame of a width move: a whole pixel, and the target itself once within a pixel of it. */
+export function widthFrame(value: number, to: number): number {
+  return Math.abs(to - value) < 1 ? to : Math.round(value);
 }
 
 /**
- * Moves the pill's width from one whole pixel count to another, writing whole
- * pixels every frame: the content is anchored at the left padding, so it moves
- * in whole pixels with the pill's edge or not at all, and the last frame is the
- * settled width. Returns a stop function. With `instant` it only writes the end.
+ * Moves the pill's width from one whole pixel count to another on the main
+ * thread, writing one whole pixel every frame (`widthFrame`), so the last frame
+ * is the settled width. Returns a stop function that lands on the end. With
+ * `instant` it only writes the end.
  */
 export function animatePillWidth(el: HTMLElement, from: number, to: number, instant: boolean): () => void {
   if (instant || from === to) {
@@ -109,10 +117,10 @@ export function animatePillWidth(el: HTMLElement, from: number, to: number, inst
   }
   const controls = animate(from, to, {
     type: "spring",
-    visualDuration: 0.25,
+    visualDuration: 0.28,
     bounce: 0,
     onUpdate: (value) => {
-      el.style.width = `${Math.round(value)}px`;
+      el.style.width = `${widthFrame(value, to)}px`;
     },
     onComplete: () => {
       el.style.width = `${to}px`;
@@ -124,10 +132,15 @@ export function animatePillWidth(el: HTMLElement, from: number, to: number, inst
   };
 }
 
-/** The wipe each state's content enters and leaves by: a clip, never a fade or a move of the glyphs. */
-const WIPE_IN = { clipPath: "inset(100% 0% 0% 0%)" };
-const WIPE_SHOWN = { clipPath: "inset(0% 0% 0% 0%)" };
-const WIPE_OUT = { clipPath: "inset(0% 0% 100% 0%)" };
+/** The roll's offset for the incoming label, a whole pixel from 20 down to 0; the outgoing one sits 20 px above it. */
+export function rollFrame(value: number): number {
+  return Math.round(value);
+}
+
+/** A translate the roll writes: none at rest, so nothing is left on the label once it lands. */
+function lift(y: number): string {
+  return y === 0 ? "none" : `translateY(${y}px)`;
+}
 
 function Glyph({ name, size }: { name: string | undefined; size?: "sm" }) {
   const Icon = typeof name === "string" ? iconFor(name) : null;
@@ -210,42 +223,90 @@ export default function Button({
     onAction(event);
   };
   const weighted = weightStyle(weight) !== undefined;
-  const pill = useRef<HTMLButtonElement | null>(null);
-  const width = useRef<number | null>(null);
-  const stop = useRef<() => void>(() => {});
-  const shown = useRef<HTMLSpanElement | null>(null);
-  // The present content's natural width sets the pill's: rounded up, moved in whole pixels (animatePillWidth).
-  const fit = useCallback(
-    (instant: boolean) => {
-      const el = pill.current;
-      const inner = shown.current;
-      if (!el || !inner || weighted) return;
-      const target = pillWidth(inner.getBoundingClientRect().width, inner.offsetLeft);
-      if (width.current === target) return;
-      const from = width.current;
-      width.current = target;
-      stop.current();
-      stop.current = animatePillWidth(el, from ?? target, target, instant || from === null || reduce);
-    },
-    [weighted, reduce],
+  const lead = isBusy ? <Spinner /> : isDone ? <SuccessTick reduce={reduce} /> : <Glyph name={icon} />;
+  const face = (
+    <>
+      {lead}
+      {content}
+      {iconEnd && state === "idle" ? (
+        <span className="uc-btn-end">
+          <Glyph name={iconEnd} />
+        </span>
+      ) : null}
+    </>
   );
-  const measure = useCallback((el: HTMLSpanElement | null) => {
-    shown.current = el;
-  }, []);
+  // What rolls: the state, and the label within a state (a footer's Continue becoming Connect).
+  const key = `${state}:${isDone ? "" : (label ?? "")}`;
+  const pill = useRef<HTMLButtonElement | null>(null);
+  const current = useRef<HTMLSpanElement | null>(null);
+  const outgoing = useRef<HTMLSpanElement | null>(null);
+  const stopWidth = useRef<() => void>(() => {});
+  const previous = useRef<{ key: string; face: ReactNode }>({ key, face });
+  const [leaving, setLeaving] = useState<ReactNode>(null);
+  const padding = pillPadding(size);
+  // The pill's width from the current label, held as a whole pixel at rest, moved in whole pixels.
+  const fit = useCallback(
+    (animated: boolean) => {
+      const el = pill.current;
+      const inner = current.current;
+      if (!el || !inner || weighted) return;
+      const to = pillWidth(inner.getBoundingClientRect().width, padding);
+      const from = parseInt(el.style.width, 10) || to;
+      stopWidth.current();
+      stopWidth.current = animatePillWidth(el, from, to, !animated || reduce);
+    },
+    [weighted, reduce, padding],
+  );
   const holdPill = useCallback((el: HTMLButtonElement | null) => {
     pill.current = el;
   }, []);
-  useLayoutEffect(() => fit(false));
-  // A late font or a label the host changes in place resizes the content: follow it without a move.
   useLayoutEffect(() => {
-    const inner = shown.current;
-    if (!inner || weighted || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => fit(true));
-    observer.observe(inner);
-    return () => observer.disconnect();
-  }, [state, fit, weighted]);
-  useLayoutEffect(() => () => stop.current(), []);
-  const wipe = reduce ? { duration: 0 } : { duration: 0.16, ease: EASE };
+    fit(false);
+    let on = true;
+    void document.fonts?.ready.then(() => {
+      if (on) fit(false);
+    });
+    return () => {
+      on = false;
+      stopWidth.current();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A change of state or label: the old face stays to leave, the new one starts 20 px below its window, both roll up.
+  useLayoutEffect(() => {
+    if (previous.current.key === key) {
+      previous.current = { key, face };
+      return;
+    }
+    const before = previous.current.face;
+    previous.current = { key, face };
+    if (reduce) {
+      setLeaving(null);
+      fit(false);
+      return;
+    }
+    setLeaving(before);
+    if (current.current) current.current.style.transform = lift(20);
+    fit(true);
+    const roll = animate(20, 0, {
+      duration: 0.18,
+      ease: EASE,
+      onUpdate: (value) => {
+        const y = rollFrame(value);
+        if (current.current) current.current.style.transform = lift(y);
+        if (outgoing.current) outgoing.current.style.transform = lift(y - 20);
+      },
+      onComplete: () => {
+        if (current.current) current.current.style.transform = "none";
+        setLeaving(null);
+      },
+    });
+    return () => {
+      roll.stop();
+      if (current.current) current.current.style.transform = "none";
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
   return (
     <AnimatePresence initial={false}>
       {leaves ? null : (
@@ -267,17 +328,18 @@ export default function Button({
           style={{ ...weightStyle(weight), borderRadius: 999 }}
           exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15, ease: EASE } }}
         >
-          <AnimatePresence mode="sync" initial={false}>
-            <Content key={state} measure={measure} className="uc-btn-inner" initial={WIPE_IN} animate={WIPE_SHOWN} exit={WIPE_OUT} transition={wipe}>
-              {isBusy ? <Spinner /> : isDone ? <SuccessTick reduce={reduce} /> : <Glyph name={icon} />}
-              {content}
-              {iconEnd && state === "idle" ? (
-                <span className="uc-btn-end">
-                  <Glyph name={iconEnd} />
-                </span>
-              ) : null}
-            </Content>
-          </AnimatePresence>
+          {leaving !== null ? (
+            <span className="uc-btn-face" aria-hidden="true">
+              <span className="uc-btn-inner" ref={outgoing}>
+                {leaving}
+              </span>
+            </span>
+          ) : null}
+          <span className="uc-btn-face">
+            <span className="uc-btn-inner" ref={current}>
+              {face}
+            </span>
+          </span>
         </Pill>
       )}
     </AnimatePresence>
