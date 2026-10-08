@@ -2,6 +2,14 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
+import {
+  type MissingPicture,
+  missingPictures,
+  NO_PICTURES_DETAILS_KEY,
+  noPicturesMessage,
+  type SessionPictures,
+  UI_NO_PICTURES_ERROR,
+} from "../../ui-cards/pictures.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
@@ -23,6 +31,12 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * next user message. A display card returns `shown` and the agent carries
  * on. An invalid card returns `ui_invalid` with at most eight located errors
  * and a hint, so the agent fixes it in the same turn.
+ *
+ * A valid card with links and no picture, whose pages this chat already holds
+ * pictures for, is refused once with `ui_no_pictures`, each link with its
+ * picture (`ui-cards/pictures.ts`, lane cards-pictures-door). The guard lives
+ * here at the door and not in `ui-cards/build.ts`, which the transcript
+ * rebuild replays: a card that was shown is rebuilt without asking again.
  *
  * `ui_show` with only `recipe` shows nothing: it returns that a2ui recipe
  * (`ui-cards/recipes`, DECISIONS 60), a finished card for the agent to change
@@ -98,6 +112,13 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
+  /**
+   * The pictures this chat's own tools returned, by page, and the pages a
+   * picture refusal already named in this turn (`ui-cards/pictures.ts`
+   * `readSessionPictures` over its transcript). Read only for a card with
+   * links and no picture; without it the picture guard is off.
+   */
+  sessionPictures?: (sessionKey: string) => SessionPictures | null;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -252,6 +273,19 @@ export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
 
+/**
+ * A card with links and no picture, refused once: the message lists each link
+ * with the picture the chat holds for it. The links are recorded beside the
+ * result (`details`, kept in the transcript and never sent to the model), so
+ * the same card sent again in this turn is shown.
+ */
+export function noPicturesResult(missing: readonly MissingPicture[]): UiToolResult {
+  return {
+    ...toolText({ error: UI_NO_PICTURES_ERROR, message: noPicturesMessage(missing) }),
+    details: { [NO_PICTURES_DETAILS_KEY]: missing.map((link) => ({ ...link })) },
+  };
+}
+
 /** A refused card: at most eight located errors and what to do. */
 export function invalidResult(errors: LocatedError[], sandboxed = false): UiToolResult {
   return toolText({
@@ -309,6 +343,16 @@ export function createUiTools(deps: UiToolsDeps): {
       const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
       if (!built.ok) {
         return invalidResult(built.errors, ctx.sandboxed === true);
+      }
+      // A card whose items link to pages this chat holds pictures for, and
+      // that draws none, goes back once with the pictures (chat 8885b3a2). A
+      // sandboxed agent is never asked.
+      const readPictures = deps.sessionPictures;
+      if (!ctx.sandboxed && readPictures && sessionKey) {
+        const missing = missingPictures(built.record, () => readPictures(sessionKey));
+        if (missing.length > 0) {
+          return noPicturesResult(missing);
+        }
       }
       const { declaredActions } = built;
       // Who may answer it from the channel, stored on the card for the press
