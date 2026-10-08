@@ -5,10 +5,6 @@
       "name": "Sony WH-1000XM6",
       "description": "Over-ear noise-cancelling headphones with a folding design.",
       "image": "https://images.example.com/audio/xm6.jpg",
-      "images": [
-        "https://images.example.com/audio/xm6-folded.jpg",
-        "https://images.example.com/audio/xm6-case.jpg"
-      ],
       "alt": "Black over-ear headphones on a desk",
       "ratingValue": 4.7,
       "reviewCount": 2140,
@@ -70,48 +66,17 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "image",
-            "images",
             "name",
             "summary",
+            "image",
             "description",
             "facts",
-            "verdict-block",
+            "verdict",
             "pros-cons",
             "offers-label",
             "choices",
             "sources-block"
           ]
-        },
-        {
-          "id": "image",
-          "component": "Image",
-          "url": {
-            "path": "/image"
-          },
-          "description": {
-            "path": "/alt"
-          },
-          "variant": "largeFeature"
-        },
-        {
-          "id": "images-image",
-          "component": "Image",
-          "url": {
-            "path": "image"
-          },
-          "description": {
-            "path": "alt"
-          },
-          "variant": "largeFeature"
-        },
-        {
-          "id": "images",
-          "component": "List",
-          "children": {
-            "componentId": "images-image",
-            "path": "/images"
-          }
         },
         {
           "id": "name",
@@ -126,8 +91,18 @@
           "component": "Text",
           "text": {
             "path": "/summary"
+          }
+        },
+        {
+          "id": "image",
+          "component": "Image",
+          "url": {
+            "path": "/image"
           },
-          "variant": "caption"
+          "description": {
+            "path": "/alt"
+          },
+          "variant": "mediumFeature"
         },
         {
           "id": "description",
@@ -137,19 +112,41 @@
           }
         },
         {
-          "id": "facts",
-          "component": "FactList",
-          "facts": {
-            "path": "/facts"
-          }
-        },
-        {
-          "id": "verdict-label",
+          "id": "fact-label",
           "component": "Text",
           "text": {
-            "path": "/verdictLabel"
+            "path": "label"
           },
           "variant": "overline"
+        },
+        {
+          "id": "fact-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "fact-body",
+          "component": "Column",
+          "children": [
+            "fact-label",
+            "fact-value"
+          ]
+        },
+        {
+          "id": "fact",
+          "component": "Card",
+          "child": "fact-body"
+        },
+        {
+          "id": "facts",
+          "component": "Grid",
+          "children": {
+            "componentId": "fact",
+            "path": "/facts"
+          }
         },
         {
           "id": "verdict",
@@ -157,14 +154,6 @@
           "text": {
             "path": "/verdict"
           }
-        },
-        {
-          "id": "verdict-block",
-          "component": "Column",
-          "children": [
-            "verdict-label",
-            "verdict"
-          ]
         },
         {
           "id": "pros-point",
@@ -195,7 +184,8 @@
           "children": [
             "pros-label",
             "pros-list"
-          ]
+          ],
+          "weight": 1
         },
         {
           "id": "cons-point",
@@ -226,7 +216,8 @@
           "children": [
             "cons-label",
             "cons-list"
-          ]
+          ],
+          "weight": 1
         },
         {
           "id": "pros-cons",
@@ -234,7 +225,8 @@
           "children": [
             "pros-block",
             "cons-block"
-          ]
+          ],
+          "align": "start"
         },
         {
           "id": "offers-label",
@@ -254,6 +246,7 @@
             "path": "/selection"
           },
           "variant": "mutuallyExclusive",
+          "columns": 1,
           "action": {
             "event": {
               "name": "choose"
@@ -299,19 +292,9 @@
     },
     "data": {
       "name": "Sony WH-1000XM6",
+      "summary": "4.7 ★ (2,140) · £399",
       "image": "https://images.example.com/audio/xm6.jpg",
       "alt": "Black over-ear headphones on a desk",
-      "images": [
-        {
-          "image": "https://images.example.com/audio/xm6-folded.jpg",
-          "alt": "Black over-ear headphones on a desk (2)"
-        },
-        {
-          "image": "https://images.example.com/audio/xm6-case.jpg",
-          "alt": "Black over-ear headphones on a desk (3)"
-        }
-      ],
-      "summary": "4.7 ★ (2,140) · £399",
       "description": "Over-ear noise-cancelling headphones with a folding design.",
       "facts": [
         {
@@ -327,8 +310,7 @@
           "value": "AAC, LDAC"
         }
       ],
-      "verdict": "The quietest pair you can buy; wait for a sale if the price stings.",
-      "verdictLabel": "Verdict",
+      "verdict": "**Verdict:** The quietest pair you can buy; wait for a sale if the price stings.",
       "pros": [
         {
           "text": "Best-in-class noise cancelling"

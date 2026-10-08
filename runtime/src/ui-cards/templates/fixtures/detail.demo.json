@@ -1,0 +1,372 @@
+{
+  "input": {
+    "name": "detail",
+    "data": {
+      "name": "Arden Hybrid",
+      "description": "A plug-in hybrid estate with the longest range on the shortlist.",
+      "image": "https://images.example.com/demo/arden-hybrid.png",
+      "alt": "A teal estate car at dusk",
+      "ratingValue": 4.6,
+      "reviewCount": 1264,
+      "price": 28950,
+      "priceCurrency": "GBP",
+      "facts": [
+        {
+          "label": "Range",
+          "value": "640 mi"
+        },
+        {
+          "label": "0 to 62 mph",
+          "value": "8.4 s"
+        },
+        {
+          "label": "Boot",
+          "value": "510 L"
+        },
+        {
+          "label": "Battery warranty",
+          "value": "5 yrs"
+        }
+      ],
+      "verdict": "The one to buy if you drive long distances; the Kestrel is quicker in town.",
+      "pros": [
+        "Longest range",
+        "Biggest boot",
+        "Cheapest on the road"
+      ],
+      "cons": [
+        "Slowest of the three",
+        "Shortest battery warranty"
+      ],
+      "offers": [
+        {
+          "id": "maker",
+          "name": "Arden direct",
+          "price": 28950,
+          "priceCurrency": "GBP",
+          "meta": "Delivery in 6 weeks",
+          "url": "https://www.example.com/arden"
+        },
+        {
+          "id": "dealer",
+          "name": "Borough Motors",
+          "price": "£28,400",
+          "meta": "Ex-demo, 900 miles"
+        }
+      ],
+      "sources": [
+        {
+          "name": "Maker's spec sheet",
+          "url": "https://www.example.com/arden/specs"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "name",
+            "summary",
+            "image",
+            "description",
+            "facts",
+            "verdict",
+            "pros-cons",
+            "offers-label",
+            "choices",
+            "sources-block"
+          ]
+        },
+        {
+          "id": "name",
+          "component": "Text",
+          "text": {
+            "path": "/name"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "summary",
+          "component": "Text",
+          "text": {
+            "path": "/summary"
+          }
+        },
+        {
+          "id": "image",
+          "component": "Image",
+          "url": {
+            "path": "/image"
+          },
+          "description": {
+            "path": "/alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "fact-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "fact-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "fact-body",
+          "component": "Column",
+          "children": [
+            "fact-label",
+            "fact-value"
+          ]
+        },
+        {
+          "id": "fact",
+          "component": "Card",
+          "child": "fact-body"
+        },
+        {
+          "id": "facts",
+          "component": "Grid",
+          "children": {
+            "componentId": "fact",
+            "path": "/facts"
+          }
+        },
+        {
+          "id": "verdict",
+          "component": "Text",
+          "text": {
+            "path": "/verdict"
+          }
+        },
+        {
+          "id": "pros-point",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "pros-label",
+          "component": "Text",
+          "text": {
+            "path": "/prosLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "pros-list",
+          "component": "List",
+          "children": {
+            "componentId": "pros-point",
+            "path": "/pros"
+          }
+        },
+        {
+          "id": "pros-block",
+          "component": "Column",
+          "children": [
+            "pros-label",
+            "pros-list"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "cons-point",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "cons-label",
+          "component": "Text",
+          "text": {
+            "path": "/consLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "cons-list",
+          "component": "List",
+          "children": {
+            "componentId": "cons-point",
+            "path": "/cons"
+          }
+        },
+        {
+          "id": "cons-block",
+          "component": "Column",
+          "children": [
+            "cons-label",
+            "cons-list"
+          ],
+          "weight": 1
+        },
+        {
+          "id": "pros-cons",
+          "component": "Row",
+          "children": [
+            "pros-block",
+            "cons-block"
+          ],
+          "align": "start"
+        },
+        {
+          "id": "offers-label",
+          "component": "Text",
+          "text": {
+            "path": "/offersLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "columns": 1,
+          "action": {
+            "event": {
+              "name": "choose"
+            }
+          },
+          "chooseLabel": "Choose"
+        },
+        {
+          "id": "source",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "sources-label",
+          "component": "Text",
+          "text": {
+            "path": "/sourcesLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "sources",
+          "component": "List",
+          "children": {
+            "componentId": "source",
+            "path": "/sources"
+          }
+        },
+        {
+          "id": "sources-block",
+          "component": "Column",
+          "children": [
+            "sources-label",
+            "sources"
+          ]
+        }
+      ]
+    },
+    "data": {
+      "name": "Arden Hybrid",
+      "summary": "4.6 ★ (1,264) · £28,950",
+      "image": "https://images.example.com/demo/arden-hybrid.png",
+      "alt": "A teal estate car at dusk",
+      "description": "A plug-in hybrid estate with the longest range on the shortlist.",
+      "facts": [
+        {
+          "label": "Range",
+          "value": "640 mi"
+        },
+        {
+          "label": "0 to 62 mph",
+          "value": "8.4 s"
+        },
+        {
+          "label": "Boot",
+          "value": "510 L"
+        },
+        {
+          "label": "Battery warranty",
+          "value": "5 yrs"
+        }
+      ],
+      "verdict": "**Verdict:** The one to buy if you drive long distances; the Kestrel is quicker in town.",
+      "pros": [
+        {
+          "text": "Longest range"
+        },
+        {
+          "text": "Biggest boot"
+        },
+        {
+          "text": "Cheapest on the road"
+        }
+      ],
+      "prosLabel": "Pros",
+      "cons": [
+        {
+          "text": "Slowest of the three"
+        },
+        {
+          "text": "Shortest battery warranty"
+        }
+      ],
+      "consLabel": "Cons",
+      "offersLabel": "Where to buy",
+      "options": [
+        {
+          "value": "maker",
+          "title": "Arden direct",
+          "price": "£28,950",
+          "meta": "Delivery in 6 weeks"
+        },
+        {
+          "value": "dealer",
+          "title": "Borough Motors",
+          "price": "£28,400",
+          "meta": "Ex-demo, 900 miles"
+        }
+      ],
+      "sources": [
+        {
+          "label": "Maker's spec sheet",
+          "href": "https://www.example.com/arden/specs"
+        }
+      ],
+      "sourcesLabel": "Sources"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}
