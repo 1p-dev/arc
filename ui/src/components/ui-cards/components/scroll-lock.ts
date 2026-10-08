@@ -6,7 +6,8 @@
  *
  * The lock hides the container's overflow and, when the container shows a
  * scrollbar that takes room, keeps that room with `scrollbar-gutter: stable`
- * for the whole lock, so nothing beside or under it moves at open or at close
+ * for the whole lock (a gutter the container already keeps stable, on one
+ * edge or both, is left as it is), so nothing beside or under it moves at open or at close
  * (the operator saw the chat jump right as the fan closed, 2026-10-08: the old
  * lock reserved a gutter on the page, which had none, and dropped it on
  * close). Release puts back the container's own inline values exactly.
@@ -47,8 +48,12 @@ export function lockScroll(from: Element | null): () => void {
     gutterPriority: target.style.getPropertyPriority("scrollbar-gutter"),
   };
   const bar = scrollbarWidth(target);
+  // A gutter the container already keeps (the chat's stream keeps `stable both-edges`) stays exactly as it is:
+  // writing `stable` over it dropped one edge's gutter and moved the centred column by half a scrollbar (mai).
+  const style = getComputedStyle(target);
+  const kept = /stable/.test(style.getPropertyValue("scrollbar-gutter") || (style as CSSStyleDeclaration & { scrollbarGutter?: string }).scrollbarGutter || "");
   target.style.setProperty("overflow", "hidden");
-  if (bar > 0) target.style.setProperty("scrollbar-gutter", "stable");
+  if (bar > 0 && !kept) target.style.setProperty("scrollbar-gutter", "stable");
   target.setAttribute("data-uc-scroll-lock", "true");
   return () => {
     target.removeAttribute("data-uc-scroll-lock");

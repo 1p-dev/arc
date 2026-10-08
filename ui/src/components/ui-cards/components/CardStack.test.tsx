@@ -81,6 +81,46 @@ describe("CardStack", () => {
     scroller.remove();
   });
 
+  it("leaves a gutter the container already keeps stable on both edges as it is (the chat's stream on mai)", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflow = "auto";
+    document.body.appendChild(scroller);
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: () => 2000 },
+      clientHeight: { configurable: true, get: () => 600 },
+      offsetWidth: { configurable: true, get: () => 1019 },
+      clientWidth: { configurable: true, get: () => 989 },
+    });
+    // jsdom computes no scrollbar-gutter: the stream's stylesheet value is given here.
+    const computed = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
+      const style = computed(el, pseudo);
+      if (el !== scroller) return style;
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === "getPropertyValue") return (name: string) => (name === "scrollbar-gutter" ? "stable both-edges" : target.getPropertyValue(name));
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    });
+    const set = vi.spyOn(scroller.style, "setProperty");
+    render(
+      <CardStack {...host("stack")} label="3 car sites" choose action={action}>
+        {cards()}
+      </CardStack>,
+      { container: scroller.appendChild(document.createElement("div")) },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    await screen.findByRole("dialog");
+    expect(scroller.style.overflow).toBe("hidden");
+    expect(set).not.toHaveBeenCalledWith("scrollbar-gutter", expect.anything());
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    spy.mockRestore();
+    scroller.remove();
+  });
+
   it("keeps no gutter where the container's scrollbar takes no room (an overlay scrollbar)", async () => {
     const scroller = document.createElement("div");
     scroller.style.overflowY = "scroll";
