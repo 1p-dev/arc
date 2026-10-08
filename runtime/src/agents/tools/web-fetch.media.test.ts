@@ -123,6 +123,33 @@ describe("web_fetch preview picture: the bytes", () => {
     `);
   });
 
+  it("puts the preview beside the page's address, ahead of the title and the page text", async () => {
+    const text = await fetchText(PAGE);
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(parsed).slice(0, 4)).toEqual(["url", "finalUrl", "preview", "status"]);
+    // Every other field is still there, in its old order.
+    expect(Object.keys(parsed).filter((key) => key !== "preview")).toEqual([
+      "url",
+      "finalUrl",
+      "status",
+      "contentType",
+      "title",
+      "extractMode",
+      "extractor",
+      "externalContent",
+      "truncated",
+      "length",
+      "rawLength",
+      "wrappedLength",
+      "fetchedAt",
+      "tookMs",
+      "text",
+    ]);
+    // In the bytes the model reads, the picture comes before the untrusted title and the page text.
+    expect(text.indexOf('"preview"')).toBeLessThan(text.indexOf('"title"'));
+    expect(text.indexOf('"preview"')).toBeLessThan(text.indexOf('"text"'));
+  });
+
   it("adds only preview to a page with one", async () => {
     const parsed = JSON.parse(await fetchText(PAGE)) as Record<string, unknown>;
     delete parsed.preview;
@@ -160,9 +187,10 @@ describe("web_fetch preview picture: what is handed on", () => {
     });
   });
 
-  it("sits beside the title in the result", async () => {
+  it("sits beside the page's address in the result, ahead of the title", async () => {
     const keys = Object.keys(JSON.parse(await fetchText(PAGE)) as Record<string, unknown>);
-    expect(keys.indexOf("preview")).toBe(keys.indexOf("title") + 1);
+    expect(keys.indexOf("preview")).toBe(keys.indexOf("finalUrl") + 1);
+    expect(keys.indexOf("preview")).toBeLessThan(keys.indexOf("title"));
   });
 
   it("prefers og:image:secure_url, then og:image, then twitter:image", async () => {

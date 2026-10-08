@@ -664,11 +664,13 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
     const payload = {
       url: params.url, // Keep raw for tool chaining
       finalUrl, // Keep raw
+      // The page's picture beside its address, ahead of the wrapped title and
+      // the page text, so the model reads it first (lane cards-pictures-door).
+      // Only when the page names one, so a page without is byte for byte what it was.
+      ...(preview ? { preview } : {}),
       status: res.status,
       contentType: normalizedContentType, // Protocol metadata, don't wrap
       title: wrappedTitle,
-      // Only when the page names one, so a page without is byte for byte what it was.
-      ...(preview ? { preview } : {}),
       extractMode: params.extractMode,
       extractor,
       externalContent: {
