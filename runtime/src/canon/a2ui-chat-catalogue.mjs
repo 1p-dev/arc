@@ -74,7 +74,9 @@ export const LIMITS = Object.freeze({
   maxDepth: 12,
   maxRenderedNodes: 400,
   maxListItems: 100,
-  maxVaultFields: 4,
+  // A form can ask for several credentials at once;
+  // eight leaves room for that.
+  maxVaultFields: 8,
   maxActionNames: 20,
   maxDataBytes: 32768,
   maxTextChars: 4000,
@@ -1299,12 +1301,20 @@ function checkPersist(value, at, ctx) {
         out.name = entry;
         break;
       }
-      case "title":
+      case "title": {
+        // The vault item's title defaults to the field's label, which is a
+        // question held to maxFieldLabelChars; a real one ran to 99 characters.
+        if (!checkString(entry, keyAt, LIMITS.maxFieldLabelChars, ctx)) {
+          return undefined;
+        }
+        out.title = entry;
+        break;
+      }
       case "label": {
         if (!checkString(entry, keyAt, LIMITS.maxLabelChars, ctx)) {
           return undefined;
         }
-        out[key] = entry;
+        out.label = entry;
         break;
       }
       case "description": {
@@ -1921,7 +1931,7 @@ function validate(input, ctx) {
     ctx.fail(pointer("components"), `the tree is ${rootDepth} deep; at most ${LIMITS.maxDepth}`, "flatten the layout: fewer nested Rows and Columns");
   }
 
-  // Vault fields: inside a FormFlow, at most four.
+  // Vault fields: inside a FormFlow, at most LIMITS.maxVaultFields.
   const vaultFields = all.filter((component) => component.component === "VaultField");
   if (vaultFields.length > LIMITS.maxVaultFields) {
     ctx.fail(pointer("components"), `at most ${LIMITS.maxVaultFields} vault fields (got ${vaultFields.length})`);

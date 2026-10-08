@@ -14,7 +14,7 @@ export interface Limits {
   readonly maxDepth: 12;
   readonly maxRenderedNodes: 400;
   readonly maxListItems: 100;
-  readonly maxVaultFields: 4;
+  readonly maxVaultFields: 8;
   readonly maxActionNames: 20;
   readonly maxDataBytes: 32768;
   readonly maxTextChars: 4000;

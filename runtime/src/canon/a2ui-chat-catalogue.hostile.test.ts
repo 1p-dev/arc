@@ -243,10 +243,10 @@ describe("the vault", () => {
     attack(form({ id: "k", component: "VaultField", label: "Key" }), "no value");
   });
 
-  it("refuses a vault field outside a FormFlow, and five inside one", () => {
+  it("refuses a vault field outside a FormFlow, and nine inside one", () => {
     attack(card(column("root", ["k"]), vault({ path: "/__vault/x" })), "outside FormFlow");
     attack(card(vault({ path: "/__vault/x" }), column("root", [])), "unattached");
-    attack(form(...Array.from({ length: 5 }, (_, i) => ({ ...vault({ path: `/__vault/k${i}` }), id: `k${i}` }))), "five vault fields");
+    attack(form(...Array.from({ length: 9 }, (_, i) => ({ ...vault({ path: `/__vault/k${i}` }), id: `k${i}` }))), "nine vault fields");
   });
 
   it("refuses every other reader or writer of /__vault", () => {

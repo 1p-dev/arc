@@ -97,7 +97,7 @@ describe("the exports seam S1 names", () => {
       maxDepth: 12,
       maxRenderedNodes: 400,
       maxListItems: 100,
-      maxVaultFields: 4,
+      maxVaultFields: 8,
       maxActionNames: 20,
       maxDataBytes: 32768,
       maxTextChars: 4000,
@@ -612,10 +612,12 @@ describe("rule: the vault field", () => {
     );
   });
 
-  it("accepts four vault fields and refuses five", () => {
+  it("accepts eight vault fields and refuses nine", () => {
     const fields = (count: number) => Array.from({ length: count }, (_, i) => vault(`k${i}`, { path: `/__vault/key-${i}` }));
-    accepted(form(...fields(4)));
-    expect(refused(form(...fields(5)))[0].message).toContain("4 vault fields");
+    // Five is a form of ordinary size.
+    accepted(form(...fields(5)));
+    accepted(form(...fields(8)));
+    expect(refused(form(...fields(9)))[0].message).toContain("8 vault fields");
   });
 
   it("lets nothing but a VaultField bind under /__vault", () => {
@@ -980,7 +982,10 @@ describe("the field props of the 2026-10-08 ruling", () => {
     expect(bad({ name: "k", kind: "apikey" })).toMatchObject({ path: "/components/2/persist/kind", hint: "did you mean api-key?" });
     expect(bad({ name: "k", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) }).path).toBe("/components/2/persist/tags");
     expect(bad({ name: "k", aliases: ["x".repeat(41)] }).path).toBe("/components/2/persist/aliases/0");
-    expect(bad({ name: "k", title: "x".repeat(81) }).path).toBe("/components/2/persist/title");
+    // The title is the field's question by default, so it takes the field-label cap (a real one ran to 99); the checkbox label keeps the label cap.
+    expect(stored(form({ ...vault, persist: { name: "k", title: "x".repeat(99) } }), "f").persist).toEqual({ name: "k", title: "x".repeat(99) });
+    expect(bad({ name: "k", title: "x".repeat(LIMITS.maxFieldLabelChars + 1) }).path).toBe("/components/2/persist/title");
+    expect(bad({ name: "k", label: "x".repeat(LIMITS.maxLabelChars + 1) }).path).toBe("/components/2/persist/label");
     expect(bad({ name: "k", default: "yes" }).path).toBe("/components/2/persist/default");
     expect(bad({ name: "k", folder: "x" })).toMatchObject({ path: "/components/2/persist/folder" });
     expect(bad({ path: "/persist" }).path).toBe("/components/2/persist");
