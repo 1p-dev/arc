@@ -12,8 +12,10 @@
  * per change, with no polling and no remount: an agent's `ui_update`, an
  * answer from another tab, a reopen and a dropped press all reach an open page
  * this way. A connection that dropped may have missed events, so after a
- * reconnect each card on the page is read once more. A refused press asks for
- * a read of its own (the card was found to have moved).
+ * reconnect each card on the page is read once more; and when no card was on
+ * the page to listen (the person was in another chat), each card is read once
+ * when it is drawn again. A refused press asks for a read of its own (the
+ * card was found to have moved).
  *
  * The RPC (seam S6, runtime/src/ui-cards/rpc.ts) answers `{ card }`, with
  * `card: null` for a card the runtime no longer knows: the mount then draws
@@ -50,6 +52,8 @@ type Entry = {
   again: boolean;
   /** The latest move announced while a read was in flight: read once more if the settled record is not it. */
   announced: CardNumbers | null;
+  /** Nobody listened for this card's moves for a while: the next mount reads it again. */
+  stale: boolean;
   listeners: Set<() => void>;
 };
 
@@ -59,7 +63,7 @@ const entries = new Map<string, Entry>();
 function entryFor(uiId: string): Entry {
   let entry = entries.get(uiId);
   if (!entry) {
-    entry = { load: LOADING, sessionKey: null, inflight: false, again: false, announced: null, listeners: new Set() };
+    entry = { load: LOADING, sessionKey: null, inflight: false, again: false, announced: null, stale: false, listeners: new Set() };
     entries.set(uiId, entry);
   }
   return entry;
@@ -140,10 +144,11 @@ async function read(gateway: Requester, uiId: string, sessionKey: string): Promi
   }
 }
 
-/** Reads the card the first time a mount on this page asks for it; later mounts share that read. */
+/** Reads the card the first time a mount on this page asks for it, and once more after nobody listened; later mounts share that read. */
 export function ensureCardRecord(gateway: Requester, uiId: string, sessionKey: string): void {
   const entry = entryFor(uiId);
-  if (entry.inflight || entry.load !== LOADING) return;
+  if (entry.inflight || (entry.load !== LOADING && !entry.stale)) return;
+  entry.stale = false;
   void read(gateway, uiId, sessionKey);
 }
 
@@ -184,12 +189,19 @@ function rereadShownCards(gateway: Requester): void {
   }
 }
 
+/** The cards this page holds and shows nowhere were out of earshot: each is read again when next drawn. */
+function markUnshownStale(): void {
+  for (const entry of entries.values()) if (entry.load !== LOADING && entry.listeners.size === 0) entry.stale = true;
+}
+
 const watchers = new WeakMap<object, { mounts: number; stop: () => void }>();
 
 /**
  * Listens for card moves on this gateway for as long as a mount needs it: one
  * listener per gateway however many cards the page shows, removed with the
- * last mount.
+ * last mount. A remount (a later turn redraws the thread) takes the listener
+ * over in the same tick, so only a real absence stops it, and then the cards
+ * held are marked to be read again.
  */
 export function watchCardChanges(gateway: CardWatchGateway): () => void {
   let watcher = watchers.get(gateway);
@@ -222,9 +234,12 @@ export function watchCardChanges(gateway: CardWatchGateway): () => void {
     if (stopped) return;
     stopped = true;
     current.mounts -= 1;
-    if (current.mounts === 0) {
+    if (current.mounts > 0) return;
+    setTimeout(() => {
+      if (current.mounts > 0 || watchers.get(gateway) !== current) return;
       current.stop();
       watchers.delete(gateway);
-    }
+      markUnshownStale();
+    }, 0);
   };
 }

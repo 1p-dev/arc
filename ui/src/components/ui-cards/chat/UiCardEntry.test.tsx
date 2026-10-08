@@ -854,6 +854,41 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);
   });
 
+  it("reads a card again when it is drawn after a time with no card on the page to listen, but not on a remount", async () => {
+    const gateway = new FakeGateway();
+    const keyed = (key: string) => (
+      <GatewayContext.Provider value={gateway as never}>
+        <Harness>
+          <UiCardEntry key={key} args={{}} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID })} isRunning={false} createdAt={OLD} />
+        </Harness>
+      </GatewayContext.Provider>
+    );
+    const view = render(keyed("a"));
+    const before = await confirmButton();
+    // A later turn redraws the thread: the card unmounts and mounts again in one commit. Nothing was missed.
+    view.rerender(keyed("b"));
+    const after = await confirmButton();
+    expect(after).not.toBe(before);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+    expect(gateway.listeners("ui.cards.changed")).toBe(1);
+
+    // The person goes to another chat; meanwhile another tab answers the card, and nobody here hears it.
+    view.unmount();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    expect(gateway.listeners("ui.cards.changed")).toBe(0);
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "answered", round: 1, revision: 1 });
+    // Back in the chat: the card is read once and shows the answer.
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+  });
+
   it("listens once per page however many cards it shows, and stops with the last card", async () => {
     const gateway = new FakeGateway();
     const other = "ui_bcdefghijklmnopqrst";
@@ -868,6 +903,6 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
     expect(gateway.listeners("ui.cards.changed")).toBe(1);
     view.unmount();
-    expect(gateway.listeners("ui.cards.changed")).toBe(0);
+    await waitFor(() => expect(gateway.listeners("ui.cards.changed")).toBe(0));
   });
 });
