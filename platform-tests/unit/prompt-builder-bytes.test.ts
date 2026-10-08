@@ -382,10 +382,6 @@ import {
   resetOperatorCardFactsForTests,
 } from "../../runtime/src/infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
-import {
-  registerQuickListTemplateSource,
-  resetQuickListTemplateSourceForTests,
-} from "../../runtime/src/agents/prompt/ui-cards-section.js";
 import { resolveStorePath } from "../../runtime/src/config/sessions/paths.js";
 import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
@@ -2285,60 +2281,39 @@ describe("the Easy Rider standing line", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Cards (planning/ui-cards/lanes/prompt.md): the nano layer and the session's
-// quick list, for an agent that holds `ui_show`, frozen per session. The
-// template list is a fake of ten rows that changes between turns on purpose;
-// the session store (a temporary sessions.db) and the project store (an
-// in-memory easy.db) are the real ones.
+// Cards (planning/ui-cards DECISIONS 60): the nano layer and the names of the
+// a2ui recipes, for an agent that holds `ui_show`. The recipes are the bundled
+// set, the same bytes on every turn: nothing is read from a store or pinned.
 // ---------------------------------------------------------------------------
 
-describe("cards: the nano layer and the session's quick list", () => {
-  type Template = { name: string; version: number; useFor: string; dataShape: string };
-  const row = (name: string, useFor: string, dataShape: string): Template => ({ name, version: 1, useFor, dataShape });
-  const FAKE_TEN: Template[] = [
-    row("choice-cards", "2 to 12 options to pick from, with pictures or prices", "{options: [{id, title, description?, image?, price?}]}"),
-    row("form", "Several answers at once: text, choices, secrets", "{fields: [{name, label, type, options?, required?}]}"),
-    row("confirm", "A yes or no before an action, with an editable message", "{body, message?, confirmLabel?, cancelLabel?}"),
-    row("status", "Progress on a task: steps done, current step, what next", "{steps: [{label, state}], note?}"),
-    row("results", "Web results, sources or news, with links", "{items: [{title, url, snippet?, source?}]}"),
-    row("items", "Products, films, people or ideas, with pictures", "{items: [{name, image?, price?, description?}], choose?}"),
-    row("compare", "2 to 4 options side by side with a verdict", "{options: [{name, attributes}], verdict?}"),
-    row("places", "Places and restaurants with rating, hours and distance", "{places: [{name, address, ratingValue?, hours?}]}"),
-    row("schedule", "A plan by day or week: a trip, a workout, an agenda", "{days: [{label, items: [{time?, title}]}], approve?}"),
-    row("steps", "How-to steps, a recipe or a checklist to tick off", "{steps: [{title, detail?}], submit?}"),
-  ];
-  const HOTELS = row("hotels", "Hotels with the total for the stay", "{hotels: [{name, total, nightly?}]}");
-
+describe("cards: the nano layer and the recipe names", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
     "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
     "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
-    "When a template fits, it is the quick path: `ui_show` with only `template` teaches its fields. Otherwise compose the card from A2UI components with the `ui-cards` skill, just as quick. `ui_update` changes a shown card.",
+    "When a recipe is close, start from it: `ui_show` with only `recipe` returns a finished card to adapt. When none is close, load the `ui-cards` skill and compose from A2UI components, just as quick. `ui_update` changes a shown card.",
   ].join("\n");
-  const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
-  const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;
-  const CARDS_WITH_HOTELS = `${CARDS_NANO}\nTemplates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps, hotels.`;
-  // A sandboxed agent's two lines (DECISIONS 48): no ui_update, no ui-cards skill; the built-in names.
+  const RECIPES =
+    "Recipes: accommodation, compare, confirm, cooking, deck, detail, flights, form, gallery, menu, options, places, plan-review, question, results, schedule, stats, status, stays, steps.";
+  const CARDS = `${CARDS_NANO}\n${RECIPES}`;
+  // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
     "## Cards",
     "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
-    "Fill a template: first call `ui_show` with only `template` to learn its fields, then with `data`.",
-    QUICK_TEN,
+    "Start from a recipe: `ui_show` with only `recipe` returns a finished card to adapt; then show your own.",
+    "Recipes: confirm, form, options, question.",
   ].join("\n");
 
   const COORD = "agent:coordinator:aa:cards";
   let root: string;
-  let list: Template[];
-  let sourceCalls: number;
-  let sourceScopes: Array<{ projectId: string; builtinOnly?: boolean }>;
 
   const seed = (agentId: string, sessionKey: string, sessionId: string) =>
     SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, { sessionId, updatedAt: 1 } as SessionEntry);
   const patchEntry = (agentId: string, sessionKey: string, patch: Partial<SessionEntry>) =>
     SessionStore.update(resolveStorePath(undefined, { agentId }), sessionKey, async () => patch);
-  const pinOf = (agentId: string, sessionKey: string) =>
-    (SessionStore.get(resolveStorePath(undefined, { agentId }), sessionKey) as Record<string, unknown> | undefined)?.uiQuickList;
+  const entryOf = (agentId: string, sessionKey: string) =>
+    SessionStore.get(resolveStorePath(undefined, { agentId }), sessionKey) as Record<string, unknown> | undefined;
   // ui_show is force-loaded here, so the Available Tools table (the hinted
   // tier) keeps its pinned bytes and the cards section is the only change.
   const holdUiShow = () => state.toolTiers.forceLoaded.push({ name: "ui_show", description: "Show a card" });
@@ -2369,20 +2344,11 @@ describe("cards: the nano layer and the session's quick list", () => {
     vi.stubEnv("EASY_STATE_DIR", root);
     setSessionsDbPathForTests(nodePath.join(root, "sessions.db"));
     setEasyDbPathForTests(":memory:");
-    list = structuredClone(FAKE_TEN);
-    sourceCalls = 0;
-    sourceScopes = [];
-    registerQuickListTemplateSource((scope) => {
-      sourceCalls += 1;
-      sourceScopes.push(scope);
-      return structuredClone(list);
-    });
     await seed("assistant", ASSISTANT_SESSION, "session-1");
     await seed("coordinator", COORD, "coord-1");
   });
 
   afterEach(() => {
-    resetQuickListTemplateSourceForTests();
     closeSessionsDb();
     setSessionsDbPathForTests(null);
     closeEasyDb();
@@ -2391,7 +2357,7 @@ describe("cards: the nano layer and the session's quick list", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it("an agent that holds ui_show carries the nano layer and the quick list after the tools table, and nothing else moves", async () => {
+  it("an agent that holds ui_show carries the nano layer and the recipe names after the tools table, and nothing else moves", async () => {
     fullFixture();
     holdUiShow();
     const { handler, warns } = installHandler();
@@ -2405,20 +2371,19 @@ describe("cards: the nano layer and the session's quick list", () => {
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );
-    expect(pinOf("assistant", ASSISTANT_SESSION)).toEqual(expect.objectContaining({ text: QUICK_TEN, sessionId: "session-1" }));
+    // Nothing is pinned on the session: the names are the release's.
+    expect(entryOf("assistant", ASSISTANT_SESSION)).not.toHaveProperty("uiQuickList");
   });
 
-  it("an agent without ui_show carries none of it: the pinned bytes, and nothing read or written", async () => {
+  it("an agent without ui_show carries none of it", async () => {
     fullFixture();
     const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
 
     expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
     expect(result.appendFinalSystemContext).toBe(assistantFinal());
-    expect(sourceCalls).toBe(0);
-    expect(pinOf("assistant", ASSISTANT_SESSION)).toBeUndefined();
   });
 
-  it("a sandboxed agent that holds ui_show carries its own layer and the built-ins, in the terminal block only", async () => {
+  it("a sandboxed agent that holds ui_show carries its own layer and the recipes that ask, in the terminal block only", async () => {
     fullFixture();
     state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
     // The loop warning is consumed by the first build; the two builds compared
@@ -2426,7 +2391,6 @@ describe("cards: the nano layer and the session's quick list", () => {
     state.notFoundWarning = null;
     const session = "agent:jailbot:aa:cards";
     const without = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
-    expect(sourceCalls).toBe(0);
     holdUiShow();
     const withTool = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
 
@@ -2436,47 +2400,25 @@ describe("cards: the nano layer and the session's quick list", () => {
     expect(withTool.appendFinalSystemContext).toContain(CARDS_SANDBOXED);
     expect(withTool.appendFinalSystemContext).not.toContain(CARDS_NANO);
     expect(without.appendFinalSystemContext).not.toContain("## Cards");
-    // Asked for the built-ins, never the chat's project.
-    expect(sourceScopes).toEqual([{ projectId: "", builtinOnly: true }]);
     // Control: an ordinary agent with the same tiers carries the full layer.
     const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
     expect(ordinary.appendFinalSystemContext).toContain(CARDS);
   });
 
-  it("later turns of the session render identical bytes after the template list changed", async () => {
-    fullFixture();
-    holdUiShow();
-    const first = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    list = [HOTELS, { ...FAKE_TEN[0], useFor: "Changed in the middle of the session" }, ...FAKE_TEN.slice(1)];
-    const second = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-    const third = await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION));
-
-    expect(second.systemPrompt).toBe(first.systemPrompt);
-    expect(second.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
-    expect(third.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
-    expect(sourceCalls).toBe(1);
-  });
-
-  it("a compaction, a new session and a project move each take the current list, which then holds", async () => {
+  it("renders identical bytes on every turn, across a compaction, a new session and a project move", async () => {
     fullFixture();
     holdUiShow();
     const turn = async () =>
       (await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext;
-    expect(await turn()).toBe(assistantFinal(CARDS));
-
-    list = [HOTELS, ...FAKE_TEN];
+    const first = await turn();
+    expect(first).toBe(assistantFinal(CARDS));
+    expect((await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext).toBe(first);
     await patchEntry("assistant", ASSISTANT_SESSION, { compactionCount: 1 });
-    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS));
-
-    list = structuredClone(FAKE_TEN);
-    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS)); // held until the next boundary
+    expect(await turn()).toBe(first);
     await patchEntry("assistant", ASSISTANT_SESSION, { sessionId: "session-2" });
-    expect(await turn()).toBe(assistantFinal(CARDS));
-
-    list = [HOTELS, ...FAKE_TEN];
-    expect(await turn()).toBe(assistantFinal(CARDS));
+    expect(await turn()).toBe(first);
     setSessionProjectId(ASSISTANT_SESSION, createProject({ name: "Travel" }).id);
-    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS));
+    expect(await turn()).toBe(first);
   });
 
   it("rides the orchestration agent's return and both legacy returns, which are different arrays", async () => {

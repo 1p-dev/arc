@@ -1,8 +1,8 @@
 ---
 name: ui-cards
-description: "Invent a nice UI for what you found: compose a rich chat card from A2UI components to fit the data (sections, pictures, facts, links, a verdict), and change a shown card with ui_update. Load whenever you have a lot to show, or when ui_show refused a card you built as ui_invalid. Templates are quick shapes for simple asks, taught by ui_show itself."
+description: "Invent a nice UI for what you found when no a2ui recipe is close: compose a rich chat card from A2UI components to fit the data (sections, pictures, facts, links, a verdict), and change a shown card with ui_update. Load when no recipe is close, or when ui_show refused a card you built as ui_invalid. A recipe needs no skill: ui_show with only recipe returns a finished card to adapt."
 tier: deferred
-tags: [cards, card, a2ui, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
+tags: [cards, card, a2ui, recipe, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
 metadata:
   easy:
     emoji: "\U0001F5C2"
@@ -11,18 +11,19 @@ disable-model-invocation: true
 
 # Cards from components
 
-Invent a nice UI for the person to see what you found: design the card from components to fit the data you have, with sections, pictures (several per item when you have them), the facts that matter, links to go on with and a verdict. Every field you know belongs on it; a plain list of names is the wrong answer when you know more. Templates are shortcuts for quick, simple asks (a confirm, a choice, a form, a short list): `ui_show` with only the `template` returns its fields, what to show and an example, and so does `ui_templates get <name>`. Cards are A2UI v0.9.1 drawn from Easy's own catalogue: write exactly the shapes below.
+Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card to adapt, and needs no skill. When none is close, compose: invent a nice UI for the person to see what you found, designing the card from components to fit the data you have, with sections, pictures (several per item when you have them), the facts that matter, links to go on with and a verdict. Every field you know belongs on it; a plain list of names is the wrong answer when you know more. Cards are A2UI v0.9.1 drawn from Easy's own catalogue: write exactly the shapes below.
 
 ## The tools
 
-`ui_show { title, summary?, template?, data?, components?, wait?, finalActions? }`, exactly one of `template` or `components`. With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
+`ui_show { recipe?, title?, summary?, components?, data?, wait?, finalActions? }`. With only `recipe` it returns that recipe (when it fits, what to vary, its title, summary, components, data and final actions) and shows nothing. To show a card, pass `title` and `components`: `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
 
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
 - `status: "shown"`: carry on.
+- `status: "recipe"`: nothing is shown yet. Adapt the recipe to what you found and call `ui_show` with your own title, summary, components, data and finalActions.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
 - `ui_unsupported_channel`: this channel cannot show the card; ask in words, and for a form or a secret ask the person to answer in Easy.
 
-`ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the `data` you gave `ui_show`, in order, never under `/__vault`; a template card is filled again from it, so a picture, price or row you add appears. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
+`ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the `data` you gave `ui_show`, in order, never under `/__vault`. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
 
@@ -41,7 +42,7 @@ Give the person a great visual experience, familiar but customised to the data: 
 - Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
 - Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: required, length, numeric, email, formatString, formatNumber, formatCurrency, formatDate, pluralize, and, or, not.
 
-A card of several things (stays, places, products, people) takes the shapes the templates draw:
+A card of several things (stays, places, products, people) takes the shapes the recipes draw:
 
 - **Head**: every card has one. `title` says what the card is in a few words ("Three nights in Valletta"); `summary` is the line under it, the one fact that frames the rest: dates, place, how many ("Fri 13 to Mon 16 Nov · 2 adults · 2 stays"). The chat draws the two as the card's head and a channel such as Telegram sends them first, so no `Text` repeats them at the top or the foot, and a caveat goes in your reply, not in the summary.
 - **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
@@ -97,7 +98,7 @@ These are what cards fail on.
 - **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
 - **Links**: only `Link`, with an `https:` or `mailto:` href.
 - **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
-- **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked"). Template price fields refuse such words; a card from components keeps the same rule.
+- **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
 - **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.
 
 ## Examples

@@ -1,25 +1,19 @@
 /**
  * The boot call, over a real `:memory:` easy.db: the installed runtime is the
- * one the doors and the tool factories reach, and it runs the real catalogue,
- * expander and vendored schemas (a `confirm` template card is accepted and
- * waits; a card the catalogue refuses is a located error).
+ * one the doors and the tool factories reach, and it runs the real catalogue
+ * and vendored schemas (the `confirm` recipe sent as components is accepted
+ * and waits; a card the catalogue refuses is a located error).
  */
 
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildUiCardsSection, resetQuickListTemplateSourceForTests } from "../agents/prompt/ui-cards-section.js";
+import { buildUiCardsSection } from "../agents/prompt/ui-cards-section.js";
 import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js";
 import { SANDBOX_BUILTINS } from "../agents/tools/policy/agent-groups-access.js";
-import { resolveStorePath } from "../config/sessions/paths.js";
-import { SessionStore } from "../config/sessions/session-store.js";
-import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
-import type { SessionEntry } from "../config/sessions/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
 import { createUiShowTool, createUiUpdateTool } from "../agents/tools/ui-show.js";
 import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
+import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 
 let runtime: UiCardsRuntime | null = null;
 
@@ -43,7 +37,7 @@ describe("installUiCardsAtBoot", () => {
     const show = createUiShowTool(ctx, uiCardsTools);
     const update = createUiUpdateTool(ctx, uiCardsTools);
     expect([show.name, update.name]).toEqual(["ui_show", "ui_update"]);
-    const before = JSON.parse((await show.execute("c0", { template: "confirm", title: "Send?" })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const before = JSON.parse((await show.execute("c0", recipeShowArgs("confirm"))).content[0]?.text ?? "{}") as Record<string, unknown>;
     expect(before).toMatchObject({ error: "ui_unavailable" });
     expect(JSON.parse((await update.execute("c0", { uiId: "ui_abcdefghijklmnopqrst", close: true })).content[0]?.text ?? "{}")).toMatchObject({ error: "ui_unavailable" });
 
@@ -51,26 +45,28 @@ describe("installUiCardsAtBoot", () => {
 
     expect(getUiCardsRuntime()).toBe(runtime);
     // The same tool objects, made before the install, run the installed tools now.
-    const shown = JSON.parse((await show.execute("c1", { template: "confirm", title: "Send?", data: { body: "Now?" } })).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
+    const shown = JSON.parse((await show.execute("c1", recipeShowArgs("confirm", { title: "Send?" }))).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
     expect(shown.error, JSON.stringify(shown)).toBeUndefined();
     expect(shown.status).toBe("waiting");
     const closed = JSON.parse((await update.execute("c2", { uiId: shown.uiId, close: true })).content[0]?.text ?? "{}") as Record<string, unknown>;
     expect(closed).toMatchObject({ uiId: shown.uiId, state: "closed", revision: 2 });
   });
 
-  it("shows a confirm template through the real catalogue, expander and schemas", async () => {
+  it("hands out a recipe and shows the card adapted from it through the real catalogue and schemas", async () => {
     runtime = installUiCardsAtBoot();
     const uiShow = runtime.tools.uiShow({ sessionKey: "agent:main:main", agentId: "main", messageChannel: "webchat" });
+    const recipe = JSON.parse((await uiShow.execute("c0", { recipe: "confirm" })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    expect(recipe).toMatchObject({ status: "recipe", recipe: "confirm", finalActions: ["confirm", "cancel"] });
     const out = JSON.parse(
-      (await uiShow.execute("c1", { template: "confirm", title: "Send the report?", data: { body: "Send it now?" } })).content[0]?.text ?? "{}",
+      (await uiShow.execute("c1", { title: "Send the report?", components: recipe.components, data: recipe.data, finalActions: recipe.finalActions })).content[0]?.text ?? "{}",
     ) as Record<string, unknown>;
     expect(out.error, JSON.stringify(out)).toBeUndefined();
     expect(out.status).toBe("waiting");
-    expect(Array.isArray(out.final) && (out.final as string[]).length).toBeTruthy();
+    expect(out.final).toEqual(["confirm", "cancel"]);
     const card = runtime.store.get(out.uiId as string);
     expect(card?.state).toBe("open");
     expect(card?.catalogue).toBe("easy-chat@1");
-    expect(card?.template?.name).toBe("confirm");
+    expect(card).not.toHaveProperty("template");
   });
 
   it("refuses a card the catalogue refuses, with a located error", async () => {
@@ -83,35 +79,17 @@ describe("installUiCardsAtBoot", () => {
     expect(out.errors?.[0]?.path).toMatch(/^\/components\/0/);
   });
 
-  it("hands the prompt builder the template list, so an agent holding ui_show carries the quick list", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-boot-"));
-    setSessionsDbPathForTests(path.join(root, "sessions.db"));
-    try {
-      const storePath = resolveStorePath(undefined, { agentId: "main" });
-      const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
-      const build = async (sessionKey: string) => {
-        await SessionStore.upsert(storePath, sessionKey, { sessionId: `${sessionKey}-id`, updatedAt: 1 } as SessionEntry);
-        return buildUiCardsSection({ agentId: "main", sessionKey, sandboxed: false, tools });
-      };
-      // The control: with no source registered, the section carries no template.
-      resetQuickListTemplateSourceForTests();
-      const before = await build("agent:main:aa:before");
-      expect(before).not.toContain("choice-cards");
-
-      runtime = installUiCardsAtBoot();
-      const after = await build("agent:main:aa:after");
-      expect(after).toContain("confirm");
-      expect(after).toContain("choice-cards");
-
-      // Disposing detaches the source again, as a test's teardown needs.
-      runtime.dispose();
-      runtime = null;
-      expect(await build("agent:main:aa:gone")).not.toContain("choice-cards");
-    } finally {
-      closeSessionsDb();
-      setSessionsDbPathForTests(null);
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+  it("leaves the prompt's recipe names to the recipe set: the same before the install, after it and after it is gone", async () => {
+    const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
+    const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
+    const before = await build();
+    expect(before).toContain("Recipes: accommodation,");
+    expect(before).not.toMatch(/template/i);
+    runtime = installUiCardsAtBoot();
+    expect(await build()).toBe(before);
+    runtime.dispose();
+    runtime = null;
+    expect(await build()).toBe(before);
   });
 
   it("is in the communication group; the sandbox floor holds ui_show alone (DECISIONS 48)", () => {

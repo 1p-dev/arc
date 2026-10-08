@@ -28,10 +28,9 @@
  * to it byte for byte, and `ui-cards-skill.parity.test.ts` checks what it says
  * against the canon and the real tools.
  *
- * The skill is for building a card from components (DECISIONS 49). A template
- * is taught when the agent reaches for it (`ui_show` with only the template,
- * or `ui_templates get`; `ui-cards/registry/guide.ts`), so no template is a
- * source here.
+ * The skill is for composing a card from components when no a2ui recipe is
+ * close (DECISIONS 60). A recipe is a finished card `ui_show` hands out by
+ * name (`ui-cards/recipes`), so no recipe is a source here.
  */
 import fs from "node:fs";
 import path from "node:path";

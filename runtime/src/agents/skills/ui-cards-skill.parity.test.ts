@@ -8,13 +8,13 @@
  * parity test pins it, so this file is that pin: every component, prop,
  * required mark, enum and list cap the skill lists is the canon's `COMPONENTS`;
  * every limit it states is `LIMITS`; its tones, icons and functions are the
- * canon's lists; it tables no template (a template is taught by `ui_show`);
+ * canon's lists; it tables no recipe (a recipe is handed out by `ui_show`);
  * the tool signatures are the tools' own schemas; and its two worked examples go
  * through the real `ui_show` tool over the canon's validator and the real
  * store.
  *
  * When this fails, the skill is what is wrong: change the skill to match the
- * canon, the templates or the tools, never the other way round.
+ * canon or the tools, never the other way round.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -43,7 +43,7 @@ import {
 import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
 import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
-import { expandTemplate, listTemplates } from "../../ui-cards/templates/index.js";
+import { listRecipes } from "../../ui-cards/recipes/index.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { UI_CARDS_LAYOUT_LINE } from "../prompt/ui-cards-section.js";
 import {
@@ -293,13 +293,12 @@ describe("the ui-cards skill", () => {
     expect(validateDataModel({ __vault: { [persistName]: "x" } }).ok).toBe(false);
   });
 
-  it("teaches no template: it points to ui_show with only the template, and tables none", () => {
-    // DECISIONS 49: a template is taught when the agent reaches for it, from its asset's guide.
-    expect(SKILL).not.toMatch(/^## Templates$/m);
-    expect(SKILL).not.toMatch(/^\| Template \|/m);
-    expect(SKILL).toContain("`ui_show` with only the `template` returns its fields, what to show and an example");
-    for (const { name, dataShape } of listTemplates()) {
-      expect(SKILL, `${name}'s data shape`).not.toContain(dataShape);
+  it("starts from a recipe, composes when none is close, tables no recipe and never says template (DECISIONS 60)", () => {
+    expect(SKILL).toContain("Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card to adapt, and needs no skill. When none is close, compose");
+    expect(SKILL).not.toMatch(/^## Recipes$/m);
+    expect(SKILL).not.toMatch(/template/i);
+    for (const recipe of listRecipes()) {
+      expect(SKILL, `${recipe.name}'s when line`).not.toContain(recipe.when);
     }
   });
 
@@ -309,7 +308,7 @@ describe("the ui-cards skill", () => {
     const tools = createUiTools({
       validate: validateCardStructure,
       validateDataModel,
-      expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
+      expand: () => ({ ok: false, errors: [{ path: "/template", message: "cards are components" }] }),
       limits: LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
       store,
