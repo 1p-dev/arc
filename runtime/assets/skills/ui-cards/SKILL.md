@@ -20,7 +20,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 - `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
 - `status: "shown"`: carry on.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
-- `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
+- `ui_unsupported_channel`: this channel cannot show cards (the web chat and Telegram can); ask in words or with `user_prompt`. On Telegram a choice or a confirm arrives with buttons, a display card as text, and a form or a secret as a pointer to the web card; the answer comes back the same way.
 
 `ui_update { uiId, patches?, close?, reset? }`, from the chat that showed the card. `patches`: up to 50 `{ op: "set" | "merge" | "delete", path, value? }` into the data model, in order, never under `/__vault`. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
 

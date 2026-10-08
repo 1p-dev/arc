@@ -32,6 +32,8 @@ The account's `inbound.unclaimed` setting decides the rest: `"agent"`, the defau
 
 Telegram supports native inline buttons through `oc_message`. Prefer them when a short choice or confirmation can be answered with one tap, particularly in proactive or scheduled messages. Asking the user to type a reply does not create buttons.
 
+The runtime projects cards: a `ui_show` card in this chat arrives as a message with its own buttons, and the press comes back as the card's answer. Do not hand-build buttons for one.
+
 ```json
 {
   "action": "send",
