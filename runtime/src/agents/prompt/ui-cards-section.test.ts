@@ -31,6 +31,7 @@ import {
   registerQuickListTemplateSource,
   renderQuickList,
   resetQuickListTemplateSourceForTests,
+  UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
   UI_SHOW_TOOL,
@@ -114,8 +115,9 @@ const TEN_AND_HOTELS = "Templates: choice-cards, form, confirm, status, results,
 
 const NANO = [
   "## Cards",
-  "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it. With a lot to show (pictures, prices, ratings, links, details), load the `ui-cards` skill and compose it from components.",
-  "For a quick, simple ask (a confirm, a choice, a form, a short list) use a template: `ui_show` with only `template` teaches its fields. Fill every field you have, several pictures per item; `ui_update` changes a shown card.",
+  "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
+  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it), then build that.",
+  "When a template fits, it is the quick path: `ui_show` with only `template` teaches its fields. Otherwise compose the card from A2UI components with the `ui-cards` skill, just as quick. `ui_update` changes a shown card.",
 ].join("\n");
 
 /** A sandboxed agent's two lines (DECISIONS 48): no ui_update, no ui-cards skill. */
@@ -143,9 +145,16 @@ const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], 
 const quiet = () => {};
 
 describe("the nano layer", () => {
-  it("is these bytes: a heading and two lines", () => {
+  it("is these bytes: a heading and three lines", () => {
     expect(UI_CARDS_NANO).toBe(NANO);
-    expect(UI_CARDS_NANO.split("\n")).toHaveLength(3);
+    expect(UI_CARDS_NANO.split("\n")).toHaveLength(4);
+  });
+
+  it("asks for the data and the layout to be thought through in one line, naming no shape of its own (DECISIONS 57)", () => {
+    expect(UI_CARDS_NANO.split("\n")[2]).toBe(UI_CARDS_LAYOUT_LINE);
+    expect(UI_CARDS_LAYOUT_LINE).toMatch(/gather what a reader expects.*think about the layout.*how many items.*picture-heavy.*tabs.*how websites usually show.*then build/);
+    // The model knows how the web shows hotels or products; a named shape is what pushed ten hotels into tiles.
+    expect(UI_CARDS_LAYOUT_LINE).not.toMatch(/\b(Grid|List|Row|Column|tiles?|two-up|thumbnails?|showcase|rows)\b/i);
   });
 
   it("keys on the tools' own names", () => {
@@ -157,6 +166,8 @@ describe("the nano layer", () => {
 
   it("names only ui_show and ui_update among the tools, and teaches no template's data", () => {
     expect(NANO).not.toMatch(/user_prompt|ui_templates|quick list|dataShape|\{/);
+    // A template when one fits, components otherwise, and nothing calls components the slow or second choice.
+    expect(NANO).not.toMatch(/a lot to show|quick, simple ask|only when no template/);
   });
 
   it("is two other lines for a sandboxed agent: no ui_update, no ui-cards skill, no components", () => {

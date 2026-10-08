@@ -45,6 +45,7 @@ import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
 import { expandTemplate, listTemplates } from "../../ui-cards/templates/index.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import { UI_CARDS_LAYOUT_LINE } from "../prompt/ui-cards-section.js";
 import {
   createUiTools,
   UI_INVALID_HINT,
@@ -343,14 +344,24 @@ describe("the ui-cards skill", () => {
     expect(tilesCard.summary).toBe(tiles.summary);
   });
 
-  it("teaches several things as tiles with a strip under a head, and leaves an unknown value off the card", () => {
+  it("opens building from components with the prompt's layout line, once, and names no tiles rule (DECISIONS 57)", () => {
     const building = section("Building from components");
-    for (const lead of ["- **Head**:", "- **Tiles**:", "- **Strip**:", "- **One thing**"]) {
+    const paragraphs = building.split("\n\n").map((paragraph) => paragraph.trim());
+    expect(paragraphs[0]).toBe("## Building from components");
+    expect(paragraphs[1], "the layout line comes before any component is named").toBe(UI_CARDS_LAYOUT_LINE);
+    expect(SKILL.split(UI_CARDS_LAYOUT_LINE)).toHaveLength(2);
+    // The rule that put several things two-up pushed ten Gozo hotels into small tiles; the model knows how sites show them.
+    expect(building).not.toMatch(/^- \*\*Tiles\*\*/m);
+  });
+
+  it("teaches a head and a strip, and leaves an unknown value off the card", () => {
+    const building = section("Building from components");
+    for (const lead of ["- **Head**:", "- **Strip**:", "- **One thing**"]) {
       lineStarting(building, lead);
     }
     lineStarting(section("Easy's rules"), "- **Unknown values**");
 
-    // The second example is the shape the Tiles and Strip lines name, so the words and the card cannot part.
+    // The second example is the shape the Strip line names, so the words and the card cannot part.
     type Component = Record<string, unknown> & { id: string; component: string };
     const tiles = jsonBlocks()[1]! as { components: Component[]; data: { stays: Array<Record<string, unknown>> } };
     const byId = new Map(tiles.components.map((component) => [component.id, component]));

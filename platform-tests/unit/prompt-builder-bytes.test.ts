@@ -2312,8 +2312,9 @@ describe("cards: the nano layer and the session's quick list", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it. With a lot to show (pictures, prices, ratings, links, details), load the `ui-cards` skill and compose it from components.",
-    "For a quick, simple ask (a confirm, a choice, a form, a short list) use a template: `ui_show` with only `template` teaches its fields. Fill every field you have, several pictures per item; `ui_update` changes a shown card.",
+    "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
+    "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it), then build that.",
+    "When a template fits, it is the quick path: `ui_show` with only `template` teaches its fields. Otherwise compose the card from A2UI components with the `ui-cards` skill, just as quick. `ui_update` changes a shown card.",
   ].join("\n");
   const QUICK_TEN = "Templates: choice-cards, form, confirm, status, results, items, compare, places, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${QUICK_TEN}`;

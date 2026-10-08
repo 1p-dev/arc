@@ -32,6 +32,8 @@ A ChoiceCards with `columns: 1` draws its options as rows.
 
 ## Building from components
 
+Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it), then build that.
+
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
 
 - Children: `["a", "b"]`, or one component repeated per item, `{ "componentId": "row", "path": "/items" }`; inside it, `{ "path": "name" }` (no slash) is relative to the item.
@@ -42,7 +44,6 @@ A ChoiceCards with `columns: 1` draws its options as rows.
 A card of several things (stays, places, products, people) takes the shapes the templates draw:
 
 - **Head**: every card has one. `title` says what the card is in a few words ("Three nights in Valletta"); `summary` is the line under it, the one fact that frames the rest: dates, place, how many ("Fri 13 to Mon 16 Nov · 2 adults · 2 stays"). The chat draws the two as the card's head and a channel such as Telegram sends them first, so no `Text` repeats them at the top or the foot, and a caveat goes in your reply, not in the summary.
-- **Tiles**: several things sit two-up, never one full-width picture after another. A `Grid` with `columns: 2` of `Card`s, each a `Column` with its `Image` first, then the name with a `Badge`, the facts and a `Link`, as in the second example. A `ChoiceCards` with `columns: 2` draws the same tiles with the picture on top and the badge in the corner: `readOnly: true` to read, an `action` to pick one.
 - **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
 - **One thing** shown on its own may have one large picture above its facts (`variant: "header"`); its other pictures still go in a strip.
 

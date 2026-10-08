@@ -1,7 +1,7 @@
 /**
- * What an agent that holds `ui_show` is told about cards on every turn: two
- * lines and the names of the templates it can fill, about 650 bytes
- * (planning/ui-cards DECISIONS 49, 53 and 55). Nothing else about cards rides every
+ * What an agent that holds `ui_show` is told about cards on every turn: three
+ * lines and the names of the templates it can fill, about 900 bytes
+ * (planning/ui-cards DECISIONS 49, 53, 55 and 57). Nothing else about cards rides every
  * turn. A template is taught when the agent reaches for it: `ui_show` with a
  * template and no data, or `ui_templates get <name>`, returns its fields,
  * what to show for its kind of data and an example
@@ -130,16 +130,30 @@ export function resetQuickListTemplateSourceForTests(): void {
 }
 
 /**
+ * Gather, think about the layout, then build (DECISIONS 57): the aim in the
+ * operator's words, the data a reader of this kind of thing expects (a good
+ * UI is that data shown well), the four things to think through, and the
+ * model's own knowledge of how websites show this kind of thing does the
+ * rest. No shapes or rules of our own: the 10 Gozo hotels squashed into small
+ * tiles came from teaching a shape. The `ui-cards` skill opens "Building from
+ * components" with the same sentence, pinned to this one by its parity test.
+ */
+export const UI_CARDS_LAYOUT_LINE =
+  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it), then build that.";
+
+/**
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
- * then the template names. Components first when there is a lot to show, in
- * the words that got the operator the best card ("invent a nice ui for me to
- * see these hotels using a2ui"); a template is the quick path for a simple
- * shape; every field filled and several pictures per item (DECISIONS 53, 55).
+ * then the template names. The words that got the operator the best card
+ * ("invent a nice ui for me to see these hotels using a2ui"), every field
+ * filled and several pictures per item; the data gathered and the layout
+ * thought through first; a template when one fits, else components, which are
+ * no slower (DECISIONS 53, 55, 57).
  */
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Show what you found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it. With a lot to show (pictures, prices, ratings, links, details), load the \`${UI_CARDS_SKILL}\` skill and compose it from components.`,
-  `For a quick, simple ask (a confirm, a choice, a form, a short list) use a template: \`${UI_SHOW_TOOL}\` with only \`template\` teaches its fields. Fill every field you have, several pictures per item; \`${UI_UPDATE_TOOL}\` changes a shown card.`,
+  `Show what you found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have and several pictures per item.`,
+  UI_CARDS_LAYOUT_LINE,
+  `When a template fits, it is the quick path: \`${UI_SHOW_TOOL}\` with only \`template\` teaches its fields. Otherwise compose the card from A2UI components with the \`${UI_CARDS_SKILL}\` skill, just as quick. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**
