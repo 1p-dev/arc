@@ -1,7 +1,8 @@
 /**
  * Inside a FormFlow (components-b), every input registers through
  * `useFormField` so a submit carries its value and its `required` and failing
- * checks hold the submit. The form here is a fake of the FormFlowApi.
+ * checks hold the submit, read at the moment of the submit. The form here is a
+ * fake of the FormFlowApi.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -16,7 +17,8 @@ import { host } from "./test-host";
 
 function fakeForm(locked = false) {
   const fields = new Map<string, FormField>();
-  const blocked = new Map<string, boolean>();
+  // What the form reads at a submit: each registered field's own blocking state.
+  const blocked = { get: (id: string) => fields.get(id)?.blocking?.() };
   const api: FormFlowApi = {
     locked,
     register: vi.fn((id: string, field: FormField) => {
@@ -24,9 +26,6 @@ function fakeForm(locked = false) {
       return () => {
         fields.delete(id);
       };
-    }),
-    setBlocking: vi.fn((id: string, blocking: boolean) => {
-      blocked.set(id, blocking);
     }),
     changed: vi.fn(),
   };

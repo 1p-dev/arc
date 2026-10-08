@@ -72,7 +72,7 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
     if (JSON.stringify(toRecord(next)) !== JSON.stringify(toRecord(rows))) setRows(next);
   }
   const record = toRecord(rows);
-  const { locked: formLocked, changed } = useFormField(id, {
+  const { locked: formLocked, changed, ref: fieldRef } = useFormField(id, {
     getValue: () => record,
     blocking: () => (required && !Object.values(record).some((v) => v.trim())) || failing.length > 0,
   });
@@ -89,7 +89,7 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const add = () => update([...rows, { rid: nextId(), key: "", value: "", fixed: false }]);
 
   return (
-    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group">
+    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" fieldRef={fieldRef}>
       <div className="uc-kv-rows" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy}>
         {rows.map((r) => (
           <div key={r.rid} className="uc-kv-row" data-fixed={r.fixed || locked || !allowCustomKeys ? "true" : undefined}>

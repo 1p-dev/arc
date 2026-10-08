@@ -81,7 +81,10 @@ describe("FormFlow", () => {
     expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true, env: { HOST: "example.com" } } } });
   });
 
-  it("renders a field's failing checks and holds the submit while one fails", () => {
+  // The submit stays pressable: a press held back by a field sends nothing and
+  // takes the person to that field (a disabled button could not say which one,
+  // nor reach a field on another step or in another tab).
+  it("renders a field's failing checks and holds the submit while one fails", async () => {
     const h = host("f");
     const { rerender } = render(
       <FormFlow {...h} action={submit}>
@@ -91,17 +94,20 @@ describe("FormFlow", () => {
     expect(screen.getByText("Tick the box first")).toBeInTheDocument();
     expect(screen.queryByText("Fine")).toBeNull();
     const button = screen.getByRole("button", { name: "Submit" });
-    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(h.onAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Yes" })).toHaveFocus());
     rerender(
       <FormFlow {...h} action={submit}>
         <ConfirmField {...host("ok")} label="Sure?" value={true} checks={[{ ok: true, message: "Tick the box first" }]} />
       </FormFlow>,
     );
     expect(screen.queryByText("Tick the box first")).toBeNull();
-    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true } } });
   });
 
-  it("a required field with no value holds the submit until it is filled", () => {
+  it("a required field with no value holds the submit until it is filled", async () => {
     const h = host("f");
     render(
       <FormFlow {...h} action={submit}>
@@ -109,9 +115,11 @@ describe("FormFlow", () => {
       </FormFlow>,
     );
     const button = screen.getByRole("button", { name: "Submit" });
-    expect(button).toBeDisabled();
-    fireEvent.click(screen.getByRole("radio", { name: "No" }));
     expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(h.onAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Yes" })).toHaveFocus());
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
     fireEvent.click(button);
     expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: false } } });
   });

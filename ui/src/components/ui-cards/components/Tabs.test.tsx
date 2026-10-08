@@ -18,7 +18,10 @@ describe("Tabs", () => {
     expect(tabs).toHaveLength(3);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Plan one");
-    expect(screen.queryByText("Plan two")).toBeNull();
+    // Every panel stays mounted, so what was typed in one survives a switch and
+    // a field in it stays registered with its form; the others are hidden.
+    expect(screen.getByText("Plan two")).not.toBeVisible();
+    expect(screen.getByText("Plan three")).not.toBeVisible();
   });
 
   it("moves the selection with the arrow keys and on click", async () => {

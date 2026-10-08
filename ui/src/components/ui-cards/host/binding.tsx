@@ -44,6 +44,8 @@ export type View<S extends z.ZodTypeAny = z.ZodTypeAny> = ViewApi & {
   view: FC<ComponentProps<any>> | undefined;
   /** Props that reference other components, and how (from the catalogue's `child` and `children` kinds). */
   refs: ReadonlyMap<string, "single" | "list">;
+  /** Record lists whose records reference components (`Tabs.tabs`), and the fields that do (`child`). */
+  nested: ReadonlyMap<string, readonly string[]>;
   /** Props that carry an action. */
   actions: ReadonlySet<string>;
   /** Props held to a list of names (icons, tones, variants): a resolved value outside it is dropped at draw time. */
@@ -111,6 +113,25 @@ function resolveContext(context: Record<string, unknown> | undefined, surface: E
     return Object.fromEntries(Object.entries(record).map(([key, inner]) => [key, resolve(inner, depth + 1)]));
   };
   return resolve(context, 0) as Record<string, unknown>;
+}
+
+/**
+ * A record list with its records' component references drawn and their bound
+ * fields unwrapped: the view gets `{ title: "Week 1", child: <rendered> }` for
+ * a tab, as it would from a gallery or a test, never an engine node or a
+ * binding. The engine's setters for the records' fields are left out.
+ */
+function drawRecords(value: unknown, keys: readonly string[], draw: (child: unknown) => ReactNode): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    const record: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(item as Record<string, unknown>)) {
+      if (typeof field === "function") continue;
+      record[key] = keys.includes(key) ? draw(field) : (unwrapBinding(field)?.value ?? field);
+    }
+    return record;
+  });
 }
 
 const isEvent = (value: unknown): value is UiEvent =>
@@ -186,6 +207,9 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
     const drawn = renderChild(props[name]);
     if (name === "children") children = drawn;
     else rendered[name] = drawn;
+  }
+  for (const [name, keys] of impl.nested) {
+    rendered[name] = drawRecords(props[name], keys, renderChild);
   }
   const closures = new Map<UiEvent, () => void>();
   for (const name of impl.actions) {

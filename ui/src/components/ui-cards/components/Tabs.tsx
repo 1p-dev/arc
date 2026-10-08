@@ -2,15 +2,22 @@
  * Tabs with panels: every tab's content arrives with the card, so switching
  * costs no agent turn. Built on the shadcn Tabs (Radix: a roving tablist,
  * arrows move and select). Each tab owns its selected state as a lift plus
- * the soft ring; the panel sits on the page tone and its content crossfades
- * with a 10 px slide in the direction of travel.
+ * the soft ring; the panel sits on the page tone and the content of the panel
+ * brought forward fades in with a 10 px slide in the direction of travel.
  *
- * The host renders each tab's `child` and hands the results over as
- * `children`, in order; a tab may also carry its rendered node as `child`.
+ * Every panel stays mounted and the ones out of view are hidden, so what was
+ * typed in another tab stays put and a field in it stays registered with its
+ * form: a required field in the second tab holds the submit back, and the
+ * held-back submit brings its tab forward (form-context-b, `RevealScope`).
+ *
+ * The host renders each tab's `child` and puts the result there (the engine
+ * resolves the reference, host/binding.tsx); a gallery or a test may instead
+ * hand the panels over as `children`, in order.
  */
-import { Children, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { Children, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { animate } from "framer-motion";
 import { Tabs as TabsRoot, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RevealScope } from "./form-context-b";
 import { EASE, useReduce } from "./motion";
 import { weightStyle, type ComponentProps } from "./types";
 
@@ -35,8 +42,20 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     lastActive.current = active;
   }
   const index = Math.min(specs.length - 1, Math.max(0, Number(active) || 0));
-  const current = specs[index];
-  const panel = current && current.child != null && typeof current.child !== "string" ? current.child : panels[index];
+  const bodies = useRef<(HTMLDivElement | null)[]>([]);
+  const shown = useRef(index);
+  const still = useRef(reduce);
+  still.current = reduce;
+  // The panel brought forward fades in; the one it replaces is hidden at once.
+  // Keyed on the index alone, so nothing else stops a fade half way.
+  useLayoutEffect(() => {
+    if (shown.current === index) return;
+    shown.current = index;
+    const body = bodies.current[index];
+    if (!body) return;
+    const controls = animate(body, { opacity: [0, 1], x: [still.current ? 0 : direction.current * 10, 0] }, { duration: 0.16, ease: EASE });
+    return () => controls.stop();
+  }, [index]);
   return (
     <TabsRoot value={String(index)} onValueChange={setActive} className="uc-tabs-root" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
       <TabsList variant="pill" className="uc-tabs" aria-label={accessibility?.label}>
@@ -46,19 +65,20 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsContent value={String(index)} forceMount className="uc-tabpanel">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={index}
-            initial={{ opacity: 0, x: reduce ? 0 : direction.current * 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: reduce ? 0 : direction.current * -10 }}
-            transition={{ duration: 0.16, ease: EASE }}
-          >
-            {panel ?? null}
-          </motion.div>
-        </AnimatePresence>
-      </TabsContent>
+      {specs.map((tab, i) => {
+        const panel = tab.child != null && typeof tab.child !== "string" ? tab.child : panels[i];
+        return (
+          <TabsContent key={i} value={String(i)} forceMount hidden={i !== index} className="uc-tabpanel">
+            <div
+              ref={(body) => {
+                bodies.current[i] = body;
+              }}
+            >
+              <RevealScope reveal={() => setActive(String(i))}>{panel ?? null}</RevealScope>
+            </div>
+          </TabsContent>
+        );
+      })}
     </TabsRoot>
   );
 }

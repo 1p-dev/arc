@@ -30,10 +30,12 @@ interface FieldShellProps {
   /** A value shown at the end of the label line (the slider's number). */
   value?: ReactNode;
   className?: string;
+  /** The form's handle on the field (useFormField's `ref`): where a held-back submit sends focus. */
+  fieldRef?: (element: HTMLElement | null) => void;
   children: ReactNode;
 }
 
-export function FieldShell({ view, ids, label, description, required, failing, density, as, value, className, children }: FieldShellProps) {
+export function FieldShell({ view, ids, label, description, required, failing, density, as, value, className, fieldRef, children }: FieldShellProps) {
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
   const mark = required ? (
     <span className="uc-field-req" aria-hidden="true">
@@ -41,7 +43,7 @@ export function FieldShell({ view, ids, label, description, required, failing, d
     </span>
   ) : null;
   return (
-    <div className={cn("uc-field", className)} data-view={view} data-density={density}>
+    <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density}>
       {labelText || value !== undefined ? (
         <div className="uc-field-head">
           {labelText ? (

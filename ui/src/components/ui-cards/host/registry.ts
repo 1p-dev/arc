@@ -17,7 +17,7 @@ import type { FC } from "react";
 import { z } from "zod";
 import type { ComponentProps } from "../components/contract";
 import type { View } from "./binding";
-import { COMPONENTS, ICONS, type ComponentSpec, type PropSpec } from "./canon";
+import { COMPONENTS, ICONS, RECORD_FIELDS, type ComponentSpec, type PropSpec, type RecordFieldSpec } from "./canon";
 import { prop } from "./engine";
 import { registryA } from "../components/registry-a";
 import { registryB } from "../registry-b";
@@ -65,6 +65,38 @@ function schemaFor(spec: PropSpec): z.ZodTypeAny {
   }
 }
 
+/**
+ * A record list whose records name other components (`Tabs.tabs`: each tab's
+ * `child`), as the engine's nested reference kind: an array of objects whose
+ * `child` fields carry the component-id marker, so the resolver turns each
+ * id into a node, and whose other fields resolve like any dynamic value (a
+ * tab's title may be bound). The canon's validator has already checked the
+ * literal shape; this only tells the engine how to bind it.
+ */
+function recordListSchema(fields: Readonly<Record<string, RecordFieldSpec>>): z.ZodTypeAny {
+  const shape: Record<string, z.ZodTypeAny> = {};
+  for (const [name, field] of Object.entries(fields)) {
+    const schema =
+      field.kind === "child"
+        ? prop.child()
+        : field.kind === "string" || field.kind === "url"
+          ? prop.string()
+          : field.kind === "number"
+            ? prop.number()
+            : field.kind === "boolean"
+              ? prop.boolean()
+              : z.unknown();
+    shape[name] = schema.optional();
+  }
+  return z.array(z.object(shape).passthrough());
+}
+
+/** The fields of a record-list prop that name components, when it has any. */
+function childFields(component: string, propName: string): readonly string[] {
+  const fields = RECORD_FIELDS[`${component}.${propName}`];
+  return fields ? Object.entries(fields).filter(([, field]) => field.kind === "child").map(([name]) => name) : [];
+}
+
 /** Props whose value is a URL the renderer re-checks at draw time (defence in depth over the canon's literal check). */
 const URL_PROPS: Readonly<Record<string, Readonly<Record<string, "link" | "media">>>> = {
   Link: { href: "link" },
@@ -80,6 +112,7 @@ export function buildViews(catalogue: Catalogue, components: Record<string, AnyC
   return Object.entries(catalogue).map(([name, entry]) => {
     const shape: Record<string, z.ZodTypeAny> = {};
     const refs = new Map<string, "single" | "list">();
+    const nested = new Map<string, readonly string[]>();
     const actions = new Set<string>();
     const enums = new Map<string, readonly string[]>();
     const urls = new Map<string, "link" | "media">(Object.entries(URL_PROPS[name] ?? {}));
@@ -88,13 +121,19 @@ export function buildViews(catalogue: Catalogue, components: Record<string, AnyC
       // engine how to bind each prop, and the canon's validator, which runs
       // before a card is stored, is what refuses a missing or unknown one. A
       // stored card is drawn as it is, never refused twice.
+      const children = spec.kind === "object" ? childFields(name, propName) : [];
+      if (children.length > 0) {
+        shape[propName] = recordListSchema(RECORD_FIELDS[`${name}.${propName}`]).optional();
+        nested.set(propName, children);
+        continue;
+      }
       shape[propName] = schemaFor(spec).optional();
       if (spec.kind === "child") refs.set(propName, "single");
       if (spec.kind === "children") refs.set(propName, "list");
       if (spec.kind === "action") actions.add(propName);
       if (spec.kind === "enum" && spec.enum) enums.set(propName, spec.enum);
     }
-    return { name, schema: z.object(shape).passthrough(), view: components[name], refs, actions, enums, urls };
+    return { name, schema: z.object(shape).passthrough(), view: components[name], refs, nested, actions, enums, urls };
   });
 }
 

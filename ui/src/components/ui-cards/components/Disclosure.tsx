@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { animate } from "framer-motion";
 import { ChevronRight } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { RevealScope } from "./form-context-b";
 import { useReduce } from "./motion";
 import { weightStyle, type ComponentProps } from "./types";
 
@@ -89,7 +90,8 @@ export default function Disclosure({ summary, child, open, children, accessibili
       <CollapsibleContent forceMount asChild>
         <div ref={box} className="uc-disc-body" data-collapsed={collapsed ? "true" : undefined} onClick={(event) => event.stopPropagation()}>
           <div ref={inner} className="uc-disc-inner">
-            {child ?? children}
+            {/* The body stays mounted while closed, so a field in it stays registered; a held-back submit opens it. */}
+            <RevealScope reveal={() => setOpen(true)}>{child ?? children}</RevealScope>
           </div>
         </div>
       </CollapsibleContent>

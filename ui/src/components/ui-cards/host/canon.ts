@@ -16,9 +16,10 @@ export {
   DISMISS_ACTION,
   ICONS,
   LIMITS,
+  RECORD_FIELDS,
   REOPEN_ACTION,
   VAULT_PATH_PATTERN,
   isAllowedLinkHref,
   isAllowedMediaUrl,
 } from "@canon/a2ui-chat-catalogue.mjs";
-export type { ComponentName, ComponentSpec, PropKind, PropSpec } from "@canon/a2ui-chat-catalogue.mjs";
+export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec } from "@canon/a2ui-chat-catalogue.mjs";

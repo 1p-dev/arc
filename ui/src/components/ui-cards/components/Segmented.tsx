@@ -149,7 +149,7 @@ function SegmentedField({ id, label, description, required, options, value, chec
   const form = useFormField(id, { getValue: () => current, blocking: () => failing.length > 0, instant: true });
   const locked = readOnly || form.locked;
   return (
-    <FieldShell view="Segmented" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group">
+    <FieldShell view="Segmented" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         <SegmentedControl
           options={options}

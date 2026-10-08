@@ -135,6 +135,17 @@ export type ComponentName =
   | "Segmented";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
+
+/** One field of a record in a record-list prop; a `child` field names another component of the card. */
+export interface RecordFieldSpec {
+  readonly kind: PropKind | "url" | "any";
+  readonly required?: boolean;
+  readonly enum?: readonly string[];
+  readonly max?: number;
+}
+
+/** The record-list props, `"Component.prop"` to the fields each record may hold (`Tabs.tabs`: a title and a child). */
+export const RECORD_FIELDS: Readonly<Record<string, Readonly<Record<string, RecordFieldSpec>>>>;
 export const COMPONENT_NAMES: readonly ComponentName[];
 
 /** A `{ path }` binding into the data model. */

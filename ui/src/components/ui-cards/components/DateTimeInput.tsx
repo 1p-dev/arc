@@ -48,7 +48,7 @@ export default function DateTimeInput({
   });
   const locked = readOnly || form.locked;
   return (
-    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="label">
+    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="label" fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         <Input
           id={ids.control}

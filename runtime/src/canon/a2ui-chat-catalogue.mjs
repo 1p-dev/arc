@@ -1458,6 +1458,20 @@ const TAB_FIELDS = Object.freeze({
 });
 
 /**
+ * The record-list props, field by field: what each record of `Tabs.tabs`,
+ * `ChoiceCards.options`, `Stepper.steps` and `FactList.facts` may hold. A
+ * `child` field names another component of the card, which the renderer
+ * resolves and draws in place (a tab's panel); the other fields take a
+ * literal or a `{ path }` binding like any dynamic value.
+ */
+export const RECORD_FIELDS = Object.freeze({
+  "ChoiceCards.options": CHOICE_CARD_FIELDS,
+  "Stepper.steps": STEP_FIELDS,
+  "FactList.facts": FACT_FIELDS,
+  "Tabs.tabs": TAB_FIELDS,
+});
+
+/**
  * The structured ("object") props, each with its own shape. A `{ path }`
  * binding stands in for any of them that the spec marks bindable; the
  * literal shapes are what this table checks.

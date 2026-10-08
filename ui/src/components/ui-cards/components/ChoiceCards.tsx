@@ -64,7 +64,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const sel = controlled ? asList(props.value) : inner;
   const need = Math.max(min ?? 1, 1);
   const valid = multiple ? sel.length >= need && (max == null || sel.length <= max) : sel.length === 1;
-  const { locked: formLocked, changed } = useFormField(id, {
+  const { locked: formLocked, changed, ref: fieldRef } = useFormField(id, {
     getValue: () => (multiple ? sel : (sel[0] ?? null)),
     blocking: () => (multiple ? sel.length > 0 && !valid : false),
     instant: !multiple,
@@ -111,7 +111,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const role = multiple ? "checkbox" : "radio";
   const style = columns ? ({ "--uc-cols": Math.max(1, Math.floor(columns)) } as React.CSSProperties) : undefined;
   return (
-    <div className="uc-choices-wrap">
+    <div ref={fieldRef} className="uc-choices-wrap">
       <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={columns ? "" : undefined} style={style}>
         {options.map((o) => {
           const selected = sel.includes(o.value);

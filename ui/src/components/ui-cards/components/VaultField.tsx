@@ -83,7 +83,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
       });
     }
   };
-  const { inForm, locked: formLocked, changed } = useFormField(id, {
+  const { inForm, locked: formLocked, changed, ref: fieldRef } = useFormField(id, {
     flush,
     blocking: () => Boolean(required) && !captured && !hasValue,
   });
@@ -91,7 +91,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
-    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} density={density} as="label">
+    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} density={density} as="label" fieldRef={fieldRef}>
       <div className="uc-vault">
         <div className="uc-vault-head">
           <span className="uc-vault-badge">

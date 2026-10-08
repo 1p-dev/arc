@@ -46,6 +46,7 @@ export default function Slider({ id, label, description, required, min, max, val
       density={density}
       as="group"
       value={current.toLocaleString()}
+      fieldRef={form.ref}
     >
       <SliderPrimitive.Root
         className="uc-slider relative flex w-full touch-none select-none items-center"

@@ -60,14 +60,19 @@ describe("VaultField", () => {
         <VaultField {...host("k")} vaultName="k" label="Key" required />
       </FormFlow>,
     );
-    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+    // The submit stays pressable; a press held back by the empty field sends nothing and focuses it.
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(h.onAction).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByLabelText(/^Key/)).toHaveFocus());
     rerender(
       <FormFlow {...h} action={{ event: { name: "connect" } }}>
         <VaultField {...host("k")} vaultName="k" label="Key" required value={{ captured: true }} />
       </FormFlow>,
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(h.onAction).toHaveBeenCalledTimes(1);
+    expect(h.onAction.mock.calls[0][0]).toMatchObject({ name: "connect" });
   });
 
   it("a refused capture brings the input back and says so", async () => {
