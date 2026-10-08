@@ -1,16 +1,15 @@
 /**
  * `ui_show` and `ui_update` through `createUiTools` with an injected
- * validator and expander, over the real store on a real `:memory:` easy.db.
+ * validator, over the real store on a real `:memory:` easy.db.
  */
 
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
-import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, UI_UPDATE_TEMPLATE_MESSAGE } from "../../ui-cards/build.js";
+import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
-import type { CardLimits, CardSpec, ExpandTemplate, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
-import { createCardBuilder } from "../../ui-cards/build.js";
+import type { CardLimits, CardRecord, CardSpec, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
 import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import {
   createUiTools,
@@ -52,57 +51,6 @@ const confirmSpec: CardSpec = {
 
 const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
 
-/**
- * An `items`-like template whose layout follows its data, as the real one's
- * does: an item's `name` is drawn as a row's `title`, and a picture column
- * joins the rows only when every item has a picture.
- */
-function listExpansion(data: Record<string, unknown>) {
-  const items = (Array.isArray(data.items) ? data.items : []) as Array<{ name?: unknown; image?: unknown }>;
-  const pictured = items.length > 0 && items.every((item) => item.image !== undefined);
-  const spec: CardSpec = {
-    root: "root",
-    components: [
-      { id: "root", component: "List", children: { componentId: "row", path: "/rows" } },
-      { id: "row", component: "Row", children: pictured ? ["pic", "name"] : ["name"] },
-      ...(pictured ? [{ id: "pic", component: "Image", url: { path: "image" } }] : []),
-      { id: "name", component: "Text", text: { path: "title" } },
-    ],
-  };
-  const rows = items.map((item) => ({ title: String(item.name), ...(item.image !== undefined ? { image: item.image } : {}) }));
-  return { ok: true as const, spec, data: { rows }, finalActions: [], wait: false, version: 1 };
-}
-
-/** A choice whose options are its data; `choose: false` takes the answering button away. */
-function pickExpansion(data: Record<string, unknown>) {
-  const options = (Array.isArray(data.options) ? data.options : []) as string[];
-  const spec: CardSpec = {
-    root: "root",
-    components: [
-      { id: "root", component: "Column", children: data.choose === false ? ["picker"] : ["picker", "go"] },
-      { id: "picker", component: "ChoicePicker", value: { path: "/selection" }, options: { path: "/options" } },
-      ...(data.choose === false ? [] : [{ id: "go", component: "Button", label: "Choose", action: { event: { name: "choose" } } }]),
-    ],
-  };
-  return { ok: true as const, spec, data: { options, selection: "", ...(data.prompt ? { prompt: data.prompt } : {}) }, finalActions: ["choose"], wait: true, version: 1 };
-}
-
-const expand: ExpandTemplate = (name, data) => {
-  if (name === "list") {
-    return listExpansion(data);
-  }
-  if (name === "pick") {
-    return pickExpansion(data);
-  }
-  if (name !== "confirm") {
-    return { ok: false, errors: [{ path: "/template", message: `unknown template "${name}"`, hint: "Try: confirm" }] };
-  }
-  if (typeof data.body !== "string") {
-    return { ok: false, errors: [{ path: "/body", message: "body is required" }] };
-  }
-  return { ok: true, spec: confirmSpec, data: { body: data.body }, finalActions: ["confirm", "cancel"], wait: true, version: 1 };
-};
-
 function result(output: Awaited<ReturnType<UiTool["execute"]>>): Record<string, unknown> {
   return JSON.parse(output.content[0]?.text ?? "{}") as Record<string, unknown>;
 }
@@ -121,7 +69,6 @@ beforeEach(() => {
 function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
   return createUiTools({
     validate: passThrough,
-    expand,
     store,
     now: () => T0 + 1500,
     limits: LIMITS,
@@ -134,7 +81,7 @@ function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
 }
 
 describe("ui_show", () => {
-  it("takes components, validates them, stores the card open with no template, and tells the agent to wait", async () => {
+  it("takes components, validates them, stores the card open with no recipe behind it, and tells the agent to wait", async () => {
     const validate = vi.fn(passThrough);
     const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
 
@@ -187,7 +134,7 @@ describe("ui_show", () => {
 
     expect(out).toEqual({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown", actions: ["details"], final: [], message: UI_SHOW_SHOWN_MESSAGE });
     expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).toMatchObject({ wait: false, finalActions: [], data: {} });
-    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).not.toHaveProperty("template");
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).not.toHaveProperty("recipe");
   });
 
   it("waits when components declare final actions, and lists the repeatable ones apart", async () => {
@@ -353,8 +300,8 @@ describe("ui_show { recipe }", () => {
   });
 
   it("refuses a call that still passes template, pointing at the recipe to start from, and stores nothing", async () => {
-    const seen = vi.fn(expand);
-    const uiShow = tools({ expand: seen }).uiShow({ sessionKey: SESSION });
+    const validate = vi.fn(passThrough);
+    const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION });
     expect(result(await uiShow.execute("c", { title: "x", template: "hotels", data: { hotels: [] } }))).toEqual({
       error: "ui_invalid",
       errors: [
@@ -372,7 +319,7 @@ describe("ui_show { recipe }", () => {
     // A sandboxed agent is pointed at a recipe it may use.
     const jailed = result(await tools().uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", { template: "hotels" }));
     expect(SANDBOX_RECIPES).toContain(/recipe: "([^"]+)"/.exec(String((jailed.errors as LocatedError[])[0]?.hint))?.[1]);
-    expect(seen).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
   });
 
@@ -390,31 +337,51 @@ describe("ui_show { recipe }", () => {
 });
 
 describe("ui_update", () => {
-  /**
-   * A card shown from a template before recipes (DECISIONS 60): the builder
-   * still expands one for the rebuild of stored cards, so it is stored here
-   * as the old ui_show stored it.
-   */
-  function storedTemplateCard(args: Record<string, unknown>): string {
-    const built = createCardBuilder({ validate: passThrough, expand, limits: LIMITS, catalogue: "easy-chat@1", resolveProjectId: () => "proj-1" }).build(
-      args,
-      { sessionKey: SESSION, agentId: "main" },
-      { uiId: ids.shift() ?? "ui_zzzzzzzzzzzzzzzzzzzz", at: new Date(T0).toISOString() },
-    );
-    if (!built.ok) throw new Error(JSON.stringify(built.errors));
-    store.create(built.record, { transcriptPath: null });
-    return built.record.uiId;
-  }
-
-  async function shown(): Promise<string> {
-    return storedTemplateCard({ title: "Go?", template: "confirm", data: { body: "Send it?" } });
-  }
-
   async function shownFrom(args: Record<string, unknown>): Promise<string> {
-    if (args.template !== undefined) return storedTemplateCard(args);
     const out = result(await tools().uiShow({ sessionKey: SESSION, agentId: "main" }).execute("c", args));
     expect(out.error, JSON.stringify(out)).toBeUndefined();
     return out.uiId as string;
+  }
+
+  async function shown(): Promise<string> {
+    return shownFrom({ title: "Go?", components: confirmSpec.components, data: { body: "Send it?" }, finalActions: ["confirm", "cancel"] });
+  }
+
+  /** A card shown from a template before recipes, as the migration left it: its components, frozen, and the template's name as its recipe. */
+  function storedFrozenCard(): string {
+    const uiId = "ui_ffffffffffffffffffff";
+    const record: CardRecord = {
+      version: "v0.9.1",
+      catalogue: "easy-chat@1",
+      uiId,
+      sessionKey: SESSION,
+      projectId: "proj-1",
+      title: "Eat outside",
+      spec: {
+        root: "root",
+        components: [
+          { id: "root", component: "List", children: { componentId: "row", path: "/rows" } },
+          { id: "row", component: "Text", text: { path: "title" } },
+        ],
+        version: "v0.9.1",
+      },
+      data: { rows: [{ title: "Villa Bologna" }, { title: "Nine Lives" }] },
+      recipe: { name: "items" },
+      finalActions: [],
+      wait: false,
+      round: 1,
+      revision: 1,
+      state: "open",
+      allowedSenders: null,
+      chatPending: false,
+      ownerAgentId: "main",
+      notes: null,
+      createdAt: new Date(T0).toISOString(),
+      updatedAt: new Date(T0).toISOString(),
+      answeredEntryId: null,
+    };
+    store.create(record, { transcriptPath: null });
+    return uiId;
   }
 
   it("patches a components card's data model in place and bumps the revision", async () => {
@@ -435,69 +402,15 @@ describe("ui_update", () => {
     expect(store.get(uiId)).toMatchObject({ data: { body: "Done", meta: { urgent: true, tags: ["b"] } }, revision: 2 });
   });
 
-  it("fills a template card again from its patched template data: the spec follows, the template data is kept", async () => {
-    // The operator's report (2026-10-08): an items card shown without pictures, then the
-    // agent's patch of the list in the shape it gave ui_show, with pictures added.
-    const items = [{ name: "Villa Bologna" }, { name: "Nine Lives" }];
-    const uiId = await shownFrom({ title: "Eat outside", template: "list", data: { items } });
-    expect(store.get(uiId)?.spec.components.some((component) => component.component === "Image")).toBe(false);
-    const expandSpy = vi.fn(expand);
-    const uiUpdate = tools({ expand: expandSpy }).uiUpdate({ sessionKey: SESSION });
-    const pictured = items.map((item, index) => ({ ...item, image: `https://cdn.example.org/${index}.jpg` }));
-
-    const out = result(await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/items", value: pictured }] }));
-
-    expect(out).toEqual({ uiId, state: "open", round: 1, revision: 2 });
-    const card = store.get(uiId);
-    expect(card?.spec.components.find((component) => component.id === "pic")).toMatchObject({ component: "Image", url: { path: "image" } });
-    expect(card?.data).toEqual({ rows: [{ title: "Villa Bologna", image: "https://cdn.example.org/0.jpg" }, { title: "Nine Lives", image: "https://cdn.example.org/1.jpg" }] });
-    expect(card?.template).toEqual({ name: "list", version: 1, args: { items: pictured } });
-    expect(card?.title).toBe("Eat outside");
-    // Filled at the version it was shown with, with the tool's title seeded as ui_show seeds it.
-    expect(expandSpy).toHaveBeenCalledWith("list", { title: "Eat outside", items: pictured }, expect.objectContaining({ version: 1 }));
-
-    // A second patch builds on the first: one item's picture, by its place in the template data.
-    const again = result(await uiUpdate.execute("u", { uiId, patches: [{ op: "delete", path: "/items/1/image" }] }));
-    expect(again).toMatchObject({ revision: 3 });
-    expect(store.get(uiId)?.spec.components.some((component) => component.component === "Image")).toBe(false);
-    expect(store.get(uiId)?.data).toEqual({ rows: [{ title: "Villa Bologna", image: "https://cdn.example.org/0.jpg" }, { title: "Nine Lives" }] });
-  });
-
-  it("refuses template data the template refuses, located at the patch, and leaves the card as it was", async () => {
-    const uiId = await shown();
+  it("patches a card shown from a template before recipes as the components it is: no refill, its recipe kept", async () => {
+    const uiId = storedFrozenCard();
     const before = store.get(uiId);
-    const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
-    const out = result(await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/body", value: 5 }] }));
-    expect(out).toEqual({
-      error: "ui_invalid",
-      message: UI_UPDATE_TEMPLATE_MESSAGE,
-      errors: [{ path: "/patches/0/value", message: "body is required" }],
-    });
-    expect(store.get(uiId)).toEqual(before);
-  });
-
-  it("keeps what was chosen on a refilled card while the new card still offers it", async () => {
-    const uiId = await shownFrom({ title: "Pick one", template: "pick", data: { options: ["a", "b"] } });
-    store.transition(uiId, "open", "answered", { data: { options: ["a", "b"], selection: "b" }, answeredEntryId: "e1" });
-    const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
-
-    expect(result(await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/prompt", value: "Still b?" }] }))).toMatchObject({ state: "answered", revision: 2 });
-    expect(store.get(uiId)?.data).toEqual({ options: ["a", "b"], selection: "b", prompt: "Still b?" });
-
-    // An option taken away takes the choice with it: the field is back at its seed.
-    await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/options", value: ["a", "c"] }] });
-    expect(store.get(uiId)?.data).toMatchObject({ options: ["a", "c"], selection: "" });
-  });
-
-  it("refuses a patch that takes away the action that answers the card", async () => {
-    const uiId = await shownFrom({ title: "Pick one", template: "pick", data: { options: ["a", "b"] } });
-    const out = result(await tools().uiUpdate({ sessionKey: SESSION }).execute("u", { uiId, patches: [{ op: "set", path: "/choose", value: false }] }));
-    expect(out).toMatchObject({
-      error: "ui_invalid",
-      message: UI_UPDATE_TEMPLATE_MESSAGE,
-      errors: [{ path: "/patches", message: expect.stringContaining('"choose" is not an action of this card after these patches') }],
-    });
-    expect(store.get(uiId)?.revision).toBe(1);
+    const out = result(await tools().uiUpdate({ sessionKey: SESSION }).execute("u", { uiId, patches: [{ op: "set", path: "/rows/1/title", value: "Nine Lives · St Paul's Bay" }] }));
+    expect(out).toEqual({ uiId, state: "open", round: 1, revision: 2 });
+    const after = store.get(uiId);
+    expect(after?.spec).toEqual(before?.spec);
+    expect(after?.data).toEqual({ rows: [{ title: "Villa Bologna" }, { title: "Nine Lives · St Paul's Bay" }] });
+    expect(after?.recipe).toEqual({ name: "items" });
   });
 
   it("is owner-session only, and names an unknown card", async () => {

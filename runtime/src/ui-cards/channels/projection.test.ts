@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import { getRecipe } from "../recipes/index.js";
-import { expandTemplate } from "../templates/index.js";
+import TEMPLATE_CARDS from "./projection.template-cards.json" with { type: "json" };
 import type { CardSpec } from "../types.js";
 import {
   CARD_BUTTON_LABEL_MAX_CHARS,
@@ -26,14 +26,20 @@ import { CARD_CHOICE_VALUE_MAX_BYTES, cardChoiceValue, parseCardChoiceValue } fr
 
 const UI_ID = "ui_abcdefghijklmnopqrst";
 
-function fromTemplate(
+/**
+ * A card shown from a template before recipes, as the store keeps it: the components the retired expander drew
+ * for that template and data (`projection.template-cards.json`), frozen. The projection reads it like any card.
+ */
+function frozenCard(
   name: string,
   data: Record<string, unknown>,
   extra: Partial<CardProjectionInput> = {},
 ): CardProjectionInput {
-  const result = expandTemplate(name, data, { limits: LIMITS });
-  if (!result.ok) {
-    throw new Error(JSON.stringify(result.errors));
+  const result = (TEMPLATE_CARDS.cards as Record<string, { title: string; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean }>)[
+    JSON.stringify([name, data])
+  ];
+  if (!result) {
+    throw new Error(`no stored template card for ${name}`);
   }
   // The card as `ui_show` stores it: normalised by the canon (a Button's
   // label shorthand becomes a Text child, and so on).
@@ -43,7 +49,7 @@ function fromTemplate(
   }
   return {
     uiId: UI_ID,
-    title: result.title ?? name,
+    title: result.title,
     spec: stored.card as CardSpec,
     data: result.data,
     finalActions: result.finalActions,
@@ -91,7 +97,7 @@ describe("the crd value", () => {
 
 describe("a confirm", () => {
   it("is its title and body as text, and Cancel and Confirm as buttons", () => {
-    const card = fromTemplate("confirm", { title: "Delete the draft?", body: "It has **3** unsent replies." });
+    const card = frozenCard("confirm", { title: "Delete the draft?", body: "It has **3** unsent replies." });
     expect(projectCard(card)).toEqual({
       kind: "buttons",
       text: "**Delete the draft?**\n\nIt has **3** unsent replies.",
@@ -107,7 +113,7 @@ describe("a confirm", () => {
   });
 
   it("shows a message preview and answers with it as it was written", () => {
-    const card = fromTemplate("confirm", {
+    const card = frozenCard("confirm", {
       title: "Send this reply?",
       message: "Thanks, see you Tuesday.",
       confirmLabel: "Send",
@@ -123,7 +129,7 @@ describe("a confirm", () => {
   });
 
   it("goes to the web card when the message to send is left empty", () => {
-    const card = fromTemplate("confirm", { title: "Send a reply?", message: "" });
+    const card = frozenCard("confirm", { title: "Send a reply?", message: "" });
     expect(projectCard(card)).toMatchObject({ kind: "link", reason: "form" });
   });
 });
@@ -137,7 +143,7 @@ describe("a choice", () => {
   ];
 
   it("is one button per option, answering with the card's own action and that option's value", () => {
-    const card = fromTemplate("choice-cards", { title: "Which room?", prompt: "Two nights.", options });
+    const card = frozenCard("choice-cards", { title: "Which room?", prompt: "Two nights.", options });
     const projection = projectCard(card);
     expect(projection).toMatchObject({ kind: "buttons", text: "**Which room?**\n\nTwo nights." });
     if (projection.kind !== "buttons") {
@@ -154,7 +160,7 @@ describe("a choice", () => {
   });
 
   it("lists the options in the text only when they say more than their title", () => {
-    const card = fromTemplate("choice-cards", {
+    const card = frozenCard("choice-cards", {
       title: "Plan",
       options: [
         { value: "basic", title: "Basic", price: "€5" },
@@ -165,13 +171,13 @@ describe("a choice", () => {
   });
 
   it("carries the revision the presser saw", () => {
-    const card = fromTemplate("choice-cards", { title: "Which room?", options }, { revision: 4 });
+    const card = frozenCard("choice-cards", { title: "Which room?", options }, { revision: 4 });
     const projection = projectCard(card);
     expect(projection.kind === "buttons" && projection.buttons[0]?.value).toBe("crd:ui_abcdefghijklmnopqrst:4:0");
   });
 
   it("goes to the web card when several may be picked", () => {
-    const card = fromTemplate("choice-cards", { title: "Which rooms?", options, multiple: true });
+    const card = frozenCard("choice-cards", { title: "Which rooms?", options, multiple: true });
     const projection = projectCard(card, { link: "https://easy.example/chat/agent/main/main" });
     expect(projection).toEqual({
       kind: "link",
@@ -182,7 +188,7 @@ describe("a choice", () => {
 
   it("bounds a long option title on its button", () => {
     const long = "A room with a very long name that goes on and on past any button";
-    const card = fromTemplate("choice-cards", {
+    const card = frozenCard("choice-cards", {
       title: "Which room?",
       options: [{ value: "a", title: long }, options[1]],
     });
@@ -220,7 +226,7 @@ describe("what a channel cannot answer", () => {
   });
 
   it("sends a form to the web card", () => {
-    const card = fromTemplate("form", {
+    const card = frozenCard("form", {
       title: "Your details",
       fields: [
         { type: "text", id: "name", label: "Name" },
@@ -233,7 +239,7 @@ describe("what a channel cannot answer", () => {
 
 describe("a display card", () => {
   it("is its text alone, lists and all, with no buttons", () => {
-    const card = fromTemplate("status", {
+    const card = frozenCard("status", {
       title: "Import",
       state: { label: "Running", busy: true },
       stats: [
@@ -250,7 +256,7 @@ describe("a display card", () => {
   });
 
   it("is bounded to the channel's message with room left for the settled mark", () => {
-    const card = fromTemplate("status", {
+    const card = frozenCard("status", {
       title: "Log",
       state: { label: "Done" },
       note: "x".repeat(LIMITS.maxTextChars),
@@ -353,7 +359,7 @@ describe("a Rating (DECISIONS 61)", () => {
 
 describe("the answer's words on a settled message", () => {
   it("names the option or the button that gives the answer, wherever it was made", () => {
-    const choice = fromTemplate("choice-cards", {
+    const choice = frozenCard("choice-cards", {
       title: "Which room?",
       options: [
         { value: "harbour", title: "Harbour view" },
@@ -361,7 +367,7 @@ describe("the answer's words on a settled message", () => {
       ],
     });
     expect(cardAnswerLabel(choice, { action: "choose", values: { selection: ["garden"] } })).toBe("Garden room");
-    const confirm = fromTemplate("confirm", { title: "Go?", confirmLabel: "Go" });
+    const confirm = frozenCard("confirm", { title: "Go?", confirmLabel: "Go" });
     expect(cardAnswerLabel(confirm, { action: "confirm", values: {} })).toBe("Go");
     expect(cardAnswerLabel(confirm, { action: "cancel", values: {} })).toBe("Cancel");
     expect(settledCardText("**Go?**", CARD_MARKS.answered, "Go")).toBe("**Go?**\n\n✅ Go");

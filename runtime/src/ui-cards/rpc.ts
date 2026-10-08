@@ -17,6 +17,15 @@ import type { CardVaultTicketGrant } from "./vault-tickets.js";
  * installed the cards at all is a refusal, named.
  */
 
+/**
+ * A card first shown from a template before recipes, as the chat reads it until the UI's own rename lands: the
+ * stored `recipe` also goes out as the old `template` field, so the chat still heads and frames it as the template
+ * card it was (`ui/src/components/ui-cards/chat/head.ts` and `frame.ts` read `template.name`). Drop it with that rename.
+ */
+export function withWireTemplate<T extends CardRecord>(card: T): T & { template?: { name: string; version: number; args: Record<string, unknown> } } {
+  return card.recipe ? { ...card, template: { name: card.recipe.name, version: 1, args: {} } } : card;
+}
+
 export const UI_CARDS_GET_METHOD = "ui.cards.get";
 export const UI_CARDS_LIST_METHOD = "ui.cards.list";
 
@@ -67,7 +76,8 @@ export function createUiCardsHandlers(params: {
       // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
       const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
-      respond(true, { card: readable ? (vaultTickets?.length ? { ...readable, vaultTickets } : readable) : null });
+      const wire = readable ? withWireTemplate(readable) : null;
+      respond(true, { card: wire ? (vaultTickets?.length ? { ...wire, vaultTickets } : wire) : null });
     },
     [UI_CARDS_LIST_METHOD]: async ({ params: raw, respond, client }) => {
       const runtime = params.runtime();
@@ -88,7 +98,7 @@ export function createUiCardsHandlers(params: {
       const cards = await resolveCardsForReader(runtime.store.listBySession(sessionKey), {
         deviceId: client?.connect.device?.id,
       });
-      respond(true, { cards });
+      respond(true, { cards: cards.map(withWireTemplate) });
     },
   };
 }

@@ -45,6 +45,8 @@ export const UI_INSTANCES_COLUMNS = [
   "summary",
   "spec_json",
   "data_json",
+  "recipe_json",
+  // Read only as a fallback for a row the previous image wrote; dropped a release after DECISIONS 60.
   "template_json",
   "final_actions_json",
   "wait",
@@ -76,6 +78,7 @@ export const UI_INSTANCES_DDL = `
     summary TEXT,
     spec_json TEXT NOT NULL,
     data_json TEXT NOT NULL,
+    recipe_json TEXT,
     template_json TEXT,
     final_actions_json TEXT NOT NULL,
     wait INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +128,12 @@ type Row = {
   summary: string | null;
   spec_json: string;
   data_json: string;
+  recipe_json: string | null;
+  /**
+   * The column the cards were stored under before recipes (DECISIONS 60), never written now. It stays on every
+   * table for one release so the previous image still boots and writes on this state (migrations README), and a
+   * row that image wrote in a rollback is read through it.
+   */
   template_json: string | null;
   final_actions_json: string;
   wait: number;
@@ -153,7 +162,7 @@ export type CardLockInfo = {
 };
 
 export type CardTransitionPatch = Partial<
-  Pick<CardRecord, "round" | "revision" | "data" | "spec" | "template" | "answeredEntryId" | "title" | "summary">
+  Pick<CardRecord, "round" | "revision" | "data" | "spec" | "answeredEntryId" | "title" | "summary">
 > &
   Partial<Pick<CardLockInfo, "transcriptPath" | "pressKey" | "pendingSince">> & {
     /** Only move when the row's revision is this one; a stale press loses. */
@@ -212,8 +221,18 @@ function parseJson<T>(text: string | null, fallback: T): T {
   }
 }
 
+/**
+ * The recipe a stored card was first shown from (`{ name }`), from its own column, or from the old template column of
+ * a row the previous image wrote: only the name is kept, the card being its stored components (DECISIONS 60).
+ */
+function recipeOf(row: Row): CardRecord["recipe"] | null {
+  const stored = parseJson<unknown>(row.recipe_json, null) ?? parseJson<unknown>(row.template_json, null);
+  const name = stored && typeof stored === "object" ? (stored as { name?: unknown }).name : undefined;
+  return typeof name === "string" && name.trim() ? { name: name.trim() } : null;
+}
+
 function rowToRecord(row: Row): CardRecord {
-  const template = parseJson<CardRecord["template"] | null>(row.template_json, null);
+  const recipe = recipeOf(row);
   const summary = row.summary;
   return {
     version: row.version,
@@ -225,7 +244,7 @@ function rowToRecord(row: Row): CardRecord {
     ...(summary !== null ? { summary } : {}),
     spec: parseJson(row.spec_json, { components: [] }),
     data: parseJson(row.data_json, {}),
-    ...(template ? { template } : {}),
+    ...(recipe ? { recipe } : {}),
     finalActions: parseJson<string[]>(row.final_actions_json, []),
     wait: row.wait === 1,
     round: row.round,
@@ -287,7 +306,7 @@ export function createUiInstancesStore(params: {
   const insert = db.prepare(
     `INSERT INTO ${UI_INSTANCES_TABLE} (
        ui_id, version, catalogue, session_key, project_id, title, summary, spec_json, data_json,
-       template_json, final_actions_json, wait, round, revision, state, allowed_senders_json,
+       recipe_json, final_actions_json, wait, round, revision, state, allowed_senders_json,
        chat_pending, owner_agent_id, notes, created_at, updated_at, answered_entry_id,
        transcript_path, press_key, pending_since, stale
      ) VALUES (
@@ -335,7 +354,7 @@ export function createUiInstancesStore(params: {
       record.summary ?? null,
       JSON.stringify(record.spec),
       JSON.stringify(record.data),
-      record.template ? JSON.stringify(record.template) : null,
+      record.recipe ? JSON.stringify({ name: record.recipe.name }) : null,
       JSON.stringify(record.finalActions),
       record.wait ? 1 : 0,
       record.round,
@@ -387,7 +406,6 @@ export function createUiInstancesStore(params: {
         revision: (v) => ["revision", v],
         data: (v) => ["data_json", JSON.stringify(v)],
         spec: (v) => ["spec_json", JSON.stringify(v)],
-        template: (v) => ["template_json", JSON.stringify(v)],
         answeredEntryId: (v) => ["answered_entry_id", v],
         title: (v) => ["title", v],
         summary: (v) => ["summary", v ?? null],

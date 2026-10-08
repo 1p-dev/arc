@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { formCard, type FormCardSource } from "../../ui-cards/form-card.js";
 import { getGatewayConnectionRuntime } from "../../connections/runtime.js";
 import type { ConnectionCallerContext, ConnectionRef, ConnectionRuntime } from "../../connections/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
@@ -6,6 +7,34 @@ import { VaultAccessDeniedError } from "../../vault/service.js";
 import type { VaultRef } from "../../vault/types.js";
 import { stringEnum } from "../schema/typebox.js";
 import { type AnyAgentTool, errorResult, jsonResult } from "./common.js";
+
+/**
+ * Each adapter's setup steps with their form as a ready card (`ui-cards/form-card.ts`): the `ui_show`
+ * arguments the agent passes as they are, so a setup form is never rebuilt by hand.
+ */
+function withSetupCards<T>(adapters: T): T {
+  if (!Array.isArray(adapters)) {
+    return adapters;
+  }
+  return adapters.map((adapter) => {
+    const steps = (adapter as { setup?: { steps?: unknown } })?.setup?.steps;
+    if (!Array.isArray(steps)) {
+      return adapter;
+    }
+    const setup = (adapter as { setup: Record<string, unknown> }).setup;
+    return {
+      ...adapter,
+      setup: {
+        ...setup,
+        steps: steps.map((step) =>
+          step && typeof step === "object" && (step as { form?: unknown }).form
+            ? { ...step, card: formCard((step as { form: FormCardSource }).form) }
+            : step,
+        ),
+      },
+    };
+  }) as T;
+}
 
 const CONNECTION_ACTIONS = ["catalogue", "requirements", "start", "status", "disconnect"] as const;
 const GOOGLE_WORKSPACE_SERVICES = ["calendar", "docs", "drive", "gmail", "sheets", "slides", "tasks"] as const;
@@ -40,7 +69,7 @@ const ConnectionsInput = Type.Object(
   {
     action: stringEnum(CONNECTION_ACTIONS, {
       description:
-        "catalogue lists connection adapters and their setup forms, each shown as a form card (ui_show template form). requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
+        "catalogue lists connection adapters and their setup steps, each with its form as a ready card: show it with ui_show, passing the step's card as it is. requirements resolves tenant-specific setup facts such as callbacks and scopes. start consumes a securely captured client reference. status checks an intent or stored connection. disconnect revokes active use while retaining reusable client setup where the adapter supports it.",
     }),
     adapter: Type.Optional(
       Type.String({
@@ -168,7 +197,7 @@ export function createConnectionsTool(
     label: "Connections",
     ownerOnly: true,
     description:
-      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step as a form card (ui_show template form, the step's form as data) at the stated stage. Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
+      "Set up and manage tenant-owned external connections through one runtime-owned catalogue. Start with catalogue, then show each selected adapter setup step at the stated stage with ui_show, passing the step's card as it is (its title, components, data and finalActions). Pass form options through options and only the native Vault reference from its secret field to start. After setup, use the returned stable connectionRef. Easy owns OAuth state, token exchange, refresh storage, destination policy and disconnect; never ask for or accept raw tokens, client secrets or authorisation codes in chat.",
     parameters: ConnectionsInput,
     async execute(_id, args) {
       if (caller.agentId !== "main" || caller.senderIsOwner !== true) {
@@ -222,7 +251,7 @@ export function createConnectionsTool(
         if (action === "catalogue") {
           return jsonResult({
             status: "ok",
-            adapters: await runtime.catalogue(requestedAdapter ? { adapter } : {}),
+            adapters: withSetupCards(await runtime.catalogue(requestedAdapter ? { adapter } : {})),
           });
         }
         if (!adapter) {

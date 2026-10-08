@@ -129,12 +129,11 @@ required field, strictly formatted.
 
 **3. Secret:**
 ```
-ui_show({ template: "form", title: "ACME API key", data: { fields: [{
-  type: "secret",
-  id: "acme_api_key",
-  label: "ACME API key",
-  persist: { name: "acme-api-key", kind: "api-key", default: true }
-}] } })
+ui_show({ title: "ACME API key", finalActions: ["submit"], components: [
+  { id: "root", component: "FormFlow", children: ["key"], action: { event: { name: "submit" } } },
+  { id: "key", component: "VaultField", label: "ACME API key", required: true, disablePasswordManager: true,
+    persist: { name: "acme-api-key", kind: "api-key", default: true }, value: { path: "/__vault/acme_api_key" } }
+] })
 
 tool_secret_set({
   name: "acme_api_key",

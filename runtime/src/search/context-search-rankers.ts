@@ -37,8 +37,6 @@ export const RANKED_SOURCE_CAPS = {
   triggers: 5,
   agents: 5,
   forge_templates: 5,
-  // Card templates and saved views the agent can show with ui_show.
-  ui_templates: 5,
 } as const;
 
 /** The cap for one source as the budget queues it (`fold:<slug>` is a Fold source). */
@@ -67,9 +65,7 @@ export const RANKED_TOTAL_BUDGET = 80;
 export const RANKED_BUCKETS = [
   { name: "memory", share: 24, sources: ["fold"] },
   { name: "full text", share: 15, sources: ["fts5"] },
-  // Card templates queue with the tools: both are things the agent uses, and
-  // a new bucket would move every other share.
-  { name: "tools", share: 12, sources: ["tools", "toolsets", "ui_templates"] },
+  { name: "tools", share: 12, sources: ["tools", "toolsets"] },
   { name: "skills", share: 10, sources: ["skills"] },
   { name: "flows", share: 8, sources: ["flows", "triggers"] },
   { name: "agents", share: 6, sources: ["agents", "forge_templates"] },
@@ -323,15 +319,7 @@ export const KIND_GUIDE: Record<CandidateKind, KindGuide> = {
     line: "a blueprint for a brand-new agent. Yes only when the task is creating an agent for this template's job.",
     action: true,
   },
-  card: {
-    noun: "card template",
-    whatItIs:
-      "A card template is a saved layout the agent shows the user with ui_show: a form, a list to choose from, results.",
-    yes: "The agent would show the user this card for the task.",
-    no: "The task needs no card, or this card is for something else.",
-    line: "a saved card layout to show with ui_show. Yes only when the agent would show this card for the task.",
-    action: true,
-  },
+
   agent: {
     noun: "existing agent",
     whatItIs: "An existing agent is a teammate the agent can hand work to.",

@@ -15,7 +15,7 @@ export type ConnectionFormOption = {
   description?: string;
 };
 
-/** A field of the `form` card template. Secret values go straight to Vault in the browser. */
+/** A field of a setup step's form, shown as a form card (`ui-cards/form-card.ts`). Secret values go straight to Vault in the browser. */
 export type ConnectionFormField = {
   type: "text" | "choice" | "multi-choice" | "confirm" | "secret" | "key-value";
   id: string;

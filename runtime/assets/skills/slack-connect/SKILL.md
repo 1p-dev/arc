@@ -122,48 +122,41 @@ The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for S
 
 ## Capture and save both tokens
 
-Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then present this two-field secure form as a card: `ui_show` with the `form` template, this object as `data`. For a named Slack account, replace `default` in the persistence names with its stable account ID.
+Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then show this two-field secure form as a card, adapted from the `form` recipe: `ui_show` with these arguments as they are. For a named Slack account, replace `default` in the persistence names with its stable account ID.
 
 ```json
 {
   "title": "Connect Slack",
-  "description": "Paste both values from the same Slack app. They go directly from your browser to Easy's encrypted vault and are never shown to the assistant.",
-  "fields": [
-    {
-      "type": "secret",
-      "id": "bot_token",
-      "label": "Bot User OAuth Token (xoxb-)",
-      "description": "From OAuth & Permissions after installing the app to the intended workspace. It starts with xoxb-.",
-      "required": true,
-      "persist": {
-        "name": "easy-slack-default-bot-token",
-        "title": "Easy Slack bot token",
-        "description": "Workspace bot credential used by Easy's default Slack connection.",
-        "kind": "api-key",
-        "tags": ["easy", "slack", "channel", "bot"],
-        "aliases": ["Slack xoxb token", "Slack bot token"],
-        "default": true
-      }
-    },
-    {
-      "type": "secret",
-      "id": "app_token",
-      "label": "Socket Mode app token (xapp-)",
-      "description": "From the post-install credentials. If absent, use Basic Information → App-Level Tokens. It starts with xapp- and has connections:write.",
-      "required": true,
-      "persist": {
-        "name": "easy-slack-default-app-token",
-        "title": "Easy Slack Socket Mode token",
-        "description": "App-level Socket Mode credential used by Easy's default Slack connection.",
-        "kind": "api-key",
-        "tags": ["easy", "slack", "channel", "socket-mode"],
-        "aliases": ["Slack xapp token", "Slack app token"],
-        "default": true
-      }
-    }
+  "components": [
+    {"id": "root", "component": "FormFlow", "title": "Connect Slack",
+     "description": "Paste both values from the same Slack app. They go directly from your browser to Easy's encrypted vault and are never shown to the assistant.",
+     "children": ["bot_token", "app_token"], "submitLabel": "Save Slack tokens", "allowSkip": true, "action": {"event": {"name": "submit"}}},
+    {"id": "bot_token", "component": "VaultField", "label": "Bot User OAuth Token (xoxb-)",
+     "description": "From OAuth & Permissions after installing the app to the intended workspace. It starts with xoxb-.",
+     "required": true, "disablePasswordManager": true, "value": {"path": "/__vault/bot_token"},
+     "persist": {
+       "name": "easy-slack-default-bot-token",
+       "title": "Easy Slack bot token",
+       "description": "Workspace bot credential used by Easy's default Slack connection.",
+       "kind": "api-key",
+       "tags": ["easy", "slack", "channel", "bot"],
+       "aliases": ["Slack xoxb token", "Slack bot token"],
+       "default": true
+     }},
+    {"id": "app_token", "component": "VaultField", "label": "Socket Mode app token (xapp-)",
+     "description": "From the post-install credentials. If absent, use Basic Information → App-Level Tokens. It starts with xapp- and has connections:write.",
+     "required": true, "disablePasswordManager": true, "value": {"path": "/__vault/app_token"},
+     "persist": {
+       "name": "easy-slack-default-app-token",
+       "title": "Easy Slack Socket Mode token",
+       "description": "App-level Socket Mode credential used by Easy's default Slack connection.",
+       "kind": "api-key",
+       "tags": ["easy", "slack", "channel", "socket-mode"],
+       "aliases": ["Slack xapp token", "Slack app token"],
+       "default": true
+     }}
   ],
-  "skippable": true,
-  "submitLabel": "Save Slack tokens"
+  "finalActions": ["submit"]
 }
 ```
 

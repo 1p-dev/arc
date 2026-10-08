@@ -14,7 +14,7 @@ describe("Google Workspace skill contract", () => {
     expect(skill).toContain('action:"requirements"');
     expect(skill).toContain('adapter:"google-workspace"');
     expect(skill).toContain(
-      "stage is `options` as a `form` card (`ui_show` with the `form` template, the step's form as `data`) without rebuilding its fields",
+      "stage is `options` with `ui_show`, passing the step's `card` as it is (its `title`, `components`, `data` and `finalActions`), without rebuilding its fields",
     );
     expect(skill).toContain("stage is `credentials` unchanged");
     expect(skill).toContain("native Vault reference");

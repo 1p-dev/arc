@@ -33,7 +33,17 @@ import { readToolResultNote, TOOL_RESULT_NOTE_FIELD, toolResultNotesForModel } f
 
 const SESSION = "agent:main:main";
 const UI_ID = "ui_abcdefghijklmnopqrst";
-const SHOW_ARGS = { template: "confirm", data: { body: "Send it?" }, title: "Send the report?" };
+const SHOW_ARGS: Record<string, unknown> = {
+  title: "Send the report?",
+  components: [
+    { id: "root", component: "Column", children: ["body", "yes", "no"] },
+    { id: "body", component: "Text", text: { path: "/body" } },
+    { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+    { id: "no", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+  ],
+  data: { body: "Send it?" },
+  finalActions: ["confirm", "cancel"],
+};
 const SHOW_RESULT_TEXT = JSON.stringify({
   uiId: UI_ID,
   status: "waiting",
@@ -42,26 +52,8 @@ const SHOW_RESULT_TEXT = JSON.stringify({
   message: "Card shown.",
 });
 
-const confirmSpec: CardSpec = {
-  root: "root",
-  components: [
-    { id: "root", component: "Column", children: ["body", "yes", "no"] },
-    { id: "body", component: "Text", text: { path: "/body" } },
-    { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
-    { id: "no", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
-  ],
-};
-
 const cardDeps: CardBuildDeps = {
   validate: (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } }),
-  expand: (_name, data) => ({
-    ok: true,
-    spec: confirmSpec,
-    data: { body: String(data.body) },
-    finalActions: ["confirm", "cancel"],
-    wait: true,
-    version: 1,
-  }),
   limits: {
     maxComponents: 120,
     maxDepth: 12,

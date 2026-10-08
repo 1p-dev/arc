@@ -67,7 +67,6 @@ describe("the numbers live in one place", () => {
       triggers: 5,
       agents: 5,
       forge_templates: 5,
-      ui_templates: 5,
     });
     expect(rankedSourceCap("fold:mai")).toBe(15);
     expect(rankedSourceCap("toolsets")).toBe(3);

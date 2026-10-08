@@ -183,7 +183,7 @@ function fallbackDataModel(limits: Pick<CardLimits, "maxDataBytes">): ValidateDa
           {
             path: "/data",
             message: `data is ${bytes} bytes; the limit is ${limits.maxDataBytes}`,
-            hint: "Send less data: fewer list items, shorter text, or a template whose data is smaller.",
+            hint: "Send less data: fewer list items or shorter text.",
           },
         ],
       };

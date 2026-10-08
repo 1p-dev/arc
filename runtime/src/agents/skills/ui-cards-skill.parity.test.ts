@@ -143,7 +143,6 @@ describe("the ui-cards skill", () => {
     const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
     const tools = createUiTools({
       validate: validateCardStructure,
-      expand: () => ({ ok: false, errors: [] }),
       store,
       now: () => 0,
       limits: LIMITS,
@@ -308,7 +307,6 @@ describe("the ui-cards skill", () => {
     const tools = createUiTools({
       validate: validateCardStructure,
       validateDataModel,
-      expand: () => ({ ok: false, errors: [{ path: "/template", message: "cards are components" }] }),
       limits: LIMITS,
       catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
       store,

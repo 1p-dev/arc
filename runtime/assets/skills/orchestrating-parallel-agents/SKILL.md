@@ -154,7 +154,7 @@ Nothing here is required up front. The essentials are in this skill; load a comp
 | Trigger | Load |
 |---|---|
 | Starting your first helper, or needing the fuller `teammate` surface - reading a helper's session, taking work back, recovering after a restart | `delegate` |
-| Putting several decisions to the operator as a card beyond the quick list | `ui-cards` |
+| Putting several decisions to the operator as a card no recipe is close to | `ui-cards` |
 | The right specialist does not exist yet | `agent-router` |
 
 **A job is a different thing, and you do not become one.** If the work grows past hand-coordination - many stages, a plan worth tracking, agents that must be dispatched and monitored without you - create a job from this thread. A coordinator agent is then spawned to run it, and that agent loads `job-coordinator`; it is the contract for a dispatched coordinator session with no operator in it, and none of it describes what you are doing here.

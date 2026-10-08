@@ -31,7 +31,6 @@ export const CANDIDATE_KINDS = [
   "tool",
   "toolset",
   "template",
-  "card",
   "agent",
   "flow",
   "trigger",
@@ -507,29 +506,6 @@ function buildTemplate(result: UnifiedResult): Built {
   };
 }
 
-/**
- * A card template or saved view from the card registry
- * (`context-search-ui-templates.ts`). The identifier is the slug, which is
- * exactly what `ui_show { template }` takes.
- */
-function buildCard(result: UnifiedResult): Built {
-  const slug = result.rank?.name ?? result.path;
-  const description = cleanCandidateText(result.rank?.description ?? result.snippet);
-  if (!description) {
-    return unjudgeable(result, "card", slug);
-  }
-  return {
-    candidate: candidate(result, {
-      kind: "card",
-      id: slug,
-      label: candidateLabel(
-        `${result.type === "view" ? "saved card" : "card template"}: ${firstSentence(description)}`,
-      ),
-      text: `${slug}: ${clip(description, CANDIDATE_TEXT_LIMITS.summary, "description")}`,
-    }),
-  };
-}
-
 /** Files the platform writes at the root of every Memory Space: its own
  *  scaffolding, never an answer (lane C's organic check, 2026-09-25). */
 const MEMORY_SPACE_SCAFFOLD = new Set(["SUMMARY.md", "READ.md", "WRITE.md", "NOTES.md", "RECALL.md"]);
@@ -829,8 +805,6 @@ function buildOne(result: UnifiedResult, roots: CandidateRoots): Built {
       return buildAgent(result);
     case "forge_templates":
       return buildTemplate(result);
-    case "ui_templates":
-      return buildCard(result);
     case "fts5":
       switch (result.type) {
         case "job":

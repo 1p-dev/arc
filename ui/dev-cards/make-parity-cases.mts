@@ -1,7 +1,9 @@
 /**
  * The parity cases: every `<template>.demo.json` fixture (and `stats.inbox`,
  * `hotels.strip`, `items.deck-demo`) under runtime/src/ui-cards/templates/fixtures,
- * expanded through this tree's templates into card records that
+ * as the retired templates expanded them (each fixture's `expected`; the
+ * expanders went with DECISIONS 60, the fixtures stay for the UI's tests), into
+ * card records that
  * `gallery-lists.html` draws between two lines of a mock reply. The fixtures
  * hold the v3 demo's own data (planning/ui-cards/demo/easy-cards-v2.html),
  * so each card can be set beside its demo section again
@@ -13,11 +15,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const { expandTemplate } = await import(pathToFileURL(path.join(root, "runtime/src/ui-cards/templates/index.ts")).href);
-const { LIMITS } = await import(pathToFileURL(path.join(root, "runtime/src/canon/a2ui-chat-catalogue.mjs")).href);
 const dir = path.join(root, "runtime/src/ui-cards/templates/fixtures");
 const extra = new Set(["stats.inbox.json", "hotels.strip.json", "items.deck-demo.json"]);
 const files = fs
@@ -25,9 +25,11 @@ const files = fs
   .filter((file) => file.endsWith(".demo.json") || extra.has(file))
   .sort();
 const records = files.map((file) => {
-  const { input } = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as { input: { name: string; data: Record<string, unknown> } };
+  const { input, expected: result } = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")) as {
+    input: { name: string; data: Record<string, unknown> };
+    expected: { ok: boolean; errors?: unknown[]; title?: string; spec: unknown; data: unknown; finalActions: string[]; wait: boolean };
+  };
   const id = file.replace(/\.json$/, "");
-  const result = expandTemplate(input.name, structuredClone(input.data), { limits: LIMITS });
   if (!result.ok) return { id, template: input.name, errors: result.errors };
   return {
     id,

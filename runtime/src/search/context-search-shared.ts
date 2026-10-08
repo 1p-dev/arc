@@ -52,9 +52,6 @@ export const DEFAULT_FORGE_TEMPLATES_LIMIT = 0;
 // this and forge_templates default to <=5 to keep regular results low-noise --
 // only genuinely-scored matches surface (the primary-field gate stays on).
 export const DEFAULT_AGENTS_LIMIT = 5;
-// Card templates and saved views: off in raw mode unless asked for, like
-// forge_templates; ranked mode (the default) searches them up to their cap.
-export const DEFAULT_UI_TEMPLATES_LIMIT = 0;
 
 /** How many results to fetch from Fold before banding trims them */
 export const FOLD_RAW_FETCH = 10;
@@ -158,7 +155,6 @@ export type ContextSearchParams = {
     tools?: number;
     forge_templates?: number;
     agents?: number;
-    ui_templates?: number;
   };
   /** Expand forge_templates hits to their full catalogue section (description,
    *  strengths, capabilities, will-nots, skills) instead of a one-line snippet.

@@ -57,7 +57,6 @@ describe("markUiCardsSessionStale", () => {
   it("marks every row of the named session and no other", () => {
     runtime = installUiCards({
       validate: (input) => ({ ok: true, card: input as CardSpec }),
-      expand: () => ({ ok: false, errors: [] }),
       limits: LIMITS,
       catalogue: "easy-chat@1",
     });

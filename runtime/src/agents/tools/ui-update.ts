@@ -1,16 +1,15 @@
-import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, planCardUpdate, type RefillTemplateCard } from "../../ui-cards/build.js";
+import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, planCardUpdate } from "../../ui-cards/build.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
-import { filledPaths, toolText, type UiTool, type UiToolContext } from "./ui-show.js";
+import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
 
 /**
  * `ui_update { uiId, patches, close?, reset? }` (seam S3), owner session only.
  *
- * Patches change, by JSON pointer (`set`, `merge`, `delete`), the data the
- * agent gave `ui_show`: a components card's data model, or a template card's
- * template data, which then fills the template again so the card's layout
- * follows (`ui-cards/build.ts` `planCardUpdate`).
+ * Patches change, by JSON pointer (`set`, `merge`, `delete`), the data model
+ * the card's components bind, the data the agent gave `ui_show`
+ * (`ui-cards/build.ts` `planCardUpdate`).
  * Every change bumps the revision, so a press prepared against the old card
  * is refused as stale and the operator presses again on what they now see.
  * `reset` reopens an answered or closed card for another answer: the round
@@ -34,7 +33,7 @@ export const UiUpdateInput = {
           op: { type: "string", enum: ["set", "merge", "delete"] },
           path: {
             type: "string",
-            description: "A JSON pointer into the data you gave ui_show (a template's data for a template card), e.g. /items/2/image.",
+            description: "A JSON pointer into the data you gave ui_show, e.g. /items/2/image.",
           },
           value: { description: "The new value for set, or the object to merge." },
         },
@@ -54,7 +53,7 @@ export const UI_UPDATE_DESCRIPTION =
 /** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
 export function buildUiUpdateTool(
   ctx: UiToolContext,
-  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes">; refill: RefillTemplateCard },
+  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes"> },
 ): UiTool {
   return {
     name: "ui_update",
@@ -84,7 +83,6 @@ export function buildUiUpdateTool(
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
         expectRevision: card.revision,
         data: plan.data,
-        ...(plan.refilled ? { spec: plan.refilled.spec, template: plan.refilled.template } : {}),
         round: plan.round,
         revision: plan.revision,
         ...(plan.reset ? { pressKey: null, pendingSince: null, answeredEntryId: null } : {}),
@@ -92,17 +90,7 @@ export function buildUiUpdateTool(
       if (!updated) {
         return toolText({ error: "ui_conflict", message: "The card changed while this update ran. Read it and try again." });
       }
-      // A refilled template card says which pictures it filled from this chat's
-      // own pages, and keeps them beside the result for the rebuild, as ui_show does.
-      const filled = plan.refilled?.template.filled ?? [];
-      const result = toolText({
-        uiId: updated.uiId,
-        state: updated.state,
-        round: updated.round,
-        revision: updated.revision,
-        ...(filled.length > 0 ? { filled: filledPaths(filled) } : {}),
-      });
-      return filled.length > 0 ? { ...result, details: { filled } } : result;
+      return toolText({ uiId: updated.uiId, state: updated.state, round: updated.round, revision: updated.revision });
     },
   };
 }

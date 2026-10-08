@@ -50,7 +50,7 @@ Pick the matching section below.
 
 ### Step 2: Tell them where to get the app password, then prompt
 
-Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a `form` card (`ui_show` with the `form` template).
+Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a form card, adapted from the `form` recipe: the two cards below are ready to send.
 
 | Provider | What to say |
 |---|---|
@@ -61,42 +61,25 @@ Tell them what they need to do on the provider's site (text below the table is w
 | Proton | *"Proton needs Proton Bridge running on this machine. Use the password Bridge shows you, not your normal Proton password."* |
 | Custom | *"I'll ask you for the server settings too — check your provider's docs for the incoming and outgoing server."* |
 
-This is a **two-card** flow. The first card collects the labelled string fields one per page, each with its own label and description. The second (after you've read `shortLabel` from the first answer) collects the app password as a `secret` with `persist.default: true` so the IMAP plugin can re-read it after restarts.
+This is a **two-card** flow. The first card collects the labelled text fields one per page (each a child of the `FormFlow`), each with its own label and description. The second (after you've read `shortLabel` from the first answer) collects the app password in a `VaultField` with `persist.default: true` so the IMAP plugin can re-read it after restarts.
 
-**Never crowd labelled string fields into a single `key-value` field.** `key-value` is for arbitrary user-defined keys (env vars, headers); for fixed-meaning labelled inputs use multiple `text` fields and let the form page through them.
+**Never crowd labelled text fields into a single `KeyValueField`.** It is for arbitrary user-defined keys (env vars, headers); for fixed-meaning labelled inputs use one `TextField` each and let the form page through them.
 
 ```
 ui_show({
-  template: "form",
   title: "Connect your inbox",
-  data: {
-    description: "Three quick details, then your app password.",
-    fields: [
-      {
-        type: "text",
-        id: "address",
-        label: "Your email address",
-        description: "The inbox you want Easy to read and reply from.",
-        placeholder: "you@example.com",
-        required: true
-      },
-      {
-        type: "text",
-        id: "displayName",
-        label: "Your name",
-        description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
-        placeholder: "Alex Morgan"
-      },
-      {
-        type: "text",
-        id: "shortLabel",
-        label: "Short label for this inbox",
-        description: "A lower-case slug Easy uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
-        placeholder: "gmail",
-        required: true
-      }
-    ]
-  }
+  components: [
+    { id: "root", component: "FormFlow", title: "Connect your inbox", description: "Three quick details, then your app password.",
+      children: ["address", "displayName", "shortLabel"], submitLabel: "Continue", action: { event: { name: "submit" } } },
+    { id: "address", component: "TextField", label: "Your email address", description: "The inbox you want Easy to read and reply from.",
+      placeholder: "you@example.com", required: true, variant: "shortText", value: { path: "/answers/address" } },
+    { id: "displayName", component: "TextField", label: "Your name", description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
+      placeholder: "Alex Morgan", variant: "shortText", value: { path: "/answers/displayName" } },
+    { id: "shortLabel", component: "TextField", label: "Short label for this inbox", description: "A lower-case slug Easy uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
+      placeholder: "gmail", required: true, variant: "shortText", value: { path: "/answers/shortLabel" } }
+  ],
+  data: { answers: { address: "", displayName: "", shortLabel: "" } },
+  finalActions: ["submit"]
 })
 ```
 
@@ -104,19 +87,15 @@ Then, once you have the answer and know `shortLabel`:
 
 ```
 ui_show({
-  template: "form",
   title: "App password",
-  data: {
-    description: "Paste the app password you generated above. Easy keeps it in its vault so it can reconnect after restarts.",
-    fields: [
-      {
-        type: "secret",
-        id: "password",
-        label: "App password",
-        persist: { "name": "email-<shortLabel>", "default": true }
-      }
-    ]
-  }
+  components: [
+    { id: "root", component: "FormFlow", title: "App password",
+      description: "Paste the app password you generated above. Easy keeps it in its vault so it can reconnect after restarts.",
+      children: ["password"], submitLabel: "Save", action: { event: { name: "submit" } } },
+    { id: "password", component: "VaultField", label: "App password", required: true, disablePasswordManager: true,
+      persist: { name: "email-<shortLabel>", default: true }, value: { path: "/__vault/password" } }
+  ],
+  finalActions: ["submit"]
 })
 ```
 

@@ -1,15 +1,18 @@
 /**
- * Every adapter's setup step is shown as a `form` card (`ui_show` with the
- * `form` template, the step's form as `data`), which is what the connections
- * tool tells the agent to do. Pinned: each step expands through the real
- * template and passes the canon's structural check, and each secret field
- * becomes a VaultField bound to `/__vault/<field id>`, so the answer carries
- * its native reference under that key.
+ * Every adapter's setup step reaches the agent with its form as a ready card
+ * (`ui-cards/form-card.ts`), which the connections tool tells the agent to
+ * show with ui_show as it is. Pinned: each step's card builds through
+ * ui_show's own build (the canon's validator and data model rules) and waits
+ * for its submit; each secret field becomes a VaultField bound to
+ * `/__vault/<field id>`, so the answer carries its native reference under
+ * that key; and the catalogue action hands the card out beside the step.
  */
 
 import { describe, expect, it } from "vitest";
-import { LIMITS, validateCardStructure } from "../canon/a2ui-chat-catalogue.mjs";
-import { expandTemplate } from "../ui-cards/templates/index.js";
+import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import { createConnectionsTool } from "../agents/tools/connections-tool.js";
+import { createCardBuilder } from "../ui-cards/build.js";
+import { formCard } from "../ui-cards/form-card.js";
 import { EASY_TEST_SERVICE_CONNECTION_MANIFEST } from "./easy-test-service.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 import { MICROSOFT_365_CONNECTION_MANIFEST } from "./microsoft-365.js";
@@ -25,27 +28,47 @@ const STEPS = MANIFESTS.flatMap((manifest) =>
   manifest.setup.steps.map((step) => ({ name: `${manifest.id} ${step.stage}`, step })),
 );
 
+const builder = createCardBuilder({
+  validate: validateCardStructure,
+  validateDataModel,
+  limits: LIMITS,
+  catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+});
+
 describe("connection setup forms as cards", () => {
   it("has a step for every adapter, and a secret field somewhere, so the pins below are not vacuous", () => {
     expect(STEPS.length).toBeGreaterThanOrEqual(MANIFESTS.length);
     expect(STEPS.some(({ step }) => step.form.fields.some((field) => field.type === "secret"))).toBe(true);
   });
 
-  it.each(STEPS)("$name expands through the form template and passes the canon", ({ step }) => {
-    const expanded = expandTemplate("form", { ...step.form } as Record<string, unknown>, { limits: LIMITS });
-    expect(expanded.ok ? [] : expanded.errors).toEqual([]);
-    if (!expanded.ok) {
+  it.each(STEPS)("$name is a card ui_show shows as it is, waiting for its submit, each secret bound to the vault", ({ step }) => {
+    const card = formCard(step.form);
+    const built = builder.build(card, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
+    expect(built.ok ? [] : built.errors).toEqual([]);
+    if (!built.ok) {
       return;
     }
-    const checked = validateCardStructure(expanded.spec);
-    expect(checked.ok ? [] : checked.errors).toEqual([]);
-
-    const vaultPaths = expanded.spec.components
+    expect(built.record).toMatchObject({ wait: true, finalActions: ["submit"], title: step.form.title });
+    const vaultPaths = card.components
       .filter((component) => component.component === "VaultField")
       .map((component) => (component.value as { path?: string } | undefined)?.path);
-    const secretIds = step.form.fields
-      .filter((field) => field.type === "secret")
-      .map((field) => `/__vault/${field.id}`);
+    const secretIds = step.form.fields.filter((field) => field.type === "secret").map((field) => `/__vault/${field.id}`);
     expect(vaultPaths).toEqual(secretIds);
+    expect(Object.keys(card.data.answers)).not.toContain("__vault");
+  });
+
+  it("is handed out by the catalogue beside each step, so the agent never rebuilds a form", async () => {
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat-1", senderIsOwner: true },
+      { getRuntime: () => ({ catalogue: async () => MANIFESTS }) as never, getProjectId: () => "project-1" },
+    );
+    const result = (await tool.execute("call", { action: "catalogue" } as never, {} as never)) as { details?: { adapters?: ConnectionManifest[] } };
+    const adapters = result.details?.adapters ?? [];
+    expect(adapters.map((adapter) => adapter.id)).toEqual(MANIFESTS.map((manifest) => manifest.id));
+    for (const adapter of adapters) {
+      for (const step of adapter.setup.steps as Array<ConnectionManifest["setup"]["steps"][number] & { card?: unknown }>) {
+        expect(step.card, `${adapter.id} ${step.stage}`).toEqual(formCard(step.form));
+      }
+    }
   });
 });

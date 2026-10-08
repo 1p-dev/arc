@@ -54,7 +54,7 @@ Plain text (`.txt`, `.md`, source, config, CSV/JSON) needs no conversion -- just
 
 If the conversation already makes the goal clear ("summarise this export", "add these to the support KB"), skip the question and get on with it.
 
-Otherwise ask with a `choice-cards` card -- one question, a short list of options, never plain-text choices:
+Otherwise ask with a card from the `question` recipe -- one question, a short list of options, never plain-text choices:
 
 - **Build a memory space / knowledge base from these** -- searchable memory they and their agents can draw on later.
 - **Organise / tidy them** -- sort, rename, and structure the files in the workspace.

@@ -2,10 +2,9 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
-import { lazyPictures, type PictureLookup } from "../../ui-cards/pictures.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import type { LocatedError, PictureFill } from "../../ui-cards/types.js";
+import type { LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -30,15 +29,13 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * to vary, its title, summary, components, data and final actions, for the
  * agent to adapt and send as its own components. A sandboxed agent gets the
  * recipes that ask (`SANDBOX_RECIPES`) and no other. There is no template
- * parameter: a call that still passes one is refused with the recipe to
- * start from. The builder keeps expanding a template only for the rebuild of
- * cards stored before recipes (`ui-cards/rebuild.ts`).
+ * parameter: a call that still passes one (an old chat's history can show
+ * one) is refused with the recipe to start from.
  *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
  * for its name, and `tools_search` lists what it finds) and resolve the
- * installed runtime's tools when they run, refusing by name before it, the
- * way `ui_templates` resolves the registry.
+ * installed runtime's tools when they run, refusing by name before it.
  */
 
 export const UI_SHOW_TOOL_NAME = "ui_show";
@@ -93,14 +90,6 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
-  /**
-   * The pictures this chat's own tools returned, by page (`ui-cards/pictures.ts`
-   * `readSessionPictures` over its transcript), for the items of a template
-   * card that name a page and have no picture. Read only when a card has one.
-   */
-  sessionPictures?: (sessionKey: string) => PictureLookup;
-  /** Told when filled pictures were left out because the filled card did not build. */
-  onPicturesDropped?: (info: { sessionKey: string; tool: string; dropped: PictureFill[] }) => void;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -205,14 +194,18 @@ function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
   });
 }
 
-/** A call that still passes `template`: refused with the recipe to start from. */
-function templateRefused(name: unknown, ctx: UiToolContext): UiToolResult {
-  const allowed = recipesFor(ctx);
+/**
+ * What `ui_show` answers a call that still passes `template`: the error at `/template` with the recipe to start
+ * from, among `allowed`. Exported for the fluency harness, which judges a reply the way the tool does.
+ */
+export function templateRefusal(
+  name: unknown,
+  allowed: readonly string[],
+): { errors: Array<{ path: string; message: string; hint?: string }>; hint: string } {
   const asked = typeof name === "string" ? name.trim() : "";
   const mapped = RECIPE_FOR_RETIRED[asked] ?? asked;
   const start = allowed.includes(mapped) ? mapped : (nearestName(asked, allowed) ?? allowed[0]);
-  return toolText({
-    error: "ui_invalid",
+  return {
     errors: [
       {
         path: "/template",
@@ -221,16 +214,16 @@ function templateRefused(name: unknown, ctx: UiToolContext): UiToolResult {
       },
     ],
     hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${allowed.join(", ")}.`,
-  });
+  };
+}
+
+/** A call that still passes `template`: refused with the recipe to start from. */
+function templateRefused(name: unknown, ctx: UiToolContext): UiToolResult {
+  return toolText({ error: "ui_invalid", ...templateRefusal(name, recipesFor(ctx)) });
 }
 
 export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
-}
-
-/** Where the filled pictures sit, as the agent addresses its own data (`/data/hotels/0/image`). */
-export function filledPaths(filled: readonly PictureFill[] | undefined): string[] {
-  return (filled ?? []).map((fill) => `/data${fill.path}`);
 }
 
 /** A refused card: at most eight located errors and what to do. */
@@ -248,10 +241,6 @@ export function createUiTools(deps: UiToolsDeps): {
 } {
   const builder = createCardBuilder(deps);
   const newId = deps.newId ?? newUiId;
-  const picturesFor = (sessionKey: string): PictureLookup | undefined => {
-    const read = deps.sessionPictures;
-    return read && sessionKey ? lazyPictures(() => read(sessionKey)) : undefined;
-  };
 
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
@@ -324,19 +313,7 @@ export function createUiTools(deps: UiToolsDeps): {
     },
   });
 
-  const uiUpdate = (ctx: UiToolContext): UiTool => {
-    const pictures = picturesFor(ctx.sessionKey ?? "");
-    return buildUiUpdateTool(ctx, {
-      ...deps,
-      refill: (card, templateData) => {
-        const built = builder.refill(card, templateData, pictures);
-        if (built.ok && built.droppedPictures) {
-          deps.onPicturesDropped?.({ sessionKey: card.sessionKey, tool: UI_UPDATE_TOOL_NAME, dropped: built.droppedPictures });
-        }
-        return built;
-      },
-    });
-  };
+  const uiUpdate = (ctx: UiToolContext): UiTool => buildUiUpdateTool(ctx, deps);
 
   return { uiShow, uiUpdate };
 }

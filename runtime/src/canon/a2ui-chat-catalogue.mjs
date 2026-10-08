@@ -94,7 +94,7 @@ export const TONES = Object.freeze(["neutral", "brand", "success", "warning", "d
  * The 49 icons an agent may name, as lucide icon names (the renderer draws
  * them through `lucide-react`; `a2ui-chat-catalogue.test.ts` pins each one to
  * an icon the installed package ships). Navigation, actions, status and the
- * domains the built-in templates cover. Nothing here is Easy chrome.
+ * domains the a2ui recipes cover. Nothing here is Easy chrome.
  */
 export const ICONS = Object.freeze([
   // Navigation
@@ -134,7 +134,7 @@ export const ICONS = Object.freeze([
   "thumbs-up",
   "thumbs-down",
   "flag",
-  // Things the templates show
+  // Things the recipes show
   "calendar",
   "map-pin",
   "mail",

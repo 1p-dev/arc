@@ -184,15 +184,7 @@ describe("ui_update", () => {
   }
 
   async function update(patches: unknown[]): Promise<Record<string, unknown>> {
-    // Cards built from components: the template refill is never reached.
-    const refill = () => {
-      throw new Error("a components card is never refilled");
-    };
-    const tool = buildUiUpdateTool({ sessionKey: SESSION, agentId: "main" } as never, {
-      store,
-      limits: LIMITS,
-      refill,
-    });
+    const tool = buildUiUpdateTool({ sessionKey: SESSION, agentId: "main" } as never, { store, limits: LIMITS });
     const out = await tool.execute("call", { uiId: UI_ID, patches });
     return JSON.parse(out.content[0]?.text ?? "{}") as Record<string, unknown>;
   }

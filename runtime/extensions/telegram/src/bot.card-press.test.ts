@@ -99,7 +99,6 @@ beforeEach(async () => {
   runtime = installUiCards({
     db: new DatabaseSync(":memory:"),
     validate: () => ({ ok: false, errors: [] }),
-    expand: () => ({ ok: false, errors: [] }),
     limits: {
       maxComponents: 120,
       maxDepth: 12,

@@ -401,12 +401,6 @@ export type SessionEntry = {
    */
   loadedTools?: string[];
   /**
-   * The rendered card quick list and the stamp it was rendered for
-   * (planning/ui-cards; owner: `agents/prompt/ui-cards-section.ts`). Pinned
-   * through the partial-update path; the live row owns it on a merge.
-   */
-  uiQuickList?: { text: string; sessionId: string; compactionCount: number; projectId: string };
-  /**
    * G1 fork extension (tiered-tools-visibility): names of skills the agent
    * has promoted via `skills_load({ persistent: true })` this session, in
    * load order. Same role as loadedTools but for the system-prompt skills

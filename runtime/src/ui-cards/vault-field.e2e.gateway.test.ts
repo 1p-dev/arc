@@ -1,13 +1,13 @@
 /**
  * The vault field end to end through the gateway (lane vault-field), on the
  * pattern of `e2e.gateway.test.ts`: the boot install as production wires it
- * (`installUiCardsAtBoot`: the canon validator, the expander, the process's
+ * (`installUiCardsAtBoot`: the canon validator, the process's
  * ticket store, `ttlForAgent`, the hardened `saveUserPromptVaultCredential`
  * and the vault runtime, here on a temp directory), the real capture route
  * (`jobsHttpHandler`), the real `agent` door and the real session manager
  * writing the user row.
  *
- *   ui_show (template form, one secret field) -> waiting, no ticket in the result
+ *   ui_show (a FormFlow with one VaultField) -> waiting, no ticket in the result
  *   ui.cards.get as the owner -> the field's ticket
  *   PUT /__jobs__/vault/capture/<ticket>?persist=1 -> staged, nothing in the vault
  *   a press through the agent door carrying the ticket id -> promoted, the text

@@ -427,11 +427,11 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       ? ""
       : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()].filter(Boolean).join("\n\n");
 
-    // Cards: the nano layer and this session's frozen quick list, for an agent
-    // that holds `ui_show`; empty, with nothing read, for every other agent and
-    // every sandboxed one. Pinned per session, so it is standing context
-    // (ui-cards-section.ts). It rides every return path below except the
-    // custom base text, which carries no tools or skills either.
+    // Cards: the nano layer and the a2ui recipes' names, for an agent that
+    // holds `ui_show` (a sandboxed one gets its own lines and the recipes that
+    // ask); empty for every other agent. The same bytes on every turn, so it is
+    // standing context (ui-cards-section.ts). It rides every return path below
+    // except the custom base text, which carries no tools or skills either.
     const uiCardsSection = await buildUiCardsSection({ agentId, sessionKey, sandboxed, tools: toolsVisibility });
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills

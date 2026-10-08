@@ -27,7 +27,7 @@ function record(overrides: Partial<CardRecord> = {}): CardRecord {
     summary: "Two plans",
     spec: { components: [{ id: "root", component: "Column", children: [] }], root: "root", version: "v0.9.1" },
     data: { plan: "pro" },
-    template: { name: "choice-cards", version: 1, args: { options: [] } },
+    recipe: { name: "options" },
     finalActions: ["choose"],
     wait: true,
     round: 1,
@@ -73,11 +73,31 @@ describe("ui_instances store", () => {
   });
 
   it("stores a card without the optional fields and reads it back without inventing them", () => {
-    const minimal = record({ summary: undefined, template: undefined, projectId: null });
+    const minimal = record({ summary: undefined, recipe: undefined, projectId: null });
     delete (minimal as { summary?: string }).summary;
-    delete (minimal as { template?: unknown }).template;
+    delete (minimal as { recipe?: unknown }).recipe;
     store.create(minimal);
     expect(store.get(minimal.uiId)).toEqual(minimal);
+  });
+
+  it("stores a recipe as its name alone and never writes the old template column", () => {
+    store.create(record());
+    expect(db.prepare("SELECT recipe_json, template_json FROM ui_instances").get()).toEqual({
+      recipe_json: '{"name":"options"}',
+      template_json: null,
+    });
+  });
+
+  it("reads a card the previous image wrote, in a rollback, by its template's name (DECISIONS 60)", () => {
+    // What 0.3.286 inserted: the template reference, no recipe.
+    store.create(record({ recipe: undefined }));
+    db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"choice-cards","version":1,"args":{"options":[]}}');
+    expect(store.get("ui_abcdefghijklmnopqrst")).toEqual(record({ recipe: { name: "choice-cards" } }));
+    // A recipe of its own wins, and a reference that names nothing reads as a composed card.
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"options"}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "options" });
+    db.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"version":1}');
+    expect(store.get("ui_abcdefghijklmnopqrst")).not.toHaveProperty("recipe");
   });
 
   it("lists a session's cards oldest first and only that session's", () => {

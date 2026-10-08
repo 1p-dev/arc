@@ -691,7 +691,6 @@ describe("the ranked fan-out", () => {
       fold: 15,
       forge_templates: 5,
       agents: 5,
-      ui_templates: 5,
     });
     expect(profile.skillsCeiling).toBe(10);
     expect(profile.foldCeilings).toEqual({ rawFetch: 15, hardCeiling: 15 });

@@ -11,7 +11,7 @@ import { migration as memoryLegacyInboxAdmission } from "./2026-09-30-memory-leg
 import { migration as memorySpaceWorkspaceGapResume } from "./2026-09-30-memory-space-workspace-gap-resume.js";
 import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
 import { migration as uiCardDeliveries } from "./2026-10-08-ui-card-deliveries.js";
-import { migration as uiTemplatesRegistry } from "./2026-10-08-ui-templates-registry.js";
+import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -37,6 +37,6 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   memorySpaceWorkspaceGapResume,
   memoryLegacyInboxAdmission,
   uiInstances,
-  uiTemplatesRegistry,
   uiCardDeliveries,
+  uiCardsRecipes,
 ];

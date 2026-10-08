@@ -173,7 +173,6 @@ beforeEach(() => {
   setEasyDbPathForTests(":memory:");
   runtime = installUiCards({
     validate: (input) => ({ ok: true, card: { ...(input as CardSpecShape), version: "v0.9.1" } }),
-    expand: () => ({ ok: false, errors: [{ path: "/template", message: "none" }] }),
     limits: LIMITS,
     catalogue: "easy-chat@1",
   });

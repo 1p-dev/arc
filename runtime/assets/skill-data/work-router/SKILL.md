@@ -398,7 +398,7 @@ When you do ask, frame it as a choice the operator already understands instead o
 - **"Want me to run this as a background task?"** -- a job. You hand it off to a coordinator, control returns to the operator immediately, progress flows back through the inbox. Good when the work is big, the operator wants to keep doing other things, and turn-by-turn input isn't needed.
 - **"Or do you want to do this here together?"** -- inline. The operator stays in the loop, can steer at every turn, sees the work as it happens. Good when the work needs frequent decisions, the operator wants to watch / collaborate, or it's small enough to finish in this session.
 
-Ask with a `choice-cards` card with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
+Ask with a card from the `question` recipe with both options. One sentence each, no jargon ("job" / "coordinator" / "session" land badly with non-technical operators -- "background task" / "do it here together" land cleanly).
 
 #### Quick scheduled task (CRON) vs flow -- the framing operators understand
 
@@ -407,7 +407,7 @@ When recurring work could go either way, the deciding factor is usually how much
 - **"Want a quick scheduled task?"** -- a cron. Fast to set up; an agent wakes on your schedule and does the thing. Good when it runs now and then and you want a real agent's judgement each time.
 - **"Or shall I build it properly so it is cheaper if it gets used a lot?"** -- a flow. A bit more setup now, but the logic is built once and runs lean, so heavy or frequent use costs far less.
 
-Ask with a `choice-cards` card with both options, one sentence each.
+Ask with a card from the `question` recipe with both options, one sentence each.
 
 ### Decide silently
 
@@ -483,7 +483,7 @@ ORCHESTRATE is not drawn: it sits between DELEGATE and JOB. Several helpers, led
 | FLOW path execution | `flow-select` → `flow-router`, then `flowdown`; compile/recompile via `flowdown-compile`, then `flow.runs.start` for accepted builds |
 | FLOW path (a trigger isn't behaving) | `flow-router`, then `trigger-debugging` |
 | Delegating to a specialist | `skill-catalogue` --> `skills_search` tool |
-| Operator interaction | `ui-cards` (cards beyond the quick list's templates) |
+| Operator interaction | `ui-cards` (a card no recipe is close to) |
 
 ---
 

@@ -58,7 +58,6 @@ import {
   DEFAULT_SKILLS_LIMIT,
   DEFAULT_TOOLS_LIMIT,
   DEFAULT_TRIGGERS_LIMIT,
-  DEFAULT_UI_TEMPLATES_LIMIT,
   MAX_SKILLS_LIMIT,
   resultCap,
   UnifiedResult,
@@ -187,10 +186,9 @@ export function createContextSearchTool(
             tools: { type: "number" },
             forge_templates: { type: "number" },
             agents: { type: "number" },
-            ui_templates: { type: "number" },
           },
           description:
-            "Per source: 0 turns it off, a number caps it. With raw, forge_templates and ui_templates (card templates) are off unless set.",
+            "Per source: 0 turns it off, a number caps it. With raw, forge_templates is off unless set.",
         },
         raw: {
           type: "boolean",
@@ -407,7 +405,7 @@ export async function handleSearchWithHits(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 0, agents: 2, ui_templates: 0 }
+    ? { fts5: 3, skills: 2, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 0, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
@@ -417,7 +415,6 @@ export async function handleSearchWithHits(
         fold: DEFAULT_FOLD_LIMIT,
         forge_templates: DEFAULT_FORGE_TEMPLATES_LIMIT,
         agents: DEFAULT_AGENTS_LIMIT,
-        ui_templates: DEFAULT_UI_TEMPLATES_LIMIT,
       };
 
   const limits = {
@@ -429,7 +426,6 @@ export async function handleSearchWithHits(
     fold: params.providers?.fold ?? providerDefaults.fold,
     forge_templates: params.providers?.forge_templates ?? providerDefaults.forge_templates,
     agents: params.providers?.agents ?? providerDefaults.agents,
-    ui_templates: params.providers?.ui_templates ?? providerDefaults.ui_templates,
   };
 
   const fan = await runContextSearchFanOut(

@@ -44,7 +44,7 @@ Use the normal guided setup below, expanding the same stable connection when one
 
 ### Ask before setup
 
-Call `connections` with `action:"catalogue"` and `adapter:"google-workspace"`. Show the returned setup step whose stage is `options` as a `form` card (`ui_show` with the `form` template, the step's form as `data`) without rebuilding its fields. It collects who can perform the Google Cloud setup, whether this is for one or several Easy instances, the selected services, the access level and the optional Gmail settings choice in one consistent form. Stop after `ui_show` and use its answers on the next turn.
+Call `connections` with `action:"catalogue"` and `adapter:"google-workspace"`. Show the returned setup step whose stage is `options` with `ui_show`, passing the step's `card` as it is (its `title`, `components`, `data` and `finalActions`), without rebuilding its fields. It collects who can perform the Google Cloud setup, whether this is for one or several Easy instances, the selected services, the access level and the optional Gmail settings choice in one consistent form. Stop after `ui_show` and use its answers on the next turn.
 
 Then call `connections` with `action:"requirements"`, `adapter:"google-workspace"`, and the returned `services`, `access` and `gmailSettings` inside `options`. The administrator and instance-scope answers guide the handoff below; the runtime ignores them when deriving scopes.
 

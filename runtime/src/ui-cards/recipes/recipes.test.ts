@@ -40,7 +40,6 @@ import {
 const builder = createCardBuilder({
   validate: validateCardStructure,
   validateDataModel,
-  expand: () => ({ ok: false, errors: [{ path: "/template", message: "a recipe is sent as components" }] }),
   limits: LIMITS,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
   schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
@@ -73,7 +72,7 @@ const FIRST_SET = [
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
 const SHOWN_AS_LINK = new Set(["form", "plan-review", "steps"]);
 
-/** Id prefixes the template expanders used internally, which an example to adapt should not carry. */
+/** Id prefixes the retired template expanders used internally, which an example to adapt should not carry. */
 const TEMPLATE_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
 
 afterEach(() => resetRecipes());
@@ -116,8 +115,10 @@ describe("the recipe set", () => {
           { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
         );
         expect(built.ok ? [] : built.errors).toEqual([]);
-        if (!built.ok) return;
-        expect(built.record.template).toBeUndefined();
+        if (!built.ok) {
+          return;
+        }
+        expect(built.record).not.toHaveProperty("recipe");
         expect(built.record.title).toBe(recipe.title);
         expect(built.record.finalActions).toEqual(recipe.finalActions ?? []);
         expect(built.record.wait).toBe((recipe.finalActions ?? []).length > 0);
@@ -144,7 +145,9 @@ describe("the recipe set", () => {
           { sessionKey: "agent:main:main" },
           { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
         );
-        if (!built.ok) throw new Error(JSON.stringify(built.errors));
+        if (!built.ok) {
+          throw new Error(JSON.stringify(built.errors));
+        }
         const projection = projectCard(built.record);
         const lines = projection.text.split("\n");
         expect(lines[0]).toBe(`**${recipe.title}**`);
@@ -197,7 +200,9 @@ describe("loading a recipe directory", () => {
     components: [{ id: "root", component: "Text", text: "Hi" }],
   };
   afterEach(() => {
-    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads regular .json files in name order and skips links and anything else", () => {

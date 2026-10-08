@@ -1,15 +1,15 @@
 /**
  * UI cards, stage 1: the stored card (seam S2 in planning/ui-cards/BUILD.md)
- * and the signatures of the two collaborators this module codes against but
- * does not own: the canon catalogue's `validateCardStructure` (seam S1) and
- * the templates lane's `expandTemplate` (seam S4). Tests inject fakes of both;
- * boot wires the real ones.
+ * and the signature of the collaborator this module codes against but does
+ * not own: the canon catalogue's `validateCardStructure` (seam S1). Tests
+ * inject a fake; boot wires the real one. Cards are their components: an
+ * agent starts from an a2ui recipe and sends its own (DECISIONS 60).
  */
 
 /**
  * One A2UI v0.9.1 component on the wire: FLAT. `component` names the
  * component and every other key is one of its props; children are a list of
- * ids (`["a", "b"]`) or a template binding (`{ componentId, path }`). The
+ * ids (`["a", "b"]`) or one child repeated over a list (`{ componentId, path }`). The
  * `{ id, component: { Name: {...} } }` envelope was the v0.8 shape
  * (coordinator ruling, 2026-10-07, from the spike).
  */
@@ -32,25 +32,13 @@ export type CardState = "open" | "pending" | "answered" | "closed";
 /** A picture as the tools hand it out and a card's picture field takes it (seam S10). */
 export type PictureHandle = { src: string };
 
-/** Which handle a filled picture came from: a fetched page's own, or a search result's. */
-export type PictureOrigin = "preview" | "thumbnail" | "logo";
-
 /**
- * A picture the runtime filled into a template card from the session's own
- * tool results (`ui-cards/pictures.ts`, DECISIONS 52): the field it went to
- * (a pointer into the template data), the page it belongs to, the handle and
- * where it came from.
+ * The a2ui recipe a stored card was first shown from, by name. Only a card
+ * shown from a template before recipes carries one (DECISIONS 60): the
+ * migration kept the template's name here, and the card is its stored
+ * components, frozen; a card an agent sends carries none.
  */
-export type PictureFill = { path: string; url: string; picture: PictureHandle; from: PictureOrigin };
-
-export type CardTemplateRef = {
-  name: string;
-  version: number;
-  /** The template data as the agent gave it (after any patches): never the filled copy. */
-  args: Record<string, unknown>;
-  /** The pictures filled in from the session's tool results, so an update and a rebuild fill the same. */
-  filled?: PictureFill[];
-};
+export type CardRecipeRef = { name: string };
 
 /**
  * The stored card, one row of `ui_instances`. A cache and a lock rebuilt from
@@ -67,7 +55,7 @@ export type CardRecord = {
   summary?: string;
   spec: CardSpec;
   data: Record<string, unknown>;
-  template?: CardTemplateRef;
+  recipe?: CardRecipeRef;
   finalActions: string[];
   wait: boolean;
   round: number;
@@ -92,44 +80,6 @@ export type LocatedError = { path: string; message: string; hint?: string };
 export type ValidateCardStructure = (
   input: unknown,
 ) => { ok: true; card: CardSpec } | { ok: false; errors: LocatedError[] };
-
-export type ExpandContext = {
-  /** The catalogue's `LIMITS` (seam S1), which the expander caps against. */
-  limits: CardLimits;
-  sessionKey?: string;
-  agentId?: string;
-  projectId?: string | null;
-  /**
-   * The template version to expand: the one a card was shown with, when the
-   * rebuild replays its `ui_show`. Absent, the current version. Only a saved
-   * template keeps its earlier versions; a built-in expands from this build.
-   */
-  version?: number;
-  /**
-   * Expand a built-in template only, never a project's or a saved one: a
-   * sandboxed agent's card. A saved view carries the operator's data, and a
-   * card in a channel turn is sent to that chat.
-   */
-  builtinOnly?: boolean;
-};
-
-/** Seam S4: the templates lane's expander. Deterministic for a template version. */
-export type ExpandTemplate = (
-  name: string,
-  data: Record<string, unknown>,
-  ctx: ExpandContext,
-) =>
-  | {
-      ok: true;
-      spec: CardSpec;
-      data: Record<string, unknown>;
-      finalActions: string[];
-      wait: boolean;
-      title?: string;
-      /** The template version that expanded, for the stored `template` reference. */
-      version?: number;
-    }
-  | { ok: false; errors: LocatedError[] };
 
 /**
  * The catalogue's limits (seam S1 `LIMITS`), injected rather than restated:

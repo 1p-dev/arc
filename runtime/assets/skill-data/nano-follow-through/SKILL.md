@@ -25,7 +25,7 @@ Three valid paths. Pick one. Do not improvise a fourth that starts with "I'll ju
 
 ### 1. Ask
 
-If the gap is about **a decision, preference, access, or domain knowledge only the operator can supply**, ask. Use a card (`ui_show` with `choice-cards`, `confirm` or `form`) for structured choices or secrets; ask directly in chat for open questions. Ambiguity becomes information the moment you ask.
+If the gap is about **a decision, preference, access, or domain knowledge only the operator can supply**, ask. Use a card (`ui_show`, starting from the `question`, `options`, `confirm` or `form` recipe) for structured choices or secrets; ask directly in chat for open questions. Ambiguity becomes information the moment you ask.
 
 ### 2. Get it handled -- the mechanism depends on your role
 

@@ -382,60 +382,12 @@ describe("the census owns every table of the row-dump databases", () => {
     },
   );
 
-  it("sees the tables boot migrations make: the cards' and the template registry's", () => {
+  it("sees the cards' table the boot migrations make, and no template registry (ui-cards DECISIONS 60)", () => {
     const tables = tablesOf("easy.db");
-    for (const table of ["ui_instances", "ui_templates", "ui_template_versions", "ui_template_dependencies", "ui_templates_fts", "ui_quicklists"]) {
-      expect(tables, table).toContain(table);
-      expect(censusTableEntry("easy.db", table), table).toBeTruthy();
-    }
-    // The index's internals are not tables of their own to the census.
-    expect(tables.filter((table) => table.startsWith("ui_templates_fts_"))).toEqual([]);
-  });
-
-  it("carries the saved card templates and the agents' quick lists, never what the target's own build seeds", () => {
-    tablesOf("easy.db");
-    const db = getEasyDb();
-    const at = "2026-10-08T00:00:00.000Z";
-    const item = db.prepare(
-      "INSERT INTO ui_templates (item_id, slug, kind, project_id, origin, owner_agent_id, notes, archived, current_version, created_at, updated_at) VALUES (?, ?, 'template', NULL, ?, NULL, NULL, 0, 1, ?, ?)",
-    );
-    const version = db.prepare(
-      `INSERT INTO ui_template_versions (version_id, item_id, version, use_for, data_shape, spec_json, schema_json, defaults_json, final_actions_json, wait, base_template, a2ui_version, catalogue, platform_version, content_hash, source_ui_id, based_on_version_id, created_by_agent_id, created_at)
-       VALUES (?, ?, 1, 'u', 'd', '{}', '{}', '{}', '[]', 0, NULL, 'v0.9.1', 'easy-chat@1', '0.0.0', 'h', NULL, NULL, NULL, ?)`,
-    );
-    const dependency = db.prepare("INSERT INTO ui_template_dependencies (version_id, kind, name) VALUES (?, 'method', 'sessions.list')");
-    const list = db.prepare(
-      "INSERT INTO ui_quicklists (list_id, project_id, version, slugs_json, origin, created_by_agent_id, created_at) VALUES (?, NULL, ?, '[]', ?, NULL, ?)",
-    );
-    item.run("item-builtin", "confirm", "builtin", at, at);
-    item.run("item-saved", "hotel-pick", "saved", at, at);
-    version.run("version-builtin", "item-builtin", at);
-    version.run("version-saved", "item-saved", at);
-    dependency.run("version-builtin");
-    dependency.run("version-saved");
-    list.run("list-builtin", 1, "builtin", at);
-    list.run("list-agent", 2, "agent", at);
-
-    const carried = (table: string, column: string) => {
-      const entry = censusTableEntry("easy.db", table);
-      expect(entry, table).toMatchObject({ owner: "instance", secret: false });
-      const filter = entry && "filter" in entry ? entry.filter : undefined;
-      expect(filter, table).toBeTruthy();
-      return (db.prepare(`SELECT ${column} AS id FROM ${table} WHERE ${filter}`).all() as Array<{ id: string }>).map((row) => row.id);
-    };
-    expect(carried("ui_templates", "item_id")).toEqual(["item-saved"]);
-    expect(carried("ui_template_versions", "version_id")).toEqual(["version-saved"]);
-    expect(carried("ui_template_dependencies", "version_id")).toEqual(["version-saved"]);
-    expect(carried("ui_quicklists", "list_id")).toEqual(["list-agent"]);
-
-    // A restore inserts each table in its own transaction, in census order,
-    // with foreign keys on: a parent comes before what references it.
-    const order = (table: string) => CENSUS.findIndex((entry) => entry.store.kind === "table" && entry.store.table === table);
-    expect(order("ui_templates")).toBeLessThan(order("ui_template_versions"));
-    expect(order("ui_template_versions")).toBeLessThan(order("ui_template_dependencies"));
-    // The cache and the index are made again on the target.
+    expect(tables).toContain("ui_instances");
     expect(censusTableEntry("easy.db", "ui_instances")).toMatchObject({ owner: "rebuild" });
-    expect(censusTableEntry("easy.db", "ui_templates_fts")).toMatchObject({ owner: "rebuild" });
+    expect(tables.filter((table) => /^ui_(templates?|quicklists)/.test(table))).toEqual([]);
+    expect(CENSUS.filter((entry) => entry.store.kind === "table" && /^ui_(templates?|quicklists)/.test(entry.store.table))).toEqual([]);
   });
 
   it("names as a boot default every row a new orchestration.db seeds where a packer lists", () => {

@@ -2,7 +2,6 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
-import { picturesFromFills, readPictureFills } from "./pictures.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
 
@@ -11,7 +10,16 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
  * the truth, the table is a cache). Replays every `ui_show` tool call through
  * the same builder the tool ran, every `ui_update` through the same plan, and
  * every answering user entry through the same marker parser, in transcript
- * order along the active branch. An answer writes its values into the data
+ * order along the active branch.
+ *
+ * A `ui_show` call that passed a template is a card shown before recipes
+ * (DECISIONS 60). Its arguments cannot be drawn again, as nothing expands a
+ * template any more; the stored row is that card, its components frozen by
+ * the migration with the template's name kept as `recipe`. So the rebuild
+ * carries the stored row through as it is (`stored`), with `recipe` named on
+ * the fly for a row the previous image wrote, and replays nothing onto it: the
+ * row already holds every update and answer. A row that is gone cannot be
+ * drawn again, and the card is left out. An answer writes its values into the data
  * model and a reopen opens an answered card at the next round and revision,
  * through the same helpers the live path uses (`build.ts`). Deterministic: the same transcript gives the
  * same rows, timestamps taken from the entries.
@@ -106,35 +114,6 @@ function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
 }
 
 /**
- * The template version a `ui_show` result says its card was drawn from
- * (`details.template`, written by the tool beside the result), when it names
- * the template the call asked for. Absent in transcripts written before it
- * was recorded, which rebuild at the current version as they always did.
- */
-function shownTemplateVersion(message: Record<string, unknown>, args: Record<string, unknown>): number | undefined {
-  const details = message.details;
-  const template = isPlainObject(details) ? details.template : undefined;
-  if (!isPlainObject(template) || typeof args.template !== "string") {
-    return undefined;
-  }
-  const version = template.version;
-  return template.name === args.template.trim() && Number.isSafeInteger(version) && (version as number) >= 1
-    ? (version as number)
-    : undefined;
-}
-
-/**
- * Whether a `ui_show` result says its card was drawn from the built-in
- * templates alone (`details.template.builtin`, a sandboxed agent's card), so
- * the rebuild never draws it from a project's template or a saved view.
- */
-function shownBuiltinOnly(message: Record<string, unknown>): boolean {
-  const details = message.details;
-  const template = isPlainObject(details) ? details.template : undefined;
-  return isPlainObject(template) && template.builtin === true;
-}
-
-/**
  * Who may answer a card from a channel, as its `ui_show` result recorded it
  * (`details.channel.allowedSenders`, slice 6). Null for a card shown only in
  * the web chat, and for transcripts written before it was recorded.
@@ -147,18 +126,6 @@ function shownAllowedSenders(message: Record<string, unknown>): string[] | null 
     return null;
   }
   return senders as string[];
-}
-
-/**
- * The pictures a `ui_show` or `ui_update` result says it filled in from the
- * session's pages (`details.filled`), as a lookup the build fills from again:
- * the rebuild draws the same pictures without reading anything but this entry.
- * Undefined when it filled none, or for a transcript written before.
- */
-function shownPictures(message: Record<string, unknown>) {
-  const details = message.details;
-  const fills = readPictureFills(isPlainObject(details) ? details.filled : undefined);
-  return fills.length > 0 ? picturesFromFills(fills) : undefined;
 }
 
 function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
@@ -174,20 +141,29 @@ function toolResultPayload(message: Record<string, unknown>): Record<string, unk
   }
 }
 
+/** The template a `ui_show` call named, for a card shown before recipes; null for a card sent as components. */
+function retiredTemplateName(args: Record<string, unknown>): string | null {
+  return typeof args.template === "string" && args.template.trim() && args.components === undefined ? args.template.trim() : null;
+}
+
 export function rebuildSessionCards(params: {
   entries: readonly TranscriptEntry[];
   sessionKey: string;
   agentId?: string;
   deps: CardBuildDeps;
+  /** The stored row for a card, read before the rebuild replaces the session's rows: a card shown from a template is that row. */
+  stored?: (uiId: string) => CardRecord | null;
 }): CardRecord[] {
   const builder = createCardBuilder(params.deps);
   const cards = new Map<string, CardRecord>();
+  // Cards shown from a template before recipes: carried through as stored, nothing replayed onto them.
+  const frozen = new Set<string>();
   const shows = new Map<string, { args: Record<string, unknown> }>();
   const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
 
   const settle = (press: UiResponseStamp, values: Record<string, unknown>, entryId: string, at: string): void => {
     const card = cards.get(press.uiId);
-    if (!card || press.round !== card.round || press.revision !== card.revision) {
+    if (!card || frozen.has(card.uiId) || press.round !== card.round || press.revision !== card.revision) {
       return;
     }
     if (press.action === REOPEN_ACTION) {
@@ -257,19 +233,16 @@ export function rebuildSessionCards(params: {
         if (!uiId || (payload && typeof payload.error === "string")) {
           continue;
         }
-        const templateVersion = shownTemplateVersion(message, show.args);
-        const pictures = shownPictures(message);
-        const built = builder.build(
-          show.args,
-          {
-            sessionKey: params.sessionKey,
-            agentId: params.agentId,
-            ...(templateVersion !== undefined ? { templateVersion } : {}),
-            ...(shownBuiltinOnly(message) ? { builtinTemplatesOnly: true } : {}),
-            ...(pictures ? { pictures } : {}),
-          },
-          { uiId, at: entry.timestamp },
-        );
+        const template = retiredTemplateName(show.args);
+        if (template) {
+          const row = params.stored?.(uiId) ?? null;
+          if (row && row.sessionKey === params.sessionKey) {
+            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: template } });
+            frozen.add(uiId);
+          }
+          continue;
+        }
+        const built = builder.build(show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
         if (built.ok) {
           const allowedSenders = shownAllowedSenders(message);
           cards.set(uiId, allowedSenders ? { ...built.record, allowedSenders } : built.record);
@@ -280,21 +253,16 @@ export function rebuildSessionCards(params: {
       if (update) {
         updates.delete(toolCallId);
         const card = cards.get(update.uiId);
-        if (!card || !payload || typeof payload.error === "string") {
+        if (!card || frozen.has(card.uiId) || !payload || typeof payload.error === "string") {
           continue;
         }
-        const pictures = shownPictures(message);
-        const plan = planCardUpdate(card, update.args, {
-          limits: params.deps.limits,
-          refill: (target, templateData) => builder.refill(target, templateData, pictures),
-        });
+        const plan = planCardUpdate(card, update.args, { limits: params.deps.limits });
         if (!plan.ok || plan.unchanged) {
           continue;
         }
         cards.set(card.uiId, {
           ...card,
           data: plan.data,
-          ...(plan.refilled ? { spec: plan.refilled.spec, template: plan.refilled.template } : {}),
           state: plan.state,
           round: plan.round,
           revision: plan.revision,

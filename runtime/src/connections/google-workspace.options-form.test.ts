@@ -1,13 +1,12 @@
 /**
  * The Google Workspace options form, as the manifest states it and as the
- * agent shows it: a `form` card (`ui_show` with the `form` template, the
- * step's form as `data`). Every adapter step's expansion is pinned in
- * `setup-forms.cards.test.ts`; this file pins the options step's own
- * questions.
+ * agent shows it: the step's ready card (`ui-cards/form-card.ts`), which
+ * the connections tool hands out and the agent passes to `ui_show` as it is.
+ * Every adapter step's card is pinned in `setup-forms.cards.test.ts`; this
+ * file pins the options step's own questions.
  */
 import { describe, expect, it } from "vitest";
-import { LIMITS } from "../canon/a2ui-chat-catalogue.mjs";
-import { expandTemplate } from "../ui-cards/templates/index.js";
+import { formCard } from "../ui-cards/form-card.js";
 import { GMAIL_SETTINGS } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_CONNECTION_MANIFEST } from "./google-workspace.js";
 
@@ -55,12 +54,7 @@ describe("Google Workspace options form", () => {
   });
 
   it("draws Gmail settings on the card as its own confirm, with its labels, after the access level", () => {
-    const expanded = expandTemplate("form", { ...optionsForm() } as Record<string, unknown>, { limits: LIMITS });
-    expect(expanded.ok).toBe(true);
-    if (!expanded.ok) {
-      return;
-    }
-    const fields = expanded.spec.components.filter((component) => component.id.startsWith("field-"));
+    const fields = formCard(optionsForm()).components.filter((component) => component.id.startsWith("field-"));
     expect(fields.map((component) => component.component)).toEqual([
       "ChoicePicker",
       "ChoicePicker",

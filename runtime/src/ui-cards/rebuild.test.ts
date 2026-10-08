@@ -38,12 +38,6 @@ const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(i
 
 const deps: CardBuildDeps = {
   validate: passThrough,
-  expand: (name, data) =>
-    name === "confirm"
-      ? { ok: true, spec: confirmSpec, data: { body: String(data.body) }, finalActions: ["confirm", "cancel"], wait: true, version: 1 }
-      : name === "pick"
-        ? { ok: true, spec: pickSpec, data: {}, finalActions: ["choose"], wait: true, version: 1 }
-        : { ok: false, errors: [{ path: "/template", message: "unknown" }] },
   limits: {
     maxComponents: 120,
     maxDepth: 12,
@@ -69,7 +63,7 @@ function userEntry(id: string, parentId: string, text: string, extra: Record<str
   return entry({ id, parentId, message: { role: "user", content: [{ type: "text", text }], ...extra } });
 }
 
-const showArgs = { template: "confirm", data: { body: "Send it?" }, title: "Send the report?" };
+const showArgs = { title: "Send the report?", components: confirmSpec.components, data: { body: "Send it?" }, finalActions: ["confirm", "cancel"] };
 
 function showEntries(parentId: string | null): TranscriptEntry[] {
   return [
@@ -97,9 +91,9 @@ function expectedShown(at: string): CardRecord {
     sessionKey: SESSION,
     projectId: null,
     title: "Send the report?",
-    spec: { ...confirmSpec, version: "v0.9.1" },
+    // In the order the build writes it: a card sent as components has no root key of its own.
+    spec: { components: confirmSpec.components, root: "root", version: "v0.9.1" },
     data: { body: "Send it?" },
-    template: { name: "confirm", version: 1, args: { body: "Send it?" } },
     finalActions: ["confirm", "cancel"],
     wait: true,
     round: 1,
@@ -270,6 +264,56 @@ describe("rebuildSessionCards", () => {
     ]);
   });
 
+  describe("a card shown from a template before recipes (DECISIONS 60)", () => {
+    /** The old call, which no expander can draw any more, its answer and an agent's update after it. */
+    const oldCall = () => [
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
+      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", details: { template: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } }),
+      userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`),
+      entry({ id: "a2", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] } }] } }),
+      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "answered", round: 1, revision: 2 }) }] } }),
+    ];
+    /** The row the store holds for it: its components frozen, answered, as the migration left it. */
+    const storedRow = (recipe?: { name: string }): CardRecord => ({
+      ...expectedShown("2026-10-07T12:00:01.000Z"),
+      state: "answered",
+      answeredEntryId: "u1",
+      revision: 2,
+      data: { body: "Sent." },
+      ...(recipe ? { recipe } : {}),
+    });
+
+    it("is its migrated row, carried through as stored, with nothing replayed onto it", () => {
+      seq = 0;
+      const row = storedRow({ name: "confirm" });
+      const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => (uiId === UI_ID ? row : null) });
+      expect(rebuilt).toEqual([row]);
+    });
+
+    it("names its recipe on the fly when the row was written before the migration, from the call's template", () => {
+      seq = 0;
+      const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow() });
+      expect(rebuilt).toEqual([{ ...storedRow(), recipe: { name: "confirm" } }]);
+    });
+
+    it("is left out when its row is gone, or belongs to another chat, since nothing can draw it again", () => {
+      seq = 0;
+      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => null })).toEqual([]);
+      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+      const elsewhere = { ...storedRow({ name: "confirm" }), sessionKey: "agent:main:other" };
+      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => elsewhere })).toEqual([]);
+    });
+
+    it("is dropped when a rewind takes its call off the branch, as any card is", () => {
+      seq = 0;
+      const entries = [
+        ...oldCall(),
+        entry({ id: "b1", parentId: null, message: { role: "user", content: [{ type: "text", text: "start again" }] } }),
+      ];
+      expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow({ name: "confirm" }) })).toEqual([]);
+    });
+  });
+
   it("skips a ui_show whose result was an error or whose arguments no longer build", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [
@@ -286,7 +330,7 @@ describe("answers in the data model, and the change of mind", () => {
 
   function pickEntries(): TranscriptEntry[] {
     return [
-      entry({ id: "pa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tp", name: "ui_show", arguments: { template: "pick", title: "Pick a plan", data: {} } }] } }),
+      entry({ id: "pa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tp", name: "ui_show", arguments: { title: "Pick a plan", components: pickSpec.components, data: {}, finalActions: ["choose"] } }] } }),
       entry({ id: "pr", parentId: "pa", message: { role: "toolResult", toolCallId: "tp", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: PICK, status: "waiting" }) }] } }),
     ];
   }

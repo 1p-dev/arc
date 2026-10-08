@@ -34,7 +34,7 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Tier 2 — Advanced / complex.** Multi-file features, architecture or design decisions, large or risky refactors, anything open-ended or spanning subsystems.
 - Examples: "build auth across API, DB and UI", "refactor the routing subsystem", "design and implement a new feature end-to-end".
-- **Action:** **notify the user, then let them pick.** Ask with a `choice-cards` card with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch.
+- **Action:** **notify the user, then let them pick.** Ask with a card from the `question` recipe with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch.
 
   Offer these options:
   - **Claude Code** → launch via `acp-router` (`agentId: "claude"`).
@@ -130,7 +130,7 @@ session:
 | Want the Gemini CLI working method on Easy | `geminish` |
 | Offload a slice to one background helper | `delegate` |
 | Coordinate several agents on one build | `job-coordinator` |
-| Ask the user to choose with a card beyond the quick list | `ui-cards` |
+| Ask the user to choose with a card no recipe is close to | `ui-cards` |
 
 Prove the change by running it (compile / tests / launch the app) via `exec` or `cli_mirror` — verification is an action, not a skill to load.
 

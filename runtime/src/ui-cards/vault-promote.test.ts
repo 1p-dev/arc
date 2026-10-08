@@ -2,7 +2,7 @@
  * The vault field on the runtime side (lane vault-field), through the real
  * pieces: the cards install over a real `:memory:` easy.db brought up by the
  * real migrator and the `ui_instances` migration, the canon validator and the
- * templates' expander, `ui.cards.get`, the press acceptor, and the hardened
+ * `ui.cards.get`, the press acceptor, and the hardened
  * `saveUserPromptVaultCredential` writing into a real vault store and service
  * on a temp directory. The agent eligibility answers come from a real config
  * file, as they do in production.
@@ -43,7 +43,6 @@ import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault
 import { easyCatalogueSchema } from "./catalogue-schema.js";
 import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
-import { expandTemplate } from "./templates/index.js";
 import type { CardRecord } from "./types.js";
 import { type CardVaultTicketGrant, CardVaultTickets } from "./vault-tickets.js";
 
@@ -115,7 +114,6 @@ beforeEach(async () => {
   runtime = installUiCards({
     validate: validateCardStructure,
     validateDataModel,
-    expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
     schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
