@@ -95,7 +95,9 @@
   --uc-surface: hsl(var(--card));
   --uc-hair: rgb(255 255 255 / 0.07);
   --uc-hair-strong: rgb(255 255 255 / 0.14);
-  --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 20%, var(--uc-surface));
+  /* Dark brand is the app's dark primary (cyan), as the demo's was: the light accent's indigo reads low on a dark surface */
+  --uc-brand: hsl(var(--primary));
+  --uc-brand-soft: color-mix(in srgb, hsl(var(--primary)) 20%, var(--uc-surface));
   --uc-success-fg: color-mix(in srgb, hsl(var(--status-done)) 72%, white);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
   --uc-warning-fg: color-mix(in srgb, hsl(var(--status-warn)) 80%, white);

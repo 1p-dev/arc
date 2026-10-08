@@ -329,6 +329,13 @@ describe("the faults from the live run on mai", () => {
     for (const soft of softs) expect(soft).toMatch(/color-mix\(in srgb, hsl\(var\(--[a-z-]+\)\) \d+%, var\(--uc-surface\)\)/);
   });
 
+  it("maps the dark brand to the app's dark primary, as the demo did", () => {
+    const dark = block(stripped["tokens.css"], ".dark .ui-card,");
+    expect(dark).toMatch(/--uc-brand:\s*hsl\(var\(--primary\)\);/);
+    expect(dark).toMatch(/--uc-brand-soft:\s*color-mix\(in srgb, hsl\(var\(--primary\)\) 20%, var\(--uc-surface\)\);/);
+    expect(block(stripped["tokens.css"], ".ui-card {")).toMatch(/--uc-brand:\s*hsl\(var\(--brand-icon\)\);/);
+  });
+
   it("types into inputs at 14 px, as the demo", () => {
     expect(block(stripped["components.css"], ".ui-card .uc-input {")).toMatch(/font-size:\s*14px/);
   });
