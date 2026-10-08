@@ -1418,7 +1418,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // text and steers or queues exactly as typed text does. The text is the
       // server's, and the turn runs with command authority off so nothing in
       // a value is read as a directive (`CommandAuthorized` below).
-      const accepted = acceptUiResponseAtDoor({
+      const accepted = await acceptUiResponseAtDoor({
         uiResponse: p.uiResponse,
         sessionKey: rawSessionKey,
         client,

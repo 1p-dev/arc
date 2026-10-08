@@ -10,8 +10,12 @@ import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { registerQuickListTemplateSource } from "../agents/prompt/ui-cards-section.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { getVaultService } from "../vault/runtime.js";
+import { ttlForAgent } from "../vault/secret-transport.js";
+import { saveUserPromptVaultCredential } from "../vault/user-prompt-vault.js";
 import { installUiCards, type UiCardsRuntime } from "./index.js";
 import { expandTemplate, listTemplates } from "./templates/index.js";
+import { getCardVaultTickets } from "./vault-tickets.js";
 
 /**
  * The boot call (planning/ui-cards, seams S1 to S6 wired together): the
@@ -38,6 +42,15 @@ export function installUiCardsAtBoot(): UiCardsRuntime {
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
     schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
     resolveProjectId: (sessionKey) => getSessionProjectId(sessionKey),
+    // The vault field (lane vault-field): the process's ticket store, a ticket
+    // living as long as an in-memory user_prompt secret for the card's agent,
+    // and the hardened user_prompt save as the one way into the vault.
+    vault: {
+      tickets: getCardVaultTickets(),
+      ticketTtlMs: (card) => ttlForAgent(card.ownerAgentId),
+      save: saveUserPromptVaultCredential,
+      service: getVaultService,
+    },
   });
   registerQuickListTemplateSource(listTemplates);
   const dispose = runtime.dispose;

@@ -1,0 +1,645 @@
+/**
+ * The vault field on the runtime side (lane vault-field), through the real
+ * pieces: the cards install over a real `:memory:` easy.db brought up by the
+ * real migrator and the `ui_instances` migration, the canon validator and the
+ * templates' expander, `ui.cards.get`, the press acceptor, and the hardened
+ * `saveUserPromptVaultCredential` writing into a real vault store and service
+ * on a temp directory. The agent eligibility answers come from a real config
+ * file, as they do in production.
+ *
+ * What is pinned: tickets reach the card's owner and nobody else, and never a
+ * tool result or the stored row; staging puts nothing in the vault; only an
+ * accepted final press promotes, and its text carries the native reference
+ * and never the value (bytes pinned); a refused press, a dismiss, a reopen and
+ * an update discard what was staged; a ticket is refused on the wrong card,
+ * field or session, once used, and once expired; the vault's own rules (name
+ * ownership, the kind kept) refuse through the same path and give the lock
+ * back. Values are obvious placeholders; nothing here is a credential shape.
+ */
+import * as fs from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { invalidateSandboxCache } from "../agents/sandbox/sandboxed-agents.js";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  LIMITS,
+  validateCardStructure,
+  validateDataModel,
+} from "../canon/a2ui-chat-catalogue.mjs";
+import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
+import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
+import { migrateEasyDb } from "../easy-db/schema.js";
+import { GATEWAY_CLIENT_NAMES } from "../gateway/protocol/client-info.js";
+import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { StaticVaultKeyProvider } from "../vault/key-provider.js";
+import { VaultService } from "../vault/service.js";
+import { VaultStore } from "../vault/store.js";
+import type { VaultAuthorizationContext } from "../vault/types.js";
+import { saveUserPromptVaultCredential, userPromptVaultSourceId } from "../vault/user-prompt-vault.js";
+import { easyCatalogueSchema } from "./catalogue-schema.js";
+import { acceptUiResponseAtDoor, installUiCards, type UiCardsRuntime, uiCardsHandlers } from "./index.js";
+import { expandTemplate } from "./templates/index.js";
+import type { CardRecord } from "./types.js";
+import { type CardVaultTicketGrant, CardVaultTickets } from "./vault-tickets.js";
+
+const SESSION = "agent:main:main";
+const OTHER_SESSION = "agent:main:elsewhere";
+const HOUR = 60 * 60 * 1000;
+const T0 = Date.UTC(2026, 9, 8, 9, 0, 0);
+const SECRET = "not-a-real-secret-0000"; // secret-scan-ok: placeholder, never a credential
+const OTHER_SECRET = "not-a-real-secret-1111"; // secret-scan-ok: placeholder, never a credential
+
+const OWNER = {
+  connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
+};
+const READER = {
+  connect: { role: "operator", scopes: ["operator.read"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } },
+};
+const CLI = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.CLI } } };
+
+const operator: VaultAuthorizationContext = {
+  principalType: "operator",
+  principalId: "operator-ui",
+  consumer: "vault-capture",
+  purpose: "store user-supplied secret material",
+  operator: true,
+};
+
+const config = {
+  agents: {
+    list: [
+      { id: "main", name: "Alice", default: true },
+      { id: "worker-a", name: "Ada" },
+    ],
+  },
+};
+
+let root: string;
+let vaultStore: VaultStore;
+let service: VaultService;
+let tickets: CardVaultTickets;
+let runtime: UiCardsRuntime;
+let clock: number;
+let previousConfigPath: string | undefined;
+let previousStateDir: string | undefined;
+
+beforeEach(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), "ui-cards-vault-field-"));
+  previousConfigPath = process.env.EASY_CONFIG_PATH;
+  previousStateDir = process.env.EASY_STATE_DIR;
+  process.env.EASY_CONFIG_PATH = path.join(root, "openclaw.json");
+  process.env.EASY_STATE_DIR = root;
+  fs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify(config));
+  invalidateSandboxCache();
+  vaultStore = new VaultStore({
+    dbPath: path.join(root, "vault.db"),
+    keyProvider: new StaticVaultKeyProvider({
+      activeKeyId: "test-v1",
+      keys: { "test-v1": Buffer.alloc(32, 7) },
+      protection: "memory",
+    }),
+  });
+  service = new VaultService({ store: vaultStore });
+  await service.initialize();
+
+  clock = T0;
+  const db = new DatabaseSync(":memory:");
+  migrateEasyDb(db);
+  migration.run({ db, log: { info() {}, warn() {} } });
+  tickets = new CardVaultTickets({ now: () => clock });
+  runtime = installUiCards({
+    validate: validateCardStructure,
+    validateDataModel,
+    expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
+    limits: LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    db,
+    now: () => clock,
+    vault: { tickets, ticketTtlMs: () => HOUR, save: saveUserPromptVaultCredential, service: async () => service },
+  });
+});
+
+afterEach(async () => {
+  runtime.dispose();
+  vaultStore.close();
+  invalidateSandboxCache();
+  if (previousConfigPath === undefined) {
+    delete process.env.EASY_CONFIG_PATH;
+  } else {
+    process.env.EASY_CONFIG_PATH = previousConfigPath;
+  }
+  if (previousStateDir === undefined) {
+    delete process.env.EASY_STATE_DIR;
+  } else {
+    process.env.EASY_STATE_DIR = previousStateDir;
+  }
+  await rm(root, { recursive: true, force: true });
+});
+
+type Persist = { name: string; kind?: string; tags?: string[]; aliases?: string[]; title?: string; default?: boolean };
+
+/** `ui_show` with the user-prompt template: one text field and one secret field, as an agent would ask. */
+async function showStripeCard(
+  options: { persist?: Persist | null; agentId?: string; sessionKey?: string; secrets?: string[] } = {},
+) {
+  const persist =
+    options.persist === null
+      ? undefined
+      : (options.persist ?? {
+          name: "stripe-live",
+          kind: "api-key",
+          tags: ["stripe"],
+          aliases: ["stripe secret key"],
+          default: true,
+        });
+  const secrets = options.secrets ?? ["stripe_key"]; // secret-scan-ok: field ids
+  const uiShow = runtime.tools.uiShow({
+    sessionKey: options.sessionKey ?? SESSION,
+    agentId: options.agentId ?? "main",
+    messageChannel: "webchat",
+  });
+  const fields = [
+    { type: "text", id: "account", label: "Account id" },
+    ...secrets.map((id, index) => ({
+      type: "secret",
+      id,
+      label: index === 0 ? "Secret key" : `Secret ${index}`,
+      ...(index === 0 && persist ? { persist } : {}),
+    })),
+  ];
+  // Not skippable: the template's `skip` is being reworked by the composer lane, and skip has no secret to carry.
+  const out = await uiShow.execute("call-1", {
+    template: "user-prompt",
+    title: "Connect Stripe",
+    data: { fields, skippable: false },
+  });
+  const text = out.content[0]?.text ?? "{}";
+  const shown = JSON.parse(text) as { uiId: string; status: string; error?: string };
+  expect(shown.error, text).toBeUndefined();
+  return { uiId: shown.uiId, toolText: text };
+}
+
+/** A components card: a form whose answer is `save`, and a repeatable `probe` beside it. */
+async function showProbeCard() {
+  const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+  const out = await uiShow.execute("call-2", {
+    title: "Webhook secret",
+    wait: true,
+    finalActions: ["save"],
+    components: [
+      { id: "root", component: "Column", children: ["form", "probe"] },
+      { id: "form", component: "FormFlow", action: { event: { name: "save" } }, children: ["key"] },
+      { id: "key", component: "VaultField", label: "Signing secret", value: { path: "/__vault/hook_secret" } },
+      { id: "probe", component: "Button", label: "Test", action: { event: { name: "probe" } } },
+    ],
+  });
+  const text = out.content[0]?.text ?? "{}";
+  const shown = JSON.parse(text) as { uiId: string; error?: string };
+  expect(shown.error, text).toBeUndefined();
+  return shown.uiId;
+}
+
+/** `sessionKey: null` reads the card without naming a session. */
+async function getCard(uiId: string, client: unknown = OWNER, sessionKey: string | null = SESSION) {
+  let payload: { card: (CardRecord & { vaultTickets?: CardVaultTicketGrant[] }) | null } | undefined;
+  await uiCardsHandlers["ui.cards.get"]({
+    params: { uiId, ...(sessionKey ? { sessionKey } : {}) },
+    respond: ((ok: boolean, body: unknown) => {
+      expect(ok).toBe(true);
+      payload = body as typeof payload;
+    }) as never,
+    req: { type: "req", id: "get", method: "ui.cards.get" },
+    client: client as never,
+    isWebchatConnect: () => false,
+    context: {} as never,
+  });
+  return payload?.card ?? null;
+}
+
+async function ticketFor(uiId: string, name = "stripe_key"): Promise<CardVaultTicketGrant> {
+  const card = await getCard(uiId);
+  const grant = card?.vaultTickets?.find((entry) => entry.name === name);
+  expect(grant, `a ticket for ${name}`).toBeTruthy();
+  return grant!;
+}
+
+function press(uiId: string, values: Record<string, unknown>, overrides: Record<string, unknown> = {}) {
+  return runtime.acceptPress({
+    uiResponse: {
+      uiId,
+      round: 1,
+      revision: 1,
+      action: "submit",
+      values,
+      idempotencyKey: `press-${Math.random()}`,
+      ...overrides,
+    },
+    sessionKey: SESSION,
+    operatorConnection: true,
+    transcriptPath: null,
+  });
+}
+
+async function storedStripeItem() {
+  return await service.findImportedItem(operator, userPromptVaultSourceId("stripe-live"));
+}
+
+describe("the capture ticket", () => {
+  it("reaches the card's owner on ui.cards.get, and never the tool result, the stored row, a list, or any other reader", async () => {
+    const { uiId, toolText } = await showStripeCard();
+    const card = await getCard(uiId);
+    expect(card?.vaultTickets).toEqual([
+      {
+        name: "stripe_key",
+        path: "/__vault/stripe_key",
+        ticketId: expect.stringMatching(/^vt_[a-z2-7]{20}$/),
+        ticket: expect.any(String),
+        expiresAt: T0 + HOUR,
+      },
+    ]);
+    const grant = card!.vaultTickets![0];
+    // The same ticket for a second tab and a reload.
+    expect((await getCard(uiId))?.vaultTickets).toEqual([grant]);
+    // Nowhere else.
+    expect(toolText).not.toContain(grant.ticketId);
+    expect(JSON.stringify(runtime.store.get(uiId))).not.toContain(grant.ticketId);
+    expect(runtime.store.get(uiId)).not.toHaveProperty("vaultTickets");
+    let listed: unknown;
+    await uiCardsHandlers["ui.cards.list"]({
+      params: { sessionKey: SESSION },
+      respond: ((_ok: boolean, body: unknown) => (listed = body)) as never,
+      req: { type: "req", id: "list", method: "ui.cards.list" },
+      client: OWNER as never,
+      isWebchatConnect: () => false,
+      context: {} as never,
+    });
+    expect(JSON.stringify(listed)).not.toContain(grant.ticketId);
+    expect((await getCard(uiId, OWNER, OTHER_SESSION))?.vaultTickets).toBeUndefined();
+    expect((await getCard(uiId, OWNER, null))?.vaultTickets).toBeUndefined();
+    expect((await getCard(uiId, READER))?.vaultTickets).toBeUndefined();
+    expect((await getCard(uiId, CLI))?.vaultTickets).toBeUndefined();
+  });
+
+  it("is not issued for a card without vault fields, or once the card is no longer open", async () => {
+    const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+    const plain = JSON.parse(
+      (await uiShow.execute("call-3", { template: "confirm", title: "Send?", data: { body: "Send it?" } })).content[0]
+        ?.text ?? "{}",
+    ) as { uiId: string };
+    expect((await getCard(plain.uiId))?.vaultTickets).toBeUndefined();
+    const { uiId } = await showStripeCard();
+    expect(await press(uiId, {}, { action: "dismiss" })).toMatchObject({ ok: true, dismissed: true });
+    expect((await getCard(uiId))?.vaultTickets).toBeUndefined();
+  });
+});
+
+describe("staging and promotion", () => {
+  it("stages without touching the vault, and promotes only inside the accepted answer, composing the reference and never the value", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    expect(tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true })).toMatchObject({
+      ok: true,
+      ticketId: grant.ticketId,
+    });
+    expect(await storedStripeItem()).toBeUndefined();
+    expect(await service.search(operator, { query: "stripe" })).toEqual([]);
+
+    const result = await press(uiId, { "answers/account": "acct-placeholder", "__vault/stripe_key": grant.ticketId });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const item = await storedStripeItem();
+    expect(item).toBeTruthy();
+    const ref = { source: "vault", provider: "easy", id: item!.id };
+    // The bytes the agent reads, pinned.
+    expect(result.message).toBe(
+      [
+        "Connect Stripe: submit",
+        "answers/account: acct-placeholder",
+        `__vault/stripe_key: {"source":"vault","provider":"easy","id":"${item!.id}"}`,
+        "",
+        `<!-- ui_response:${uiId} {"action":"submit","round":1,"revision":1,"values":{"answers/account":"acct-placeholder","__vault/stripe_key":${JSON.stringify(ref)}}} -->`,
+      ].join("\n"),
+    );
+    expect(result.marker).toBe(result.message.split("\n").at(-1));
+    for (const leak of [SECRET, grant.ticket, grant.ticketId]) {
+      expect(result.message).not.toContain(leak);
+    }
+    expect(result).toMatchObject({ final: true, card: { state: "pending" } });
+
+    // Saved through the hardened path with the card's own persist block, as the main agent's item.
+    expect(item).toMatchObject({
+      creator: { principalType: "agent", principalId: "main" },
+      metadata: { kind: "api-key", title: "Secret key" },
+    });
+    expect(item!.metadata.tags).toEqual(expect.arrayContaining(["user-prompt", "user-supplied", "stripe"]));
+    expect(item!.metadata.aliases).toEqual(expect.arrayContaining(["stripe-live", "stripe_key", "stripe secret key"]));
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("stripe-live"),
+      sourceType: "user-prompt",
+    });
+    expect(material?.toString("utf8")).toBe(SECRET);
+    // Captures stay write-only for the agent, whatever the card said.
+    await expect(
+      service.getItem(
+        { principalType: "agent", principalId: "main", agentId: "main", consumer: "test", purpose: "read back" },
+        { itemId: item!.id, mode: "read" },
+      ),
+    ).rejects.toThrow();
+    expect(tickets.size.staged).toBe(0);
+  });
+
+  it("saves an unticked capture under its own capture name, titled by the field, never as the persist name", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: false });
+    const result = await press(uiId, { "__vault/stripe_key": grant.ticketId });
+    expect(result.ok, JSON.stringify(result)).toBe(true);
+    expect(await storedStripeItem()).toBeUndefined();
+    const found = await service.search(operator, { query: "Secret key" });
+    expect(found).toHaveLength(1);
+    expect(found[0]?.provenance?.sourceName).toMatch(/^capture-[0-9a-f-]{36}$/);
+    expect(found[0]?.kind).toBe("secret-text");
+  });
+
+  it("refuses a press that carries the value itself, or names a field the card does not have, and stores nothing", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const raw = await press(uiId, { "__vault/stripe_key": SECRET });
+    expect(raw).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/__vault/stripe_key" } });
+    expect(JSON.stringify(raw)).not.toContain(SECRET);
+    const elsewhere = await press(uiId, { "__vault/other_key": grant.ticketId });
+    expect(elsewhere).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/values/__vault/other_key" },
+    });
+    expect(await storedStripeItem()).toBeUndefined();
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+  });
+
+  it("never promotes on a repeatable action or a dismiss: they never take the lock", async () => {
+    const uiId = await showProbeCard();
+    const grant = await ticketFor(uiId, "hook_secret");
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: false });
+    expect(await press(uiId, { "__vault/hook_secret": grant.ticketId }, { action: "probe" })).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+    });
+    expect(tickets.size.staged).toBe(0);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: false });
+    expect(await press(uiId, { "__vault/hook_secret": grant.ticketId }, { action: "dismiss" })).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+    });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(await service.search(operator, { query: "Signing secret" })).toEqual([]);
+    // Control: the answer itself promotes.
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: false });
+    expect((await press(uiId, { "__vault/hook_secret": grant.ticketId }, { action: "save" })).ok).toBe(true);
+    expect(await service.search(operator, { query: "Signing secret" })).toHaveLength(1);
+  });
+});
+
+describe("discarding what was staged", () => {
+  it("on a refused press, keeping the ticket so the person can enter it again", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    expect(await press(uiId, { "__vault/stripe_key": grant.ticketId }, { revision: 2 })).toMatchObject({
+      ok: false,
+      reason: "stale_revision",
+    });
+    expect(tickets.size).toEqual({ tickets: 1, staged: 0 });
+    expect(await storedStripeItem()).toBeUndefined();
+    // Enter it again: the same ticket stages and the answer promotes.
+    tickets.stage(grant.ticket, Buffer.from(OTHER_SECRET), { persist: true });
+    expect((await press(uiId, { "__vault/stripe_key": grant.ticketId })).ok).toBe(true);
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("stripe-live"),
+      sourceType: "user-prompt",
+    });
+    expect(material?.toString("utf8")).toBe(OTHER_SECRET);
+  });
+
+  it("on a press from another chat it discards nothing: the refusal is not about this card's answer", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const foreign = await runtime.acceptPress({
+      uiResponse: {
+        uiId,
+        round: 1,
+        revision: 1,
+        action: "submit",
+        values: { "__vault/stripe_key": grant.ticketId },
+        idempotencyKey: "press-foreign",
+      },
+      sessionKey: OTHER_SESSION,
+      operatorConnection: true,
+      transcriptPath: null,
+    });
+    expect(foreign).toMatchObject({ ok: false, reason: "wrong_session" });
+    expect(tickets.size.staged).toBe(1);
+    expect(await storedStripeItem()).toBeUndefined();
+  });
+
+  it("on dismiss", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    expect(await press(uiId, {}, { action: "dismiss" })).toMatchObject({ ok: true, dismissed: true });
+    expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
+    expect(tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true })).toMatchObject({
+      ok: false,
+      reason: "ticket_invalid",
+    });
+  });
+
+  it("on an update and on a reopen, and the reopened card gets a new ticket", async () => {
+    const { uiId } = await showStripeCard();
+    const uiUpdate = runtime.tools.uiUpdate({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+    const first = await ticketFor(uiId);
+    tickets.stage(first.ticket, Buffer.from(SECRET), { persist: true });
+    await uiUpdate.execute("call-u1", {
+      uiId,
+      patches: [{ op: "set", path: "/title", value: "Connect Stripe (live)" }],
+    });
+    expect(runtime.store.get(uiId)?.revision).toBe(2);
+    expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
+
+    const second = await ticketFor(uiId);
+    expect(second.ticketId).not.toBe(first.ticketId);
+    tickets.stage(second.ticket, Buffer.from(SECRET), { persist: true });
+    expect((await press(uiId, { "__vault/stripe_key": second.ticketId }, { revision: 2 })).ok).toBe(true);
+    expect(runtime.store.transition(uiId, "pending", "answered", {})?.state).toBe("answered");
+    expect((await getCard(uiId))?.vaultTickets).toBeUndefined();
+
+    await uiUpdate.execute("call-u2", { uiId, reset: true });
+    expect(runtime.store.get(uiId)).toMatchObject({ state: "open", round: 2 });
+    const third = await ticketFor(uiId);
+    expect([first.ticketId, second.ticketId]).not.toContain(third.ticketId);
+    // The old ticket is gone for good.
+    expect(tickets.stage(second.ticket, Buffer.from(SECRET), { persist: true })).toMatchObject({ ok: false });
+  });
+
+  it("when its session is deleted", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    runtime.store.deleteBySession(SESSION);
+    expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
+  });
+});
+
+describe("the ticket's binding at the answer", () => {
+  it("refuses a ticket on the wrong card, gives the lock back and stores nothing", async () => {
+    const a = await showStripeCard();
+    const b = await showStripeCard();
+    const grantA = await ticketFor(a.uiId);
+    tickets.stage(grantA.ticket, Buffer.from(SECRET), { persist: true });
+    const refused = await press(b.uiId, { "__vault/stripe_key": grantA.ticketId });
+    expect(refused).toMatchObject({
+      ok: false,
+      reason: "vault_capture",
+      details: { vault: "wrong_card", path: "/values/__vault/stripe_key" },
+    });
+    expect(runtime.store.get(b.uiId)?.state).toBe("open");
+    expect(await storedStripeItem()).toBeUndefined();
+    // Control: card A's own answer still promotes with it.
+    expect((await press(a.uiId, { "__vault/stripe_key": grantA.ticketId })).ok).toBe(true);
+  });
+
+  it("refuses a ticket on the wrong field", async () => {
+    const { uiId } = await showStripeCard({ secrets: ["stripe_key", "stripe_webhook"] });
+    const key = await ticketFor(uiId, "stripe_key");
+    tickets.stage(key.ticket, Buffer.from(SECRET), { persist: true });
+    const refused = await press(uiId, { "__vault/stripe_webhook": key.ticketId });
+    expect(refused).toMatchObject({ ok: false, reason: "vault_capture", details: { vault: "wrong_field" } });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(await service.search(operator, { query: "Secret" })).toEqual([]);
+  });
+
+  it("refuses a used ticket: one ticket, one vault write", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const first = await press(uiId, { "__vault/stripe_key": grant.ticketId });
+    expect(first.ok).toBe(true);
+    if (!first.ok) {
+      return;
+    }
+    // The turn carrying it was dropped: the lock comes back, the ticket does not.
+    first.release();
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(tickets.stage(grant.ticket, Buffer.from(OTHER_SECRET), { persist: true })).toMatchObject({
+      ok: false,
+      reason: "ticket_used",
+    });
+    expect(await press(uiId, { "__vault/stripe_key": grant.ticketId })).toMatchObject({
+      ok: false,
+      reason: "vault_capture",
+      details: { vault: "ticket_used" },
+    });
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("stripe-live"),
+      sourceType: "user-prompt",
+    });
+    expect(material?.toString("utf8")).toBe(SECRET);
+    // The owner's next read mints a fresh one.
+    expect((await ticketFor(uiId)).ticketId).not.toBe(grant.ticketId);
+  });
+
+  it("refuses an expired ticket, and a staged value that outlived its window", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    clock += 2 * 60 * 1000;
+    expect(await press(uiId, { "__vault/stripe_key": grant.ticketId })).toMatchObject({
+      ok: false,
+      reason: "vault_capture",
+      details: { vault: "not_staged" },
+    });
+    const fresh = await ticketFor(uiId);
+    tickets.stage(fresh.ticket, Buffer.from(SECRET), { persist: true });
+    clock += HOUR;
+    expect(await press(uiId, { "__vault/stripe_key": fresh.ticketId })).toMatchObject({
+      ok: false,
+      reason: "vault_capture",
+      details: { vault: "ticket_expired" },
+    });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    expect(await storedStripeItem()).toBeUndefined();
+  });
+});
+
+describe("the vault's own rules, through the hardened path", () => {
+  it("refuses a name another agent owns, gives the lock back and leaves that item as it was", async () => {
+    await saveUserPromptVaultCredential(
+      { name: "stripe-live", value: OTHER_SECRET, agentId: "worker-a", kind: "api-key" },
+      { service, context: operator },
+    );
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    const refused = await press(uiId, { "__vault/stripe_key": grant.ticketId });
+    expect(refused).toMatchObject({ ok: false, reason: "vault_refused", details: { vault: "name_owned" } });
+    expect(!refused.ok && refused.message).toContain("worker-a");
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+    const material = await service.readImportedMaterialForRecovery(operator, {
+      sourceId: userPromptVaultSourceId("stripe-live"),
+      sourceType: "user-prompt",
+    });
+    expect(material?.toString("utf8")).toBe(OTHER_SECRET);
+    expect(tickets.size.staged).toBe(0);
+  });
+
+  it("keeps an item's kind: a different kind is refused, the same kind rotates the same item", async () => {
+    const existing = await saveUserPromptVaultCredential(
+      { name: "stripe-live", value: OTHER_SECRET, agentId: "main", kind: "password" },
+      { service, context: operator },
+    );
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    expect(await press(uiId, { "__vault/stripe_key": grant.ticketId })).toMatchObject({
+      ok: false,
+      reason: "vault_refused",
+      details: { vault: "kind_change" },
+    });
+
+    const same = await showStripeCard({ persist: { name: "stripe-live", kind: "password", default: true } });
+    const sameGrant = await ticketFor(same.uiId);
+    tickets.stage(sameGrant.ticket, Buffer.from(SECRET), { persist: true });
+    const rotated = await press(same.uiId, { "__vault/stripe_key": sameGrant.ticketId });
+    expect(rotated.ok, JSON.stringify(rotated)).toBe(true);
+    expect(rotated.ok && rotated.message).toContain(`"id":"${existing.ref.id}"`);
+  });
+});
+
+describe("the door", () => {
+  it("is what acceptUiResponseAtDoor runs: a refused secret press is answered by name", async () => {
+    const { uiId } = await showStripeCard();
+    const refused = await acceptUiResponseAtDoor({
+      uiResponse: {
+        uiId,
+        round: 1,
+        revision: 1,
+        action: "submit",
+        values: { "__vault/stripe_key": "vt_aaaaaaaaaaaaaaaaaaaa" },
+      },
+      sessionKey: SESSION,
+      client: OWNER as never,
+      idempotencyKey: "press-door",
+    });
+    expect(refused).toMatchObject({ ok: false, reason: "vault_capture", details: { vault: "ticket_invalid" } });
+    expect(runtime.store.get(uiId)?.state).toBe("open");
+  });
+});

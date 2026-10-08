@@ -1,9 +1,10 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { settleStalePendingPresses } from "./accept.js";
 import { resolveCardsForReader } from "./media.js";
 import type { UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
+import type { CardVaultTicketGrant } from "./vault-tickets.js";
 
 /**
  * The read RPCs (seam S6): `ui.cards.get { uiId, sessionKey? }` and
@@ -23,6 +24,8 @@ export type UiCardsReadRuntime = {
   store: UiInstancesStore;
   /** The session's cards as the transcript says, or null when it has no transcript any more. */
   rebuild: (sessionKey: string) => CardRecord[] | null;
+  /** The vault field's capture tickets for an open card, for its owner only (lane vault-field); never stored, never in the transcript. */
+  vaultTicketsFor?: (card: CardRecord, reader: { client: GatewayClient | null | undefined; sessionKey?: string }) => CardVaultTicketGrant[] | undefined;
 };
 
 export function createUiCardsHandlers(params: {
@@ -63,7 +66,8 @@ export function createUiCardsHandlers(params: {
       }
       // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
       const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
-      respond(true, { card: readable ?? null });
+      const vaultTickets = readable ? runtime.vaultTicketsFor?.(readable, { client, sessionKey }) : undefined;
+      respond(true, { card: readable ? (vaultTickets?.length ? { ...readable, vaultTickets } : readable) : null });
     },
     [UI_CARDS_LIST_METHOD]: async ({ params: raw, respond, client }) => {
       const runtime = params.runtime();

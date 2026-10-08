@@ -643,7 +643,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       // this door, with the text composed by the server and directive parsing
       // off (set at the dispatch below). The checks and the lock are the
       // acceptor's; a refusal names its reason for the UI.
-      const accepted = acceptUiResponseAtDoor({
+      const accepted = await acceptUiResponseAtDoor({
         uiResponse: request.uiResponse,
         sessionKey: typeof request.sessionKey === "string" ? request.sessionKey.trim() : "",
         client,

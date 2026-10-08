@@ -14,6 +14,7 @@ import { resolveDefaultAgentId } from "../../vault/access.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import { VAULT_CAPTURE_MAX_BYTES, vaultAgentImportStore, vaultCaptureStore } from "../../vault/capture.js";
 import type { VaultCaptureBinding, VaultCaptureIntent } from "../../vault/capture.js";
+import { getCardVaultTickets, isCardVaultTicket } from "../../ui-cards/vault-tickets.js";
 import { vaultCorsHeaders, vaultRequestOrigin } from "../../vault/cors.js";
 import { isDirectLoopbackVaultImport } from "../../vault/import-http.js";
 import { getVaultService } from "../../vault/runtime.js";
@@ -1823,6 +1824,14 @@ function captureRefusal(error: unknown): { status: number; error: string } | und
   return undefined;
 }
 
+/** How the capture route answers a card ticket it will not stage. */
+const CARD_STAGE_STATUS = {
+  ticket_invalid: 400,
+  ticket_used: 409,
+  ticket_expired: 410,
+  too_many: 429,
+} as const;
+
 function captureReceipt(captureId: string, item: VaultStoredItem): Record<string, unknown> {
   return {
     id: captureId,
@@ -2000,6 +2009,24 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
     let material: Buffer | undefined;
     try {
       const nonce = decodeURIComponent(action.slice("capture/".length));
+      if (isCardVaultTicket(nonce)) {
+        // A card's vault field (planning/ui-cards, lane vault-field): the same
+        // route with the card's ticket in place of a capture nonce. The value
+        // is staged against the ticket, not saved; the card's accepted answer
+        // promotes it. `persist=1` is the field's "Save permanently" tick; what
+        // it is saved as comes from the card, never from this request.
+        material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
+        if (material.length === 0) {
+          throw new Error("Vault capture material is empty");
+        }
+        const staged = getCardVaultTickets().stage(nonce, material, { persist: url.searchParams.get("persist") === "1" });
+        if (!staged.ok) {
+          json(res, CARD_STAGE_STATUS[staged.reason], { error: staged.reason, message: staged.message });
+          return;
+        }
+        json(res, 200, { staged: { ticketId: staged.ticketId, name: staged.name, expiresAt: staged.expiresAt } });
+        return;
+      }
       const capture = vaultCaptureStore.consume(nonce, binding);
       material = await readRequestBody(req, VAULT_CAPTURE_MAX_BYTES);
       if (material.length === 0) {

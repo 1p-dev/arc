@@ -7,14 +7,23 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { isChatUiClient } from "../utils/message-channel.js";
-import { type AcceptUiResponseResult, createUiResponseAcceptor, type UiResponseAcceptor, type UiResponseRefusal } from "./accept.js";
+import {
+  type AcceptUiResponseInput,
+  type AcceptUiResponseResult,
+  createUiResponseAcceptor,
+  type UiResponseAcceptor,
+  type UiResponseRefusal,
+} from "./accept.js";
 import type { CardBuildDeps } from "./build.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
+import { type CardVault, type CardVaultDeps, createCardVault } from "./vault-promote.js";
+import type { CardVaultTicketGrant } from "./vault-tickets.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
 
 export type { AcceptUiResponseResult, UiResponseAcceptance, UiResponseRefusal, UiResponseRefusalReason } from "./accept.js";
@@ -45,11 +54,18 @@ export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
   now?: () => number;
   /** Test seam: the database to open the store on. Defaults to easy.db. */
   db?: DatabaseSync;
+  /** The vault field's collaborators (lane vault-field): tickets, their TTL and the hardened save. Without them a press carrying a secret is refused. */
+  vault?: CardVaultDeps;
 };
 
 export type UiCardsRuntime = {
   store: UiInstancesStore;
   accept: UiResponseAcceptor;
+  /** What the doors call: the acceptor with the vault field's promotion inside the lock (`vault-promote.ts`). */
+  acceptPress: (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
+  vault: CardVault | null;
+  /** The capture tickets `ui.cards.get` adds to an open card for its owner only. */
+  vaultTicketsFor: (card: CardRecord, reader: { client: GatewayClient | null | undefined; sessionKey?: string }) => CardVaultTicketGrant[] | undefined;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
   rebuild: (sessionKey: string) => CardRecord[] | null;
   /** Unsubscribe the watcher and forget the install. Tests only. */
@@ -106,7 +122,10 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   current?.dispose();
   const now = params.now ?? (() => Date.now());
   const db = params.db ?? getEasyDb();
-  const store = createUiInstancesStore({ db, now });
+  const vault = params.vault ? createCardVault(params.vault) : null;
+  // The store's moves drop a card's capture tickets and staged secrets when it is dismissed, answered or reopened.
+  const baseStore = createUiInstancesStore({ db, now });
+  const store = vault ? vault.observe(baseStore) : baseStore;
   const deps: CardBuildDeps = {
     validate: params.validate,
     ...(params.validateDataModel ? { validateDataModel: params.validateDataModel } : {}),
@@ -132,9 +151,18 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   };
   const stopWatch = ensureUiCardsTranscriptWatch(store);
   setAcceptedPressKeyLookup((key) => store.hasPressKey(key));
+  const accept = createUiResponseAcceptor({ store, now, limits: params.limits });
   const runtime: UiCardsRuntime = {
     store,
-    accept: createUiResponseAcceptor({ store, now, limits: params.limits }),
+    accept,
+    acceptPress: vault ? vault.withPromotion(accept, store) : async (input) => accept(input),
+    vault,
+    vaultTicketsFor: (card, reader) =>
+      vault?.ticketsFor(card, {
+        operatorChat: isOperatorChatConnection(reader.client),
+        canWrite: operatorScopesSatisfy(reader.client?.connect?.scopes ?? [], WRITE_SCOPE),
+        sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
+      }),
     tools: createUiTools({ ...deps, store, now, locateTranscript: locateSessionTranscript }),
     rebuild,
     dispose: () => {
@@ -166,6 +194,15 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
 }
 
+/** The canonical form of a session key as the doors resolve it; the key itself when it cannot be resolved. */
+function canonicalSessionKey(sessionKey: string): string {
+  try {
+    return loadSessionEntry(sessionKey).canonicalKey;
+  } catch {
+    return sessionKey;
+  }
+}
+
 /**
  * What the `agent` door and the `chat.send` steer call when a request carries
  * `uiResponse`. The press key is the request's own idempotency key, which the
@@ -173,12 +210,12 @@ export function isOperatorChatConnection(client: GatewayClient | null | undefine
  * matched back to the card, so the composer's copy of the key is overridden
  * rather than trusted.
  */
-export function acceptUiResponseAtDoor(params: {
+export async function acceptUiResponseAtDoor(params: {
   uiResponse: unknown;
   sessionKey: string;
   client: GatewayClient | null | undefined;
   idempotencyKey: string;
-}): AcceptUiResponseResult {
+}): Promise<AcceptUiResponseResult> {
   if (!current) {
     return {
       ok: false,
@@ -201,7 +238,7 @@ export function acceptUiResponseAtDoor(params: {
     params.uiResponse && typeof params.uiResponse === "object" && !Array.isArray(params.uiResponse)
       ? { ...(params.uiResponse as Record<string, unknown>), idempotencyKey: params.idempotencyKey }
       : params.uiResponse;
-  return current.accept({
+  return await current.acceptPress({
     uiResponse,
     sessionKey: canonicalKey,
     operatorConnection: isOperatorChatConnection(params.client),

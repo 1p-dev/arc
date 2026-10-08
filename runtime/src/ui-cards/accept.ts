@@ -35,7 +35,13 @@ export type UiResponseRefusalReason =
   | "stale_round"
   | "stale_revision"
   | "not_open"
-  | "rate_limited";
+  | "rate_limited"
+  /** A vault field's capture could not be taken: its ticket or staged value (lane vault-field, `vault-promote.ts`). */
+  | "vault_capture"
+  /** The vault refused the capture on its own rules (a name another owner holds, a kind change). */
+  | "vault_refused"
+  /** The vault could not store the capture. */
+  | "vault_unavailable";
 
 export type UiResponseRefusal = {
   ok: false;
@@ -49,6 +55,8 @@ export type UiResponseRefusal = {
     revision?: number;
     path?: string;
     retryAfterMs?: number;
+    /** For a vault refusal: what went wrong, by name (`ticket_expired`, `name_owned`, ...). */
+    vault?: string;
   };
 };
 
