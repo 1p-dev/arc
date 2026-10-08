@@ -1,0 +1,117 @@
+/*
+ * The todo list: the chat's drawing of the `todo` tool (TodoCard.tsx), read as a part of the agent's reply.
+ *
+ * Owns the list's place in the reply, its title line, and how each row's mark and text are coloured by the item's
+ * state. There is no box (planning/ui-cards/DECISIONS.md 46 and 47): the list keeps the reply's left edge and width
+ * and a paragraph's gap above and below, and its rows sit in the stream with no hairline between them, as the demo's
+ * status list does (planning/ui-cards/demo/easy-cards-v2.html). The states are coloured as that list and the demo's
+ * stepper colour theirs: a done item's mark in the success tone and its text dimmed through colour, the current
+ * item's mark in the brand tone with its text at weight 600, a pending mark muted, a failed one in the danger tone.
+ *
+ * Every colour is a card token (`--uc-*`, defined under the `.ui-card` root in ui-cards/styles/tokens.css, which the
+ * component imports with surfaces.css), so the dark theme and a tenant's accent arrive with no second palette here.
+ * Type sizes are the reply's own Tailwind classes in the component, so the Easy Rider panel's retuning applies.
+ *
+ * Motion: nothing loops at idle. A change of state crossfades the row's marks and its text colour in 200 ms; the
+ * marks share one grid cell, so nothing re-lays out. Transitions never run on the first paint, so a reload and the
+ * history render at rest. The in-progress mark turns only while the agent is working (the component's `live`).
+ */
+
+.ui-card.todo-list {
+  margin: 12px 0;
+}
+
+/* The title line: the reply's size at weight 600, the count muted under it, the spinner on the title's line */
+.ui-card .todo-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ui-card .todo-title {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--uc-fg);
+}
+.ui-card .todo-sub {
+  margin: 2px 0 0;
+  color: var(--uc-muted-fg);
+}
+.ui-card .todo-spinner {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 1lh;
+  color: var(--uc-muted-fg);
+}
+
+/* The rows: no hairlines, a little air, the mark centred on the first line of text however far the text wraps */
+.ui-card .todo-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-card .todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-card .todo-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  height: 1lh;
+}
+.ui-card .todo-body {
+  flex: 1;
+  min-width: 0;
+}
+.ui-card .todo-text {
+  display: block;
+  color: var(--uc-fg);
+  overflow-wrap: anywhere;
+  transition: color 0.2s var(--uc-ease);
+}
+.ui-card .todo-item[data-status="in_progress"] .todo-text {
+  font-weight: 600;
+}
+.ui-card .todo-item[data-status="completed"] .todo-text {
+  color: var(--uc-muted-fg);
+}
+.ui-card .todo-note {
+  margin: 2px 0 0;
+  color: var(--uc-muted-fg);
+  overflow-wrap: anywhere;
+}
+
+/* The marks: one cell, each in its own tone, the row's state showing one of them */
+.ui-card .todo-mark > * {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity 0.2s var(--uc-ease);
+}
+.ui-card .todo-mark-pending {
+  color: var(--uc-muted-fg);
+}
+.ui-card .todo-mark-active {
+  color: var(--uc-brand);
+}
+.ui-card .todo-mark-done {
+  color: var(--uc-success);
+}
+.ui-card .todo-mark-failed {
+  color: var(--uc-danger);
+}
+.ui-card .todo-item[data-status="pending"] .todo-mark-pending,
+.ui-card .todo-item[data-status="in_progress"] .todo-mark-active,
+.ui-card .todo-item[data-status="completed"] .todo-mark-done,
+.ui-card .todo-item[data-status="failed"] .todo-mark-failed {
+  opacity: 1;
+}

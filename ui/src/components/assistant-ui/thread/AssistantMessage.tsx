@@ -585,6 +585,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
         <TodoCard
           result={seg.result}
           isRunning={seg.isRunning}
+          live={threadIsRunning}
           onConfirmedEmpty={() => setConfirmedEmptyTodoCallKey(seg.renderKey)}
         />
       );

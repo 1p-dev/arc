@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TodoCard } from "@/components/chat/TodoCard";
@@ -14,6 +14,19 @@ vi.mock("@/gateway/hooks", () => ({
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   useChatComposer: () => ({ sessionKey: "agent:main:test" }),
 }));
+
+const SPIN = "motion-safe:animate-[spin_6s_linear_infinite]";
+
+const laptop = {
+  status: "ok",
+  revision: 3,
+  updatedAt: 123,
+  items: [
+    { id: "a", text: "Run the software update", status: "completed" },
+    { id: "b", text: "Install the password manager", status: "in_progress" },
+    { id: "c", text: "Restore the files", status: "pending" },
+  ],
+};
 
 describe("TodoCard", () => {
   beforeEach(() => {
@@ -50,24 +63,66 @@ describe("TodoCard", () => {
       expect(mocks.gateway.request).toHaveBeenCalledWith("todo.get", {
         sessionKey: "agent:main:test",
       });
-      const active = screen.getByText("Active");
-      expect(active).toHaveClass("bg-primary/15", "font-medium", "text-primary");
-      expect(active.closest('[aria-current="step"]')).toHaveClass(
-        "-mx-3",
-        "border-y",
-        "border-primary/20",
-        "rounded-none",
-        "px-4",
-      );
-      expect(active.closest('[aria-current="step"]')).not.toHaveClass("ring-1");
-      expect(active.closest('[aria-current="step"]')?.querySelector("svg")).toHaveClass(
-        "text-muted-foreground",
-        "motion-safe:animate-[spin_6s_linear_infinite]",
-      );
+      const current = screen.getByRole("listitem", { current: "step" });
+      expect(current).toHaveAttribute("data-status", "in_progress");
+      expect(within(current).getByText(/^, Active$/)).toHaveClass("sr-only");
     });
   });
 
-  it("shows a failed item with its reason", async () => {
+  it("sits in the reply with no box: the card tokens' root, no border, no card chrome", () => {
+    const { container } = render(<TodoCard isRunning={false} result={laptop} />);
+    const root = container.firstElementChild as HTMLElement;
+
+    expect(root).toHaveClass("ui-card", "todo-list");
+    expect(root.className).not.toMatch(/\b(border|rounded|shadow|bg-card|p-\d)/);
+    expect(container.querySelector('[class*="border"]')).toBeNull();
+    expect(screen.getByText("To-do")).toHaveClass("todo-title");
+    expect(screen.getByText("1/3 done")).toHaveClass("todo-sub", "text-sm");
+    // The old row pills are gone; the state is in the row's data and its screen-reader word.
+    expect(container.querySelector('[class*="bg-primary"]')).toBeNull();
+    expect(container.querySelector(".line-through")).toBeNull();
+  });
+
+  it("marks each row by its state with the marks it always had, one shown at a time", () => {
+    const { container } = render(<TodoCard isRunning={false} result={laptop} />);
+    const rows = screen.getAllByRole("listitem");
+
+    expect(rows.map((row) => row.getAttribute("data-status"))).toEqual(["completed", "in_progress", "pending"]);
+    for (const row of rows) {
+      const mark = row.querySelector(".todo-mark") as HTMLElement;
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      // All four marks share the cell, so a change of state crossfades rather than swapping elements.
+      expect([...mark.children].map((child) => child.className.split(" ")[0])).toEqual([
+        "todo-mark-pending",
+        "todo-mark-active",
+        "todo-mark-done",
+        "todo-mark-failed",
+      ]);
+      for (const svg of mark.querySelectorAll("svg")) expect(svg).toHaveClass("h-4", "w-4");
+    }
+    expect(container.querySelector(".todo-mark-pending svg")).toHaveClass("lucide-circle");
+    expect(container.querySelector(".todo-mark-active svg")).toHaveClass("lucide-circle-dot-dashed");
+    expect(container.querySelector(".todo-mark-done svg")?.getAttribute("class")).toMatch(/lucide-(circle-check|check-circle)/);
+    expect(container.querySelector(".todo-mark-failed svg")?.getAttribute("class")).toMatch(/lucide-(circle-x|x-circle)/);
+    expect(within(rows[0]).getByText(/^, Done$/)).toHaveClass("sr-only");
+    expect(within(rows[2]).getByText(/^, Pending$/)).toHaveClass("sr-only");
+  });
+
+  it("turns the current item's mark only while the agent is working, so a settled chat runs no loop", () => {
+    const { container, rerender } = render(<TodoCard isRunning={false} live result={laptop} />);
+    const spinning = () => [...container.querySelectorAll(`.todo-items [class*="animate-"]`)];
+
+    expect(spinning()).toHaveLength(1);
+    expect(spinning()[0]).toHaveClass("todo-mark-active", SPIN);
+    expect(spinning()[0].closest("li")).toHaveAttribute("data-status", "in_progress");
+    // The wrapper turns, not the SVG: Chrome cannot composite a transform on an SVG element.
+    expect(container.querySelector("svg[class*='animate-']")).toBeNull();
+
+    rerender(<TodoCard isRunning={false} live={false} result={laptop} />);
+    expect(spinning()).toEqual([]);
+  });
+
+  it("shows a failed item with its reason as a muted note under it", async () => {
     const failed = {
       status: "ok",
       revision: 4,
@@ -85,8 +140,9 @@ describe("TodoCard", () => {
 
     render(<TodoCard isRunning={false} result={failed} />);
 
-    expect(await screen.findByText("Failed")).toHaveClass("text-destructive");
-    expect(screen.getByText("Registry unavailable")).toHaveClass("text-destructive");
+    expect(await screen.findByText(/^, Failed$/)).toHaveClass("sr-only");
+    expect(screen.getByRole("listitem")).toHaveAttribute("data-status", "failed");
+    expect(screen.getByText("Registry unavailable")).toHaveClass("todo-note", "text-xs");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
@@ -108,6 +164,8 @@ describe("TodoCard", () => {
     );
 
     expect(screen.getByText("Loading")).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelector(".todo-spinner .animate-spin")).not.toBeNull();
     expect(screen.queryByText("Empty")).not.toBeInTheDocument();
     expect(screen.queryByText("No tasks in this conversation.")).not.toBeInTheDocument();
 
@@ -134,7 +192,7 @@ describe("TodoCard", () => {
     mocks.gateway.request.mockResolvedValue({ ok: true, payload: current });
 
     const { rerender } = render(<TodoCard isRunning={false} result={undefined} />);
-    expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(await screen.findByText(/^, Active$/)).toBeInTheDocument();
 
     rerender(
       <TodoCard
@@ -149,8 +207,8 @@ describe("TodoCard", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Active")).toBeInTheDocument();
-      expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+      expect(screen.getByText(/^, Active$/)).toBeInTheDocument();
+      expect(screen.queryByText(/^, Pending$/)).not.toBeInTheDocument();
     });
   });
 });
