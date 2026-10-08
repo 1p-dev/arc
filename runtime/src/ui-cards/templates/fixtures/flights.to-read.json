@@ -178,7 +178,7 @@
     "data": {
       "flights": [
         {
-          "value": "1",
+          "value": "07:15 LHR → MUC",
           "departure": "07:15",
           "arrival": "10:05",
           "from": "LHR",
@@ -194,7 +194,7 @@
           "rulesLabel": "Fare rules"
         },
         {
-          "value": "2",
+          "value": "09:40 LGW → MUC",
           "departure": "09:40",
           "arrival": "14:55",
           "from": "LGW",

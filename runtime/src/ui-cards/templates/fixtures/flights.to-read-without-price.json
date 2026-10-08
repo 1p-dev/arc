@@ -134,14 +134,14 @@
     "data": {
       "flights": [
         {
-          "value": "1",
+          "value": "07:15 LHR → MLA",
           "departure": "07:15",
           "arrival": "10:05",
           "from": "LHR",
           "to": "MLA"
         },
         {
-          "value": "2",
+          "value": "09:40 LGW → MLA",
           "departure": "09:40",
           "arrival": "13:10",
           "from": "LGW",
