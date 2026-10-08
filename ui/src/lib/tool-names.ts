@@ -80,7 +80,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   tools_load: "Load Tools",
   tools_list: "List Tools",
   tools_manage: "Manage Tools",
-  save_memory: "Save Memory",
+  save_memory: "Use Memory",
   // Plugin -- workspace management
   workspace_create: "Create workspace",
   workspace_list: "List workspaces",

@@ -8,7 +8,7 @@ import {
   splitProgressNotes,
   toolEntryLabel,
 } from "./progress-entries";
-import { humaniseName } from "./tool-names";
+import { friendlyToolName, humaniseName } from "./tool-names";
 
 describe("splitProgressNotes", () => {
   it("leaves text without the marker untouched", () => {
@@ -254,6 +254,7 @@ describe("labels", () => {
     expect(toolEntryLabel("tools_load", { tools: ["oc_browser"] })).toBe("Loading tool · Browser");
     // Most save_memory calls read the memory guide rather than write, so the line says using (operator, 2026-10-08).
     expect(toolEntryLabel("save_memory", {})).toBe("Using memory");
+    expect(friendlyToolName("save_memory")).toBe("Use Memory");
   });
 
   it("cleans an identifier into words, for skills people made themselves", () => {
