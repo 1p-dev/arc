@@ -208,6 +208,74 @@ describe("what each recipe is for", () => {
   });
 });
 
+describe("a link to each item's own site (ruling 62)", () => {
+  /** The pickers that show things with a site, the list their row template draws, and the Link's words. */
+  const PICKERS = [
+    { name: "flights", list: "flights", label: "View fare" },
+    { name: "stays", list: "stays", label: "See the hotel" },
+    { name: "places", list: "rows", label: "See the restaurant" },
+  ];
+  const byId = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
+  /** A component and everything under it, by id. */
+  const subtree = (components: Map<string, RecipeComponent>, id: string): RecipeComponent[] => {
+    const component = components.get(id);
+    if (!component) {
+      return [];
+    }
+    const children = Array.isArray(component.children) ? (component.children as string[]) : [];
+    const child = typeof component.child === "string" ? [component.child] : [];
+    return [component, ...[...children, ...child].flatMap((childId) => subtree(components, childId))];
+  };
+
+  for (const { name, list, label } of PICKERS) {
+    it(`${name}: a Link per item inside the pick's row template, bound to the item's https address, the pick unchanged`, () => {
+      const recipe = getRecipe(name);
+      const components = byId(name);
+      const pick = [...components.values()].find((component) => component.component === "ChoiceCards");
+      const rows = pick?.children as { componentId: string; path: string };
+      expect(rows.path).toBe(`/${list}`);
+      const links = subtree(components, rows.componentId).filter((component) => component.component === "Link");
+      expect(links).toEqual([expect.objectContaining({ href: { path: "href" }, label, icon: "external-link" })]);
+      // The link is a component of the row, never the option's action: the pick still answers with its choose event.
+      expect(pick?.action).toEqual({ event: { name: PICK_ACTION } });
+      expect((pick?.options as Array<Record<string, unknown>>).every((option) => !("href" in option))).toBe(true);
+      const items = (recipe?.data?.[list] ?? []) as Array<{ href?: unknown }>;
+      expect(items.length).toBeGreaterThan(1);
+      for (const item of items) {
+        expect(item.href).toMatch(/^https:\/\/[^/]+\.[a-z]+\//);
+        expect(item.href).not.toMatch(/example\.(com|org)/);
+      }
+      expect(recipe?.vary).toMatch(/link.*kept per/);
+    });
+  }
+
+  it("compare: each product's column carries its own page under its name", () => {
+    const components = byId("compare");
+    const head = components.get("table-head")?.children as string[];
+    const columns = head.filter((id) => (components.get(id)?.children as string[]).length > 0);
+    expect(columns).toHaveLength(3);
+    for (const id of columns) {
+      const parts = (components.get(id)?.children as string[]).map((child) => components.get(child));
+      expect(parts.map((part) => part?.component)).toEqual(["Image", "Text", "Link"]);
+      expect(parts[2]).toMatchObject({ icon: "external-link", href: expect.stringMatching(/^https:\/\//) });
+    }
+    expect(getRecipe("compare")?.vary).toMatch(/link.*kept per column/);
+  });
+
+  it("menu: the venue's own menu page under the sections", () => {
+    const components = byId("menu");
+    const last = (components.get("root")?.children as string[]).at(-1) as string;
+    expect(components.get(last)).toMatchObject({ component: "Link", icon: "external-link", href: expect.stringMatching(/^https:\/\//) });
+    expect(getRecipe("menu")?.vary).toMatch(/link.*kept/);
+  });
+
+  it("is not drawn where nothing has a site of its own: a question, options, steps, ideas to review", () => {
+    for (const name of ["question", "options", "steps", "plan-review"]) {
+      expect(getRecipe(name)?.components.some((component) => component.component === "Link"), name).toBe(false);
+    }
+  });
+});
+
 describe("the products recipe", () => {
   // Lane cards-products: one Card per product, two-up in a Grid on a desktop and stacked on a phone (the Grid rules
   // of lanes layout-3 and responsive), each the picture whole in its box, the name, the price line, a rating and a

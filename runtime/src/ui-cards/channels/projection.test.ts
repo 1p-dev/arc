@@ -411,17 +411,19 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     expect(projectCard(tabs).text).toBe("**Plan**\n\n**Week one**\nBakes\n\nWeek two: posts");
   });
 
-  it("reads a choice drawn from a row child as each row's words, numbered beside its buttons, its folded rules left to the web card", () => {
+  it("reads a choice drawn from a row child as each row's words and its own site's link, numbered beside its buttons, its folded rules left to the web card", () => {
     const places = projectCard(fromRecipe("places"));
     expect(places.kind).toBe("buttons");
     expect(places.text).toBe(
       "**Dinner near Borough**\nTonight · 4 people · walking distance\n\n" +
-        "1. **Ember & Rye** · Modern British · ££ · 4.7 ★ (812) · Open until 23:00 · 0.4 mi\n" +
-        "2. **Little Saffron** · Persian · ££ · 4.6 ★ (1,264) · Open until 22:30 · 0.7 mi\n" +
-        "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi",
+        "1. **Ember & Rye** · Modern British · ££ · 4.7 ★ (812) · Open until 23:00 · 0.4 mi · [See the restaurant](https://www.emberandrye.co.uk/)\n" +
+        "2. **Little Saffron** · Persian · ££ · 4.6 ★ (1,264) · Open until 22:30 · 0.7 mi · [See the restaurant](https://www.littlesaffron.co.uk/menus)\n" +
+        "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi · [See the restaurant](https://www.harbournoodlebar.com/borough)",
     );
     const flights = projectCard(fromRecipe("flights"));
-    expect(flights.text).toContain("1. 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263");
+    expect(flights.text).toContain(
+      "1. 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263 · [View fare](https://www.lufthansa.com/gb/en/flights-from-london-to-munich)",
+    );
     expect(flights.text).not.toContain("Not permitted");
     expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual(["07:15 LHR → MUC · £142", "09:40 LGW → MUC · £98", "18:20 LHR → MUC · £176"]);
   });

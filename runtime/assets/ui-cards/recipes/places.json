@@ -1,7 +1,7 @@
 {
   "name": "places",
   "when": "A few places, venues or things to pick one of, as rows with a picture: the name, a meta line with the stars, a pill and the distance.",
-  "vary": "The rows (value and title in options, the drawn fields in rows, same order), the meta line, rating and count, pills, the distance, the footer prompt and choose label; no action and finalActions for rows to read.",
+  "vary": "The rows (value and title in options, the drawn fields in rows, same order): meta line, rating and count, pills, distance, the link to its site (kept per row); the footer prompt and choose label; no action and finalActions for rows to read.",
   "title": "Dinner near Borough",
   "summary": "Tonight · 4 people · walking distance",
   "components": [
@@ -9,7 +9,7 @@
     {"id":"places","component":"ChoiceCards","options":[{"value":"ember","title":"Ember & Rye"},{"value":"saffron","title":"Little Saffron"},{"value":"harbour","title":"Harbour Noodle Bar"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book a table","children":{"componentId":"place","path":"/rows"},"prompt":"Choose one to book"},
     {"id":"place","component":"Row","children":["place-image","place-main"],"align":"start"},
     {"id":"place-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"smallFeature"},
-    {"id":"place-main","component":"Column","children":["place-name","place-rated","place-line"],"weight":1},
+    {"id":"place-main","component":"Column","children":["place-name","place-rated","place-line","place-link"],"weight":1},
     {"id":"place-name","component":"Text","text":{"path":"title"},"variant":"h4"},
     {"id":"place-rated","component":"Row","children":["place-meta","place-rating"],"align":"center"},
     {"id":"place-meta","component":"Text","text":{"path":"meta"},"variant":"caption"},
@@ -17,7 +17,8 @@
     {"id":"place-line","component":"Row","children":["place-badge","place-pin","place-distance"],"align":"center"},
     {"id":"place-badge","component":"Badge","label":{"path":"badge/label"},"tone":{"path":"badge/tone"}},
     {"id":"place-pin","component":"Icon","name":"map-pin"},
-    {"id":"place-distance","component":"Text","text":{"path":"distance"},"variant":"caption"}
+    {"id":"place-distance","component":"Text","text":{"path":"distance"},"variant":"caption"},
+    {"id":"place-link","component":"Link","href":{"path":"href"},"label":"See the restaurant","icon":"external-link"}
   ],
   "data": {
     "rows": [
@@ -32,7 +33,8 @@
           "label": "Open until 23:00",
           "tone": "success"
         },
-        "distance": "0.4 mi"
+        "distance": "0.4 mi",
+        "href": "https://www.emberandrye.co.uk/"
       },
       {
         "title": "Little Saffron",
@@ -45,7 +47,8 @@
           "label": "Open until 22:30",
           "tone": "success"
         },
-        "distance": "0.7 mi"
+        "distance": "0.7 mi",
+        "href": "https://www.littlesaffron.co.uk/menus"
       },
       {
         "title": "Harbour Noodle Bar",
@@ -58,7 +61,8 @@
           "label": "Closes soon",
           "tone": "warning"
         },
-        "distance": "1.1 mi"
+        "distance": "1.1 mi",
+        "href": "https://www.harbournoodlebar.com/borough"
       }
     ]
   },
