@@ -36,6 +36,7 @@ import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
 import "../styles/chat.css";
+import { rememberedHeight, rememberHeight } from "./heights";
 
 const LazyUiSurface = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.UiSurface })));
 const LazyAnsweredTag = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.AnsweredTag })));
@@ -103,15 +104,18 @@ const noop = () => {};
 const MOUNT_CLASS = "ui-card uc-mount";
 const FRAME_CLASS = "ui-card uc-mount uc-frame";
 
-/** Holds the card's place before the record arrives, and while the chunk loads: the same frame, a sensible height. */
-function Skeleton() {
-  return <div data-ui-cards="skeleton" aria-busy="true" className="min-h-24" />;
+/**
+ * Holds the card's place before the record arrives, and while the chunk loads: the height the card drew at
+ * when this browser last showed it (chat/heights.ts), so a reload moves nothing below it; else a sensible height.
+ */
+function Skeleton({ height }: { height?: number }) {
+  return <div data-ui-cards="skeleton" aria-busy="true" className="min-h-24" style={height ? { minHeight: height } : undefined} />;
 }
 
 /** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
 type Press = { key: string; revision: number; action: string; preview: string; reopens: boolean; refusal?: string };
 
-export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRunning, createdAt }: UiCardEntryProps) {
+export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
   const { sessionKey, sendMessage } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);
@@ -154,6 +158,19 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
+  // The height this browser last saw the card draw at holds its place while it loads; once drawn, it is remembered.
+  const [remembered] = useState(() => (uiId ? rememberedHeight(uiId) : undefined));
+  const loaded = record !== null;
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || !uiId || !loaded || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      // Only a card that has drawn its surface: the placeholder's own height is never remembered.
+      if (el.querySelector('[data-ui-cards="surface"]')) rememberHeight(uiId, el.getBoundingClientRect().height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [uiId, loaded]);
   // Once its record is in, the page has drawn this card: a later mount of it draws at rest.
   const drawn = record !== null;
   useEffect(() => {
@@ -236,13 +253,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
     return () => cancelAnimationFrame(raf);
   }, [refocus]);
 
-  if (!uiId) {
-    return isRunning ? (
-      <div data-ui-cards="mount" data-state="running" className={MOUNT_CLASS}>
-        <Skeleton />
-      </div>
-    ) : null;
-  }
+  // The thread mounts a card only once its call's result names it (AssistantMessage.tsx); anything else draws nothing.
+  if (!uiId) return null;
   if (load.status === "missing") return null;
   if (load.status === "error") {
     return (
@@ -283,7 +295,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
             </div>
           }
         >
-          <Suspense fallback={<Skeleton />}>
+          <Suspense fallback={<Skeleton height={remembered} />}>
             <CardEntrance animate={entrance}>
               <LazyUiSurface
                 key={surfaceEpoch}
@@ -329,7 +341,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRun
           </Suspense>
         </ErrorBoundary>
       ) : (
-        <Skeleton />
+        <Skeleton height={remembered} />
       )}
     </div>
   );

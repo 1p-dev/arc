@@ -709,7 +709,27 @@ describe("the chat mount", () => {
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
   });
 
-  it("holds the card's place while the call runs, draws nothing for a refused call or a card the runtime no longer knows, and a note when the read fails", async () => {
+  it("holds a reloaded card's place at the height this browser last saw it draw at (DECISIONS 41)", async () => {
+    const gateway = new FakeGateway();
+    // The read is held open: the page shows the placeholder, sized from the remembered height.
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const plain = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "ui.cards.get") await held;
+      return plain(method, params);
+    });
+    window.localStorage.setItem("aa:ui-cards:heights", JSON.stringify({ [UI_ID]: 412 }));
+    mount(gateway);
+    await waitFor(() => expect(document.querySelector('[data-ui-cards="mount"] [data-ui-cards="skeleton"]')).not.toBeNull());
+    expect(document.querySelector<HTMLElement>('[data-ui-cards="skeleton"]')?.style.minHeight).toBe("412px");
+    release();
+    await screen.findByRole("button", { name: "Confirm" });
+  });
+
+  it("draws nothing for a call that names no card, a refused call or a card the runtime no longer knows, and a note when the read fails", async () => {
     const gateway = new FakeGateway();
     const { unmount } = render(
       <GatewayContext.Provider value={gateway as never}>
@@ -718,7 +738,8 @@ describe("the chat mount", () => {
         </Harness>
       </GatewayContext.Provider>,
     );
-    await waitFor(() => expect(document.querySelector('[data-ui-cards="mount"] [data-ui-cards="skeleton"]')).not.toBeNull());
+    await act(async () => {});
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBeNull();
     expect(gateway.calls("ui.cards.get")).toHaveLength(0);
     unmount();
 
