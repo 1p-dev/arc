@@ -255,8 +255,11 @@ export function ProgressLine({
           // top-px: the mono glyphs sit high in their line box; measured, the
           // boxes centre to the pixel and the words still read a pixel above
           // the spinner (operator, 2026-09-06). A position offset, not a
-          // transform, which the stage's motion owns.
-          className={cn("progress-line__words relative top-px block min-w-0 max-w-full truncate pr-1 will-change-transform", toneFor(shown))}
+          // transform, which the stage's motion owns. No will-change: it pins
+          // the words to a layer with nothing opaque behind them, which costs
+          // them ClearType at rest (measured 2026-10-08); each motion promotes
+          // them for as long as it runs.
+          className={cn("progress-line__words relative top-px block min-w-0 max-w-full truncate pr-1", toneFor(shown))}
           style={{ opacity: 0 }}
         />
       </span>

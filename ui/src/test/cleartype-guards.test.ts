@@ -32,8 +32,9 @@ function animationOf(selector: string): string {
 describe("ClearType guards", () => {
   it("entrance fades that wrap text do not hold their layer after they end", () => {
     // `both` kept the whole transcript on a transparent layer for the life of
-    // the chat, and the example prompts with it.
-    for (const selector of [".chat-thread-reveal", ".fade-in-soft"]) {
+    // the chat, and the example prompts with it; the progress line's blur-in
+    // did the same to the running reply's line (2026-10-08).
+    for (const selector of [".chat-thread-reveal", ".fade-in-soft", ".progress-line--appear"]) {
       const animation = animationOf(selector);
       expect(animation).toContain("backwards");
       expect(animation).not.toMatch(/\b(both|forwards)\b/);
@@ -106,5 +107,14 @@ describe("ClearType guards", () => {
     const source = readFileSync("src/components/sidebar/recent-chats/SidebarTeamRows.tsx", "utf8");
     expect(source).toContain("color-mix(in_srgb,currentColor_70%,transparent)");
     expect(source).not.toMatch(/leading-4[^\n]*opacity-/);
+  });
+
+  it("the progress line's words are not pinned to a layer at rest", () => {
+    // will-change-transform kept the running reply's line greyscale for as
+    // long as it showed (measured 2026-10-08); the motion promotes it only while it runs.
+    const source = readFileSync("src/components/assistant-ui/thread/ProgressLine.tsx", "utf8");
+    const words = source.match(/"progress-line__words[^"]*"/);
+    expect(words, "the words' class list").not.toBeNull();
+    expect(words![0]).not.toContain("will-change");
   });
 });

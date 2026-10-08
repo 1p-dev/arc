@@ -1988,8 +1988,11 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   from { opacity: 1; filter: blur(0);   transform: translateY(0); }
   to   { opacity: 0; filter: blur(7px); transform: translateY(-1.25rem); }
 }
+/* Fills backwards only: the end state is the line's own, and a fill that
+   held it kept the whole line on a layer, greyscale on Windows, for as long
+   as it showed (ClearType, 2026-10-08). */
 .progress-line--appear {
-  animation: progress-line-appear var(--progress-appear-ms) ease-out both;
+  animation: progress-line-appear var(--progress-appear-ms) ease-out backwards;
 }
 .progress-line--dissolve {
   transform-origin: left center;

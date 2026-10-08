@@ -337,6 +337,43 @@ describe("the ripple", () => {
     await stage.exit();
     expect(el).not.toHaveClass(RIPPLE_CLASS);
   });
+
+  it("starts each letter's dip on its turn, never queued with a delay", async () => {
+    // A queued animation puts its letter on a layer before it runs, which
+    // turned the whole line ahead of the wave greyscale on Windows (ClearType,
+    // 2026-10-08). Only the letters dipping now may be animating.
+    const { createDomStage, PROGRESS_MOTION, writeLetters } = await import("@/lib/progress-line-motion");
+    const started: Array<{ letter: string; options: KeyframeAnimationOptions }> = [];
+    const animate = vi.fn(function (this: HTMLElement, _keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      if (this.classList.contains("progress-line__letter")) started.push({ letter: this.textContent ?? "", options });
+      return { finished: new Promise(() => {}), cancel() {} } as unknown as Animation;
+    });
+    Object.defineProperty(HTMLElement.prototype, "animate", { value: animate, configurable: true, writable: true });
+    try {
+      const el = document.createElement("span");
+      const stage = createDomStage(el, (entry) => writeLetters(el, entry?.label ?? ""));
+      stage.setEntry(tool("a", "Reading"));
+      stage.settle();
+      act(() => {
+        // +1: fake timers run a zero delay set during a tick 1 ms later.
+        vi.advanceTimersByTime(PROGRESS_MOTION.rippleAfterMs + 1);
+      });
+      expect(started.map((s) => s.letter)).toEqual(["R"]);
+      act(() => {
+        vi.advanceTimersByTime(PROGRESS_MOTION.rippleStaggerMs * 2);
+      });
+      expect(started.map((s) => s.letter)).toEqual(["R", "e", "a"]);
+      expect(started.every((s) => !s.options.delay)).toBe(true);
+      // New words stop the wave: the old letters still waiting never start.
+      stage.setEntry(tool("b", "Searching"));
+      act(() => {
+        vi.advanceTimersByTime(PROGRESS_MOTION.rippleStaggerMs * 10);
+      });
+      expect(started.map((s) => s.letter)).toEqual(["R", "e", "a"]);
+    } finally {
+      delete (HTMLElement.prototype as { animate?: unknown }).animate;
+    }
+  });
 });
 
 describe("ProgressLineController hand-off", () => {

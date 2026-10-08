@@ -140,23 +140,33 @@ export function writeLetters(el: HTMLElement, label: string, hint?: LetterHint):
  * letter has recovered. Letters without Web Animations, or a reader who
  * asked for no motion, get no wave and resolve at once.
  */
-function rippleOnce(el: HTMLElement): Promise<void> {
+function rippleOnce(el: HTMLElement, live: () => boolean): Promise<void> {
   const letters = Array.from(el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`));
   if (letters.length === 0 || typeof letters[0].animate !== "function" || prefersReducedMotion()) {
     return Promise.resolve();
   }
   const { rippleDipMs, rippleStaggerMs, rippleDipOpacity } = PROGRESS_MOTION;
-  const waves = letters.map((letter, index) =>
-    letter
-      .animate([{ opacity: 1 }, { opacity: rippleDipOpacity }, { opacity: 1 }], {
-        duration: rippleDipMs,
-        delay: index * rippleStaggerMs,
-        easing: "ease-in-out",
-      })
-      .finished.then(
-        () => undefined,
-        () => undefined,
-      ),
+  // Each letter starts its dip on its turn, never queued with a `delay`: a
+  // letter holding a pending opacity animation is already on a layer of its
+  // own, so a queued wave turned every letter ahead of it greyscale until the
+  // wave passed (ClearType on Windows, measured 2026-10-08). Started on its
+  // turn, only the letters dipping at that moment leave the page's text.
+  const waves = letters.map(
+    (letter, index) =>
+      new Promise<void>((resolve) => {
+        setTimeout(() => {
+          if (!live()) return resolve();
+          letter
+            .animate([{ opacity: 1 }, { opacity: rippleDipOpacity }, { opacity: 1 }], {
+              duration: rippleDipMs,
+              easing: "ease-in-out",
+            })
+            .finished.then(
+              () => resolve(),
+              () => resolve(),
+            );
+        }, index * rippleStaggerMs);
+      }),
   );
   return Promise.all(waves).then(() => undefined);
 }
@@ -539,6 +549,9 @@ export function createDomStage(
   // with a rest between, and stops the moment the words change or leave.
   let rippleTimer: ReturnType<typeof setTimeout> | null = null;
   let rippling = false;
+  /** Bumped on every stop, so a wave's letters still waiting for their turn
+   *  never start after the words changed or left. */
+  let rippleRound = 0;
   /** The words are at rest (landed or settled): new words re-arm the ripple. */
   let atRest = false;
   let shownLabel: string | null = null;
@@ -561,6 +574,7 @@ export function createDomStage(
       rippleTimer = null;
     }
     rippling = false;
+    rippleRound += 1;
     el.classList.remove(RIPPLE_CLASS);
     for (const letter of el.querySelectorAll<Animatable>(`.${LETTER_CLASS}`)) {
       if (typeof letter.getAnimations === "function") {
@@ -570,8 +584,11 @@ export function createDomStage(
   };
   const wave = () => {
     if (!rippling) return;
-    void rippleOnce(el).then(() => {
-      if (!rippling) return;
+    const round = rippleRound;
+    const live = () => rippling && round === rippleRound;
+    void rippleOnce(el, live).then(() => {
+      // A stopped wave can finish after a new one was armed; only the live one goes on.
+      if (!live()) return;
       rippleTimer = setTimeout(() => {
         rippleTimer = null;
         wave();
