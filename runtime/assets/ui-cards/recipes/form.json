@@ -1,17 +1,99 @@
 {
   "name": "form",
   "when": "Ask for several answers or a secret (connect an account, set something up): a form in steps, secrets straight into the vault.",
-  "vary": "One FormFlow child per step (a Column of fields); TextField, Segmented, ChoicePicker, CheckBox, DateTimeInput and VaultField; answers bind under /answers, a secret binds /__vault/<name> and is never seeded; persist offers to keep it.",
+  "vary": "One FormFlow child per step (a Column of fields); TextField, Segmented, ChoicePicker, CheckBox, DateTimeInput and VaultField; answers bind under /answers, a secret binds /__vault/<name> and is never seeded; persist offers to keep it; submitLabel names the action (Send report, Connect), never Continue; a day or a time is a DateTimeInput, not a TextField.",
   "title": "Connect Stripe",
   "components": [
-    {"id":"root","component":"FormFlow","action":{"event":{"name":"submit"}},"children":["account-step","keys-step"],"title":"Connect Stripe","submitLabel":"Connect","allowSkip":false},
-    {"id":"account-step","component":"Column","children":["account","mode","mode-help"]},
-    {"id":"account","component":"TextField","label":"Account name","required":true,"variant":"shortText","value":{"path":"/answers/account"}},
-    {"id":"mode","component":"Segmented","label":"Mode","options":[{"label":"Test","value":"test"},{"label":"Live","value":"live"}],"value":{"path":"/answers/mode"}},
-    {"id":"mode-help","component":"Text","text":"Start with Test; you can switch later.","variant":"caption"},
-    {"id":"keys-step","component":"Column","children":["api-key","webhook-secret"]},
-    {"id":"api-key","component":"VaultField","label":"Secret API key","required":true,"disablePasswordManager":true,"persist":{"name":"stripe.api-key","kind":"api-key"},"value":{"path":"/__vault/api_key"}},
-    {"id":"webhook-secret","component":"VaultField","label":"Webhook signing secret","disablePasswordManager":true,"value":{"path":"/__vault/webhook_secret"}}
+    {
+      "id": "root",
+      "component": "FormFlow",
+      "action": {
+        "event": {
+          "name": "submit"
+        }
+      },
+      "children": [
+        "account-step",
+        "keys-step"
+      ],
+      "title": "Connect Stripe",
+      "submitLabel": "Connect",
+      "allowSkip": false
+    },
+    {
+      "id": "account-step",
+      "component": "Column",
+      "children": [
+        "account",
+        "mode",
+        "mode-help"
+      ]
+    },
+    {
+      "id": "account",
+      "component": "TextField",
+      "label": "Account name",
+      "required": true,
+      "variant": "shortText",
+      "value": {
+        "path": "/answers/account"
+      }
+    },
+    {
+      "id": "mode",
+      "component": "Segmented",
+      "label": "Mode",
+      "options": [
+        {
+          "label": "Test",
+          "value": "test"
+        },
+        {
+          "label": "Live",
+          "value": "live"
+        }
+      ],
+      "value": {
+        "path": "/answers/mode"
+      }
+    },
+    {
+      "id": "mode-help",
+      "component": "Text",
+      "text": "Start with Test; you can switch later.",
+      "variant": "caption"
+    },
+    {
+      "id": "keys-step",
+      "component": "Column",
+      "children": [
+        "api-key",
+        "webhook-secret"
+      ]
+    },
+    {
+      "id": "api-key",
+      "component": "VaultField",
+      "label": "Secret API key",
+      "required": true,
+      "disablePasswordManager": true,
+      "persist": {
+        "name": "stripe.api-key",
+        "kind": "api-key"
+      },
+      "value": {
+        "path": "/__vault/api_key"
+      }
+    },
+    {
+      "id": "webhook-secret",
+      "component": "VaultField",
+      "label": "Webhook signing secret",
+      "disablePasswordManager": true,
+      "value": {
+        "path": "/__vault/webhook_secret"
+      }
+    }
   ],
   "data": {
     "answers": {
@@ -19,5 +101,7 @@
       "mode": "test"
     }
   },
-  "finalActions": ["submit"]
+  "finalActions": [
+    "submit"
+  ]
 }
