@@ -1,6 +1,6 @@
 {
   "name": "options",
-  "when": "Ask for one pick from a short list of plain words (a time, a size, a day), with one button to answer.",
+  "when": "Ask for one pick from a short list of plain words (a time, a size, a day), with one button to answer. For products to read with pictures and facts, products.",
   "vary": "The options (label and value), the button label; variant multipleSelection for several.",
   "title": "What time for Ember & Rye?",
   "summary": "Tonight, a table for four.",

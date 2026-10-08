@@ -1,6 +1,6 @@
 {
   "name": "compare",
-  "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick.",
+  "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick. For products to read with pictures and facts, products.",
   "vary": "The columns (picture, name), the rows (label and one value per column, the best as h5 with tone success), the pick options, the verdict line.",
   "title": "Your shortlist",
   "summary": "Prices are on-the-road, from the makers' sites today",

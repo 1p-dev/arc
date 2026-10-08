@@ -1,6 +1,6 @@
 {
   "name": "detail",
-  "when": "One product or thing in depth: a picture, the description, key figures as tiles, a verdict, pros and cons, offers to choose, sources.",
+  "when": "One product or thing in depth: a picture, the description, key figures as tiles, a verdict, pros and cons, offers to choose, sources. For several products to read, products.",
   "vary": "The picture, description, facts, verdict, pros and cons, the offers (value and title in options, the drawn fields in rows), the sources.",
   "title": "Arden Hybrid",
   "summary": "4.6 ★ (1,264) · £28,950",

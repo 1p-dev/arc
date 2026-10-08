@@ -1,6 +1,6 @@
 {
   "name": "results",
-  "when": "Many things to scan or read (web results, sources, ten hotels, a shop's products), as rows with a thumbnail, the site or a meta line, a line or two and the link.",
+  "when": "Many things to scan or read (web results, sources, ten hotels, a shop's products), as rows with a thumbnail, the site or a meta line, a line or two and the link. For a few products with their facts, products.",
   "vary": "The results (title, meta, description, picture and alt, links); several pictures per row as an images strip.",
   "title": "5 car sites in Germany",
   "components": [
