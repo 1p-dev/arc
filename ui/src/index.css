@@ -94,6 +94,20 @@
     --shadow-raised: 0 2px 8px rgb(0 0 0 / 0.06), 0 0 32px rgb(0 0 0 / 0.08);
     --shadow-floating: 0 3px 16px rgb(0 0 0 / 0.1), 0 0 40px rgb(0 0 0 / 0.08);
 
+    /* Tones (planning/ui-cards/DECISIONS.md 65): the hue a notice's accent bar
+     * takes, and the shade its icon takes on a surface. The shades are the
+     * cards' tone text (ui-cards/styles/tokens.css, ruling 59): the 700 of each
+     * status hue in light, the 400 in dark. Danger's hue is red-500 in both
+     * themes, because --destructive darkens to a deep red in the dark one. */
+    --tone-info: var(--status-running);        /* blue-500                 */
+    --tone-info-fg: 224.3 76.3% 48%;           /* blue-700 #1D4ED8         */
+    --tone-success: var(--status-done);        /* emerald-500              */
+    --tone-success-fg: 162.9 93.5% 24.3%;      /* emerald-700 #047857      */
+    --tone-warning: var(--status-warn);        /* amber-500                */
+    --tone-warning-fg: 26 90.5% 37.1%;         /* amber-700 #B45309        */
+    --tone-danger: 0 84.2% 60.2%;              /* red-500 #EF4444          */
+    --tone-danger-fg: 0 73.7% 41.8%;           /* red-700 #B91C1C          */
+
     --popover: var(--base-white);
     --popover-foreground: var(--gray-900);
 
@@ -201,6 +215,10 @@
     --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
     --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
     --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
+    --tone-info-fg: 213.1 93.9% 67.8%;         /* blue-400 #60A5FA         */
+    --tone-success-fg: 158.1 64.4% 51.6%;      /* emerald-400 #34D399      */
+    --tone-warning-fg: 43.3 96.4% 56.3%;       /* amber-400 #FBBF24        */
+    --tone-danger-fg: 0 90.6% 70.8%;           /* red-400 #F87171          */
     --popover: 220 18% 10%;
     --popover-foreground: 40 10% 94%;
     --primary: 197 100% 50%;
@@ -284,6 +302,137 @@
        theme's navy would disappear into it. */
     --brand-icon: 197 100% 50%;
     --muted-foreground: 208 8% 64%;
+  }
+}
+
+/*
+ * The notice surface (planning/ui-cards/DECISIONS.md 65): every notice,
+ * warning, error and status message in the chat and around the site, drawn as
+ * the cards' quiet rows are (planning/ui-cards/demo/easy-cards-v2.html, `.row`):
+ * the surface tier's contact shadow and glow instead of a ring, a 12 px radius,
+ * 12 by 14 px of padding, 13 px type. A tone colours an optional accent bar at
+ * the left and the icon, never a fill. The one rule for every notice; a widget
+ * reaches it through components/ui/notice.tsx (or the class names, where a
+ * library draws the box), never a copy of its own.
+ *
+ *   .notice-surface  the surface alone, for a widget that lays out its own parts
+ *                    (the run-failure pane, a collapsible task card, a toast)
+ *   .notice          the surface plus the notice's layout: the icon in a column
+ *                    of its own, the words beside it, an end slot at the right
+ *   .notice-info, -success, -warning, -danger   the tone (none is neutral)
+ *   .notice-accent   the accent bar, in the tone's hue
+ *   .notice-compact  a one-line status that sizes to its words
+ *   .notice-floating the floating tier, for a toast
+ *   .notice-thread   in the chat thread: the cards' 12 px rhythm above and below
+ *
+ * Light: a white surface on the page. Dark: one step lighter than the page,
+ * with the tier's faint hairline (the dark tier tokens carry it).
+ */
+@layer components {
+  /* The defaults the tone and tier classes below replace, at their weight */
+  .notice,
+  .notice-surface {
+    --notice-tone: var(--muted-foreground);
+    --notice-icon: var(--muted-foreground);
+    --notice-shadow: var(--shadow-surface);
+  }
+  .notice-surface,
+  .notice,
+  /* A Sonner toast keeps its own styled surface unless this out-ranks it */
+  .toaster [data-sonner-toast].notice-surface {
+    position: relative;
+    min-width: 0;
+    border: 0;
+    border-radius: 12px;
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+    box-shadow: var(--notice-shadow);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .dark .notice-surface,
+  .dark .notice,
+  .dark .toaster [data-sonner-toast].notice-surface {
+    background: hsl(var(--card));
+  }
+
+  .notice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    row-gap: 2px;
+    padding: 12px 14px;
+    overflow-wrap: anywhere;
+  }
+  /* Every part sits in the words' column; the icon and the end slot in their own */
+  .notice > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .notice > svg:first-child,
+  .notice > .notice-icon {
+    grid-column: 1;
+    grid-row: 1;
+    width: 16px;
+    height: 16px;
+    margin: 2px 10px 0 0;
+    color: hsl(var(--notice-icon));
+  }
+  .notice > .notice-end {
+    grid-column: 3;
+    grid-row: 1;
+    margin-left: 12px;
+    align-self: center;
+  }
+  .notice-title {
+    font-weight: 600;
+  }
+  /* A line under a title is the demo's row line: muted */
+  .notice-title ~ .notice-text {
+    color: hsl(var(--muted-foreground));
+  }
+
+  .notice-compact {
+    display: inline-grid;
+    width: fit-content;
+    max-width: 100%;
+    padding: 6px 12px;
+  }
+  .notice-compact > svg:first-child,
+  .notice-compact > .notice-icon {
+    width: 14px;
+    height: 14px;
+    margin: 3px 8px 0 0;
+  }
+
+  .notice-floating {
+    --notice-shadow: var(--shadow-floating);
+  }
+
+  .notice-thread {
+    margin-block: 12px;
+  }
+
+  .notice-info {
+    --notice-tone: var(--tone-info);
+    --notice-icon: var(--tone-info-fg);
+  }
+  .notice-success {
+    --notice-tone: var(--tone-success);
+    --notice-icon: var(--tone-success-fg);
+  }
+  .notice-warning {
+    --notice-tone: var(--tone-warning);
+    --notice-icon: var(--tone-warning-fg);
+  }
+  .notice-danger {
+    --notice-tone: var(--tone-danger);
+    --notice-icon: var(--tone-danger-fg);
+  }
+  /* The accent bar: drawn inside the box as an inset shadow, so it follows the
+     corners and takes no room from the words */
+  .notice-accent {
+    box-shadow: inset 3px 0 0 hsl(var(--notice-tone)), var(--notice-shadow);
   }
 }
 
