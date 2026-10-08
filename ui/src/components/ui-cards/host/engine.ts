@@ -126,6 +126,14 @@ export const prop = {
   /** A static choice; never bound. */
   oneOf: <const T extends readonly [string, ...string[]]>(values: T, text?: string) =>
     text ? z.enum(values).describe(text) : z.enum(values),
+  /**
+   * A choice that may be bound (the canon's `enum` with `bindable: true`,
+   * Badge.tone for a live pill): a literal still held to the list, or a
+   * `{ path }` binding or a function call, resolved by the engine as a
+   * `DynamicValue`.
+   */
+  boundOneOf: <const T extends readonly [string, ...string[]]>(values: T, text?: string) =>
+    z.union([z.enum(values), dataBinding, functionCall]).describe(ref("DynamicValue", text)),
   /** One child, by component id. */
   child: componentId,
   /** Children: a list of ids, or a template `{ componentId, path }` over a data list. */

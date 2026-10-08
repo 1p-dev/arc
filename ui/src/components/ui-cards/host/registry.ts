@@ -37,7 +37,7 @@ export type AnyComponent = FC<ComponentProps<any>>;
 //   export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
 export const VIEW_COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField };
 
-/** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding. */
+/** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding, for an enum too. */
 function schemaFor(spec: PropSpec): z.ZodTypeAny {
   const bindable = spec.bindable === true;
   switch (spec.kind) {
@@ -47,8 +47,12 @@ function schemaFor(spec: PropSpec): z.ZodTypeAny {
       return bindable ? prop.number() : z.number();
     case "boolean":
       return bindable ? prop.boolean() : z.boolean();
-    case "enum":
-      return spec.enum && spec.enum.length > 0 ? prop.oneOf(spec.enum as unknown as [string, ...string[]]) : z.string();
+    case "enum": {
+      if (!spec.enum || spec.enum.length === 0) return bindable ? prop.string() : z.string();
+      const values = spec.enum as unknown as [string, ...string[]];
+      // A bindable enum (Badge.tone) resolves through the engine; its literal is still held to the list.
+      return bindable ? prop.boundOneOf(values) : prop.oneOf(values);
+    }
     case "binding":
       return prop.binding();
     case "child":

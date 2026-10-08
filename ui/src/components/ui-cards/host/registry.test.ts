@@ -4,6 +4,7 @@
 // catalogue name. The kinds are asserted against the canon's own record, so a
 // prop the canon adds (the field-props series) is covered the day it lands.
 import { describe, expect, it } from "vitest";
+import type { z } from "zod";
 import { COMPONENTS, COMPONENT_NAMES, ICONS } from "./canon";
 import { Engine, describeSchema, refFields } from "./engine";
 import { VIEWS, VIEW_COMPONENTS, buildViews } from "./registry";
@@ -41,7 +42,7 @@ describe("the engine catalogue is the canon's catalogue", () => {
   });
 
   it("binds each kind the way the canon means it: bindable values and bindings dynamic, literal-only static, actions, references", () => {
-    const seen = { dynamic: 0, static: 0, action: 0, single: 0, list: 0 };
+    const seen = { dynamic: 0, static: 0, boundEnum: 0, action: 0, single: 0, list: 0 };
     for (const view of VIEWS) {
       const spec = COMPONENTS[view.name as keyof typeof COMPONENTS];
       const behaviour = describeSchema(view.schema);
@@ -65,9 +66,11 @@ describe("the engine catalogue is the canon's catalogue", () => {
             }
             break;
           case "enum":
-            expect(type, label).toBe("STATIC");
+            // A bindable enum (Badge.tone) resolves through the engine; a literal-only one is static. Both keep their list for the draw-time check.
+            expect(type, label).toBe(p.bindable ? "DYNAMIC" : "STATIC");
             expect(view.enums.get(propName), label).toEqual(p.enum);
-            seen.static += 1;
+            if (p.bindable) seen.boundEnum += 1;
+            else seen.static += 1;
             break;
           case "binding":
             expect(type, label).toBe("DYNAMIC");
@@ -97,6 +100,23 @@ describe("the engine catalogue is the canon's catalogue", () => {
     }
     // Every branch above ran against the real catalogue.
     for (const [kind, count] of Object.entries(seen)) expect(count, kind).toBeGreaterThan(0);
+  });
+
+  it("admits a binding or a literal in the list for a bindable enum, and refuses a literal outside it", () => {
+    const badge = VIEWS.find((view) => view.name === "Badge")!;
+    const tone = COMPONENTS.Badge.props.tone;
+    expect(tone.kind).toBe("enum");
+    expect(tone.bindable).toBe(true);
+    const shape = (badge.schema as z.ZodObject<Record<string, z.ZodTypeAny>>).shape;
+    expect(shape.tone.safeParse({ path: "/status/tone" }).success).toBe(true);
+    expect(shape.tone.safeParse(tone.enum![0]).success).toBe(true);
+    expect(shape.tone.safeParse("loud").success).toBe(false);
+    // Control: a literal-only enum still refuses a binding.
+    const text = VIEWS.find((view) => view.name === "Text")!;
+    const variant = (text.schema as z.ZodObject<Record<string, z.ZodTypeAny>>).shape.variant;
+    expect(COMPONENTS.Text.props.variant.bindable).not.toBe(true);
+    expect(variant.safeParse({ path: "/v" }).success).toBe(false);
+    expect(variant.safeParse("h3").success).toBe(true);
   });
 
   it("holds the icon props to the canon's icon list and the URL props to its checks", () => {
