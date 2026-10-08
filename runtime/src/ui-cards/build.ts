@@ -1,3 +1,4 @@
+import { checkCardMedia } from "./media.js";
 import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, ExpandTemplate, LocatedError, ValidateCardStructure } from "./types.js";
 import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
@@ -287,11 +288,34 @@ export function reopenedNumbers(card: Pick<CardRecord, "round" | "revision">): {
 
 export type UpdatePlan =
   | { ok: true; data: Record<string, unknown>; state: CardState; round: number; revision: number; reset: boolean }
-  | { ok: false; message: string };
+  | { ok: false; message: string; errors?: LocatedError[] };
+
+export const UI_UPDATE_MEDIA_MESSAGE =
+  "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
+
+/**
+ * Where a media error in the patched data model sits in `ui_update`'s own
+ * arguments: under the value of the last patch that wrote it
+ * (`/patches/2/value/1/image`). A value no patch wrote keeps its place in the
+ * data model (`/data/...`).
+ */
+function locateInPatches(path: string, patches: readonly DataPatch[]): string {
+  if (!path.startsWith("/data/")) {
+    return path;
+  }
+  const pointer = path.slice("/data".length);
+  for (let index = patches.length - 1; index >= 0; index -= 1) {
+    const patch = patches[index];
+    if (patch.op !== "delete" && (pointer === patch.path || pointer.startsWith(`${patch.path}/`))) {
+      return `/patches/${index}/value${pointer.slice(patch.path.length)}`;
+    }
+  }
+  return path;
+}
 
 /** What `ui_update`'s arguments do to a card, decided without touching the store. */
 export function planCardUpdate(
-  card: Pick<CardRecord, "data" | "state" | "round" | "revision">,
+  card: Pick<CardRecord, "spec" | "data" | "state" | "round" | "revision">,
   args: Record<string, unknown>,
   limits: Pick<CardLimits, "maxDataBytes">,
 ): UpdatePlan {
@@ -315,6 +339,19 @@ export function planCardUpdate(
   }
   if (readDataPath(data, `/${VAULT_DATA_KEY}`) !== undefined) {
     return { ok: false, message: `the data model may not seed ${VAULT_DATA_KEY}` };
+  }
+  // Every picture and sound the patched card can draw, as `ui_show` checks
+  // them (seam S10): a bad handle is refused here, not nulled when the card is
+  // read, and the per-card cap counts what the patches added.
+  if (parsed.patches.length > 0) {
+    const media = checkCardMedia(card.spec, data);
+    if (!media.ok) {
+      return {
+        ok: false,
+        message: UI_UPDATE_MEDIA_MESSAGE,
+        errors: media.errors.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
+      };
+    }
   }
   let state: CardState = card.state;
   let round = card.round;

@@ -1,6 +1,7 @@
 import { planCardUpdate } from "../../ui-cards/build.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
+import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
 
 /**
@@ -63,7 +64,11 @@ export function buildUiUpdateTool(
       }
       const plan = planCardUpdate(card, params, deps.limits);
       if (!plan.ok) {
-        return toolText({ error: "ui_invalid", message: plan.message });
+        return toolText(
+          plan.errors
+            ? { error: "ui_invalid", message: plan.message, errors: plan.errors.slice(0, MAX_LOCATED_ERRORS) }
+            : { error: "ui_invalid", message: plan.message },
+        );
       }
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
         expectRevision: card.revision,
