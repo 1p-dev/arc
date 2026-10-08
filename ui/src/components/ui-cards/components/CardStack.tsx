@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
 import Button from "./Button";
+import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
@@ -293,7 +294,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   const face = (it: Item, opts: { focused?: boolean; inFan?: boolean }) => (
     <>
-      <div className="uc-rcard-face">{it.node}</div>
+      {/* A picture opens the lightbox only on the opened card; on the deck and a fanned face it is part of the card. */}
+      <PicturesOpen value={opts.focused ? "on" : "off"}>
+        <div className="uc-rcard-face">{it.node}</div>
+      </PicturesOpen>
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
           <ChromeIcon name="check" size="sm" />

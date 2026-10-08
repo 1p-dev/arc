@@ -1,0 +1,159 @@
+/**
+ * The lightbox (DECISIONS 56): any picture in a card opens full screen with
+ * the pictures of its item; the keyboard moves, zooms and closes it; focus is
+ * trapped and returns to the picture; the scroll under it is locked on its own
+ * container and restored exactly; a click inside never reaches the row or the
+ * deck around the picture.
+ */
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import Card from "./Card";
+import ChoiceCards from "./ChoiceCards";
+import Image from "./Image";
+import { collectPictures, fitRect, fromThumbnail, poseAt } from "./lightbox-geometry";
+import { host } from "./test-host";
+import { host as hostB } from "./test-host-b";
+
+const pic = (name: string) => `https://images.example.com/${name}.png`;
+
+function itemWithThree() {
+  return render(
+    <Card {...host()}>
+      <Image {...host()} url={pic("room")} description="The room" variant="smallFeature" />
+      <Image {...host()} url={pic("view")} description="The view" variant="smallFeature" />
+      <Image {...host()} url={pic("bath")} description="The bathroom" variant="smallFeature" />
+    </Card>,
+  );
+}
+
+describe("the lightbox", () => {
+  it("opens from a picture with the item's pictures, named and counted, focus on Close", async () => {
+    itemWithThree();
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The view" }));
+    const dialog = await screen.findByRole("dialog", { name: "Picture 2 of 3: The view" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog.querySelector(".uc-lightbox-count")?.textContent).toBe("2 / 3");
+    expect(dialog.querySelector(".uc-lightbox-caption")?.textContent).toBe("The view");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" })));
+  });
+
+  it("moves with the arrow keys and the buttons, wrapping, and closes on Esc with focus back on the picture", async () => {
+    itemWithThree();
+    const opener = screen.getByRole("button", { name: "View picture: The bathroom" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(dialog).toHaveAccessibleName("Picture 1 of 3: The room");
+    fireEvent.keyDown(dialog, { key: "ArrowLeft" });
+    expect(dialog).toHaveAccessibleName("Picture 3 of 3: The bathroom");
+    fireEvent.click(screen.getByRole("button", { name: "Previous picture" }));
+    expect(dialog).toHaveAccessibleName("Picture 2 of 3: The view");
+    fireEvent.click(screen.getByRole("button", { name: "Next picture" }));
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("traps Tab inside", async () => {
+    itemWithThree();
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
+    const dialog = await screen.findByRole("dialog");
+    const buttons = [...dialog.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+    buttons.at(-1)?.focus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(buttons[0]);
+    buttons[0]?.focus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(buttons.at(-1));
+  });
+
+  it("zooms with the keys and the buttons, starts fitted, and goes back to fitted on the next picture", async () => {
+    itemWithThree();
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("data-zoom", "fit");
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    // The zoom layer arrives with the first lightbox (a lazy chunk).
+    await waitFor(() => expect(dialog.querySelector(".uc-lightbox-zoom")).not.toBeNull());
+    fireEvent.keyDown(dialog, { key: "+" });
+    await waitFor(() => expect(dialog).toHaveAttribute("data-zoom", "in"), { timeout: 3000 });
+    expect(screen.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(dialog).toHaveAttribute("data-zoom", "fit");
+  });
+
+  it("locks the scroll of the picture's own container with its gutter kept, and restores it exactly", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflow = "auto";
+    document.body.appendChild(scroller);
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: () => 2000 },
+      clientHeight: { configurable: true, get: () => 600 },
+      offsetWidth: { configurable: true, get: () => 760 },
+      clientWidth: { configurable: true, get: () => 745 },
+    });
+    const set = vi.spyOn(scroller.style, "setProperty");
+    render(<Image {...host()} url={pic("room")} description="The room" />, { container: scroller.appendChild(document.createElement("div")) });
+    const before = scroller.getAttribute("style");
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
+    await screen.findByRole("dialog");
+    expect(scroller.style.overflow).toBe("hidden");
+    expect(set).toHaveBeenCalledWith("scrollbar-gutter", "stable");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(scroller.getAttribute("style")).toBe(before);
+    scroller.remove();
+  });
+
+  it("never lets a click or a key inside reach the choice row around the picture", async () => {
+    const h = hostB("stays");
+    const onChange = vi.fn();
+    render(
+      <ChoiceCards
+        {...h}
+        options={[
+          { value: "a", title: "The Lindenhof", image: pic("room"), alt: "The room" },
+          { value: "b", title: "Hotel Isarblick", image: pic("view"), alt: "The view" },
+        ]}
+        columns={1}
+        onChange={onChange}
+      />,
+    );
+    const opener = screen.getByRole("button", { name: "View picture: The room" });
+    // Inside an option the picture is not a tab stop of its own: the row keeps Tab and Enter.
+    expect(opener).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "Enter" });
+    fireEvent.keyDown(dialog, { key: " " });
+    fireEvent.click(dialog.querySelector(".uc-lightbox-scrim") as Element);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+  });
+
+  it("fits a picture between the bar and the caption at its own aspect, in whole pixels, never larger than itself", () => {
+    expect(fitRect({ width: 1600, height: 900 }, { width: 1280, height: 900 })).toEqual({ left: 16, top: 95, width: 1248, height: 702 });
+    expect(fitRect({ width: 600, height: 1200 }, { width: 1280, height: 900 })).toEqual({ left: 449, top: 64, width: 382, height: 764 });
+    expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 346, width: 300, height: 200 });
+  });
+
+  it("grows from the thumbnail: a transform back to its box and a clip to its square crop", () => {
+    const start = fromThumbnail({ left: 100, top: 200, width: 72, height: 72 }, { left: 16, top: 64, width: 1248, height: 702 });
+    const scale = 72 / 702;
+    expect(start).toMatchObject({ x: 136 - 640, y: 236 - 415, scale, cropY: 0 });
+    expect(start.cropX).toBeCloseTo((1248 * scale - 72) / 2 / scale, 6);
+    // From the thumbnail's box at 0 to no move, no scale and no crop at 1.
+    expect(poseAt(start, 0).transform).toBe(`translate(${136 - 640}px, ${236 - 415}px) scale(${scale})`);
+    expect(poseAt(start, 1)).toEqual({ transform: "translate(0px, 0px) scale(1)", clipPath: "inset(0px 0px round 12px)" });
+  });
+
+  it("reads an item's pictures from the nearest card, in reading order", () => {
+    const { container } = itemWithThree();
+    const buttons = container.querySelectorAll("button.uc-img-open");
+    const found = collectPictures(buttons[2] as Element);
+    expect(found.index).toBe(2);
+    expect(found.pictures.map((p) => p.alt)).toEqual(["The room", "The view", "The bathroom"]);
+    act(() => undefined);
+  });
+});

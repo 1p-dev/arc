@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
-import Image from "./Image";
+import Image, { PicturesOpen } from "./Image";
 import { type ActionRef, type CardState, childHost, type ComponentProps, type Tone } from "./props-b";
 import Icon from "./Icon";
 import { ChromeIcon } from "./icons";
@@ -131,6 +131,8 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const style = cols ? ({ "--uc-cols": cols } as React.CSSProperties) : undefined;
   return (
     <div ref={fieldRef} className="uc-choices-wrap" style={weightStyle(weight)}>
+      {/* A picture in an option opens the lightbox on a click; the option keeps Tab, the arrows and Enter. */}
+      <PicturesOpen value="pointer">
       <div className="uc-choices" role={multiple ? "group" : "radiogroup"} aria-label={label} data-cols={cols ? "" : undefined} style={style}>
         {options.map((o) => {
           const selected = sel.includes(o.value);
@@ -201,6 +203,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
           );
         })}
       </div>
+      </PicturesOpen>
       {action ? (
         <div className="uc-foot">
           <span className="uc-foot-text">

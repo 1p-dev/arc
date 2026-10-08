@@ -1,8 +1,24 @@
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 
 import type { ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
+import Lightbox from "./Lightbox";
+import { collectPictures, type LightboxPicture } from "./lightbox-geometry";
 import { isSafeMediaUrl } from "./shared-b";
+
+/**
+ * Whether a picture opens the lightbox (DECISIONS 56): `on` everywhere by
+ * default; `pointer` inside a control that owns the keyboard (a choice row: a
+ * click on its picture opens it, the row keeps Tab and Enter); `off` inside a
+ * control the picture must not compete with (the closed deck, a fanned card
+ * not yet opened).
+ */
+export type PictureOpen = "on" | "pointer" | "off";
+const PictureOpenContext = createContext<PictureOpen>("on");
+
+export function PicturesOpen({ value, children }: { value: PictureOpen; children: ReactNode }) {
+  return <PictureOpenContext.Provider value={value}>{children}</PictureOpenContext.Provider>;
+}
 
 export type ImageFit = "contain" | "cover" | "fill" | "none" | "scaleDown";
 export type ImageVariant = "icon" | "avatar" | "smallFeature" | "mediumFeature" | "largeFeature" | "header";
@@ -26,10 +42,14 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
  * The variant's aspect box is reserved before the bytes arrive; the image
  * loads lazily. No source at all (a list item without a picture, its row
  * bound to a picture the others have) draws the empty box, so the rows still
- * line up, and says nothing: nothing is missing, there is no picture.
+ * line up, and says nothing: nothing is missing, there is no picture. A
+ * picture opens the lightbox on a click or a tap (DECISIONS 56, Lightbox.tsx),
+ * with the pictures of the item it belongs to.
  */
 export default function Image({ url, description, fit = "cover", variant = "largeFeature" }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
+  const open = useContext(PictureOpenContext);
+  const [viewing, setViewing] = useState<{ pictures: LightboxPicture[]; index: number; opener: HTMLElement } | null>(null);
   const safe = isSafeMediaUrl(url);
   const text = typeof description === "string" ? description : "";
   const v: ImageVariant = typeof variant === "string" && VARIANTS.has(variant) ? variant : "largeFeature";
@@ -40,11 +60,29 @@ export default function Image({ url, description, fit = "cover", variant = "larg
       </figure>
     );
   }
+  const picture = <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  const openable = open !== "off" && v !== "icon";
   return (
     <figure className="uc-figure" data-variant={v}>
       <div className="uc-img-box">
-        {safe && !failed ? (
-          <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+        {safe && !failed && openable ? (
+          <button
+            type="button"
+            className="uc-img-open"
+            aria-label={text ? `View picture: ${text}` : "View picture"}
+            tabIndex={open === "pointer" ? -1 : undefined}
+            onClick={(event) => {
+              // The picture is its own control: a click on it never picks the row or opens the deck around it.
+              event.stopPropagation();
+              event.preventDefault();
+              const opener = event.currentTarget;
+              setViewing({ ...collectPictures(opener), opener });
+            }}
+          >
+            {picture}
+          </button>
+        ) : safe && !failed ? (
+          picture
         ) : (
           <div className="uc-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
             <ChromeIcon name="image-off" />
@@ -52,6 +90,7 @@ export default function Image({ url, description, fit = "cover", variant = "larg
           </div>
         )}
       </div>
+      {viewing ? <Lightbox pictures={viewing.pictures} index={viewing.index} opener={viewing.opener} onClose={() => setViewing(null)} /> : null}
     </figure>
   );
 }

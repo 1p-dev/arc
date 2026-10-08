@@ -1543,7 +1543,8 @@
   display: flex;
   flex-direction: column;
 }
-.ui-card .uc-overlay-scrim {
+/* The scrim, the fan's and the lightbox's */
+.ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim) {
   position: absolute;
   inset: 0;
   background: var(--uc-scrim);
@@ -1626,6 +1627,108 @@
 }
 /* While the fan is open the scroll under the card is locked on its own scrolling container, with that container's
    gutter kept, in components/scroll-lock.ts: a rule on the page reserved a gutter the chat's page never had */
+
+/* ── Lightbox: any picture full screen (Lightbox.tsx, DECISIONS 56) ──
+   The fan's scrim and chrome; the picture fitted between the bar and the caption at its own size, never scaled at
+   rest; the arrows at the sides; nothing animating at idle (the grow and shrink are Motion, transform and a clip) */
+.ui-card .uc-img-open {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  border-radius: inherit;
+}
+.ui-card.uc-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  color: var(--uc-scrim-fg);
+}
+.ui-card .uc-lightbox-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 14px) 18px 0;
+}
+.ui-card .uc-lightbox-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--uc-scrim-fg-muted);
+}
+.ui-card .uc-lightbox-tools {
+  display: flex;
+  gap: 8px;
+}
+.ui-card.uc-lightbox .uc-btn {
+  background: var(--uc-scrim-fill);
+  color: var(--uc-scrim-fg);
+  box-shadow: none;
+}
+.ui-card.uc-lightbox .uc-btn:hover:not(:disabled) {
+  background: var(--uc-scrim-fill-hover);
+}
+.ui-card.uc-lightbox .uc-btn:disabled {
+  color: var(--uc-scrim-fg-muted);
+  background: var(--uc-scrim-fill);
+}
+.ui-card .uc-lightbox-figure {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: var(--uc-radius-sm);
+  touch-action: none;
+}
+.ui-card .uc-lightbox-zoom,
+.ui-card .uc-lightbox-zoom-content {
+  width: 100% !important;
+  height: 100% !important;
+}
+.ui-card .uc-lightbox-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+.ui-card .uc-lightbox-prev,
+.ui-card .uc-lightbox-next {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  margin-top: -16px;
+}
+.ui-card .uc-lightbox-prev {
+  left: 12px;
+}
+.ui-card .uc-lightbox-next {
+  right: 12px;
+}
+.ui-card .uc-lightbox-caption {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  z-index: 2;
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--uc-scrim-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ── SortableList: grips slide out and collapse when the list locks ── */
 .ui-card .uc-sortable-wrap {
