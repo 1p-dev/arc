@@ -70,6 +70,11 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // Written by `auto-reply/reply/get-reply-run.ts`, formatted by
   // `auto-reply/reply/session-system-events.ts`.
   "system-events",
+  // A message carried a `user_prompt` answer marker that could not be verified
+  // by its door, its sender or its prompt (planning/ui-cards, DECISIONS 37).
+  // Warn-only: written beside the message, which is still delivered. PASSIVE and
+  // hidden like `inbound-media`. Owned by `agents/tools/user-prompt-verify.ts`.
+  "user-prompt-answer-unverified",
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
@@ -445,6 +450,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "agent-turn-context": "omit",
   "team-chat-guidance": "omit",
   "inbound-media": "omit", // the files are in the message's own manifest
+  "user-prompt-answer-unverified": "omit", // a warning about one message, true only for that turn
   "engram-session-context": "omit",
   // A run's weather: true only at the time.
   "api-error": "omit",
