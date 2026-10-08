@@ -514,6 +514,12 @@ export const COMPONENTS = Object.freeze({
       ...COMMON_PROPS,
       steps: p("object", { required: true, bindable: true, max: MAX_STEPS }),
       current: p("number", { bindable: true }),
+      // DECISIONS 67: the steps across (the default) or down the card as a
+      // checklist, the status card's phases with a tick for each one done.
+      direction: p("enum", { enum: ["horizontal", "vertical"] }),
+      // DECISIONS 67: the share done, from 0 to 1, drawn as a thin bar above
+      // the steps; bound, ui_update moves it. `readStepProgress` reads it.
+      progress: p("number", { bindable: true }),
     }),
     children: "none",
   }),
@@ -692,6 +698,19 @@ export const COMPONENTS = Object.freeze({
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
+
+/**
+ * How far a Stepper's bar is filled: its `progress` held to the share from 0
+ * to 1 that it is, or null when there is no bar to draw. One reading for the
+ * view and the channels; a literal out of range is refused before it is
+ * stored, a bound one is held to the range here.
+ */
+export function readStepProgress(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return null;
+  }
+  return Math.min(1, Math.max(0, value));
+}
 
 /** A Rating's scale when the card names none: five stars. */
 export const RATING_DEFAULT_SCALE = 5;
@@ -1657,6 +1676,7 @@ const PROP_HINTS = Object.freeze({
   "Rating.value": 'a number such as 4.6; words such as "Excellent" go in label',
   "Rating.count": "the number of reviews, such as 1204; the card formats it",
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
+  "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
 });
 
 /**
@@ -1701,6 +1721,25 @@ function checkRatingLiterals(out, propAt, ctx) {
   }
   if (typeof count === "number" && !(Number.isInteger(count) && count >= 0)) {
     ctx.fail(propAt("count"), `count is a whole number of reviews, 0 or more (got ${count})`, "1204, not 1.2k; the card formats it");
+    return false;
+  }
+  return true;
+}
+
+/**
+ * A Stepper's literal progress: a share from 0 to 1. A count of steps done is
+ * the likeliest slip, and the hint turns the count into its share; it is not
+ * read as a count, since 1 would then mean both "all done" and "one done".
+ */
+function checkStepperLiterals(out, propAt, ctx) {
+  const { progress, steps } = out;
+  if (typeof progress === "number" && (progress < 0 || progress > 1)) {
+    const total = Array.isArray(steps) ? steps.length : 0;
+    const count = Number.isInteger(progress) && progress > 1 && total > 0 && progress <= total;
+    const hint = count
+      ? `${progress} of ${total} steps done is ${Math.round((progress / total) * 100) / 100}; leave progress out for no bar`
+      : "a share such as 0.75 (3 of 4 steps done); leave progress out for no bar";
+    ctx.fail(propAt("progress"), `progress is a share from 0 to 1 (got ${progress})`, hint);
     return false;
   }
   return true;
@@ -1865,6 +1904,11 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // Literal ratings: a scale of whole stars, a value on it, a whole count.
   if (!failed && name === "Rating" && !checkRatingLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+
+  // A Stepper's literal progress, a share from 0 to 1 (DECISIONS 67).
+  if (!failed && name === "Stepper" && !checkStepperLiterals(out, propAt, ctx)) {
     failed = true;
   }
 

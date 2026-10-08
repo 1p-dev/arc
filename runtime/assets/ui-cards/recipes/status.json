@@ -1,7 +1,7 @@
 {
   "name": "status",
-  "when": "Progress on a job you are doing: a live pill, the steps with the current one, figures as tiles; move it on with ui_update.",
-  "vary": "The title and line, the pill (label, tone, busy), steps and current, the stats (label, value, note or badge); patch /state, /current and /stats as you go.",
+  "when": "Progress on a job you are doing: a live pill, a bar over the phases ticked off as a checklist, figures as tiles; move it on with ui_update.",
+  "vary": "The title and line, the pill (label, tone, busy), the steps, current and progress (0 to 1), the stats (label, value, note or badge); patch /state, /current, /progress and /stats as you go.",
   "title": "Site move",
   "components": [
     {"id":"root","component":"Column","children":["head","progress","stats"]},
@@ -10,7 +10,7 @@
     {"id":"title","component":"Text","text":{"path":"/title"},"variant":"h3"},
     {"id":"description","component":"Text","text":{"path":"/description"}},
     {"id":"state","component":"Badge","label":{"path":"/state/label"},"tone":{"path":"/state/tone"},"busy":{"path":"/state/busy"}},
-    {"id":"progress","component":"Stepper","steps":{"path":"/steps"},"current":{"path":"/current"}},
+    {"id":"progress","component":"Stepper","steps":{"path":"/steps"},"current":{"path":"/current"},"progress":{"path":"/progress"},"direction":"vertical"},
     {"id":"stats","component":"Grid","children":{"componentId":"stat","path":"/stats"}},
     {"id":"stat","component":"Card","child":"stat-body"},
     {"id":"stat-body","component":"Column","children":["stat-label","stat-value","stat-slot"]},
@@ -43,6 +43,7 @@
       }
     ],
     "current": 4,
+    "progress": 1,
     "stats": [
       {
         "label": "Photos",

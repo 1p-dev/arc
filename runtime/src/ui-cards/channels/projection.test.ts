@@ -441,3 +441,33 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 });
 
+
+describe("a Stepper down the card (DECISIONS 67)", () => {
+  const PHASES = [{ label: "Read the old site" }, { label: "Copy 1,240 product photos" }, { label: "Rebuild the menu pages" }, { label: "Check every link", state: "error" }];
+  const status = (props: Record<string, unknown>, data: Record<string, unknown> = {}) =>
+    composed("Site move", [{ id: "root", component: "Stepper", steps: { path: "/steps" }, current: { path: "/current" }, ...props }], { steps: PHASES, ...data });
+
+  it("reads as its checklist under its bar: the share in cells and whole percent, then a mark and a step a line", () => {
+    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 2, progress: 0.62 })).text).toBe(
+      "**Site move**\n\n▰▰▰▰▰▰▱▱▱▱ 62%\n✓ Read the old site\n✓ Copy 1,240 product photos\n▸ Rebuild the menu pages\n⚠ Check every link",
+    );
+  });
+
+  it("reads a step to come as an open mark, holds the bar to 0 to 1, and draws no bar without a number", () => {
+    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { current: 0, progress: 7 })).text).toBe(
+      "**Site move**\n\n▰▰▰▰▰▰▰▰▰▰ 100%\n▸ Read the old site\n○ Copy 1,240 product photos\n○ Rebuild the menu pages\n⚠ Check every link",
+    );
+    expect(projectCard(status({ direction: "vertical", progress: { path: "/progress" } }, { progress: "half" })).text).toBe(
+      "**Site move**\n\n○ Read the old site\n○ Copy 1,240 product photos\n○ Rebuild the menu pages\n⚠ Check every link",
+    );
+  });
+
+  it("stays silent across the card, where it is a card's chrome", () => {
+    expect(projectCard(status({ progress: 0.5 }, { current: 1 })).text).toBe("**Site move**");
+  });
+
+  it("reads the status recipe as its head, its checklist ticked off and its figures", () => {
+    const text = projectCard(fromRecipe("status")).text;
+    expect(text).toContain("\n▰▰▰▰▰▰▰▰▰▰ 100%\n✓ Read the old site\n✓ Copy 1,240 product photos\n✓ Rebuild the menu pages\n✓ Check every link\n");
+  });
+});

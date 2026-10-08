@@ -2,6 +2,7 @@ import {
   CHOICE_COMPONENT_NAMES,
   RATING_DEFAULT_SCALE,
   readRouteStops,
+  readStepProgress,
   VAULT_PATH_PATTERN,
 } from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
@@ -40,7 +41,9 @@ export { CARD_MARKS };
  * line, as a row's pill does; a choice that draws each option from a row
  * template child reads each option as that row's words (the recipes' places,
  * stays and flights, DECISIONS 60), so a person on a channel sees what the
- * card shows and not the titles alone.
+ * card shows and not the titles alone. A Stepper down the card reads as its
+ * checklist, a mark and a step a line, under its bar as cells and a share
+ * (DECISIONS 67); one across the card is a card's chrome and stays silent.
  */
 
 export type CardButtonStyle = "primary" | "danger" | "success";
@@ -85,7 +88,6 @@ const SILENT_COMPONENTS = new Set([
   "Icon",
   "Video",
   "AudioPlayer",
-  "Stepper",
   "Divider",
   "VaultField",
   "Slider",
@@ -271,6 +273,49 @@ function ratingLine(component: A2UIComponent, data: Record<string, unknown>, sco
     .join(" ");
 }
 
+/** A checklist step's mark, as the card draws it: a tick for done, the current step, one to come, one that needs attention. */
+const STEP_MARKS = { done: "✓", current: "▸", todo: "○", error: "⚠" } as const;
+
+/** The cells a Stepper's bar is drawn in, as a channel has no bar. */
+const STEP_BAR_CELLS = 10;
+
+/**
+ * A Stepper down the card as the checklist it draws: its bar first when it has
+ * one ("▰▰▰▰▰▰▱▱▱▱ 60%"), then a line per step, its mark and its label
+ * ("✓ Read the old site"). A step's own state wins over the current index, as
+ * on the card. One across the card stays silent: there it is a card's chrome
+ * (a plan's week, a form's progress) and its words would only repeat.
+ */
+function stepperLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
+  if (component.direction !== "vertical") {
+    return [];
+  }
+  const steps = resolveValue(component.steps, data, scope);
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  const current = numberFrom(resolveValue(component.current, data, scope));
+  const lines: string[] = [];
+  const share = readStepProgress(numberFrom(resolveValue(component.progress, data, scope)));
+  if (share !== null) {
+    const filled = Math.round(share * STEP_BAR_CELLS);
+    lines.push(`${"▰".repeat(filled)}${"▱".repeat(STEP_BAR_CELLS - filled)} ${Math.round(share * 100)}%`);
+  }
+  steps.slice(0, MAX_LIST_ITEMS).forEach((step, index) => {
+    if (!isPlainObject(step)) {
+      return;
+    }
+    const label = resolveText(step.label, data, scope)?.trim();
+    if (!label) {
+      return;
+    }
+    const own = typeof step.state === "string" && step.state in STEP_MARKS ? (step.state as keyof typeof STEP_MARKS) : undefined;
+    const state = own ?? (!Number.isFinite(current) ? "todo" : current > index ? "done" : current === index ? "current" : "todo");
+    lines.push(`${STEP_MARKS[state]} ${oneLine(label)}`);
+  });
+  return lines;
+}
+
 function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   if (variant === "primary") {
     return "primary";
@@ -355,6 +400,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   if (kind === "Rating") {
     const line = ratingLine(component, data, scope);
     return line ? [line] : [];
+  }
+  if (kind === "Stepper") {
+    return stepperLines(component, data, scope);
   }
   if (kind === "Badge") {
     const label = resolveText(component.label, data, scope)?.trim();

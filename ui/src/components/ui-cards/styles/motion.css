@@ -31,7 +31,7 @@
 .ui-card :is(.uc-btn-end, .uc-disc-chev) {
   transition: transform 0.2s var(--uc-ease);
 }
-.ui-card .uc-step-node {
+.ui-card :is(.uc-step-node, .uc-steplist-mark) {
   transition:
     background-color 0.25s,
     color 0.25s,
@@ -39,6 +39,10 @@
 }
 .ui-card .uc-form-progress-bar i {
   transition: transform 0.4s var(--uc-ease);
+}
+/* A Stepper's bar eases to the share ui_update gives it, as the demo's status bar (DECISIONS 67) */
+.ui-card .uc-stepbar i {
+  transition: transform 0.45s var(--uc-ease);
 }
 
 /* ── Loops: only on the live element, and only while it is live ──────── */
@@ -80,7 +84,7 @@
   .ui-card .uc-btn:active:not(:disabled) {
     filter: none;
   }
-  .ui-card :is(.uc-btn-end, .uc-disc-chev, .uc-form-progress-bar i) {
+  .ui-card :is(.uc-btn-end, .uc-disc-chev, .uc-form-progress-bar i, .uc-stepbar i) {
     transition: none;
   }
 }

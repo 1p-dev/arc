@@ -2524,3 +2524,95 @@
 .ui-card .uc-rating-count {
   color: var(--uc-muted-fg);
 }
+
+/* ── Components extended under DECISIONS 67 (lane cards-canon-4a) ────────────
+   Stepper down the card with its bar, a badge per tab, a step's title in a form's head. Measured against the demo's
+   status, plan and form sections; every value on the shared tokens, light and dark from them. */
+
+/* Stepper's bar (`progress`): the demo's `.progress`, 6 px of muted track filled in the primary from the start, 10 px
+   over the steps. The fill is one transform, eased in CSS when ui_update moves it (motion.css), at rest on first sight. */
+.ui-card .uc-stepper-box {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ui-card .uc-stepbar {
+  height: 6px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: var(--uc-muted);
+  overflow: hidden;
+}
+.ui-card .uc-stepbar i {
+  display: block;
+  height: 100%;
+  background: var(--uc-primary);
+  transform-origin: left;
+}
+
+/* Stepper down the card (`direction: "vertical"`): the demo's `.status-list`, a 20 px mark and the step's words 10 px
+   from it, steps 8 px apart. Done: the green disc with a white tick and the words in the text colour. Current: the
+   info ring round a still dot. To do: a hairline ring, mark and words muted. Error: the danger ring with its mark. */
+.ui-card .uc-steplist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.ui-card .uc-steplist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--uc-fg);
+}
+.ui-card .uc-steplist-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-steplist-mark i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ui-card .uc-steplist-item[data-state="done"] .uc-steplist-mark {
+  background: var(--uc-success);
+  box-shadow: none;
+  color: var(--uc-on-tone);
+}
+.ui-card .uc-steplist-item[data-state="current"] .uc-steplist-mark {
+  box-shadow: inset 0 0 0 1.5px var(--uc-info);
+  color: var(--uc-info);
+}
+.ui-card .uc-steplist-item[data-state="todo"] {
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-steplist-item[data-state="error"] {
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-steplist-item[data-state="error"] .uc-steplist-mark {
+  box-shadow: inset 0 0 0 1.5px var(--uc-danger-fg);
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-steplist-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-card .uc-steplist-desc {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--uc-muted-fg);
+}

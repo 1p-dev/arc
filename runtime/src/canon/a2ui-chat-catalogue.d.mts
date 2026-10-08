@@ -138,6 +138,12 @@ export type ComponentName =
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
 
+/**
+ * How far a Stepper's bar is filled (DECISIONS 67): its `progress` held to the
+ * share from 0 to 1, or null when there is no number and so no bar.
+ */
+export function readStepProgress(value: unknown): number | null;
+
 /** A Rating's scale when the card names none: five stars. */
 export const RATING_DEFAULT_SCALE: 5;
 /** The largest scale a Rating takes: a score out of ten. */

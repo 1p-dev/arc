@@ -71,7 +71,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `DateTimeInput` value*, label, description, required, enableDate, enableTime, min, max, checks
 - `Badge` label*, tone, busy, icon
 - `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, chooseLabel, prompt, min, max, children
-- `Stepper` steps* ≤20 ([{label, state?, description?}], state todo, current, done or error), current
+- `Stepper` steps* ≤20 ([{label, state?, description?}], state todo, current, done or error), current, direction horizontal|vertical (vertical draws the steps down the card as a checklist, a tick for each one done), progress (the share done from 0 to 1, 0.75 for 3 of 4 steps, drawn as a bar above the steps)
 - `Grid` children*, columns
 - `FactList` facts* ≤100 ([{label, value, icon?, tone?}]), columns
 - `Link` href*, label, icon

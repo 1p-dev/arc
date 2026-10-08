@@ -25,5 +25,6 @@ export {
   isAllowedLinkHref,
   isAllowedMediaUrl,
   readRouteStops,
+  readStepProgress,
 } from "@canon/a2ui-chat-catalogue.mjs";
 export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec, RouteEnd } from "@canon/a2ui-chat-catalogue.mjs";
