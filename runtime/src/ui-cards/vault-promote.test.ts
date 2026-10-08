@@ -502,6 +502,32 @@ describe("discarding what was staged", () => {
     expect(tickets.stage(second.ticket, Buffer.from(SECRET), { persist: true })).toMatchObject({ ok: false });
   });
 
+  it("on the operator's reopen, and on its release when that turn is dropped", async () => {
+    const { uiId } = await showStripeCard();
+    const first = await ticketFor(uiId);
+    tickets.stage(first.ticket, Buffer.from(SECRET), { persist: true });
+    expect((await press(uiId, { "__vault/stripe_key": first.ticketId })).ok).toBe(true);
+    expect(runtime.store.transition(uiId, "pending", "answered", {})?.state).toBe("answered");
+
+    // The x: the card opens at round 2 and its owner gets a new ticket for it.
+    const reopened = await press(uiId, {}, { action: "reopen", values: undefined });
+    expect(reopened).toMatchObject({ ok: true, reopened: true });
+    expect(runtime.store.get(uiId)).toMatchObject({ state: "open", round: 2, revision: 2 });
+    const second = await ticketFor(uiId);
+    expect(second.ticketId).not.toBe(first.ticketId);
+    tickets.stage(second.ticket, Buffer.from(SECRET), { persist: true });
+    expect(tickets.size).toEqual({ tickets: 1, staged: 1 });
+
+    // The reopen's turn never reached the chat: the answer stands again, and
+    // what was staged on the reopened round goes with it.
+    if (reopened.ok) {
+      reopened.release();
+    }
+    expect(runtime.store.get(uiId)).toMatchObject({ state: "answered", round: 1, revision: 1 });
+    expect(tickets.size).toEqual({ tickets: 0, staged: 0 });
+    expect(tickets.stage(second.ticket, Buffer.from(SECRET), { persist: true })).toMatchObject({ ok: false });
+  });
+
   it("when its session is deleted", async () => {
     const { uiId } = await showStripeCard();
     const grant = await ticketFor(uiId);

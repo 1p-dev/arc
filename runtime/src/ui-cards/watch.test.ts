@@ -187,6 +187,25 @@ describe("the answer's values in the data model", () => {
   });
 });
 
+describe("a dismiss or a reopen in flight", () => {
+  it("is settled when the row carrying its press key lands, and by no other row", () => {
+    // A reopen applied at the door: open at the next round, in flight.
+    store.transition(UI_ID, "pending", "answered", { answeredEntryId: "u1", pendingSince: null });
+    store.transition(UI_ID, "answered", "open", { round: 2, revision: 2, pressKey: "reopen-1", pendingSince: "t2" });
+    expect(store.inFlightByTranscript(PATH)).toEqual([{ uiId: UI_ID, pressKey: "reopen-1" }]);
+
+    entries[`${PATH}:0:100`] = { type: "message", id: "u2", message: { role: "user", content: "typed", clientMessageId: "typed-1" } };
+    watch().onMutation(append("u2"));
+    expect(store.lockInfo(UI_ID)?.pendingSince).toBe("t2");
+
+    entries[`${PATH}:0:100`] = { type: "message", id: "u3", message: { role: "user", content: "T: reopen", clientMessageId: "reopen-1" } };
+    watch().onMutation(append("u3"));
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: null });
+    expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(store.inFlightByTranscript(PATH)).toEqual([]);
+  });
+});
+
 describe("entryClientMessageId", () => {
   it("reads the plain and the wire-metadata spellings on a user row, and a steer's details", () => {
     expect(entryClientMessageId({ message: { role: "user", clientMessageId: "a" } })).toBe("a");

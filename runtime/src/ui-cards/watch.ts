@@ -20,6 +20,10 @@ import type { UiInstancesStore } from "./store.js";
  * and `ui.cards.get` then show what was chosen, and a press whose turn never
  * landed leaves the data model as the agent set it.
  *
+ * A dismiss and a reopen move the card at the door; their row landing ends
+ * their time in flight, which is what a rebuild before then keeps the card
+ * moved for (`store.replaceSession`).
+ *
  * The same stream says when the transcript was rewritten (rewind, reset,
  * truncation, a replaced file): the rows for that transcript are marked stale
  * and rebuilt on the next read.
@@ -90,7 +94,8 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
         return;
       }
       const pending = params.store.pendingByTranscript(mutation.path);
-      if (pending.length === 0) {
+      const inFlight = params.store.inFlightByTranscript(mutation.path);
+      if (pending.length === 0 && inFlight.length === 0) {
         return;
       }
       const entry = readEntry(mutation.path, mutation.byteStart, mutation.byteEnd);
@@ -117,6 +122,13 @@ export function createUiCardsTranscriptWatch(params: { store: UiInstancesStore; 
           pendingSince: null,
           ...(own ? { data: answerData(card.data, own.body.values) } : {}),
         });
+      }
+      // A dismiss or a reopen was applied at the door; its row landing only
+      // ends its time in flight.
+      for (const press of inFlight) {
+        if (press.pressKey === clientMessageId) {
+          params.store.settleInFlight(press.uiId, press.pressKey);
+        }
       }
     },
   };

@@ -23,6 +23,14 @@ import type { CardRecord, CardState } from "./types.js";
 export const UI_INSTANCES_TABLE = "ui_instances";
 
 /**
+ * How long a press accepted at a door counts as in flight with no row to show
+ * for it. A pending answer older than this is treated as dropped and its lock
+ * given back (`accept.ts`); a rebuild stops keeping any in-flight press older
+ * than this (`replaceSession`).
+ */
+export const PENDING_PRESS_TTL_MS = 2 * 60 * 1000;
+
+/**
  * Every column, in table order. `verify` of the migration reads this list, and
  * a column added to the DDL without being added here fails that verification
  * on every boot, which is the point.
@@ -165,6 +173,14 @@ export type UiInstancesStore = {
   transition(uiId: string, from: CardState | readonly CardState[], to: CardState, patch?: CardTransitionPatch): CardRecord | null;
   /** The pending presses on one transcript, for the append watcher. */
   pendingByTranscript(transcriptPath: string): Array<{ uiId: string; pressKey: string; pendingSince: string }>;
+  /**
+   * The other presses in flight on one transcript: a dismiss or a reopen the
+   * door has applied whose row has not landed yet (`pending_since` set on a
+   * closed or open row). The append watcher settles them when it does.
+   */
+  inFlightByTranscript(transcriptPath: string): Array<{ uiId: string; pressKey: string }>;
+  /** The row carrying this press landed: the press is no longer in flight. Bookkeeping only, so no change is published. */
+  settleInFlight(uiId: string, pressKey: string): boolean;
   /** Every pending press, for the stale-pending sweep. */
   listPending(): Array<{ uiId: string; pressKey: string | null; pendingSince: string | null }>;
   /** Was this client message id a press this store accepted? For the marker neutraliser. */
@@ -172,7 +188,13 @@ export type UiInstancesStore = {
   /** Mark a transcript's rows for rebuild on next read. Returns how many. */
   markStaleByTranscript(transcriptPath: string): number;
   markStaleBySession(sessionKey: string): number;
-  /** Replace a session's rows with a rebuilt set, in one transaction. */
+  /**
+   * Replace a session's rows with a rebuilt set, in one transaction. A row
+   * with a press in flight (accepted at a door, its row not landed, younger
+   * than the TTL) is kept as it is, lock and all, while the rebuilt record
+   * still shows the card as it was before that press: the transcript has not
+   * caught up, and replacing the row would drop the answer lock.
+   */
   replaceSession(sessionKey: string, records: readonly CardRecord[]): void;
   /** Whether any row of this session is stale, so a reader knows to rebuild. */
   sessionIsStale(sessionKey: string): boolean;
@@ -230,6 +252,23 @@ function rowToLock(row: Row): CardLockInfo {
 
 const STATES: ReadonlySet<CardState> = new Set<CardState>(["open", "pending", "answered", "closed"]);
 
+/**
+ * Does the rebuilt record show the card as it was before the in-flight press
+ * on this row? A final answer (`pending`) and a dismiss (`closed`) were made
+ * on the open card at the same numbers; a reopen (`open`) on the answered
+ * card one round and one revision earlier. Anything else means the press
+ * landed or the history moved under it, and the transcript wins.
+ */
+function rebuiltBeforePress(held: Row, rebuilt: CardRecord): boolean {
+  if (held.state === "pending" || held.state === "closed") {
+    return rebuilt.state === "open" && rebuilt.round === held.round && rebuilt.revision === held.revision;
+  }
+  if (held.state === "open") {
+    return rebuilt.state === "answered" && rebuilt.round === held.round - 1 && rebuilt.revision === held.revision - 1;
+  }
+  return false;
+}
+
 export function createUiInstancesStore(params: {
   db: DatabaseSync;
   now: () => number;
@@ -268,6 +307,14 @@ export function createUiInstancesStore(params: {
   );
   const selectPending = db.prepare(
     `SELECT ui_id, press_key, pending_since FROM ${UI_INSTANCES_TABLE} WHERE state = 'pending'`,
+  );
+  const selectInFlightByPath = db.prepare(
+    `SELECT ui_id, press_key FROM ${UI_INSTANCES_TABLE}
+      WHERE state IN ('open', 'closed') AND transcript_path = ? AND press_key IS NOT NULL AND pending_since IS NOT NULL`,
+  );
+  const settleInFlightRow = db.prepare(
+    `UPDATE ${UI_INSTANCES_TABLE} SET pending_since = NULL
+      WHERE ui_id = ? AND press_key = ? AND state IN ('open', 'closed') AND pending_since IS NOT NULL`,
   );
   const selectPressKey = db.prepare(`SELECT 1 AS present FROM ${UI_INSTANCES_TABLE} WHERE press_key = ? LIMIT 1`);
   const staleByPath = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET stale = 1 WHERE transcript_path = ?`);
@@ -385,6 +432,15 @@ export function createUiInstancesStore(params: {
         (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
       );
     },
+    inFlightByTranscript(transcriptPath) {
+      return (selectInFlightByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string }>).map((row) => ({
+        uiId: row.ui_id,
+        pressKey: row.press_key,
+      }));
+    },
+    settleInFlight(uiId, pressKey) {
+      return Number(settleInFlightRow.run(uiId, pressKey).changes) === 1;
+    },
     listPending() {
       return (selectPending.all() as Array<{ ui_id: string; press_key: string | null; pending_since: string | null }>).map(
         (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
@@ -413,9 +469,23 @@ export function createUiInstancesStore(params: {
             .prepare(`SELECT transcript_path FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? AND transcript_path IS NOT NULL LIMIT 1`)
             .get(sessionKey) as { transcript_path: string } | undefined
         )?.transcript_path;
+        // The presses in flight on this session's rows, read before they go.
+        const at = now();
+        const inFlight = new Map<string, Row>();
+        for (const row of selectSession.all(sessionKey) as Row[]) {
+          const since = row.pending_since ? Date.parse(row.pending_since) : Number.NaN;
+          if (row.press_key && Number.isFinite(since) && at - since < PENDING_PRESS_TTL_MS) {
+            inFlight.set(row.ui_id, row);
+          }
+        }
         deleteSession.run(sessionKey);
         for (const record of records) {
-          insertRecord(record, { transcriptPath: previousPath ?? null });
+          const held = inFlight.get(record.uiId);
+          if (held && rebuiltBeforePress(held, record)) {
+            insertRecord(rowToRecord(held), { ...rowToLock(held), stale: false });
+          } else {
+            insertRecord(record, { transcriptPath: previousPath ?? null });
+          }
         }
         db.exec("COMMIT");
       } catch (error) {

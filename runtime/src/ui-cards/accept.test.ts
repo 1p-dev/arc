@@ -309,7 +309,8 @@ describe("reopen: the operator's change of mind", () => {
       `Choose a plan: reopen\n\n<!-- ui_response:${UI_ID} {"action":"reopen","round":1,"revision":1,"values":{}} -->`,
     );
     expect(result.stamp).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen" });
-    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: null, transcriptPath: "/tmp/main.jsonl" });
+    // In flight until its row lands: a rebuild before then keeps the card open.
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "reopen-1", pendingSince: new Date(T0).toISOString(), transcriptPath: "/tmp/main.jsonl" });
   });
 
   it("makes the next answer a revision: the old round is stale, the new one takes the lock", () => {
@@ -340,7 +341,7 @@ describe("reopen: the operator's change of mind", () => {
     }
     result.release();
     expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1, answeredEntryId: "entry-1", data: answeredData });
-    expect(store.lockInfo(UI_ID)?.pressKey).toBe("press-1");
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", pendingSince: null });
     // Released twice is a no-op, and the card can be reopened again.
     result.release();
     expect(store.get(UI_ID)?.state).toBe("answered");
@@ -390,5 +391,60 @@ describe("reopen: the operator's change of mind", () => {
       expect(accept(input(reopenPress(), { sessionKey: "agent:main:other" }))).toMatchObject({ ok: false, reason: "wrong_session" });
       expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1 });
     });
+  });
+});
+
+describe("a session rebuilt while a press is in flight", () => {
+  // What a rebuild reads from a transcript the press's row has not reached:
+  // the card as it was before the press.
+  const fromTranscript = (overrides: Partial<CardRecord> = {}) => [card(overrides)];
+
+  it("keeps a pending answer's lock, so a second press is still refused and the landing answers it", () => {
+    expect(accept(input(press())).ok).toBe(true);
+    store.replaceSession(SESSION, fromTranscript());
+    expect(store.get(UI_ID)?.state).toBe("pending");
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", pendingSince: new Date(T0).toISOString(), stale: false });
+    expect(accept(input(press({ idempotencyKey: "press-2", values: { plan: "free" } })))).toMatchObject({ ok: false, reason: "not_open", details: { state: "pending" } });
+    expect(store.pendingByTranscript("/tmp/main.jsonl")).toEqual([{ uiId: UI_ID, pressKey: "press-1", pendingSince: new Date(T0).toISOString() }]);
+  });
+
+  it("takes the transcript's card once the answer is in it, or once the press is past the TTL", () => {
+    expect(accept(input(press())).ok).toBe(true);
+    store.replaceSession(SESSION, fromTranscript({ state: "answered", answeredEntryId: "e1", data: { plan: "pro", seats: 3 } }));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "e1" });
+
+    // A fresh card, a fresh press, then a rebuild after the TTL: the press is
+    // treated as dropped and the transcript's open card wins.
+    store.replaceSession(SESSION, fromTranscript());
+    expect(accept(input(press({ idempotencyKey: "press-3" }))).ok).toBe(true);
+    clock = T0 + PENDING_PRESS_TTL_MS;
+    store.replaceSession(SESSION, fromTranscript());
+    expect(store.get(UI_ID)?.state).toBe("open");
+    expect(store.lockInfo(UI_ID)?.pressKey).toBeNull();
+  });
+
+  it("takes the transcript's card when the history moved under the press", () => {
+    expect(accept(input(press())).ok).toBe(true);
+    store.replaceSession(SESSION, fromTranscript({ revision: 2 }));
+    expect(store.get(UI_ID)).toMatchObject({ state: "open", revision: 2 });
+  });
+
+  it("keeps a dismiss and a reopen applied at the door until their rows land", () => {
+    expect(accept(input(press({ action: "dismiss", values: {} }))).ok).toBe(true);
+    store.replaceSession(SESSION, fromTranscript());
+    expect(store.get(UI_ID)?.state).toBe("closed");
+    // Its row lands: no longer in flight, so the transcript decides again.
+    expect(store.settleInFlight(UI_ID, "press-1")).toBe(true);
+    store.replaceSession(SESSION, fromTranscript({ state: "answered", answeredEntryId: "e1" }));
+    expect(store.get(UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1 });
+
+    expect(accept(input(press({ action: "reopen", values: undefined, idempotencyKey: "reopen-1" }))).ok).toBe(true);
+    store.replaceSession(SESSION, fromTranscript({ state: "answered", answeredEntryId: "e1" }));
+    expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(store.lockInfo(UI_ID)?.pressKey).toBe("reopen-1");
+    // And once the transcript shows the reopen, it is the transcript's card.
+    store.replaceSession(SESSION, fromTranscript({ state: "open", round: 2, revision: 2 }));
+    expect(store.get(UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(store.lockInfo(UI_ID)?.pressKey).toBeNull();
   });
 });

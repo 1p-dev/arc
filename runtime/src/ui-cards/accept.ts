@@ -3,7 +3,7 @@ import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
 import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
-import type { UiInstancesStore } from "./store.js";
+import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
 
 /**
@@ -101,8 +101,8 @@ export type AcceptUiResponseInput = {
 
 export type UiResponseAcceptor = (input: AcceptUiResponseInput) => AcceptUiResponseResult;
 
-/** A pending press older than this with no row to show for it is treated as dropped. */
-export const PENDING_PRESS_TTL_MS = 2 * 60 * 1000;
+/** A pending press older than this with no row to show for it is treated as dropped (the store owns the number). */
+export { PENDING_PRESS_TTL_MS };
 
 export const DEFAULT_PRESS_RATE_LIMIT = { max: 30, windowMs: 60 * 1000 } as const;
 
@@ -264,7 +264,9 @@ export function createUiResponseAcceptor(params: {
       ...reopenedNumbers(card),
       answeredEntryId: null,
       pressKey,
-      pendingSince: null,
+      // In flight until its row lands (the watcher settles it), so a rebuild
+      // before then keeps the card open (`store.replaceSession`).
+      pendingSince: nowIso(now),
       transcriptPath: transcriptPath ?? undefined,
     });
     if (!opened) {
@@ -298,6 +300,7 @@ export function createUiResponseAcceptor(params: {
           revision: before.revision,
           answeredEntryId: before.answeredEntryId,
           pressKey: previousPressKey,
+          pendingSince: null,
         });
       },
     };
@@ -408,6 +411,7 @@ export function createUiResponseAcceptor(params: {
       const closed = store.transition(card.uiId, "open", "closed", {
         expectRevision: card.revision,
         pressKey,
+        pendingSince: nowIso(now),
         transcriptPath: input.transcriptPath ?? undefined,
       });
       if (!closed) {
@@ -426,7 +430,7 @@ export function createUiResponseAcceptor(params: {
         release: () => {
           const info = store.lockInfo(card.uiId);
           if (info?.pressKey === pressKey) {
-            store.transition(card.uiId, "closed", "open", { pressKey: null });
+            store.transition(card.uiId, "closed", "open", { pressKey: null, pendingSince: null });
           }
         },
       };

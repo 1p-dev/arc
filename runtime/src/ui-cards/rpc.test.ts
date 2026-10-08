@@ -73,6 +73,22 @@ describe("ui.cards.get", () => {
     expect(rebuild).not.toHaveBeenCalled();
   });
 
+  it("keeps a pending answer's lock when a stale session is rebuilt before the answer lands", async () => {
+    // The press took the lock at the door; a transcript rewrite marked the
+    // session stale; the rebuild reads a transcript the press has not reached.
+    store.create(card(), { transcriptPath: "/tmp/a.jsonl" });
+    store.transition(UI_ID, "open", "pending", { pressKey: "press-1", pendingSince: new Date(clock).toISOString() });
+    store.markStaleBySession(SESSION);
+    rebuild.mockReturnValue([card()]);
+
+    const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+
+    expect(rebuild).toHaveBeenCalledWith(SESSION);
+    expect((payload as { card: CardRecord }).card.state).toBe("pending");
+    expect(store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", stale: false });
+    expect(store.sessionIsStale(SESSION)).toBe(false);
+  });
+
   it("rebuilds a stale session before answering", async () => {
     store.create(card(), { transcriptPath: "/tmp/a.jsonl" });
     store.markStaleBySession(SESSION);
