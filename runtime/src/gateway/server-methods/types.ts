@@ -47,6 +47,13 @@ export type GatewayClient = {
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
     /**
+     * In-process only. A card button pressed in a channel chat
+     * (`ui-cards/channels`): the `crd` path checked the presser against the
+     * card's allowed senders and the card's delivery, and the doors accept
+     * this one card's press as the operator's chat UI's would.
+     */
+    uiCardChannelPress?: { uiId: string; channel: string; senderId: string };
+    /**
      * In-process only. The durable queue is dispatching the owner's own message
      * in a chat another instance opened, and its row carries the gateway's
      * proof that the person wrote it on an owner-bearing connection: the

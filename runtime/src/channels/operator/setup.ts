@@ -5,6 +5,7 @@
  *   - the per-channel return adapters
  *   - the Telegram, Slack and Discord handlers for question and
  *     exec-approval buttons, which answer a press on a closed one with a notice
+ *   - the Telegram handler for card buttons (`crd`, ui-cards/channels)
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
@@ -36,6 +37,7 @@ import type {
   PluginInteractiveSlackHandlerContext,
   PluginInteractiveTelegramHandlerContext,
 } from "../../plugins/types.js";
+import { claimCardChoiceInbound, registerCardChoiceHandlers } from "../../ui-cards/channels/press-entry.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
@@ -183,6 +185,11 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     },
   });
 
+  // The same for a card's buttons (planning/ui-cards slice 6): a press answers
+  // the card its value names, through the card's own door, and a press on a
+  // card that has closed, changed or gone is told so.
+  registerCardChoiceHandlers(api.id);
+
   // -- inbound_claim hook (observer + flow ownership) ---------------------
   // Easy runs this synchronously for every inbound conversation. A
   // matching operator reply updates the waiting request, but deliberately
@@ -223,6 +230,24 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+            isGroup: event?.isGroup === true,
+          }))
+        ) {
+          return { handled: true };
+        }
+
+        // A pressed card button, on a channel whose presses arrive as an
+        // inbound whose text is the button's value (Teams): answered through
+        // the card's own path, and claimed either way (ui-cards/channels).
+        if (
+          !senderUnverified &&
+          (await claimCardChoiceInbound({
+            channel,
+            content: typeof event.content === "string" ? event.content : undefined,
+            accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
+            senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            messageId: replyMessageId,
             isGroup: event?.isGroup === true,
           }))
         ) {

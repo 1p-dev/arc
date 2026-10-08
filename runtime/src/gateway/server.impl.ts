@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
@@ -129,6 +130,7 @@ import {
 import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { configureCardChannelHost } from "../ui-cards/channels/channels.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
 import { registerVaultApprovalEmitters, VAULT_APPROVAL_ENTRY_TYPE } from "../vault/approval-entries.js";
 import { reconcileConfigVaultGrants } from "../vault/config-grants.js";
@@ -180,7 +182,7 @@ import { startGatewayDiscovery } from "./server-discovery-runtime.js";
 import { applyGatewayLaneConcurrency } from "./server-lanes.js";
 import { startGatewayMaintenanceTimers } from "./server-maintenance.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "./server-methods-list.js";
-import { coreGatewayHandlers } from "./server-methods.js";
+import { coreGatewayHandlers, handleGatewayRequest } from "./server-methods.js";
 import { logoutChannelAccount } from "./server-methods/channels.js";
 import { createExecApprovalHandlers } from "./server-methods/exec-approval.js";
 import { safeParseJson } from "./server-methods/nodes.helpers.js";
@@ -225,6 +227,7 @@ import {
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
+import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
@@ -2305,6 +2308,32 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     typingPulse: (target) => resolveChannelTypingPulse({ ...target, runtime: getChannelRuntime(), cfg: loadConfig() }),
     warn: (message) => log.warn(message),
   });
+
+  // Cards shown in a channel turn are sent there too, with buttons, and a
+  // press answers through the `agent` door as the web card's press does
+  // (ui-cards/channels, planning/ui-cards slice 6).
+  configureCardChannelHost(
+    createCardChannelGatewayHost({
+      getConfig: () => loadConfig(),
+      channelHasButtons,
+      dispatch: async (method, params, client) => {
+        let first: { ok: boolean; error?: { message?: string; details?: unknown } } | undefined;
+        await handleGatewayRequest({
+          req: { type: "req", id: `card-press-${randomUUID()}`, method, params },
+          client,
+          isWebchatConnect: () => false,
+          respond: (ok, _payload, error) => {
+            first ??= { ok, ...(error ? { error } : {}) };
+          },
+          context: gatewayRequestContext,
+          extraHandlers: gatewayExtraHandlers,
+        });
+        return first ?? { ok: false, error: { message: `${method} completed without a response` } };
+      },
+      warn: (message) => log.warn(message),
+      info: (message) => log.info(message),
+    }),
+  );
 
   attachGatewayWsHandlers({
     wss,

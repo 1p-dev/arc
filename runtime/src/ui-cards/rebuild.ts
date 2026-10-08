@@ -122,6 +122,21 @@ function shownTemplateVersion(message: Record<string, unknown>, args: Record<str
     : undefined;
 }
 
+/**
+ * Who may answer a card from a channel, as its `ui_show` result recorded it
+ * (`details.channel.allowedSenders`, slice 6). Null for a card shown only in
+ * the web chat, and for transcripts written before it was recorded.
+ */
+function shownAllowedSenders(message: Record<string, unknown>): string[] | null {
+  const details = message.details;
+  const channel = isPlainObject(details) ? details.channel : undefined;
+  const senders = isPlainObject(channel) ? channel.allowedSenders : undefined;
+  if (!Array.isArray(senders) || senders.length === 0 || !senders.every((sender) => typeof sender === "string" && sender !== "")) {
+    return null;
+  }
+  return senders as string[];
+}
+
 function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
   const text = textOf(message.content);
   if (!text.trim()) {
@@ -229,7 +244,8 @@ export function rebuildSessionCards(params: {
           { uiId, at: entry.timestamp },
         );
         if (built.ok) {
-          cards.set(uiId, built.record);
+          const allowedSenders = shownAllowedSenders(message);
+          cards.set(uiId, allowedSenders ? { ...built.record, allowedSenders } : built.record);
         }
         continue;
       }

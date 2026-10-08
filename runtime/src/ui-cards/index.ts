@@ -17,6 +17,8 @@ import {
   type UiResponseRefusal,
 } from "./accept.js";
 import type { CardBuildDeps } from "./build.js";
+import { CARD_DELIVERY_RETENTION_MS, type CardChannels, createCardChannels } from "./channels/channels.js";
+import { createUiCardDeliveriesStore } from "./channels/deliveries.js";
 import { emitUiCardsChanged, uiCardsChangeOf } from "./events.js";
 import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
@@ -69,6 +71,8 @@ export type UiCardsRuntime = {
   /** What the doors call: the acceptor with the vault field's promotion inside the lock (`vault-promote.ts`). */
   acceptPress: (input: AcceptUiResponseInput) => Promise<AcceptUiResponseResult>;
   vault: CardVault | null;
+  /** Cards on channels (slice 6): the projection, the press path and the settle (`channels/channels.ts`). */
+  channels: CardChannels;
   /** The capture tickets `ui.cards.get` adds to an open card for its owner only. */
   vaultTicketsFor: (card: CardRecord, reader: { client: GatewayClient | null | undefined; sessionKey?: string }) => CardVaultTicketGrant[] | undefined;
   tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
@@ -158,21 +162,39 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   const stopWatch = ensureUiCardsTranscriptWatch(store);
   setAcceptedPressKeyLookup((key) => store.hasPressKey(key));
   const accept = createUiResponseAcceptor({ store, now, limits: params.limits });
+  // Where cards were sent on channels; rows past their use are dropped here.
+  const deliveries = createUiCardDeliveriesStore({ db, now });
+  try {
+    deliveries.prune(new Date(now() - CARD_DELIVERY_RETENTION_MS).toISOString());
+  } catch {
+    // A prune that fails leaves old rows; nothing reads them.
+  }
+  const channels = createCardChannels({ store, deliveries });
+  const acceptAtDoor = vault ? vault.withPromotion(accept, store) : async (input: AcceptUiResponseInput) => accept(input);
   const runtime: UiCardsRuntime = {
     store,
     accept,
-    acceptPress: vault ? vault.withPromotion(accept, store) : async (input) => accept(input),
+    // Every accepted answer, from any door, tells the channel messages what it reads as.
+    acceptPress: async (input) => {
+      const result = await acceptAtDoor(input);
+      if (result.ok) {
+        channels.noteAccepted(result);
+      }
+      return result;
+    },
     vault,
+    channels,
     vaultTicketsFor: (card, reader) =>
       vault?.ticketsFor(card, {
         operatorChat: isOperatorChatConnection(reader.client),
         canWrite: operatorScopesSatisfy(reader.client?.connect?.scopes ?? [], WRITE_SCOPE),
         sessionKey: reader.sessionKey ? canonicalSessionKey(reader.sessionKey) : null,
       }),
-    tools: createUiTools({ ...deps, store, now, locateTranscript: locateSessionTranscript }),
+    tools: createUiTools({ ...deps, store, now, locateTranscript: locateSessionTranscript, channels }),
     rebuild,
     dispose: () => {
       stopWatch();
+      channels.dispose();
       if (current === runtime) {
         current = null;
         setAcceptedPressKeyLookup(null);
@@ -198,6 +220,22 @@ export const uiCardsHandlers = createUiCardsHandlers({ runtime: () => current, n
  */
 export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
+}
+
+/**
+ * Is this the runtime's own dispatch of a card press made in a channel chat,
+ * for this card? The `crd` path (`channels/channels.ts`) checked the presser
+ * against the card's allowed senders and its delivery before it built the
+ * connection; the mark is server-internal (`client.internal`), absent from
+ * the wire, and names the one card it may answer.
+ */
+export function isCardChannelPressConnection(client: GatewayClient | null | undefined, uiResponse: unknown): boolean {
+  const press = client?.internal?.uiCardChannelPress;
+  const uiId =
+    uiResponse && typeof uiResponse === "object" && !Array.isArray(uiResponse)
+      ? (uiResponse as { uiId?: unknown }).uiId
+      : undefined;
+  return client?.connect?.role === "operator" && Boolean(press?.uiId) && press?.uiId === uiId;
 }
 
 /** The canonical form of a session key as the doors resolve it; the key itself when it cannot be resolved. */
@@ -247,7 +285,8 @@ export async function acceptUiResponseAtDoor(params: {
   return await current.acceptPress({
     uiResponse,
     sessionKey: canonicalKey,
-    operatorConnection: isOperatorChatConnection(params.client),
+    operatorConnection:
+      isOperatorChatConnection(params.client) || isCardChannelPressConnection(params.client, params.uiResponse),
     transcriptPath,
   });
 }

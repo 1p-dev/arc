@@ -662,7 +662,11 @@ export const agentHandlers: GatewayRequestHandlers = {
     const chatUiClient = isChatUiClient(client?.connect?.client);
     const operatorWriteClient =
       client?.connect?.role === "operator" && client.connect.scopes?.includes("operator.write") === true;
-    const clientMessageId = chatUiClient ? idem : request.clientMessageId?.trim() || undefined;
+    // A card press is matched back to its card by its key, which is the
+    // request's idempotency key at every door (`acceptUiResponseAtDoor`): the
+    // chat UI's, and the runtime's own dispatch of a press made in a channel
+    // chat (ui-cards/channels).
+    const clientMessageId = chatUiClient || uiPress ? idem : request.clientMessageId?.trim() || undefined;
     traceChat("agent.send.received", {
       requestedSessionKey: request.sessionKey,
       clientId: idem,

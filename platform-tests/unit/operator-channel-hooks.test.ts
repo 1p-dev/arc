@@ -96,6 +96,10 @@ import {
   dispatchPluginInteractiveHandler,
   hasPluginInteractiveHandler,
 } from "../../runtime/src/plugins/interactive.js";
+import {
+  type CardChannelPress,
+  installCardPressAnswerer,
+} from "../../runtime/src/ui-cards/channels/press-entry.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 
@@ -185,6 +189,54 @@ afterEach(() => {
   }
 });
 
+describe("a card's button pressed on a channel whose presses arrive as an inbound (ui-cards slice 6)", () => {
+  it("hands the press to the cards runtime and claims it; anything else goes on", async () => {
+    const presses: CardChannelPress[] = [];
+    const uninstall = installCardPressAnswerer(async (press) => {
+      presses.push(press);
+      return { kind: "answered", uiId: press.choice.uiId, label: "Confirm" };
+    });
+    try {
+      const pressed = await inbound({
+        channel: "msteams",
+        content: "crd:ui_abcdefghijklmnopqrst:3:1",
+        accountId: "default",
+        conversationId: "19:chat",
+        senderId: "aad-operator",
+        messageId: "m-press-1",
+        isGroup: false,
+      });
+      expect(pressed).toEqual({ handled: true });
+      expect(presses).toEqual([
+        {
+          channel: "msteams",
+          accountId: "default",
+          conversationId: "19:chat",
+          senderId: "aad-operator",
+          isGroup: false,
+          pressId: "m-press-1",
+          choice: { uiId: "ui_abcdefghijklmnopqrst", revision: 3, index: 1 },
+        },
+      ]);
+      // A sender the channel could not verify answers no card.
+      const unverified = await inbound({
+        channel: "email",
+        content: "crd:ui_abcdefghijklmnopqrst:3:1",
+        conversationId: "ops@example.com",
+        senderId: "ops@example.com",
+        messageId: "m-press-2",
+        senderIdentityUnverified: true,
+      });
+      expect(unverified).toEqual({ handled: false });
+      // Control: ordinary words are not a card press and go on to the conversation.
+      expect(await inbound({ channel: "msteams", content: "yes please", conversationId: "19:chat", senderId: "aad-operator", messageId: "m-3" })).toEqual({ handled: false });
+      expect(presses).toHaveLength(1);
+    } finally {
+      uninstall();
+    }
+  });
+});
+
 describe("the hooks the operator channel installs (C1, C2)", () => {
   it("registers exactly inbound_claim and message_received, both at priority 100", () => {
     expect(Object.keys(hooks).toSorted()).toEqual(["inbound_claim", "message_received"]);
@@ -198,6 +250,9 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
       expect(hasPluginInteractiveHandler(channel, "exa:allow-once:3f9c2a1e")).toBe(true);
       expect(hasPluginInteractiveHandler(channel, "triage_yes")).toBe(false);
     }
+    // A card's buttons (planning/ui-cards slice 6): Telegram first.
+    expect(hasPluginInteractiveHandler("telegram", "crd:ui_abcdefghijklmnopqrst:1:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("slack", "crd:ui_abcdefghijklmnopqrst:1:0")).toBe(false);
     expect(hasPluginInteractiveHandler("whatsapp", "opr:op_abc_123:0")).toBe(false);
   });
 });

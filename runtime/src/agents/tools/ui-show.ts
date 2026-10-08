@@ -1,5 +1,6 @@
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
+import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { LocatedError } from "../../ui-cards/types.js";
@@ -37,7 +38,7 @@ export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
 export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
-  "Cards show only in the web chat for now. Ask in words on this channel, or use user_prompt.";
+  "Cards cannot be shown on this channel. Ask in words on this channel, or use user_prompt.";
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, or use user_prompt.";
 
@@ -48,11 +49,14 @@ export const UI_SHOW_DESCRIPTION =
   "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
   "A display card returns at once and you carry on.";
 
-/** What the registrar hands a per-run tool factory, the part these tools read. */
-export type UiToolContext = {
+/**
+ * What the registrar hands a per-run tool factory, the part these tools read:
+ * the session and agent, and where this turn's replies go and who sent it,
+ * which decides whether a card is also sent to a channel (slice 6).
+ */
+export type UiToolContext = CardChannelTurnContext & {
   sessionKey?: string;
   agentId?: string;
-  messageChannel?: string;
 };
 
 export type UiToolsDeps = CardBuildDeps & {
@@ -62,6 +66,8 @@ export type UiToolsDeps = CardBuildDeps & {
   locateTranscript?: (sessionKey: string) => string | null;
   /** Test seam: the id generator. */
   newId?: () => string;
+  /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
+  channels?: Pick<CardChannels, "routeFor" | "project">;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -126,7 +132,12 @@ export function createUiTools(deps: UiToolsDeps): {
     description: UI_SHOW_DESCRIPTION,
     parameters: UiShowInput,
     async execute(_id, params) {
-      if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
+      // A turn on a channel shows its card there too when the channel can
+      // answer it (Telegram first, `ui-cards/channels`); any other channel is
+      // refused as before.
+      const onChannel = Boolean(ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL);
+      const route = onChannel ? (deps.channels?.routeFor(ctx) ?? null) : null;
+      if (onChannel && !route) {
         return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
       }
       const sessionKey = ctx.sessionKey ?? "";
@@ -138,7 +149,10 @@ export function createUiTools(deps: UiToolsDeps): {
       if (!built.ok) {
         return invalidResult(built.errors);
       }
-      const { record, declaredActions } = built;
+      const { declaredActions } = built;
+      // Who may answer it from the channel, stored on the card for the press
+      // path and recorded beside the result so a rebuild keeps it.
+      const record = route ? { ...built.record, allowedSenders: route.allowedSenders } : built.record;
       try {
         deps.store.create(record, { transcriptPath: deps.locateTranscript?.(sessionKey) ?? null });
       } catch (error) {
@@ -154,13 +168,19 @@ export function createUiTools(deps: UiToolsDeps): {
         final: record.finalActions,
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
       });
-      // The template version this card was drawn from, kept in the transcript
-      // beside the result (never sent to the model, left out of the chat's
-      // history), so the rebuild draws the card from that version and not from
-      // one saved since (`ui-cards/rebuild.ts`).
-      return record.template
-        ? { ...shown, details: { template: { name: record.template.name, version: record.template.version } } }
-        : shown;
+      if (route) {
+        void deps.channels?.project(record, route);
+      }
+      // The template version this card was drawn from, and who may answer it
+      // on a channel, kept in the transcript beside the result (never sent to
+      // the model, left out of the chat's history), so the rebuild draws the
+      // card from that version and not from one saved since, and keeps its
+      // allowed senders (`ui-cards/rebuild.ts`).
+      const details = {
+        ...(record.template ? { template: { name: record.template.name, version: record.template.version } } : {}),
+        ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
+      };
+      return Object.keys(details).length > 0 ? { ...shown, details } : shown;
     },
   });
 

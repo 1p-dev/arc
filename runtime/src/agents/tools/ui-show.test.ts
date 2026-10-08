@@ -204,13 +204,44 @@ describe("ui_show", () => {
     });
   });
 
-  it("refuses to show a card on a channel that is not the web chat", async () => {
+  it("refuses to show a card on a channel it cannot be projected to", async () => {
     const uiShow = tools().uiShow({ sessionKey: SESSION, messageChannel: "telegram" });
     expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toEqual({
       error: "ui_unsupported_channel",
       message: UI_UNSUPPORTED_CHANNEL_MESSAGE,
     });
+    // And where the channel projection has no route for the turn (no buttons, WhatsApp, email).
+    const project = vi.fn(async () => {});
+    const noRoute = tools({ channels: { routeFor: () => null, project } }).uiShow({ sessionKey: SESSION, messageChannel: "whatsapp" });
+    expect(result(await noRoute.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toMatchObject({
+      error: "ui_unsupported_channel",
+    });
+    expect(project).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("shows a card on a projecting channel: who may answer is on the card and beside the result, and it is sent", async () => {
+    const route = { channel: "telegram", to: "telegram:5550001", allowedSenders: ["operator", "telegram:5550001"] };
+    const routeFor = vi.fn(() => route);
+    const project = vi.fn(async () => {});
+    const ctx = { sessionKey: SESSION, messageChannel: "telegram", messageTo: "telegram:5550001", requesterSenderId: "5550001" };
+    const out = await tools({ channels: { routeFor, project } }).uiShow(ctx).execute("c", { title: "x", template: "confirm", data: { body: "b" } });
+    expect(routeFor).toHaveBeenCalledWith(ctx);
+    const shown = result(out);
+    expect(shown).toMatchObject({ status: "waiting" });
+    const stored = store.get(shown.uiId as string);
+    expect(stored?.allowedSenders).toEqual(["operator", "telegram:5550001"]);
+    expect(project).toHaveBeenCalledWith(stored, route);
+    expect(out.details).toEqual({
+      template: { name: "confirm", version: 1 },
+      channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] },
+    });
+    // Control: the same card in the web chat asks no route, names no senders and sends nothing.
+    const web = await tools({ channels: { routeFor, project } }).uiShow({ sessionKey: SESSION, messageChannel: "webchat" }).execute("c", { title: "x", template: "confirm", data: { body: "b" } });
+    expect(routeFor).toHaveBeenCalledTimes(1);
+    expect(project).toHaveBeenCalledTimes(1);
+    expect(store.get(result(web).uiId as string)?.allowedSenders).toBeNull();
+    expect(web.details).toEqual({ template: { name: "confirm", version: 1 } });
   });
 
   it("turns a store failure into a named tool error, not a crash", async () => {

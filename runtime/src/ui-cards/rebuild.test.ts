@@ -116,6 +116,28 @@ function expectedShown(at: string): CardRecord {
 }
 
 describe("rebuildSessionCards", () => {
+  it("keeps who may answer a card on a channel, as its ui_show result recorded it", () => {
+    seq = 0;
+    const opening = userEntry("u0", "", "show me");
+    opening.parentId = null;
+    const [call, shownResult] = showEntries("u0");
+    const withChannel = {
+      ...shownResult,
+      message: { ...(shownResult.message as Record<string, unknown>), details: { channel: { name: "telegram", allowedSenders: ["operator", "telegram:5550001"] } } },
+    } as TranscriptEntry;
+    const [card] = rebuildSessionCards({ entries: [opening, call, withChannel], sessionKey: SESSION, agentId: "main", deps });
+    expect(card?.allowedSenders).toEqual(["operator", "telegram:5550001"]);
+    // Control: the same card without the record is the web chat's alone, and a malformed record names nobody.
+    const [plain] = rebuildSessionCards({ entries: [opening, call, shownResult], sessionKey: SESSION, agentId: "main", deps });
+    expect(plain?.allowedSenders).toBeNull();
+    const malformed = {
+      ...shownResult,
+      message: { ...(shownResult.message as Record<string, unknown>), details: { channel: { allowedSenders: ["operator", 42] } } },
+    } as TranscriptEntry;
+    const [bad] = rebuildSessionCards({ entries: [opening, call, malformed], sessionKey: SESSION, agentId: "main", deps });
+    expect(bad?.allowedSenders).toBeNull();
+  });
+
   it("rebuilds a shown card from its tool call and result, timestamps from the transcript", () => {
     seq = 0;
     const opening = userEntry("u0", "", "show me");
