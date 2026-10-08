@@ -200,6 +200,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   const density = squeezed ? "compact" : "comfortable";
   // A closed card was dismissed: nothing shows Done, every affordance leaves.
   const answered = record?.state === "answered" ? (answeredBy ?? true) : record?.state === "closed" ? true : undefined;
+  // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
+  const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
 
   return (
     <div data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
@@ -222,18 +224,24 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
                 readOnly={readOnly}
                 density={density}
                 answered={answered}
+                sending={inFlight}
                 live
               />
-              {/* One line of fixed height under the surface: the card refuses or sends in place, with no reflow below it. */}
-              <div data-ui-cards="footer" className="mt-2 min-h-6 text-xs">
+              {/*
+                The footer is a line only when there is something to show: a refused press. While a press is on
+                its way the pressed button carries the spinner and the line stays empty, read to a screen reader
+                only, so a card that answers in place never grows and shrinks under the person (DECISIONS 41).
+                The region exists before its text changes, so the announcement is heard.
+              */}
+              <div role="status" data-ui-cards="footer" className={activePress?.refusal ? "mt-2 text-xs" : undefined}>
                 {activePress?.refusal ? (
-                  <p role="status" data-ui-cards="refusal" className="m-0 truncate text-destructive">
+                  <p data-ui-cards="refusal" className="m-0 truncate text-destructive">
                     {activePress.refusal}
                   </p>
                 ) : sending ? (
-                  <p role="status" data-ui-cards="sending" className="m-0 truncate text-muted-foreground">
+                  <span data-ui-cards="sending" className="sr-only">
                     {activePress!.preview.split("\n")[0]}
-                  </p>
+                  </span>
                 ) : null}
               </div>
             </CardEntrance>

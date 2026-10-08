@@ -242,8 +242,16 @@ describe("the chat mount", () => {
     });
     // The envelope's key is the card's, distinct from the send's.
     expect((sent.uiResponse as { idempotencyKey: string }).idempotencyKey).not.toBe(sent.idempotencyKey);
-    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    expect(screen.getByText("Delete the draft?: confirm")).toHaveAttribute("data-ui-cards", "sending");
+    // The pressed button carries the spinner; the line under the card stays empty, read to a screen reader only.
+    const pressed = screen.getByRole("button", { name: "Confirm" });
+    expect(pressed).toBeDisabled();
+    expect(pressed).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Cancel" })).not.toHaveAttribute("aria-busy");
+    const line = screen.getByText("Delete the draft?: confirm");
+    expect(line).toHaveAttribute("data-ui-cards", "sending");
+    expect(line).toHaveClass("sr-only");
+    expect(line.closest('[data-ui-cards="footer"]')).toHaveAttribute("role", "status");
+    expect(line.closest('[data-ui-cards="footer"]')?.className).toBe("");
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
@@ -332,7 +340,10 @@ describe("the chat mount", () => {
     await act(async () => {
       button.click();
     });
-    expect(await screen.findByText("This card was answered in another tab.")).toHaveAttribute("role", "status");
+    const refusal = await screen.findByText("This card was answered in another tab.");
+    expect(refusal.closest('[data-ui-cards="footer"]')).toHaveAttribute("role", "status");
+    // A refusal is the one thing the footer shows as a line.
+    expect(refusal.closest('[data-ui-cards="footer"]')).toHaveClass("mt-2");
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     expect(gateway.calls("agent")).toHaveLength(1);
     expect(mocks.toastError).not.toHaveBeenCalled();
@@ -363,12 +374,11 @@ describe("the chat mount", () => {
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-state", "answered");
     // The row names the action: its button turns into Done, the other affordances leave.
-    // The confirm button turns into Done in place (its label crossfades, so it is found by its state);
-    // the other buttons fade out, which components/Button.test.tsx pins (jsdom never finishes an exit inside the mount).
-    const done = document.querySelector('[data-ui-cards="mount"] button[data-done="true"]');
-    expect(done).toBeDisabled();
-    expect(done).toHaveTextContent("Done");
-    expect(document.querySelectorAll('[data-ui-cards="mount"] button[data-done="true"]')).toHaveLength(1);
+    // The confirm button turns into Done in place; the other buttons fade out, and leave the accessibility tree
+    // and the tab order the moment they start to (their removal is pinned in components/Button.test.tsx).
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     // The tag sits in the card's head: a child of the frame, outside the surface and the footer.
     expect(screen.getByText("Answered").closest(".uc-answered")?.parentElement).toBe(document.querySelector('[data-ui-cards="mount"]'));
   });
@@ -424,6 +434,15 @@ describe("the chat mount", () => {
     mount(gateway, undefined, NEW);
     await screen.findByText("Delete the draft?");
     expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "rest");
+  });
+
+  it("draws no band under a card with nothing to say: the footer is empty and takes no room", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    const footer = document.querySelector('[data-ui-cards="footer"]');
+    expect(footer).toBeEmptyDOMElement();
+    expect(footer?.className).toBe("");
   });
 
   it("reload parity: an answered record draws locked with the tag, and the cross sends a reopen without values", async () => {

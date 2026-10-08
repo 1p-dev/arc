@@ -55,6 +55,18 @@ describe("Button", () => {
     expect(button.querySelector(".uc-spin")).not.toBeNull();
   });
 
+  it("shows the spinner while the host sends its own press, and only its own", () => {
+    render(
+      <div>
+        <Button {...host({ sending: "approve", readOnly: true })} label="Approve" action={approve} variant="primary" />
+        <Button {...host({ sending: "approve", readOnly: true })} label="Suggest changes" action={{ event: { name: "revise" } }} />
+      </div>,
+    );
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Suggest changes" })).not.toHaveAttribute("aria-busy");
+    expect(screen.getByRole("button", { name: "Suggest changes" })).toBeDisabled();
+  });
+
   it("keeps the label and shows no spinner when a busy card is not live", () => {
     render(<Button {...host({ live: false })} label="Connect" action={approve} busy />);
     const button = screen.getByRole("button", { name: "Connect" });

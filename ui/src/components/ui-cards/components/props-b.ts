@@ -41,6 +41,7 @@ export function childHost(props: HostProps, suffix: string): HostProps {
     density: props.density,
     live: props.live,
     answered: props.answered,
+    sending: props.sending,
     captureSecret: props.captureSecret, // secret-scan-ok: the host service, not a value
     openLink: props.openLink,
   };

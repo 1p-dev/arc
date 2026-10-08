@@ -34,7 +34,9 @@ const INTERACTIVE = new Set(["BUTTON", "A", "TEXTAREA", "SELECT"]);
  * the answered tag is the frame's (chat/UiCardEntry.tsx).
  */
 export default function FormFlow(props: ComponentProps<FormFlowProps>) {
-  const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, busy, readOnly, children } = props;
+  const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, sending, readOnly, children } = props;
+  // In flight: the gallery's flag, or the host sending the form's own action.
+  const busy = props.busy === true || (sending !== undefined && sending === action.event.name);
   const reduce = useReduce();
   const pages = Children.toArray(children);
   const n = Math.max(pages.length, 1);

@@ -47,6 +47,8 @@ export type ComponentProps<P> = P & {
    * (planning/ui-cards/MOTION-AND-SURFACES.md, locking). Never an agent prop.
    */
   answered?: string | true;
+  /** Set by the host while a press is on its way: the action being sent, whose button shows the spinner. Never an agent prop. */
+  sending?: string;
   /** Host services, passed to every component and used by the few that need them (VaultField, Link). */
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;

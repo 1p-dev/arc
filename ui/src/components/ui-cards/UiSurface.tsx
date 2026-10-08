@@ -36,6 +36,8 @@ export type UiSurfaceProps = {
   live?: boolean;
   /** The action that settled the card, or `true` when the transcript does not say; absent while it is open. */
   answered?: string | true;
+  /** The action on its way while a press is sent: its button shows the spinner. */
+  sending?: string;
   /** The views to draw with: the merged registry unless a test says otherwise. */
   views?: View[];
 };
@@ -81,6 +83,7 @@ export default function UiSurface({
   density = "comfortable",
   live = false,
   answered,
+  sending,
   views = VIEWS,
 }: UiSurfaceProps) {
   // The latest handler, so a press on a long-lived engine reaches the current host.
@@ -115,7 +118,7 @@ export default function UiSurface({
 
   return (
     <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
-      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, answered, captureSecret, openLink: guardedOpenLink }}>
+      <HostProvider value={{ onAction: (event) => dispatch(current.press(event)), readOnly, density, live, answered, sending, captureSecret, openLink: guardedOpenLink }}>
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
       {diagnostics.length > 0 ? (

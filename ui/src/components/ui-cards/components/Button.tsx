@@ -17,7 +17,7 @@
  * transcript cannot name (`answered: true`) leaves no button behind; the
  * answered tag says it.
  */
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "framer-motion";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { iconFor, iconLabel } from "./icons";
 import { EASE, useReduce } from "./motion";
@@ -65,6 +65,18 @@ export function SuccessTick({ reduce }: { reduce: boolean }) {
       <motion.path d="M20 6 9 17l-5-5" initial={reduce ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: EASE }} />
     </svg>
   );
+}
+
+/** The pill: on its way out (a card that locked) it leaves the accessibility tree and the tab order at once. */
+function Pill(props: HTMLMotionProps<"button">) {
+  const present = useIsPresent();
+  return <motion.button {...props} aria-hidden={present ? undefined : true} tabIndex={present ? undefined : -1} />;
+}
+
+/** The content keyed by state: the copy crossfading out is hidden, so the button's name is read once. */
+function Content(props: HTMLMotionProps<"span">) {
+  const present = useIsPresent();
+  return <motion.span {...props} aria-hidden={present ? undefined : true} />;
 }
 
 function Glyph({ name, size }: { name: string | undefined; size?: "sm" }) {
@@ -126,6 +138,7 @@ export default function Button({
   readOnly,
   live,
   answered,
+  sending,
 }: ComponentProps<ButtonProps>) {
   const reduce = useReduce();
   const failing = failingChecks(checks);
@@ -133,7 +146,8 @@ export default function Button({
   // The card is locked: the button that answered it stays as Done, every other one leaves.
   const answeredHere = answered !== undefined && (done === true || (typeof answered === "string" && event?.name === answered));
   const leaves = answered !== undefined && !answeredHere;
-  const isBusy = busy === true && live && !answeredHere;
+  // Busy when the card says so, or while the host sends this button's press.
+  const isBusy = (busy === true || (sending !== undefined && event?.name === sending)) && live && !answeredHere;
   const isDone = (done === true || answeredHere) && !isBusy;
   const state = isBusy ? "busy" : isDone ? "done" : "idle";
   const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true;
@@ -150,7 +164,7 @@ export default function Button({
   return (
     <AnimatePresence initial={false}>
       {leaves ? null : (
-        <motion.button
+        <Pill
           key="button"
           type="button"
           className="uc-btn uc-btn-measured" data-view="Button"
@@ -169,7 +183,7 @@ export default function Button({
           transition={reduce ? { duration: 0 } : { layout: { type: "spring", visualDuration: 0.28, bounce: 0 } }}
         >
           <AnimatePresence mode="sync" initial={false}>
-            <motion.span key={state} className="uc-btn-inner" layout="position" initial={enter} animate={{ opacity: 1, y: 0 }} exit={exit} transition={{ duration: 0.16, ease: EASE }}>
+            <Content key={state} className="uc-btn-inner" layout="position" initial={enter} animate={{ opacity: 1, y: 0 }} exit={exit} transition={{ duration: 0.16, ease: EASE }}>
               {isBusy ? <Spinner /> : isDone ? <SuccessTick reduce={reduce} /> : <Glyph name={icon} />}
               {content}
               {iconEnd && state === "idle" ? (
@@ -177,9 +191,9 @@ export default function Button({
                   <Glyph name={iconEnd} />
                 </span>
               ) : null}
-            </motion.span>
+            </Content>
           </AnimatePresence>
-        </motion.button>
+        </Pill>
       )}
     </AnimatePresence>
   );
