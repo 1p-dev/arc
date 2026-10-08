@@ -1935,11 +1935,6 @@
 .ui-card .uc-figure[data-variant="avatar"] {
   flex: none;
 }
-@container uic (max-width: 440px) {
-  .ui-card .uc-figure[data-variant="smallFeature"] {
-    width: 56px;
-  }
-}
 .ui-card .uc-figure[data-variant="mediumFeature"] {
   max-width: 320px;
 }
@@ -1960,6 +1955,28 @@
 .ui-card .uc-row > .uc-figure ~ :is(.uc-column, .uc-text),
 .ui-card .uc-row > :is(.uc-column, .uc-text):has(~ .uc-figure) {
   flex: 1 1 0;
+}
+/* On a phone a feature picture beside other things in a Row takes its own line at the top, full width, and what was
+   beside it follows under it (ruling 57: big pictures usually go on their own row at the top of the information; the
+   operator's booking-style hotel rows, 2026-10-09). A thumbnail keeps its place beside the text at every width, and a
+   Row of pictures only is left as it is. It follows the rules it overrides, so it wins by order as well as by
+   specificity; each variant is its own selector, as jsdom's selector engine cannot read a comma inside :is beside
+   :has (components/Row.phone.test.tsx reads this cascade). */
+@container uic (max-width: 440px) {
+  .ui-card .uc-figure[data-variant="smallFeature"] {
+    width: 56px;
+  }
+  .ui-card .uc-row:has(> .uc-figure[data-variant="mediumFeature"]):has(> :not(.uc-figure)),
+  .ui-card .uc-row:has(> .uc-figure[data-variant="largeFeature"]):has(> :not(.uc-figure)) {
+    flex-wrap: wrap;
+  }
+  .ui-card .uc-row:has(> :not(.uc-figure)) > .uc-figure[data-variant="mediumFeature"],
+  .ui-card .uc-row:has(> :not(.uc-figure)) > .uc-figure[data-variant="largeFeature"] {
+    order: -1;
+    flex: 1 0 100%;
+    width: 100%;
+    max-width: none;
+  }
 }
 .ui-card .uc-figure[data-variant="header"] .uc-img-box {
   aspect-ratio: 21 / 9;

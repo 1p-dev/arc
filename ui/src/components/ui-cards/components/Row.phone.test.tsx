@@ -1,0 +1,201 @@
+/** @vitest-environment jsdom */
+/**
+ * What a phone makes of the agent's layout components (planning/ui-cards/lanes/responsive.md, ruling 57). The
+ * operator's booking-style card in chat bc30294b kept its picture beside the text at 390 px, so the text became a
+ * column about 160 px wide: big pictures usually go on their own line at the top of the information.
+ *
+ * jsdom lays nothing out and evaluates no container query, so this reads the cascade twice: "wide" is the layout rules
+ * at the top of components.css, "phone" adds the bodies of its `@container uic (max-width: 440px)` blocks as plain
+ * rules, which is what a card 440 px wide or narrower is drawn with. Each rule is inserted on its own, and one jsdom's
+ * selector engine cannot parse is left out (none of the rules these assertions rest on). The gallery's shots at 1280,
+ * 768 and 390 cover the layout itself (ui/dev-cards/gallery-responsive.*).
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { render } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import UiSurface from "../UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
+import type { CardRecord, CardSpec } from "../host/cardRecord";
+
+const STYLES = path.resolve(__dirname, "../styles/components.css");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const LAYOUT = /\.uc-(row|column|figure|grid|card|list|facts|text|badge)\b/;
+
+/** The rules of components.css as `[context, rule]`, the context being the at-rule a rule sits in ("" at the top). */
+function rulesOf(text: string, context = ""): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  let index = 0;
+  for (;;) {
+    const open = text.indexOf("{", index);
+    if (open < 0) return out;
+    const head = text.slice(index, open).trim().replace(/\s+/g, " ");
+    let depth = 1;
+    let cursor = open + 1;
+    for (; depth > 0; cursor += 1) {
+      if (text[cursor] === "{") depth += 1;
+      if (text[cursor] === "}") depth -= 1;
+    }
+    const body = text.slice(open + 1, cursor - 1);
+    if (head.startsWith("@container") || head.startsWith("@media")) out.push(...rulesOf(body, head));
+    else if (!head.startsWith("@")) out.push([context, `${head} {${body}}`]);
+    index = cursor;
+  }
+}
+
+const ALL = rulesOf(fs.readFileSync(STYLES, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+const PHONE = "@container uic (max-width: 440px)";
+
+let style: HTMLStyleElement | null = null;
+/** Draws with the wide rules, or the wide rules plus the phone's. */
+function use(kind: "wide" | "phone") {
+  style?.remove();
+  style = document.createElement("style");
+  document.head.appendChild(style);
+  const sheet = style.sheet as CSSStyleSheet;
+  for (const [context, rule] of ALL) {
+    if (!(context === "" || (kind === "phone" && context === PHONE))) continue;
+    const selector = rule.slice(0, rule.indexOf("{"));
+    if (!LAYOUT.test(selector)) continue;
+    try {
+      document.querySelector(selector);
+      sheet.insertRule(rule, sheet.cssRules.length);
+    } catch {
+      // A selector jsdom cannot parse (a comma inside :is beside a :has): left out, see the header.
+    }
+  }
+}
+afterEach(() => {
+  style?.remove();
+  style = null;
+});
+
+let serial = 0;
+function card(spec: CardSpec, data: Record<string, unknown> = {}, template?: string): CardRecord {
+  serial += 1;
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: `ui_rowphone${String(serial).padStart(4, "0")}`,
+    sessionKey: "agent:main:aa:test",
+    projectId: null,
+    title: "A card",
+    spec,
+    data,
+    ...(template ? { template: { name: template, version: 1, args: {} } } : {}),
+    finalActions: [],
+    wait: false,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-09T00:00:00.000Z",
+    updatedAt: "2026-10-09T00:00:00.000Z",
+    answeredEntryId: null,
+  };
+}
+const fixture = (file: string): { spec: CardSpec; data: Record<string, unknown> } =>
+  (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: { spec: CardSpec; data: Record<string, unknown> } }).expected;
+const draw = (record: CardRecord) => render(<UiSurface card={record} onAction={() => {}} />);
+const css = (el: Element | null | undefined) => {
+  expect(el).toBeTruthy();
+  return getComputedStyle(el as Element);
+};
+
+/** The operator's card in chat bc30294b, trimmed: a row card per hotel, the picture beside its details. */
+const BOOKING: CardSpec = {
+  components: [
+    { id: "root", component: "List", direction: "vertical", children: { componentId: "photo-card", path: "/hotels" } },
+    { id: "photo-card", component: "Card", child: "photo-row" },
+    { id: "photo-row", component: "Row", align: "center", children: ["hotel-image", "hotel-details"] },
+    { id: "hotel-image", component: "Image", url: { path: "image" }, description: { path: "alt" }, variant: "mediumFeature" },
+    { id: "hotel-details", component: "Column", children: ["hotel-name", "hotel-appeal"] },
+    { id: "hotel-name", component: "Text", variant: "h4", text: { path: "name" } },
+    { id: "hotel-appeal", component: "Text", variant: "body", text: { path: "appeal" } },
+  ],
+};
+const HOTELS = {
+  hotels: [
+    { name: "Santa Lucia Boutique Hotel", appeal: "Small countryside stay with field-view suites.", image: "https://images.example.com/santa-lucia.jpg", alt: "Santa Lucia" },
+    { name: "The Segond Hotel", appeal: "Contemporary village hotel near Ġgantija.", image: "https://images.example.com/segond.jpg", alt: "The Segond" },
+  ],
+};
+
+/** A Row with its picture after its text, on a card of its own. */
+const PICTURE_AFTER: CardSpec = {
+  components: [
+    { id: "root", component: "Card", child: "row" },
+    { id: "row", component: "Row", children: ["text", "pic"] },
+    { id: "text", component: "Column", children: ["name"] },
+    { id: "name", component: "Text", text: "Ta' Cenc Hotel & Spa, on the cliffs above Mġarr ix-Xini." },
+    { id: "pic", component: "Image", url: "https://images.example.com/ta-cenc.jpg", description: "Ta' Cenc", variant: "largeFeature" },
+  ],
+};
+
+/** A Row of pictures only: two pictures side by side, nothing to put under them. */
+const PICTURES_ONLY: CardSpec = {
+  components: [
+    { id: "root", component: "Row", children: ["a", "b"] },
+    { id: "a", component: "Image", url: "https://images.example.com/a.jpg", description: "A", variant: "mediumFeature" },
+    { id: "b", component: "Image", url: "https://images.example.com/b.jpg", description: "B", variant: "mediumFeature" },
+  ],
+};
+
+describe("a feature picture beside other things in a Row", () => {
+  it("takes its own line at the top on a phone, full width, and what was beside it follows under it", () => {
+    use("phone");
+    const { container } = draw(card(BOOKING, HOTELS));
+    const rows = [...container.querySelectorAll(".uc-row")].filter((row) => row.querySelector(':scope > .uc-figure[data-variant="mediumFeature"]'));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(css(row).flexWrap).toBe("wrap");
+      const figure = row.querySelector(":scope > .uc-figure");
+      expect(css(figure).order).toBe("-1");
+      expect(css(figure).flexBasis).toBe("100%");
+      expect(css(figure).maxWidth).toBe("none");
+      // The details column grows to the whole line under the picture.
+      expect(css(row.querySelector(":scope > .uc-column")).flexGrow).toBe("1");
+    }
+  });
+
+  it("leads even when the agent put it after the text", () => {
+    use("phone");
+    const { container } = draw(card(PICTURE_AFTER));
+    const figure = container.querySelector('.uc-row > .uc-figure[data-variant="largeFeature"]');
+    expect(css(figure).order).toBe("-1");
+    expect(css(figure).flexBasis).toBe("100%");
+  });
+
+  it("stays beside the text above the phone width, the row card's row unwrapped", () => {
+    use("wide");
+    const { container } = draw(card(BOOKING, HOTELS));
+    const figure = container.querySelector('.uc-row > .uc-figure[data-variant="mediumFeature"]');
+    expect(css(figure).order).not.toBe("-1");
+    expect(css(figure).flexBasis).not.toBe("100%");
+    expect(css(figure?.parentElement).flexWrap).toBe("nowrap");
+  });
+
+  it("leaves a template row's thumbnail and its strip beside the text on a phone (the lists lane's rows)", () => {
+    use("phone");
+    const { spec, data } = fixture("hotels.strip.json");
+    const { container } = draw(card(spec, data, "hotels"));
+    const thumbs = container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-figure[data-variant="smallFeature"]');
+    expect(thumbs.length).toBeGreaterThan(0);
+    for (const thumb of thumbs) {
+      expect(css(thumb).order).not.toBe("-1");
+      expect(css(thumb.parentElement).flexWrap).toBe("nowrap");
+    }
+  });
+
+  it("leaves a Row of pictures only as it is: there is no text to put under them", () => {
+    use("phone");
+    const { container } = draw(card(PICTURES_ONLY));
+    for (const figure of container.querySelectorAll(".uc-row > .uc-figure")) {
+      expect(css(figure).order).not.toBe("-1");
+      expect(css(figure).flexBasis).not.toBe("100%");
+    }
+  });
+});

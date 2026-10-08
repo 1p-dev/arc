@@ -510,3 +510,24 @@ describe("the picture strip (DECISIONS 53)", () => {
     expect(strip.some((rule) => rule.selector.includes("::after") && /counter\(uc-pictures\)/.test(rule.body))).toBe(true);
   });
 });
+
+describe("the phone (lane cards-responsive, ruling 57): rules for a card 440 px wide or narrower", () => {
+  const PHONE = "@container uic (max-width: 440px)";
+  const phone = () => rules().filter((rule) => rule.file === "components.css" && rule.context === PHONE);
+  const decls = (body: string) => body.replace(/\s+/g, " ").trim();
+
+  it("puts a feature picture beside other things in a Row on its own line at the top, full width, and wraps the row", () => {
+    const figure = phone().find((rule) => rule.selector.includes('.uc-row:has(> :not(.uc-figure)) > .uc-figure[data-variant="mediumFeature"]'));
+    expect(figure?.selector).toContain('.uc-row:has(> :not(.uc-figure)) > .uc-figure[data-variant="largeFeature"]');
+    expect(figure?.selector).not.toContain("smallFeature");
+    expect(decls(figure?.body ?? "")).toMatch(/order: -1;.*flex: 1 0 100%;.*width: 100%;.*max-width: none;/);
+    const row = phone().find((rule) => rule.selector.includes('.uc-row:has(> .uc-figure[data-variant="mediumFeature"]):has(> :not(.uc-figure))'));
+    expect(row?.selector).toContain('.uc-row:has(> .uc-figure[data-variant="largeFeature"]):has(> :not(.uc-figure))');
+    expect(decls(row?.body ?? "")).toBe("flex-wrap: wrap;");
+  });
+
+  it("keeps the feature picture's width beside the text above the phone width", () => {
+    const wide = rules().find((rule) => rule.context === "" && rule.selector.startsWith('.ui-card .uc-row > .uc-figure[data-variant="mediumFeature"]'));
+    expect(decls(wide?.body ?? "")).toMatch(/width: min\(320px, 45cqw\);/);
+  });
+});
