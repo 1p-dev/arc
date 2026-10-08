@@ -1,0 +1,364 @@
+{
+  "input": {
+    "name": "schedule",
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you",
+      "weeks": [
+        {
+          "name": "This week · Sep 21 to 27",
+          "days": [
+            {
+              "name": "Mon 22 Sep",
+              "items": [
+                {
+                  "time": "8:00 AM",
+                  "name": "Lunchbox flapjacks",
+                  "description": "A five-ingredient bake for busy mornings."
+                }
+              ]
+            },
+            {
+              "name": "Tue 23 Sep",
+              "items": [
+                {
+                  "time": "12:00 PM",
+                  "name": "Two loaves, one price",
+                  "description": "Our sourdough deal for the first week back."
+                }
+              ]
+            },
+            {
+              "name": "Thu 25 Sep",
+              "items": [
+                {
+                  "time": "5:30 AM",
+                  "name": "Meet the early shift",
+                  "description": "Who turns the ovens on at half five."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Next week · Sep 28 to Oct 4",
+          "days": [
+            {
+              "name": "Mon 29 Sep",
+              "items": [
+                {
+                  "time": "8:00 AM",
+                  "name": "How we pour a flat white",
+                  "description": "Three steps to silky milk at home, from our head barista."
+                }
+              ]
+            },
+            {
+              "name": "Wed 1 Oct",
+              "items": [
+                {
+                  "time": "10:30 AM",
+                  "name": "Cardamom bun bake",
+                  "description": "Knots, proofing and a very busy oven at 5 am."
+                }
+              ]
+            },
+            {
+              "name": "Fri 3 Oct",
+              "items": [
+                {
+                  "time": "3:00 PM",
+                  "name": "Berry galette is back",
+                  "description": "Our late-summer galette returns for the weekend."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Week after · Oct 5 to 11",
+          "days": [
+            {
+              "name": "Mon 6 Oct",
+              "items": [
+                {
+                  "time": "All day",
+                  "name": "Theme picked on Monday"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "approve": true,
+      "approveLabel": "Approve & Generate"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "weeks",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "entry-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "entry-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "entry-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "entry-main",
+          "component": "Column",
+          "children": [
+            "entry-name",
+            "entry-meta",
+            "entry-description"
+          ]
+        },
+        {
+          "id": "entry",
+          "component": "Card",
+          "child": "entry-main"
+        },
+        {
+          "id": "day-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "day-entries",
+          "component": "List",
+          "children": {
+            "componentId": "entry",
+            "path": "items"
+          }
+        },
+        {
+          "id": "day",
+          "component": "Column",
+          "children": [
+            "day-name",
+            "day-entries"
+          ]
+        },
+        {
+          "id": "week-0",
+          "component": "Column",
+          "children": {
+            "componentId": "day",
+            "path": "/weeks/0/days"
+          }
+        },
+        {
+          "id": "week-1",
+          "component": "Column",
+          "children": {
+            "componentId": "day",
+            "path": "/weeks/1/days"
+          }
+        },
+        {
+          "id": "week-2",
+          "component": "Column",
+          "children": {
+            "componentId": "day",
+            "path": "/weeks/2/days"
+          }
+        },
+        {
+          "id": "weeks",
+          "component": "Tabs",
+          "tabs": [
+            {
+              "title": {
+                "path": "/weeks/0/name"
+              },
+              "child": "week-0"
+            },
+            {
+              "title": {
+                "path": "/weeks/1/name"
+              },
+              "child": "week-1"
+            },
+            {
+              "title": {
+                "path": "/weeks/2/name"
+              },
+              "child": "week-2"
+            }
+          ]
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Approve & Generate",
+          "action": {
+            "event": {
+              "name": "approve"
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you",
+      "weeks": [
+        {
+          "name": "This week · Sep 21 to 27",
+          "days": [
+            {
+              "name": "Mon 22 Sep",
+              "items": [
+                {
+                  "name": "Lunchbox flapjacks",
+                  "meta": "8:00 AM",
+                  "description": "A five-ingredient bake for busy mornings."
+                }
+              ]
+            },
+            {
+              "name": "Tue 23 Sep",
+              "items": [
+                {
+                  "name": "Two loaves, one price",
+                  "meta": "12:00 PM",
+                  "description": "Our sourdough deal for the first week back."
+                }
+              ]
+            },
+            {
+              "name": "Thu 25 Sep",
+              "items": [
+                {
+                  "name": "Meet the early shift",
+                  "meta": "5:30 AM",
+                  "description": "Who turns the ovens on at half five."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Next week · Sep 28 to Oct 4",
+          "days": [
+            {
+              "name": "Mon 29 Sep",
+              "items": [
+                {
+                  "name": "How we pour a flat white",
+                  "meta": "8:00 AM",
+                  "description": "Three steps to silky milk at home, from our head barista."
+                }
+              ]
+            },
+            {
+              "name": "Wed 1 Oct",
+              "items": [
+                {
+                  "name": "Cardamom bun bake",
+                  "meta": "10:30 AM",
+                  "description": "Knots, proofing and a very busy oven at 5 am."
+                }
+              ]
+            },
+            {
+              "name": "Fri 3 Oct",
+              "items": [
+                {
+                  "name": "Berry galette is back",
+                  "meta": "3:00 PM",
+                  "description": "Our late-summer galette returns for the weekend."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Week after · Oct 5 to 11",
+          "days": [
+            {
+              "name": "Mon 6 Oct",
+              "items": [
+                {
+                  "name": "Theme picked on Monday",
+                  "meta": "All day"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true,
+    "title": "Autopilot"
+  }
+}

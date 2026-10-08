@@ -75,20 +75,12 @@
           "variant": "h3"
         },
         {
-          "id": "entry-time",
-          "component": "Text",
-          "text": {
-            "path": "time"
-          },
-          "variant": "caption"
-        },
-        {
           "id": "entry-name",
           "component": "Text",
           "text": {
             "path": "name"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "entry-meta",
@@ -116,11 +108,8 @@
         },
         {
           "id": "entry",
-          "component": "Row",
-          "children": [
-            "entry-time",
-            "entry-main"
-          ]
+          "component": "Card",
+          "child": "entry-main"
         },
         {
           "id": "day-name",
@@ -148,7 +137,7 @@
         },
         {
           "id": "week-0",
-          "component": "List",
+          "component": "Column",
           "children": {
             "componentId": "day",
             "path": "/weeks/0/days"
@@ -156,7 +145,7 @@
         },
         {
           "id": "week-1",
-          "component": "List",
+          "component": "Column",
           "children": {
             "componentId": "day",
             "path": "/weeks/1/days"
@@ -223,12 +212,11 @@
               "items": [
                 {
                   "name": "Alfama walk",
-                  "time": "10:00",
-                  "meta": "Miradouro de Santa Luzia · 2 h"
+                  "meta": "10:00 · Miradouro de Santa Luzia · 2 h"
                 },
                 {
                   "name": "Lunch",
-                  "time": "13:00",
+                  "meta": "13:00",
                   "description": "Grilled sardines; book ahead on Fridays."
                 }
               ]
@@ -238,8 +226,7 @@
               "items": [
                 {
                   "name": "Sintra",
-                  "time": "All day",
-                  "meta": "Pena Palace"
+                  "meta": "All day · Pena Palace"
                 }
               ]
             }
@@ -253,7 +240,7 @@
               "items": [
                 {
                   "name": "Flight home",
-                  "time": "09:00"
+                  "meta": "09:00"
                 }
               ]
             }
