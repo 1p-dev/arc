@@ -163,6 +163,25 @@ describe("ChoiceCards", () => {
     expect(cards[2]?.querySelector(".uc-choice-price")?.textContent).toBe("£40");
   });
 
+  it("draws a picture card as the demo's stay: name, meta line, price, words, and its badge on a line at the foot (recipes batch 2, D)", () => {
+    const stays = [
+      { value: "lindenhof", title: "The Lindenhof", image: "https://images.example.com/l.jpg", alt: "A room", meta: "Altstadt · 0.3 mi from Marienplatz", price: "£612 total · £204 a night", badge: "Free cancellation", tone: "success" as const },
+      { value: "isarblick", title: "Hotel Isarblick", meta: "Au-Haidhausen · riverside", price: "£489 total · £163 a night" },
+    ];
+    const { container } = render(<ChoiceCards {...host("stays")} options={stays} columns={2} action={action} chooseLabel="Book" prompt="Select a stay to book" />);
+    const card = container.querySelector(".uc-choice") as HTMLElement;
+    const parts = [...card.children].map((el) => el.className.split(" ")[0]);
+    expect(parts).toEqual(["uc-choice-pic", "uc-choice-title", "uc-choice-meta", "uc-choice-price", "uc-choice-meta"]);
+    expect(card.querySelector(".uc-choice-top")).toBeNull();
+    expect(card.lastElementChild?.querySelector(".uc-badge")?.textContent).toBe("Free cancellation");
+    expect(card.querySelector(".uc-choice-price")?.firstChild?.textContent).toBe("£612");
+    expect(card.querySelector(".uc-choice-price small")?.textContent).toBe(" total · £204 a night");
+    // The footer says the card's own words until a pick, then the pick
+    expect(screen.getByText("Select a stay to book")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    expect(screen.getByText("Selected: The Lindenhof")).toBeInTheDocument();
+  });
+
   it("splits a price only after an opening figure: a slash rest splits, a price that opens with words is whole", () => {
     const options = [
       { value: "a", title: "A", price: "£15/month" },

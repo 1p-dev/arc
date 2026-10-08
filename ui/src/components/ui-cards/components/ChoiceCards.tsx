@@ -41,6 +41,8 @@ export type ChoiceCardsProps = {
   /** The primary action of the selection footer (DECISIONS 28). Without it the cards are a plain input for an enclosing FormFlow. */
   action?: ActionRef;
   chooseLabel?: string;
+  /** The footer's words until something is picked ("Select a stay to book"), in place of "Choose one". */
+  prompt?: string;
   /** Fewest and most picks, with multipleSelection. */
   min?: number;
   max?: number;
@@ -103,7 +105,7 @@ function Price({ text }: { text: string }) {
 }
 
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
-  const { id, label, variant, columns, action, chooseLabel, min, max, answered, busy, readOnly, density, weight } = props;
+  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, answered, busy, readOnly, density, weight } = props;
   const multiple = variant === "multipleSelection";
   const options = (Array.isArray(props.options) ? props.options : []).slice(0, MAX_OPTIONS);
   const controlled = props.value !== undefined;
@@ -147,6 +149,8 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   if (titles.length) {
     words = `Selected: ${titles.join(", ")}`;
     if (multiple && sel.length < need) words += ` · ${need - sel.length} more needed`;
+  } else if (typeof prompt === "string" && prompt.trim()) {
+    words = prompt.trim();
   } else if (!multiple) {
     words = "Choose one";
   } else if (need > 1) {
@@ -239,7 +243,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                       <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="largeFeature" />
                     </div>
                   ) : null}
-                  {o.meta || badge ? (
+                  {/* A picture card is the demo's stay: its name, the meta line under it, the price, the words, and
+                      its badge on a line of its own at the foot. A card with no picture is its question: the meta as
+                      the overline over the name, the badge in the corner. */}
+                  {!pictured && (o.meta || badge) ? (
                     <span className="uc-choice-top">
                       {o.meta ? (
                         <span className="uc-text" data-variant="overline">
@@ -250,8 +257,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                   ) : null}
                   {title}
+                  {pictured && o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                   {o.price ? <Price text={o.price} /> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+                  {pictured && badge ? <span className="uc-choice-meta">{badge}</span> : null}
                 </>
               )}
             </div>

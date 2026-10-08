@@ -62,7 +62,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Slider` max*, value*, label, description, required, min, checks
 - `DateTimeInput` value*, label, description, required, enableDate, enableTime, min, max, checks
 - `Badge` label*, tone, busy, icon
-- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, chooseLabel, min, max, children
+- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, chooseLabel, prompt, min, max, children
 - `Stepper` steps* ≤20 ([{label, state?, description?}], state todo, current, done or error), current
 - `Grid` children*, columns
 - `FactList` facts* ≤100 ([{label, value, icon?, tone?}]), columns

@@ -498,6 +498,7 @@ export const COMPONENTS = Object.freeze({
       // and the event context carries the selection (DECISIONS 28).
       action: p("action"),
       chooseLabel: label,
+      prompt: label,
       // Fewest and most picks, with multipleSelection.
       min: p("number"),
       max: p("number"),
