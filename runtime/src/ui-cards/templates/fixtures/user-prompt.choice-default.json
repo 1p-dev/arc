@@ -87,8 +87,7 @@
       }
     },
     "finalActions": [
-      "submit",
-      "skip"
+      "submit"
     ],
     "wait": true
   }

@@ -108,6 +108,18 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
   return fields;
 }
 
+/**
+ * The press value a FormFlow skip carries. A skip (`allowSkip`) is not an
+ * action of its own: it raises the form's own action with `skipped: true`
+ * among the values, so the card's final actions stay the ones it declares.
+ */
+export const FORM_SKIPPED_KEY = "skipped";
+
+/** Whether a FormFlow in the spec offers a skip. */
+export function formAllowsSkip(spec: CardSpec): boolean {
+  return (spec.components ?? []).some((component) => isPlainObject(component) && component.component === "FormFlow" && component.allowSkip === true);
+}
+
 function walkActions(value: unknown, into: Set<string>, depth: number): void {
   if (depth > 12) {
     return;

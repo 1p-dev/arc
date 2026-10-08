@@ -1,7 +1,7 @@
 import { answerData, reopenedNumbers } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
-import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
+import { collectDeclaredActions, collectDeclaredFields, FORM_SKIPPED_KEY, formAllowsSkip, readDataPath } from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
 import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
@@ -174,6 +174,10 @@ function checkValues(
   for (const [key, value] of Object.entries(values)) {
     const field = declared.get(key);
     if (!field) {
+      // A FormFlow skip: the form's own action with `skipped: true`, only on a form that offers it.
+      if (key === FORM_SKIPPED_KEY && value === true && formAllowsSkip(card.spec)) {
+        continue;
+      }
       return { path: `/values/${key}`, message: `"${key}" is not a field of this card` };
     }
     const seeded = readDataPath(card.data, `/${key}`);

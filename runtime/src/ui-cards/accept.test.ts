@@ -203,6 +203,10 @@ describe("acceptUiResponse", () => {
       const small = createUiResponseAcceptor({ store, now: () => clock, limits: { ...LIMITS, maxDataBytes: 20 } });
       expect(small(input(press({ values: { note: "x".repeat(30) } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values" } });
     });
+    it("invalid_values: skipped, unless a FormFlow offers a skip and the value is true", () => {
+      // The Column card has no FormFlow: skipped is not a field of it.
+      expect(accept(input(press({ values: { skipped: true } })))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    });
     it("invalid_values: a vault path is never a value", () => {
       expect(accept(input(press({ values: { "__vault/stripe_key": "sk_live" } })))).toMatchObject({ ok: false, reason: "invalid_values" });
     });
@@ -216,6 +220,35 @@ describe("acceptUiResponse", () => {
       store.transition(UI_ID, "open", "closed");
       expect(accept(input(press()))).toMatchObject({ ok: false, reason: "not_open", message: "This card is closed.", details: { state: "closed" } });
     });
+  });
+
+  it("takes a FormFlow skip as the form's own submit with skipped: true, only where allowSkip offers it", () => {
+    const FORM_ID = "ui_bbbbbbbbbbbbbbbbbbbb";
+    const form = (allowSkip: boolean) =>
+      card({
+        uiId: FORM_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["name"], ...(allowSkip ? { allowSkip: true } : {}) },
+            { id: "name", component: "TextField", label: "Name", value: { path: "/answers/name" } },
+          ],
+        },
+        data: { answers: { name: "" } },
+        finalActions: ["submit"],
+      });
+    store.create(form(false));
+    const skip = (values: Record<string, unknown>) => accept(input(press({ uiId: FORM_ID, action: "submit", values, idempotencyKey: `skip-${JSON.stringify(values)}` })));
+    expect(skip({ skipped: true })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    store.deleteBySession(SESSION);
+    store.create(form(true));
+    expect(skip({ skipped: "yes" })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    expect(skip({ skipped: false })).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/values/skipped" } });
+    const accepted = skip({ skipped: true });
+    expect(accepted).toMatchObject({ ok: true, final: true, card: { state: "pending" } });
+    if (accepted.ok) {
+      expect(parseUiResponseMarkers(accepted.message)[0]?.body).toEqual({ action: "submit", round: 1, revision: 1, values: { skipped: true } });
+    }
   });
 
   it("answers a non-final action without locking, repeatably, until the rate limit", () => {
