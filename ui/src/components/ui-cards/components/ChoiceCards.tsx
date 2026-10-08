@@ -4,7 +4,8 @@ import Button from "./Button";
 import { useFormField } from "./form-context-b";
 import Image from "./Image";
 import { type ActionRef, type CardState, childHost, type ComponentProps, type Tone } from "./props-b";
-import { Icon, useRovingGroup } from "./shared-b";
+import Icon from "./Icon";
+import { useRovingGroup } from "./roving";
 
 /** The canon's CHOICE_CARD_FIELDS. */
 export type ChoiceCardOption = {
@@ -135,7 +136,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                 </div>
               ) : null}
               <span className="uc-choice-title">
-                {o.icon ? <Icon name={o.icon} size="sm" /> : null}
+                {o.icon ? <Icon {...childHost(props, `${o.value}-icon`)} name={o.icon} size="sm" /> : null}
                 {o.title}
               </span>
               {o.price ? <span className="uc-choice-price uc-tnum">{o.price}</span> : null}

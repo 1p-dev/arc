@@ -1,9 +1,13 @@
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
+import { SuccessTick } from "./Button";
+import { FieldShell } from "./field";
+import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
+import { ChromeIcon } from "./icons";
+import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
-import { FieldHead, Icon, SuccessTick } from "./shared-b";
 
 export type VaultItemKind = "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
 
@@ -49,9 +53,12 @@ export type VaultFieldProps = {
  * says so. No network and no vault logic live here.
  */
 export default function VaultField(props: ComponentProps<VaultFieldProps>) {
-  const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly } = props;
+  const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly, density } = props;
+  const reduce = useReduce();
   const wired = typeof vaultName === "string" && vaultName.length > 0;
-  const inputId = `${id}-input`;
+  // The vault's own line says what the field is for, so the shell carries no help line and no checks.
+  const ids = useFieldIds(undefined, []);
+  const inputId = ids.control;
   const input = useRef<HTMLInputElement>(null);
   const [hasValue, setHasValue] = useState(false);
   const [tick, setTick] = useState(Boolean(persist?.default));
@@ -84,12 +91,11 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
-    <div className="uc-field">
-      <FieldHead id={id} label={label} description={undefined} required={required} as="label" htmlFor={inputId} />
+    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} density={density} as="label">
       <div className="uc-vault">
         <div className="uc-vault-head">
           <span className="uc-vault-badge">
-            <Icon name="lock" size="sm" />
+            <ChromeIcon name="lock" size="sm" />
             Easy Vault
           </span>
           <span id={`${id}-desc`}>{!wired ? "Not connected to the vault yet." : (description ?? "Goes straight to the vault. The agent never sees it.")}</span>
@@ -97,7 +103,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (
             <motion.div key="stored" className="uc-vault-saved" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-              <SuccessTick />
+              <SuccessTick reduce={reduce} />
               Stored in the vault{savedAs}
             </motion.div>
           ) : (
@@ -129,8 +135,8 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
           )}
         </AnimatePresence>
         {refused && !captured ? (
-          <span className="uc-field-check" data-tone="warning" role="alert">
-            <Icon name="triangle-alert" size="sm" />
+          <span className="uc-field-check" role="alert">
+            <ChromeIcon name="circle-alert" size="sm" />
             <span>The vault did not take it. Enter it again.</span>
           </span>
         ) : null}
@@ -143,6 +149,6 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
           </label>
         ) : null}
       </div>
-    </div>
+    </FieldShell>
   );
 }

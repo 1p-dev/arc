@@ -2,7 +2,8 @@ import { Fragment } from "react";
 import { motion } from "framer-motion";
 
 import type { ComponentProps } from "./props-b";
-import { EASE, Icon, useReduce } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import { EASE, useReduce } from "./motion";
 
 export type StepState = "todo" | "current" | "done" | "error";
 
@@ -52,7 +53,7 @@ export default function Stepper({ steps, current }: ComponentProps<StepperProps>
               aria-current={state === "current" ? "step" : undefined}
               data-state={state}
             >
-              <span className="uc-step-node">{state === "done" ? <Icon name="check" size="sm" /> : state === "error" ? <Icon name="triangle-alert" size="sm" /> : i + 1}</span>
+              <span className="uc-step-node">{state === "done" ? <ChromeIcon name="check" size="sm" /> : state === "error" ? <ChromeIcon name="triangle-alert" size="sm" /> : i + 1}</span>
               <span className="uc-step-label">{s.label}</span>
               {s.description ? <span className="uc-step-desc">{s.description}</span> : null}
               <span className="uc-sr">{state === "done" ? ", done" : state === "error" ? ", needs attention" : state === "todo" ? ", to do" : ""}</span>

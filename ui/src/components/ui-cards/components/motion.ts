@@ -14,6 +14,15 @@ export const SPRING = { type: "spring", visualDuration: 0.3, bounce: 0 } as cons
 /** The segmented thumb and the measured button: a touch quicker. */
 export const SPRING_QUICK = { type: "spring", visualDuration: 0.25, bounce: 0 } as const;
 
+/** The card stack opening to the fan and back: one 270 ms move, no stagger (DEMO-LOG). */
+export const SPRING_DECK = { type: "spring", visualDuration: 0.27, bounce: 0 } as const;
+
+/** A measured body's height (the step form's recipe). */
+export const SPRING_BODY = { type: "spring", visualDuration: 0.4, bounce: 0 } as const;
+
+/** A form step sliding in the direction of travel. */
+export const SPRING_STEP = { type: "spring", visualDuration: 0.45, bounce: 0 } as const;
+
 /** Whether the user asked for reduced motion; false when the setting cannot be read. */
 export function useReduce(): boolean {
   return useReducedMotion() === true;

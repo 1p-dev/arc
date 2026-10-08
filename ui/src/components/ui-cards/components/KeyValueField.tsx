@@ -2,9 +2,12 @@ import { useRef, useState } from "react";
 
 import { Input } from "@/components/ui/input";
 
+import { FieldShell } from "./field";
+import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
-import type { ComponentProps, ResolvedCheck } from "./props-b";
-import { failingChecks, FieldChecks, FieldHead, Icon } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import type { ComponentProps } from "./props-b";
+import { failingChecks, type CheckResult } from "./types";
 
 export type KeyValueFieldProps = {
   label: string;
@@ -18,7 +21,7 @@ export type KeyValueFieldProps = {
   keys?: string[];
   /** Whether the user may add rows of their own (default true). */
   allowCustomKeys?: boolean;
-  checks?: ResolvedCheck[];
+  checks?: CheckResult[];
 };
 
 type Row = { rid: number; key: string; value: string; fixed: boolean };
@@ -55,7 +58,9 @@ function toRecord(rows: Row[]): Record<string, string> {
  * part of it.
  */
 export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>) {
-  const { id, label, description, required, placeholder = "Value", keys, allowCustomKeys = true, checks, readOnly } = props;
+  const { id, label, description, required, placeholder = "Value", keys, allowCustomKeys = true, checks, readOnly, density } = props;
+  const failing = failingChecks(checks);
+  const ids = useFieldIds(description, failing);
   const counter = useRef(0);
   const nextId = () => ++counter.current;
   const [rows, setRows] = useState<Row[]>(() => seedRows(keys, props.value, nextId));
@@ -69,7 +74,7 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const record = toRecord(rows);
   const { locked: formLocked, changed } = useFormField(id, {
     getValue: () => record,
-    blocking: () => (required && !Object.values(record).some((v) => v.trim())) || failingChecks(checks),
+    blocking: () => (required && !Object.values(record).some((v) => v.trim())) || failing.length > 0,
   });
   const locked = readOnly || formLocked;
 
@@ -84,9 +89,8 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const add = () => update([...rows, { rid: nextId(), key: "", value: "", fixed: false }]);
 
   return (
-    <div className="uc-field" role="group" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined}>
-      <FieldHead id={id} label={label} description={description} required={required} />
-      <div className="uc-kv-rows">
+    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group">
+      <div className="uc-kv-rows" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy}>
         {rows.map((r) => (
           <div key={r.rid} className="uc-kv-row" data-fixed={r.fixed || locked || !allowCustomKeys ? "true" : undefined}>
             {r.fixed ? (
@@ -97,7 +101,7 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
             <Input className="uc-input" data-size="sm" value={r.value} placeholder={placeholder} aria-label={r.fixed ? r.key : `${label}: value`} disabled={locked} onChange={(e) => setValue(r.rid, e.target.value)} />
             {!r.fixed && !locked && allowCustomKeys ? (
               <button type="button" className="uc-kv-remove" aria-label={`Remove ${r.key || "row"}`} onClick={() => remove(r.rid)}>
-                <Icon name="x" size="sm" />
+                <ChromeIcon name="x" size="sm" />
               </button>
             ) : null}
           </div>
@@ -106,12 +110,11 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
       {!locked && allowCustomKeys ? (
         <div className="uc-chips">
           <button type="button" className="uc-chip" data-variant="ghost" onClick={add}>
-            <Icon name="plus" size="sm" />
+            <ChromeIcon name="plus" size="sm" />
             <span>Add row</span>
           </button>
         </div>
       ) : null}
-      <FieldChecks checks={checks} />
-    </div>
+    </FieldShell>
   );
 }

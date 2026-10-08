@@ -1,8 +1,12 @@
 /**
- * The chrome every input shares: the label (the question it asks), the
- * helper text under it, the required mark, and the failing checks. A single
- * control uses a real `<label for>`; a group (chips, radios, a segmented
- * track) names itself through `aria-labelledby`, so the label is a span.
+ * The chrome every input shares, the one field design of the catalogue: the
+ * label (the question it asks) with a brand asterisk when it must be filled,
+ * the control, the help line under it, and the failing checks, each in the
+ * danger tone with the circle alert. The checks sit in a live region that is
+ * always there, so a check that starts failing is announced. A single control
+ * uses a real `<label for>`; a group (chips, radios, a segmented track, a
+ * key-value list) names itself through `aria-labelledby`, so the label is a
+ * span.
  */
 import type { ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
@@ -18,7 +22,8 @@ interface FieldShellProps {
   label: string | undefined;
   description?: string;
   required?: boolean;
-  failing: CheckResult[];
+  /** The failing checks; `null` for a field the catalogue gives no checks, which then has no checks region. */
+  failing: CheckResult[] | null;
   density: Density;
   /** `label` renders a `<label for>` for one control; `group` renders a span the group points at. */
   as: "label" | "group";
@@ -63,10 +68,10 @@ export function FieldShell({ view, ids, label, description, required, failing, d
           {description}
         </p>
       ) : null}
-      {failing.length > 0 && ids.checks ? (
-        <div id={ids.checks} role="status">
+      {failing ? (
+        <div id={ids.checks} role="status" className="uc-field-checks">
           {failing.map((check, index) => (
-            <p className="uc-field-check" key={index}>
+            <p className="uc-field-check" key={`${index}:${check.message}`}>
               <CircleAlert className="uc-icon" data-size="sm" aria-hidden="true" />
               {check.message}
             </p>

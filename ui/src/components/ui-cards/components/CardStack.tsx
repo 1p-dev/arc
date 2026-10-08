@@ -4,7 +4,8 @@ import { motion } from "framer-motion";
 
 import Button from "./Button";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
-import { Icon, SPRING_DECK, useReduce } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import { SPRING_DECK, useReduce } from "./motion";
 import Segmented from "./Segmented";
 
 export type CardStackProps = {
@@ -222,7 +223,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       <div className="uc-rcard-face">{it.node}</div>
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
-          <Icon name="check" size="sm" />
+          <ChromeIcon name="check" size="sm" />
           Chosen
         </span>
       ) : null}
@@ -293,7 +294,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                     ]}
                   />
                   <button type="button" className="uc-btn" data-size="icon" aria-label="Close" onClick={closeCurrent}>
-                    <Icon name="x" />
+                    <ChromeIcon name="x" />
                   </button>
                 </span>
               </motion.div>

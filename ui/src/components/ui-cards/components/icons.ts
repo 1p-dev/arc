@@ -1,11 +1,18 @@
 /**
- * The icons a card may draw. The canon catalogue owns the allow-list
- * (`ICONS`, reached through `host/canon`); this file owns only the glyph for
- * each name, the installed lucide-react component. A name outside the canon's
- * list (which includes its reserved lock, key, shield and payment icons)
- * draws nothing; `icons.parity.test.ts` pins that every canon name has a
- * glyph and the map carries no other.
+ * The icons a card may draw, and the few more its chrome draws. The canon
+ * catalogue owns the allow-list (`ICONS`, reached through `host/canon`); this
+ * file owns only the glyph for each name, the installed lucide-react
+ * component. A name outside the canon's list (which includes its reserved
+ * lock, key, shield and payment icons) draws nothing through `iconFor`;
+ * `icons.parity.test.ts` pins that every canon name has a glyph and the map
+ * carries no other.
+ *
+ * Easy's own chrome (the vault badge's lock, a sortable row's grip, the audio
+ * player's controls, a refused picture) draws through `ChromeIcon`, which
+ * knows the catalogue's glyphs and these few besides. A name a card chose
+ * never goes through it.
  */
+import { createElement, type ReactElement } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -28,16 +35,21 @@ import {
   Filter,
   Flag,
   Globe,
+  GripVertical,
   Heart,
   House,
   Image,
+  ImageOff,
   Info,
+  Lock,
   Mail,
   MapPin,
   Minus,
+  Pause,
   Pencil,
   Phone,
   Plane,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -55,8 +67,10 @@ import {
   User,
   Users,
   Utensils,
+  VolumeX,
   X,
   type LucideIcon,
+  type LucideProps,
 } from "lucide-react";
 import { ICONS } from "../host/canon";
 
@@ -141,4 +155,30 @@ export function warnUnknownIcon(name: unknown): void {
 export function iconLabel(name: string): string {
   const spoken = name.replace(/-\d+$/, "").replace(/-/g, " ");
   return spoken.charAt(0).toUpperCase() + spoken.slice(1);
+}
+
+/** The glyphs only Easy's chrome draws: never a card's choice, and never reachable through `iconFor`. */
+const CHROME_GLYPHS: Readonly<Record<string, LucideIcon>> = Object.freeze({
+  lock: Lock,
+  "grip-vertical": GripVertical,
+  "image-off": ImageOff,
+  "volume-x": VolumeX,
+  play: Play,
+  pause: Pause,
+});
+
+/** The chrome-only names, for the parity pin. */
+export const CHROME_NAMES: readonly string[] = Object.freeze(Object.keys(CHROME_GLYPHS));
+
+/** A glyph drawn as chrome: decorative, 16 px, or 14 px as `size="sm"`. Unknown names draw nothing. */
+export function ChromeIcon({ name, size = "md", className }: { name: string; size?: "sm" | "md"; className?: string }): ReactElement | null {
+  const own = (table: Readonly<Record<string, LucideIcon>>) => (Object.prototype.hasOwnProperty.call(table, name) ? table[name] : null);
+  const glyph = own(GLYPHS) ?? own(CHROME_GLYPHS);
+  if (!glyph) return null;
+  return createElement(glyph, {
+    "aria-hidden": true,
+    className: className ? `uc-icon ${className}` : "uc-icon",
+    "data-size": size === "sm" ? "sm" : undefined,
+    strokeWidth: 2,
+  } as LucideProps);
 }

@@ -1,10 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import CheckBox from "./CheckBox";
+import ConfirmField from "./ConfirmField";
+import KeyValueField from "./KeyValueField";
 import DateTimeInput from "./DateTimeInput";
 import { toInputValue } from "./iso";
 import Slider from "./Slider";
 import TextField from "./TextField";
 import { host } from "./test-host";
+import { host as hostB } from "./test-host-b";
 
 describe("TextField", () => {
   it("is labelled by the question and reports every keystroke", () => {
@@ -124,3 +127,35 @@ describe("DateTimeInput", () => {
     expect(toInputValue("not a date", "date")).toBe("");
   });
 });
+
+describe("one field design across the catalogue", () => {
+  it("marks a required field with the asterisk, never the word, and shows failing checks in one style in a live region", () => {
+    const { container } = render(
+      <div>
+        <TextField {...host()} label="Name" required checks={[{ ok: false, message: "Too short" }]} />
+        <ConfirmField {...hostB("c")} label="Go ahead?" required checks={[{ ok: false, message: "Pick one" }]} />
+        <KeyValueField {...hostB("k")} label="Settings" keys={["HOST"]} required checks={[{ ok: false, message: "Fill a value" }]} />
+      </div>,
+    );
+    expect(container.querySelectorAll(".uc-field-req")).toHaveLength(3);
+    expect(screen.queryByText("Required")).toBeNull();
+    const regions = container.querySelectorAll('.uc-field-checks[role="status"]');
+    expect(regions).toHaveLength(3);
+    for (const region of regions) {
+      const check = region.querySelector(".uc-field-check");
+      expect(check).not.toBeNull();
+      expect(check).not.toHaveAttribute("data-tone");
+      expect(check?.querySelector("svg.lucide-circle-alert")).not.toBeNull();
+    }
+    // The groups point at their label and their failing check.
+    const group = screen.getByRole("radiogroup");
+    expect(group.getAttribute("aria-describedby")).toBe(regions[1].id);
+  });
+
+  it("keeps an empty checks region in the tree, so the first failing check is announced", () => {
+    const { container } = render(<ConfirmField {...hostB("c")} label="Go ahead?" />);
+    const region = container.querySelector('.uc-field-checks[role="status"]');
+    expect(region).toBeEmptyDOMElement();
+  });
+});
+

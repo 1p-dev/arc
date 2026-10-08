@@ -555,17 +555,11 @@
   color: var(--uc-fg);
   min-width: 0;
 }
-/* The required mark: a brand asterisk (FieldShell), or the word "Required" (the components-b fields) */
+/* The required mark: a brand asterisk */
 .ui-card .uc-field-req {
   color: var(--uc-brand);
   margin-left: 3px;
   font-weight: 600;
-}
-.ui-card .uc-field-required {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--uc-muted-fg);
-  margin-left: 6px;
 }
 .ui-card .uc-field-desc {
   font-size: 12px;
@@ -578,7 +572,7 @@
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-/* A failing check: danger by default, warning where the field says so */
+/* A failing check, and the vault's refusal: the danger tone with the circle alert */
 .ui-card .uc-field-check {
   display: flex;
   align-items: flex-start;
@@ -587,23 +581,17 @@
   font-size: 12px;
   color: var(--uc-danger-fg);
 }
-.ui-card .uc-field-check[data-tone="warning"] {
-  color: var(--uc-warning-fg);
-}
 .ui-card .uc-field-check .uc-icon {
   margin-top: 2px;
 }
-/* The live list of failing checks (FieldChecks): always present, so it is announced when it fills */
+/* The live region of failing checks: always present, so it is announced when it fills; empty, it takes no room in the field */
 .ui-card .uc-field-checks {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-.ui-card .uc-field-checks:not(:empty) {
-  padding-top: 10px;
+.ui-card .uc-field-checks:empty {
+  position: absolute;
 }
 
 /* Inputs: the shadcn Input and the native ones, restyled to the inset hairline */

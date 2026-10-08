@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 import type { ComponentProps } from "./props-b";
-import { Icon } from "./shared-b";
+import { ChromeIcon } from "./icons";
 
 export type AnsweredTagProps = {
   /** The word the tag shows; "Answered" by default, "Booked" or "Connected" where the card knows better. */
@@ -22,11 +22,11 @@ export type AnsweredTagProps = {
 export default function AnsweredTag({ text, reopenable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
     <span className="uc-answered" role="status" data-view="AnsweredTag">
-      <Icon name="check" size="sm" />
+      <ChromeIcon name="check" size="sm" />
       {typeof text === "string" && text ? text : "Answered"}
       {reopenable && !readOnly ? (
         <button type="button" className="uc-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
-          <Icon name="x" />
+          <ChromeIcon name="x" />
         </button>
       ) : null}
     </span>

@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import Button from "./Button";
 import { type FormField, FormFlowContext, type FormFlowApi } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
-import { Measured, SPRING_STEP, useReduce } from "./shared-b";
+import { SPRING_STEP, useReduce } from "./motion";
+import { Measured } from "./shared-b";
 
 export type FormFlowProps = {
   /** The submit action; a skip emits the same action with `skipped: true` in its context. */

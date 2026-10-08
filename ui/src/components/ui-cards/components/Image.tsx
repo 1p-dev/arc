@@ -1,7 +1,8 @@
 import { useState } from "react";
 
 import type { ComponentProps } from "./props-b";
-import { Icon, isSafeMediaUrl } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import { isSafeMediaUrl } from "./shared-b";
 
 export type ImageFit = "contain" | "cover" | "fill" | "none" | "scaleDown";
 export type ImageVariant = "icon" | "avatar" | "smallFeature" | "mediumFeature" | "largeFeature" | "header";
@@ -37,7 +38,7 @@ export default function Image({ url, description, fit = "cover", variant = "larg
           <img className="uc-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         ) : (
           <div className="uc-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
-            <Icon name="image-off" />
+            <ChromeIcon name="image-off" />
             {text && v !== "icon" && v !== "avatar" ? <span>{text}</span> : null}
           </div>
         )}

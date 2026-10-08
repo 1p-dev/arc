@@ -66,4 +66,22 @@ describe("components-b import discipline", () => {
   it("parses this file's own imports as a control", () => {
     expect(specifiers(readFileSync(join(here, "imports-b.test.ts"), "utf8"))).toContain("vitest");
   });
+
+  it("states nothing the shared modules own: one icon map, one roving hook, one tick, one set of springs, one field chrome", () => {
+    const shared = readFileSync(join(here, "shared-b.tsx"), "utf8");
+    const exported = [...shared.matchAll(/^export (?:function|const) ([A-Za-z]+)/gm)].map((m) => m[1]).sort();
+    expect(exported).toEqual(["LiveRegion", "Measured", "formatClock", "isSafeMediaUrl"]);
+    expect(shared).not.toMatch(/from "lucide-react"/);
+    const sources = readdirSync(here)
+      .filter((f) => /\.(ts|tsx)$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .map((f) => [f, readFileSync(join(here, f), "utf8")] as const);
+    const definers = (pattern: RegExp) => sources.filter(([, text]) => pattern.test(text)).map(([f]) => f).sort();
+    expect(definers(/export function useRovingGroup\b/)).toEqual(["roving.ts"]);
+    expect(definers(/function SuccessTick\b/)).toEqual(["Button.tsx"]);
+    expect(definers(/(?:const|let) EASE\b|SPRING[A-Z_]* = \{/)).toEqual(["motion.ts"]);
+    expect(definers(/Record<string, LucideIcon>/)).toEqual(["icons.ts"]);
+    expect(definers(/function Field(?:Head|Checks)\b|uc-field-required/)).toEqual([]);
+    expect(definers(/type ResolvedCheck\b|type Tone = /)).toEqual(["types.ts"]);
+  });
 });
+

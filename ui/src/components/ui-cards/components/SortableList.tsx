@@ -3,7 +3,9 @@ import { AnimatePresence, motion, Reorder } from "framer-motion";
 
 import { useFormField } from "./form-context-b";
 import type { ComponentProps } from "./props-b";
-import { EASE, Icon, LiveRegion, SPRING, useReduce } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import { EASE, SPRING, useReduce } from "./motion";
+import { LiveRegion } from "./shared-b";
 
 export type SortableListProps = {
   /** The order, as the children's component ids; the children's own order when absent. */
@@ -113,7 +115,7 @@ export default function SortableList(props: ComponentProps<SortableListProps>) {
                   transition={reduce ? { duration: 0 } : { duration: 0.22, ease: EASE }}
                   style={{ marginLeft: -4 }}
                 >
-                  <Icon name="grip-vertical" />
+                  <ChromeIcon name="grip-vertical" />
                 </motion.span>
               ) : null}
             </AnimatePresence>

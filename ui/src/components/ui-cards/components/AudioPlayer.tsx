@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ComponentProps } from "./props-b";
-import { formatClock, Icon, isSafeMediaUrl } from "./shared-b";
+import { ChromeIcon } from "./icons";
+import { formatClock, isSafeMediaUrl } from "./shared-b";
 
 export type AudioPlayerProps = {
   /** The resolved URL (seam S10). Only `https:` or a same-origin path plays. */
@@ -50,7 +51,7 @@ export default function AudioPlayer({ url, description }: ComponentProps<AudioPl
   if (!safe) {
     return (
       <span className="uc-audio-unavailable" role="group" aria-label={`${subject} (unavailable)`}>
-        <Icon name="volume-x" size="sm" />
+        <ChromeIcon name="volume-x" size="sm" />
         Audio unavailable
       </span>
     );
@@ -76,7 +77,7 @@ export default function AudioPlayer({ url, description }: ComponentProps<AudioPl
     <div className="uc-audio" role="group" aria-label={subject}>
       <audio ref={audio} src={url} preload="metadata" />
       <button type="button" className="uc-audio-play" aria-label={`${playing ? "Pause" : "Play"} ${subject}`} aria-pressed={playing} onClick={toggle}>
-        <Icon name={playing ? "pause" : "play"} />
+        <ChromeIcon name={playing ? "pause" : "play"} />
       </button>
       {description ? <span className="uc-audio-title">{description}</span> : null}
       <input
