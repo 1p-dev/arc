@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
-// The answer bubble a card press leaves in the chat: the marker never shows,
-// a choice reads by its option's title and a text field by its label when the
-// page has the card's record, the chip carries the card's own button label,
-// a dismiss and a reopen have their own words, and a later reopen or revision
-// marks the answer as changed.
+// The answer bubble a card press leaves in the chat, the demo's one-line chip:
+// the marker never shows, the line leads with the card's own button label and
+// reads a choice by its option's title and a text field by its label when the
+// page has the card's record, a dismiss and a reopen have their own words and
+// glyph, the title is read to a screen reader, and a later reopen or revision
+// dims the answer and marks it "changed".
 import { useSyncExternalStore } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,38 +80,47 @@ afterEach(cleanup);
 describe("describing a press", () => {
   it("falls back to the keys and values the runtime wrote when the page has no record", () => {
     const entry = parseUiResponseEntry(chooseText)!;
-    expect(describeUiResponse(entry, null)).toEqual({ title: "Which hotel?", lines: ["Selection: opt-0, opt-1", "Name: Ada"], chip: "Answered" });
-    expect(describeUiResponse(parseUiResponseEntry(`T: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: {} })}`)!, null).chip).toBe("Confirmed");
+    expect(describeUiResponse(entry, null)).toEqual({ title: "Which hotel?", text: "Selection: opt-0, opt-1 · Name: Ada", kind: "answer" });
+    expect(describeUiResponse(parseUiResponseEntry(`T: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: {} })}`)!, null).text).toBe("Confirmed");
   });
 
-  it("reads a choice by its option titles, a field by its label and the chip by the card's own button label", () => {
+  it("leads with the card's own button label, then the option titles and the field labels, on one line", () => {
     const entry = parseUiResponseEntry(chooseText)!;
-    expect(describeUiResponse(entry, record)).toEqual({ title: "Which hotel?", lines: ["Chose: Harbour House, The Old Mill", "Your name: Ada"], chip: "Shortlist" });
+    expect(describeUiResponse(entry, record)).toEqual({ title: "Which hotel?", text: "Shortlist · Harbour House, The Old Mill · Your name: Ada", kind: "answer" });
     const confirm = parseUiResponseEntry(`Which hotel?: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: { "answers/name": "Ada" } })}`)!;
-    expect(describeUiResponse(confirm, record).chip).toBe("Book it");
+    expect(describeUiResponse(confirm, record).text).toBe("Book it · Your name: Ada");
   });
 
   it("has its own words for a dismiss and a reopen, never the action name", () => {
-    expect(describeUiResponse(parseUiResponseEntry(`T: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!, record).chip).toBe("Dismissed");
-    expect(describeUiResponse(parseUiResponseEntry(`T: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!, record).chip).toBe("Changed the answer");
+    expect(describeUiResponse(parseUiResponseEntry(`T: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({ text: "Dismissed", kind: "dismiss" });
+    expect(describeUiResponse(parseUiResponseEntry(`T: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({
+      text: "Changed the answer",
+      kind: "reopen",
+    });
   });
 });
 
 describe("the answer bubble", () => {
-  it("never shows the marker, fills in the card's words once the page holds the record, and marks a superseded answer as changed", async () => {
+  it("never shows the marker, fills in the card's words once the page holds the record, and dims a superseded answer with the demo's changed mark", async () => {
     const entry = parseUiResponseEntry(chooseText)!;
     aui.set([{ id: "m1", role: "user", content: chooseText }]);
     render(<UiResponseCard entry={entry} messageId="m1" />);
     const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
     expect(bubble.textContent).not.toContain("ui_response");
     expect(bubble.textContent).not.toContain("<!--");
-    expect(screen.getByText("Selection: opt-0, opt-1")).toBeInTheDocument();
+    expect(screen.getByText("Selection: opt-0, opt-1 · Name: Ada")).toBeInTheDocument();
+    // One line: a tick, the words, and the title for a screen reader only.
+    expect(bubble.querySelector(".uc-response-tick")).toHaveAttribute("aria-hidden", "true");
+    expect(bubble.querySelector(".uc-response-tick svg")).not.toBeNull();
+    expect(screen.getByText("Which hotel?:")).toHaveClass("sr-only");
+    expect(bubble).toHaveAttribute("data-kind", "answer");
 
     ensureCardRecord(gateway, ID, "agent:main:aa:test");
-    await waitFor(() => expect(screen.getByText("Chose: Harbour House, The Old Mill")).toBeInTheDocument());
-    expect(screen.getByText("Your name: Ada")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Shortlist");
+    await waitFor(() => expect(screen.getByText("Shortlist · Harbour House, The Old Mill · Your name: Ada")).toBeInTheDocument());
     expect(bubble).toHaveAttribute("data-superseded", "false");
+    expect(screen.queryByText("changed")).toBeNull();
+    // A historic answer is not a live region: the chat may mount many together.
+    expect(bubble.querySelector('[role="status"]')).toBeNull();
 
     act(() => {
       aui.set([
@@ -119,6 +129,23 @@ describe("the answer bubble", () => {
       ]);
     });
     expect(bubble).toHaveAttribute("data-superseded", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("Changed");
+    expect(screen.getByText("changed")).toHaveClass("uc-response-was");
+    // The words stay: the answer is dimmed and marked, not replaced.
+    expect(screen.getByText("Shortlist · Harbour House, The Old Mill · Your name: Ada")).toBeInTheDocument();
+  });
+
+  it("draws a reopen and a dismiss with their own glyph and words", () => {
+    const reopen = parseUiResponseEntry(`Which hotel?: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!;
+    render(<UiResponseCard entry={reopen} />);
+    const bubble = document.querySelector('[data-ui-cards="response"]') as HTMLElement;
+    expect(bubble).toHaveAttribute("data-kind", "reopen");
+    expect(screen.getByText("Changed the answer")).toBeInTheDocument();
+    expect(bubble.querySelector(".uc-response-tick svg.lucide-rotate-ccw")).not.toBeNull();
+    cleanup();
+    const dismiss = parseUiResponseEntry(`Which hotel?: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!;
+    render(<UiResponseCard entry={dismiss} />);
+    expect(document.querySelector('[data-ui-cards="response"]')).toHaveAttribute("data-kind", "dismiss");
+    expect(screen.getByText("Dismissed")).toBeInTheDocument();
+    expect(document.querySelector(".uc-response-tick svg.lucide-x")).not.toBeNull();
   });
 });

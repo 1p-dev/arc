@@ -57,7 +57,7 @@ describe("the ui_response entry in the chat", () => {
     expect(bubble).toHaveAttribute("data-ui-id", ID);
     expect(document.body.textContent).not.toContain("ui_response");
     expect(document.body.textContent).not.toContain("<!--");
-    expect(screen.getByText("Which hotel?")).toBeInTheDocument();
+    expect(screen.getByText("Which hotel?:")).toHaveClass("sr-only");
     expect(screen.getByText("Selection: opt-0")).toBeInTheDocument();
   });
 

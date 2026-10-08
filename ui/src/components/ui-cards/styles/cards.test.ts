@@ -318,15 +318,37 @@ describe("the faults from the live run on mai", () => {
     expect(mount).not.toMatch(/data-ui-cards="footer"[\s\S]*LazyAnsweredTag[\s\S]*<\/CardEntrance>/);
   });
 
-  it("puts the square backing under every tinted pill's text, the vault badge and the bubble's chip included, on an opaque fill", () => {
+  it("puts the square backing under every tinted pill's text, the vault badge and the answer bubble included, on an opaque fill", () => {
     const backing = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes("::after") && rule.selector.includes(".uc-badge"));
-    for (const pill of [".uc-badge", ".uc-chip", ".uc-vault-badge", ".uc-response-chip"]) expect(backing?.selector, pill).toContain(pill);
+    for (const pill of [".uc-badge", ".uc-chip", ".uc-vault-badge", ".uc-response"]) expect(backing?.selector, pill).toContain(pill);
     expect(block(stripped["components.css"], ".ui-card .uc-vault-badge {")).toMatch(/--uc-backing:\s*var\(--uc-brand-soft\)[\s\S]*background:\s*var\(--uc-backing\)/);
-    expect(block(stripped["chat.css"], ".ui-card .uc-response-chip {")).toMatch(/--uc-backing:\s*var\(--uc-success-soft\)[\s\S]*background:\s*var\(--uc-backing\)/);
+    // The answer bubble is a white chip: its backing is the surface it is filled with, kept clear of the rounded corners.
+    expect(block(stripped["chat.css"], ".ui-card.uc-response {")).toMatch(/--uc-backing:\s*var\(--uc-surface\);\s*--uc-backing-inset:\s*18px/);
     // A translucent fill under a square of the same fill reads as two tints; the soft tones are the hue mixed into the surface.
     const softs = stripped["tokens.css"].match(/--uc-[a-z]+-soft:[^;]*;/g) ?? [];
     expect(softs).toHaveLength(10);
     for (const soft of softs) expect(soft).toMatch(/color-mix\(in srgb, hsl\(var\(--[a-z-]+\)\) \d+%, var\(--uc-surface\)\)/);
+  });
+
+  it("draws the answer bubble as the demo's chip: the chip tier, the user's tail corner, one line with an 18 px tick, changed and withdrawn answers dimmed", () => {
+    const tier = rules().find((rule) => rule.file === "surfaces.css" && rule.selector.includes(".ui-card.uc-response") && !rule.selector.includes("::after"));
+    expect(tier?.selector).toContain(".ui-card .uc-chip");
+    expect(tier?.body).toMatch(/box-shadow:\s*var\(--uc-sh-chip\)/);
+    expect(stripped["surfaces.css"]).not.toMatch(/uc-response[^{]*\{[^}]*--uc-sh-raised/);
+    const bubble = block(stripped["chat.css"], ".ui-card.uc-response {");
+    expect(bubble).toMatch(/display:\s*inline-flex/);
+    expect(bubble).toMatch(/align-items:\s*center/);
+    expect(bubble).toMatch(/border-radius:\s*18px 18px 6px 18px/);
+    expect(bubble).toMatch(/padding:\s*8px 12px 8px 10px/);
+    const tick = block(stripped["chat.css"], ".ui-card .uc-response-tick {");
+    expect(tick).toMatch(/width:\s*18px/);
+    expect(tick).toMatch(/background:\s*var\(--uc-success\)/);
+    const dimmed = rules().find((rule) => rule.file === "chat.css" && rule.selector === '.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"])');
+    expect(dimmed?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
+    expect(dimmed?.body).not.toMatch(/opacity/);
+    expect(block(stripped["chat.css"], ".ui-card .uc-response-was {")).toMatch(/font-size:\s*11px/);
+    const surface = readFileSync(path.join(uiCardsDir, "chat", "UiResponseCard.tsx"), "utf8");
+    expect(surface).toMatch(/className="uc-response-tick uc-round"/);
   });
 
   it("maps the dark brand to the app's dark primary, as the demo did", () => {

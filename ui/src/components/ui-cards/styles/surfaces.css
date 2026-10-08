@@ -37,15 +37,9 @@
   border-radius: var(--uc-radius-sm);
 }
 
-/* Raised: the answer bubble in the chat (chat.css) */
+/* Chip: pills and the answer bubble in the chat (chat.css), a hairline ring; a button adds a whisper of contact shadow */
+.ui-card .uc-chip,
 .ui-card.uc-response {
-  background: var(--uc-surface);
-  box-shadow: var(--uc-sh-raised);
-  border-radius: var(--uc-radius);
-}
-
-/* Chip: pills, a hairline ring; a button adds a whisper of contact shadow */
-.ui-card .uc-chip {
   background: var(--uc-surface);
   box-shadow: var(--uc-sh-chip);
 }
@@ -76,11 +70,13 @@
 }
 
 /* ── The inset square backing: a square layer the colour of the pill under its text keeps ClearType ── */
-.ui-card :is(.uc-badge, .uc-chip, .uc-vault-badge, .uc-response-chip) {
+.ui-card :is(.uc-badge, .uc-chip, .uc-vault-badge),
+.ui-card.uc-response {
   position: relative;
   isolation: isolate;
 }
-.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb, .uc-vault-badge, .uc-response-chip)::after {
+.ui-card :is(.uc-badge, .uc-chip, .uc-seg-thumb, .uc-vault-badge)::after,
+.ui-card.uc-response::after {
   content: "";
   position: absolute;
   inset: 0 var(--uc-backing-inset, 9px);

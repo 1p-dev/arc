@@ -4,9 +4,9 @@
  * Owns the mount's frame (chat/UiCardEntry.tsx), which is the card's surface in
  * the chat, since a card's root is a Column or a FormFlow and never a Card, with
  * the answered tag's place in the card's head, and the answer bubble a press
- * leaves (chat/UiResponseCard.tsx): the card's title, one line per value and a
- * chip naming what was pressed. Their tiers are in
- * surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because both
+ * leaves (chat/UiResponseCard.tsx): the demo's answer chip, one line with a
+ * tick, dimmed and marked "changed" once a later answer replaces it. Their
+ * tiers are in surfaces.css. Loaded eagerly with tokens.css and surfaces.css, because both
  * are on screen before the card chunk has loaded, and a bubble may be on screen
  * with no card above it at all.
  */
@@ -33,43 +33,46 @@
   padding-top: 48px;
 }
 
-/* The bubble: an inline box, so not a size container (the root's container would size it as if it were empty) */
+/* The bubble: the demo's answer chip, one line with a tick and the user's own tail corner.
+   An inline box, so not a size container (the root's container would size it as if it were empty) */
 .ui-card.uc-response {
+  --uc-backing: var(--uc-surface);
+  --uc-backing-inset: 18px;
   container-type: normal;
   display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: min(95vw, 32rem);
-  padding: 10px 14px;
+  align-items: center;
+  gap: 8px;
+  max-width: min(85%, 32rem);
+  padding: 8px 12px 8px 10px;
+  border-radius: 18px 18px 6px 18px;
   line-height: 1.45;
 }
-.ui-card .uc-response-title {
-  font-size: 12px;
-  color: var(--uc-muted-fg);
+.ui-card .uc-response-tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--uc-success);
+  color: var(--uc-on-tone);
 }
-.ui-card .uc-response-line {
-  margin: 0;
+.ui-card .uc-response-text {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-/* The chip: a success pill, muted once a later answer has changed it */
-.ui-card .uc-response-chip {
-  --uc-backing: var(--uc-success-soft);
-  --uc-backing-inset: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--uc-backing);
-  color: var(--uc-success-fg);
-}
-.ui-card.uc-response[data-superseded="true"] {
+.ui-card .uc-response-was {
+  flex: none;
+  margin-left: 4px;
+  font-size: 11px;
   color: var(--uc-muted-fg);
 }
-.ui-card.uc-response[data-superseded="true"] .uc-response-chip {
-  --uc-backing: var(--uc-muted);
+/* Changed by a later answer, or the answer withdrawn: dimmed through colour, the tick muted */
+.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"]) {
+  color: var(--uc-muted-fg);
+}
+/* A dismiss, a withdrawn answer and a changed one carry a muted glyph: only a standing answer is green */
+.ui-card.uc-response:is([data-superseded="true"], [data-kind="reopen"], [data-kind="dismiss"]) .uc-response-tick {
+  background: var(--uc-muted);
   color: var(--uc-muted-fg);
 }

@@ -1,15 +1,19 @@
 /**
- * The compact answer a card press leaves in the chat, drawn in place of the
- * raw user entry the way UserPromptResponseCard draws a user_prompt answer:
- * the card's title, one line per value ("Chose: Harbour House" for a choice,
- * "Name: Ada" for text), and a chip naming what was pressed by the card's own
- * label, never the action name. Labels and option titles come from the card's
- * record when this page has read it (the mount above shares it through
- * chat/cardRecords.ts); without it the lines fall back to the keys and values
- * the runtime wrote. A later reopen or revision of the same card marks the
- * answer as changed. The marker is never shown.
+ * The answer a card press leaves in the chat, drawn in place of the raw user
+ * entry the way UserPromptResponseCard draws a user_prompt answer, as the
+ * demo's answer chip (planning/ui-cards/demo/easy-cards-v2.html, AnswerBubble):
+ * one line in a white chip with a tick, the words of the control that was
+ * pressed and then what was chosen or typed ("Book · Harbour House"), never
+ * the action name. Labels and option titles come from the card's record when
+ * this page has read it (the mount above shares it through
+ * chat/cardRecords.ts); without it the line falls back to the keys and values
+ * the runtime wrote. A later reopen or revision of the same card dims the
+ * answer and marks it "changed", as the demo does; a dismiss and a reopen
+ * carry their own glyph. The card's title is read to a screen reader before
+ * the line. The marker is never shown.
  */
 import { useCallback, useSyncExternalStore } from "react";
+import { Check, RotateCcw, X } from "lucide-react";
 import { useAuiState } from "@assistant-ui/store";
 import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
@@ -105,29 +109,33 @@ function plain(value: unknown): string {
   return "";
 }
 
-export type UiResponseSummary = { title: string; lines: string[]; chip: string };
+/** What kind of press the row was: an answer, the card dismissed, or the answer withdrawn to change it. */
+export type UiResponseKind = "answer" | "dismiss" | "reopen";
+
+export type UiResponseSummary = { title: string; text: string; kind: UiResponseKind };
 
 /** The words the bubble shows for an entry, with the card's own labels where the record is at hand. */
 export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | null): UiResponseSummary {
   const title = record?.title || entry.title;
-  const lines: string[] = [];
+  const kind: UiResponseKind = entry.action === "dismiss" ? "dismiss" : entry.action === "reopen" ? "reopen" : "answer";
+  const parts: string[] = [];
   for (const [key, value] of Object.entries(entry.values)) {
     const field = record ? fieldFor(record, key) : null;
-    const label = field?.label ?? keyLabel(key);
     if (field?.titles) {
-      const chosen = (Array.isArray(value) ? value : [value]).map((item) => field.titles!.get(String(item)) ?? String(item));
-      lines.push(`Chose: ${chosen.join(", ")}`);
+      parts.push((Array.isArray(value) ? value : [value]).map((item) => field.titles!.get(String(item)) ?? String(item)).join(", "));
     } else {
-      lines.push(`${label}: ${plain(value)}`);
+      parts.push(`${field?.label ?? keyLabel(key)}: ${plain(value)}`);
     }
   }
-  let chip: string;
-  if (entry.action === "dismiss") chip = "Dismissed";
-  else if (entry.action === "reopen") chip = "Changed the answer";
-  else chip = (record && actionLabel(record, entry.action)) ?? (lines.length ? "Answered" : "Confirmed");
-  return { title, lines, chip };
+  // The pressed control's own words lead; without the record, what the press was.
+  const label =
+    kind === "reopen"
+      ? "Changed the answer"
+      : ((record && actionLabel(record, entry.action)) ?? (kind === "dismiss" ? "Dismissed" : parts.length ? undefined : "Confirmed"));
+  return { title, text: [label, ...parts].filter(Boolean).join(" · "), kind };
 }
 
+const GLYPHS: Record<UiResponseKind, typeof Check> = { answer: Check, dismiss: X, reopen: RotateCcw };
 
 export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; messageId?: string }) {
   const load = useSyncExternalStore(
@@ -137,18 +145,17 @@ export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; m
   const record = load.status === "ready" ? load.record : null;
   const superseded = useAuiState((s) => supersededInThread(s.thread.messages as never, messageId, entry));
   const summary = describeUiResponse(entry, record);
+  const Glyph = GLYPHS[summary.kind];
   return (
-    <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-superseded={superseded}>
-      {summary.title ? <span className="uc-response-title">{summary.title}</span> : null}
-      {summary.lines.map((line, index) => (
-        <p key={index} className="uc-response-line">
-          {line}
-        </p>
-      ))}
-      <span className="uc-response-chip" role="status">
-        {superseded ? "Changed" : summary.chip}
+    <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-kind={summary.kind} data-superseded={superseded}>
+      <span className="uc-response-tick uc-round" aria-hidden="true">
+        <Glyph size={14} strokeWidth={2} />
       </span>
+      <span className="uc-response-text">
+        {summary.title ? <span className="sr-only">{summary.title}: </span> : null}
+        {summary.text}
+      </span>
+      {superseded ? <span className="uc-response-was">changed</span> : null}
     </div>
   );
 }
-
