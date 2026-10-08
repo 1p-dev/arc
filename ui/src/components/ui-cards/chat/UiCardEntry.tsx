@@ -24,7 +24,7 @@ import { useGateway } from "@/gateway/hooks";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
-import { arrivedAfterLoad } from "./arrival";
+import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
@@ -83,13 +83,14 @@ function Skeleton() {
 
 type Press = { key: string; revision: number; action: string; preview: string; refusal?: string };
 
-export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, createdAt }: UiCardEntryProps) {
+export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, isRunning, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
   const { sessionKey, sendMessage } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);
   const uiId = readUiId(result);
-  // Decided once, when the mount first draws: a card new to the person moves in, one from history sits still.
-  const [entrance] = useState(() => arrivedAfterLoad(createdAt));
+  // Decided when the mount first draws: a card that appeared after the page loaded moves in the first time
+  // this page draws it; one from history, and every later mount of a drawn card (a later turn remounts them all), sits still.
+  const [entrance] = useState(() => entersWithMove([toolCallId, uiId], createdAt));
 
   const load = useSyncExternalStore(
     useCallback((listener: () => void) => (uiId ? subscribeCardRecord(uiId, listener) : noop), [uiId]),
@@ -119,6 +120,11 @@ export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, create
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
+  // Once its record is in, the page has drawn this card: a later mount of it draws at rest.
+  const drawn = record !== null;
+  useEffect(() => {
+    if (drawn) markDrawn([toolCallId, uiId]);
+  }, [drawn, toolCallId, uiId]);
   // The card's vault fields stage through the capture route with the owner's tickets (chat/vaultCapture.ts).
   const vault = useCardVaultCapture(gateway, record);
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.

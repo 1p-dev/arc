@@ -18,7 +18,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
-import { CHAT_LOADED_AT } from "./arrival";
+import { CHAT_LOADED_AT, resetDrawnForTest } from "./arrival";
 import { readCardRecord, resetCardRecordsForTest } from "./cardRecords";
 import { UI_RESPONSE_MARKER } from "./transcript";
 import { UiCardEntry, readUiId } from "./UiCardEntry";
@@ -181,6 +181,7 @@ beforeEach(() => {
   mocks.toastError.mockReset();
   composer.current = null;
   resetCardRecordsForTest();
+  resetDrawnForTest();
   window.matchMedia = matchMedia;
   aui.set({ messages: [], isRunning: false });
 });
@@ -431,9 +432,32 @@ describe("the chat mount", () => {
       dispatchEvent: () => false,
     })) as never;
     resetCardRecordsForTest();
+    resetDrawnForTest();
     mount(gateway, undefined, NEW);
     await screen.findByText("Delete the draft?");
     expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "rest");
+  });
+
+  it("never replays a card's entrance when a later turn remounts it: the page remembers the cards it has drawn", async () => {
+    const gateway = new FakeGateway();
+    const first = mount(gateway, undefined, NEW);
+    await screen.findByText("Delete the draft?");
+    expect(document.querySelector("[data-entrance]")).toHaveAttribute("data-entrance", "move");
+    // A later turn starts and the chat remounts the cards already in it: the same reply, created after load.
+    first.unmount();
+    mount(gateway, undefined, NEW);
+    await screen.findByText("Delete the draft?");
+    expect(document.querySelector("[data-entrance]")).toHaveAttribute("data-entrance", "rest");
+    // A different card that arrives later still moves in.
+    cleanup();
+    render(
+      <GatewayContext.Provider value={gateway as never}>
+        <Harness>
+          <UiCardEntry args={{ template: "confirm" }} toolCallId="call-2" result={JSON.stringify({ uiId: "ui_bcdefghijklmnopqrstu", status: "waiting" })} isRunning={false} createdAt={NEW} />
+        </Harness>
+      </GatewayContext.Provider>,
+    );
+    await waitFor(() => expect(document.querySelector("[data-entrance]")).toHaveAttribute("data-entrance", "move"));
   });
 
   it("draws no band under a card with nothing to say: the footer is empty and takes no room", async () => {
