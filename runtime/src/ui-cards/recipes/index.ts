@@ -187,9 +187,40 @@ export function listRecipes(): Recipe[] {
   return [...recipes().values()];
 }
 
-/** The recipe names, in name order: what the nano lists. */
+/** The recipe names, in name order. */
 export function recipeNames(): string[] {
   return [...recipes().keys()];
+}
+
+/**
+ * What a recipe's card is for, the way the nano groups the names so an agent
+ * can choose without fetching (lane cards-teach-4): the person picks one, reads
+ * it, or answers it.
+ */
+export type RecipeUse = "pick" | "read" | "ask";
+
+/** The groups in the order the nano names them. */
+export const RECIPE_USES: readonly RecipeUse[] = Object.freeze(["pick", "read", "ask"]);
+
+/** The final action of every recipe whose card is a pick. */
+export const PICK_ACTION = "choose";
+
+/**
+ * A recipe's use, read from its own final actions so there is one fact: a card
+ * answered by `choose` is a pick, one answered by anything else asks (a yes or
+ * no, a form, an approval, a checklist), and one with no final action is read.
+ */
+export function recipeUse(recipe: Pick<Recipe, "finalActions">): RecipeUse {
+  const actions = recipe.finalActions ?? [];
+  if (actions.length === 0) {
+    return "read";
+  }
+  return actions.includes(PICK_ACTION) ? "pick" : "ask";
+}
+
+/** Every recipe's name and use, in name order: what the nano lists. */
+export function recipeUses(): Array<{ name: string; use: RecipeUse }> {
+  return listRecipes().map((recipe) => ({ name: recipe.name, use: recipeUse(recipe) }));
 }
 
 /** A recipe by name, a copy the caller may change, or undefined for a name that is not one. */

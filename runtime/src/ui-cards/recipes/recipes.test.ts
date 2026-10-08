@@ -19,12 +19,15 @@ import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import { RETIRED_CARD_KEY } from "../types.js";
 import {
+  PICK_ACTION,
   RECIPE_LINE_MAX_CHARS,
   RecipeLoadError,
   getRecipe,
   listRecipes,
   loadRecipeDir,
   recipeNames,
+  recipeUse,
+  recipeUses,
   resetRecipes,
   resolveBundledRecipesDir,
 } from "./index.js";
@@ -164,6 +167,26 @@ describe("the recipe set", () => {
       });
     });
   }
+});
+
+describe("what each recipe is for", () => {
+  it("is read from its own final actions: a pick, a card to read, or one that asks", () => {
+    // The nano groups the names by this (lane cards-teach-4), so a recipe whose answer changes moves group with it.
+    const byUse = (use: string) => recipeUses().filter((recipe) => recipe.use === use).map((recipe) => recipe.name);
+    expect(byUse("pick")).toEqual(["compare", "detail", "flights", "options", "places", "question", "stays"]);
+    expect(byUse("read")).toEqual(["accommodation", "cooking", "deck", "gallery", "menu", "results", "stats", "status"]);
+    expect(byUse("ask")).toEqual(["confirm", "form", "plan-review", "schedule", "steps"]);
+    for (const recipe of listRecipes()) {
+      expect(recipeUse(recipe), recipe.name).toBe(!recipe.finalActions ? "read" : recipe.finalActions.includes(PICK_ACTION) ? "pick" : "ask");
+    }
+  });
+
+  it("points on in the when line that is read first: stays to read go to accommodation, many things to results", () => {
+    // On mai at 478cef247 the hotel asks fetched stays for unpriced hotels and the Gozo ask stays and places for ten.
+    expect(getRecipe("stays")?.when).toMatch(/Two to four .*To read rather than book, accommodation; for many, results\.$/);
+    expect(getRecipe("accommodation")?.when).toMatch(/^A few stays .*For many, results\.$/);
+    expect(getRecipe("results")?.when).toMatch(/^Many things to scan or read \(web results, sources, ten hotels, a shop's products\), as rows/);
+  });
 });
 
 describe("finding a recipe", () => {

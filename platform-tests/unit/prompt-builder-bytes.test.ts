@@ -2281,28 +2281,29 @@ describe("the Easy Rider standing line", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Cards (planning/ui-cards DECISIONS 60): the nano layer and the names of the
-// a2ui recipes, for an agent that holds `ui_show`. The recipes are the bundled
-// set, the same bytes on every turn: nothing is read from a store or pinned.
+// Cards (planning/ui-cards DECISIONS 60, lane cards-teach-4): the nano layer
+// and the names of the a2ui recipes grouped by what the card is for, for an
+// agent that holds `ui_show`. The recipes are the bundled set, the same bytes
+// on every turn: nothing is read from a store or pinned.
 // ---------------------------------------------------------------------------
 
 describe("cards: the nano layer and the recipe names", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
+    "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
     "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
-    "When a recipe is close, start from it: `ui_show` with only `recipe` returns a finished card to adapt. When none is close, load the `ui-cards` skill and compose from A2UI components, just as quick. `ui_update` changes a shown card.",
+    "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. Load the `ui-cards` skill only to compose with no recipe. `ui_update` changes a shown card.",
   ].join("\n");
   const RECIPES =
-    "Recipes: accommodation, compare, confirm, cooking, deck, detail, flights, form, gallery, menu, options, places, plan-review, question, results, schedule, stats, status, stays, steps.";
+    "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
     "## Cards",
     "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
     "Start from a recipe: `ui_show` with only `recipe` returns a finished card to adapt; then show your own.",
-    "Recipes: confirm, form, options, question.",
+    "Recipes, to pick one: options, question; to ask: confirm, form.",
   ].join("\n");
 
   const COORD = "agent:coordinator:aa:cards";
@@ -2368,6 +2369,9 @@ describe("cards: the nano layer and the recipe names", () => {
     // The shared prefix is every role's cache key: the section is not in it.
     expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
     expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
+    // 1,066 bytes before lane cards-teach-4; the grouped names and the reworded lines make 1,133.
+    expect(Buffer.byteLength(CARDS)).toBe(1133);
+    expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(253);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );

@@ -25,12 +25,14 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * and a hint, so the agent fixes it in the same turn.
  *
  * `ui_show` with only `recipe` shows nothing: it returns that a2ui recipe
- * (`ui-cards/recipes`, DECISIONS 60), a finished card with when it fits, what
- * to vary, its title, summary, components, data and final actions, for the
- * agent to adapt and send as its own components. A sandboxed agent gets the
- * recipes that ask (`SANDBOX_RECIPES`) and no other. A call that still names
- * its card under the key recipes retired (`RETIRED_CARD_KEY`; an old chat's
- * history can show one) is refused with the recipe to start from.
+ * (`ui-cards/recipes`, DECISIONS 60), a finished card for the agent to change
+ * and send as its own components. The result reads as lines before the card:
+ * when the recipe fits, what to vary and what to do with it (no skill), then
+ * the card as one JSON object (its title, summary, components, data and final
+ * actions). A sandboxed agent gets the recipes that ask (`SANDBOX_RECIPES`)
+ * and no other. A call that still names its card under the key recipes
+ * retired (`RETIRED_CARD_KEY`; an old chat's history can show one) is refused
+ * with the recipe to start from.
  *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
@@ -52,8 +54,14 @@ export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, and never ask for a secret in chat.";
 
+/**
+ * The instruction a recipe comes with, the nano's in one line (lane
+ * cards-teach-4): on mai at 478cef247 every hotel ask fetched `stays`, then
+ * loaded the `ui-cards` skill to work out how to change it, and composed
+ * something else. The recipe is the whole of what it needs.
+ */
 export const UI_SHOW_RECIPE_MESSAGE =
-  "Nothing is shown yet: this is a finished card to adapt. Call ui_show again with your own title, summary, components, data and finalActions, changed to fit what you found.";
+  "Nothing is shown yet. Change this card's data and anything that does not fit (leave out what you do not have), then send it with ui_show as your own title, summary, components, data and finalActions. It needs no skill.";
 
 export const UI_SHOW_LABEL = "Show Card";
 const UI_SHOW_WAIT_SENTENCES =
@@ -157,20 +165,38 @@ function recipesFor(ctx: UiToolContext): string[] {
   return ctx.sandboxed ? names.filter((name) => SANDBOX_RECIPES.includes(name)) : names;
 }
 
-/** A recipe as `ui_show { recipe }` returns it: the card to adapt, and what to do with it. */
+/**
+ * A recipe as `ui_show { recipe }` returns it: three lines an agent reads
+ * first (when it fits, what to vary, what to do with it), then the card as one
+ * JSON object on the last line. The live check found the instruction after
+ * 2.5 KB of components, and the when line (which says what the card is for
+ * and how many it suits) was buried among them. A reader that wants the card
+ * takes the JSON after the last line break (`readRecipeCard`); the chat finds
+ * no `uiId` in it and draws nothing.
+ */
 export function recipeResult(recipe: Recipe): UiToolResult {
-  return toolText({
+  const card = {
     status: "recipe",
     recipe: recipe.name,
-    when: recipe.when,
-    vary: recipe.vary,
     title: recipe.title,
     ...(recipe.summary ? { summary: recipe.summary } : {}),
     components: recipe.components,
     ...(recipe.data ? { data: recipe.data } : {}),
     ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
-    message: UI_SHOW_RECIPE_MESSAGE,
-  });
+  };
+  const text = [`Recipe ${recipe.name}, when: ${recipe.when}`, `Vary: ${recipe.vary}`, UI_SHOW_RECIPE_MESSAGE, JSON.stringify(card)].join("\n");
+  return { content: [{ type: "text", text }] };
+}
+
+/** The card in a recipe result's text: the JSON object on its last line, or null when there is none. */
+export function readRecipeCard(text: string): Record<string, unknown> | null {
+  const at = text.lastIndexOf("\n{");
+  try {
+    const parsed = JSON.parse(at === -1 ? text : text.slice(at + 1)) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */

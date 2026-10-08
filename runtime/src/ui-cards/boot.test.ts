@@ -11,7 +11,7 @@ import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js
 import { SANDBOX_BUILTINS } from "../agents/tools/policy/agent-groups-access.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
-import { createUiShowTool, createUiUpdateTool } from "../agents/tools/ui-show.js";
+import { createUiShowTool, createUiUpdateTool, readRecipeCard } from "../agents/tools/ui-show.js";
 import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
 import { RETIRED_CARD_KEY } from "./types.js";
@@ -56,7 +56,7 @@ describe("installUiCardsAtBoot", () => {
   it("hands out a recipe and shows the card adapted from it through the real catalogue and schemas", async () => {
     runtime = installUiCardsAtBoot();
     const uiShow = runtime.tools.uiShow({ sessionKey: "agent:main:main", agentId: "main", messageChannel: "webchat" });
-    const recipe = JSON.parse((await uiShow.execute("c0", { recipe: "confirm" })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const recipe = readRecipeCard((await uiShow.execute("c0", { recipe: "confirm" })).content[0]?.text ?? "") ?? {};
     expect(recipe).toMatchObject({ status: "recipe", recipe: "confirm", finalActions: ["confirm", "cancel"] });
     const out = JSON.parse(
       (await uiShow.execute("c1", { title: "Send the report?", components: recipe.components, data: recipe.data, finalActions: recipe.finalActions })).content[0]?.text ?? "{}",
@@ -84,7 +84,7 @@ describe("installUiCardsAtBoot", () => {
     const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
     const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
     const before = await build();
-    expect(before).toContain("Recipes: accommodation,");
+    expect(before).toContain("Recipes, to pick one: compare,");
     expect(before).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
     runtime = installUiCardsAtBoot();
     expect(await build()).toBe(before);

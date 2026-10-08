@@ -1,13 +1,14 @@
 // What an agent that holds `ui_show` is told about cards (planning/ui-cards
-// DECISIONS 60): three lines and the names of the a2ui recipes, read from the
-// bundled set, the same bytes on every turn. Real collaborators: the recipe
-// set as it ships, and a scratch directory standing in for a broken one.
+// DECISIONS 60, lane cards-teach-4): three lines and the names of the a2ui
+// recipes grouped by what the card is for, read from the bundled set, the same
+// bytes on every turn. Real collaborators: the recipe set as it ships, and a
+// scratch directory standing in for a broken one.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { recipeNames, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { listRecipes, recipeNames, recipeUse, recipeUses, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
@@ -23,9 +24,9 @@ import {
 
 const NANO = [
   "## Cards",
-  "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
+  "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
   "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
-  "When a recipe is close, start from it: `ui_show` with only `recipe` returns a finished card to adapt. When none is close, load the `ui-cards` skill and compose from A2UI components, just as quick. `ui_update` changes a shown card.",
+  "Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`. Load the `ui-cards` skill only to compose with no recipe. `ui_update` changes a shown card.",
 ].join("\n");
 
 /** A sandboxed agent's two lines: no ui_update, no ui-cards skill, the recipes that ask. */
@@ -35,10 +36,17 @@ const NANO_SANDBOXED = [
   "Start from a recipe: `ui_show` with only `recipe` returns a finished card to adapt; then show your own.",
 ].join("\n");
 
-/** The names spelled out: the expectation must not move with the set. */
+/** The names spelled out, grouped: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: accommodation, compare, confirm, cooking, deck, detail, flights, form, gallery, menu, options, places, plan-review, question, results, schedule, stats, status, stays, steps.";
-const SANDBOX_LINE = "Recipes: confirm, form, options, question.";
+  "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
+const SANDBOX_LINE = "Recipes, to pick one: options, question; to ask: confirm, form.";
+
+/** The names in a list line, whatever group they sit in. */
+const namesIn = (line: string) =>
+  line
+    .slice("Recipes, ".length, -1)
+    .split("; ")
+    .flatMap((group) => group.slice(group.indexOf(": ") + 2).split(", "));
 
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
@@ -68,8 +76,20 @@ describe("the nano layer", () => {
     expect(UI_UPDATE_TOOL).toBe(UI_UPDATE_TOOL_NAME);
   });
 
-  it("starts from a recipe, loads the skill only when none is close, and never says the retired word", () => {
-    expect(NANO.split("\n")[3]).toMatch(/When a recipe is close, start from it.*only `recipe`.*When none is close, load the `ui-cards` skill/);
+  it("names a teammate's findings as well as the agent's own: a report that wakes a turn is shown as a card too", () => {
+    // Chat 6edd3bed on mai: Wanda reported three priced flights and the wake turn answered in one paragraph.
+    expect(NANO.split("\n")[1]).toMatch(/^Show what you or a teammate found as a card with `ui_show`/);
+  });
+
+  it("sends a fetched recipe back changed, with no skill, and keeps the skill for composing with no recipe", () => {
+    // On mai at 478cef247 all three hotel asks fetched a recipe and then loaded the skill anyway.
+    const line = NANO.split("\n")[3];
+    expect(line).toMatch(/Start from the closest recipe: `ui_show` with only `recipe` returns a finished card; change its data and anything that does not fit, then send it with `ui_show`\./);
+    expect(line).toMatch(/Load the `ui-cards` skill only to compose with no recipe\./);
+    expect(line).not.toMatch(/When none is close, load/);
+  });
+
+  it("starts from a recipe and never says the retired word", () => {
     for (const text of [UI_CARDS_NANO, UI_CARDS_NANO_SANDBOXED]) {
       expect(text).not.toMatch(new RegExp(`${RETIRED_CARD_KEY}|user_prompt|quick list|dataShape|\\{`, "i"));
     }
@@ -85,13 +105,38 @@ describe("the nano layer", () => {
 });
 
 describe("the recipe list", () => {
-  it("names the recipes only, in the set's order, and nothing when there are none", () => {
-    expect(renderRecipeList(recipeNames())).toBe(RECIPES_LINE);
+  it("names the recipes grouped by what the card is for, in name order within a group, and nothing when there are none", () => {
+    expect(renderRecipeList(recipeUses())).toBe(RECIPES_LINE);
     expect(renderRecipeList([])).toBe("");
   });
 
-  it("is every recipe the set has: a recipe added to the set reaches the line", () => {
-    expect(RECIPES_LINE.slice("Recipes: ".length, -1).split(", ")).toEqual(recipeNames());
+  it("leaves out an empty group and keeps the groups' order whatever order the recipes come in", () => {
+    expect(renderRecipeList([{ name: "form", use: "ask" }, { name: "results", use: "read" }])).toBe("Recipes, to read: results; to ask: form.");
+    expect(renderRecipeList([{ name: "stays", use: "pick" }])).toBe("Recipes, to pick one: stays.");
+  });
+
+  it("is every recipe the set has, once: a recipe added to the set reaches the line", () => {
+    expect(namesIn(RECIPES_LINE).toSorted()).toEqual(recipeNames());
+  });
+
+  it("groups each recipe by its own final actions: choose is a pick, any other answer asks, none is read", () => {
+    for (const recipe of listRecipes()) {
+      const actions = recipe.finalActions ?? [];
+      const group = actions.length === 0 ? "to read" : actions.includes("choose") ? "to pick one" : "to ask";
+      expect(RECIPES_LINE, recipe.name).toMatch(new RegExp(`${group}: [a-z, -]*\\b${recipe.name}\\b`));
+    }
+    expect(recipeUse({})).toBe("read");
+    expect(recipeUse({ finalActions: ["choose"] })).toBe("pick");
+    expect(recipeUse({ finalActions: ["approve", "revise"] })).toBe("ask");
+  });
+
+  it("tells the stays to pick from the accommodation to read, and the places to pick from the results to read", () => {
+    // The names alone did not: every hotel ask fetched stays, the Gozo ask stays and places.
+    const group = (name: string) => RECIPES_LINE.split("; ").find((g) => g.includes(` ${name}`))?.split(":")[0];
+    expect(group("stays")).toBe("Recipes, to pick one");
+    expect(group("accommodation")).toBe("to read");
+    expect(group("places")).toBe("Recipes, to pick one");
+    expect(group("results")).toBe("to read");
   });
 });
 
@@ -112,15 +157,17 @@ describe("buildUiCardsSection", () => {
     expect(await build()).toBe(first);
   });
 
-  it("stays inside the byte budget the names before recipes had: names only, about a kilobyte", async () => {
+  it("stays inside its byte budget: the grouped names and the three lines, a little over a kilobyte", async () => {
+    // 1,066 bytes before lane cards-teach-4 (the list 182); 1,133 after (the list 212).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBeLessThan(260);
-    expect(Buffer.byteLength(section)).toBeLessThan(1100);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(212);
+    expect(Buffer.byteLength(section)).toBe(1133);
+    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(497);
   });
 
   it("gives a sandboxed agent its own two lines and the recipes that ask", async () => {
     expect(await build({ sandboxed: true })).toBe(`${NANO_SANDBOXED}\n${SANDBOX_LINE}`);
-    expect(SANDBOX_LINE.slice("Recipes: ".length, -1).split(", ")).toEqual([...SANDBOX_RECIPES]);
+    expect(namesIn(SANDBOX_LINE).toSorted()).toEqual([...SANDBOX_RECIPES]);
   });
 
   it("is empty for an agent without ui_show, sandboxed or not", async () => {

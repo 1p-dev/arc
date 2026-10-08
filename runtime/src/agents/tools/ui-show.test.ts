@@ -13,6 +13,7 @@ import { type CardLimits, type CardRecord, type CardSpec, type LocatedError, RET
 import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import {
   createUiTools,
+  readRecipeCard,
   UI_INVALID_HINT,
   UI_INVALID_HINT_SANDBOXED,
   UI_SHOW_DESCRIPTION,
@@ -52,7 +53,9 @@ const confirmSpec: CardSpec = {
 const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
 
 function result(output: Awaited<ReturnType<UiTool["execute"]>>): Record<string, unknown> {
-  return JSON.parse(output.content[0]?.text ?? "{}") as Record<string, unknown>;
+  const text = output.content[0]?.text ?? "{}";
+  // A recipe reads as lines before its card (lane cards-teach-4); every other result is one JSON object.
+  return text.startsWith("{") ? (JSON.parse(text) as Record<string, unknown>) : (readRecipeCard(text) ?? {});
 }
 
 let store: UiInstancesStore;
@@ -246,18 +249,43 @@ describe("ui_show { recipe }", () => {
     expect(result(out)).toEqual({
       status: "recipe",
       recipe: "stays",
-      when: recipe.when,
-      vary: recipe.vary,
       title: recipe.title,
       summary: recipe.summary,
       components: recipe.components,
       data: recipe.data,
       finalActions: ["choose"],
-      message: UI_SHOW_RECIPE_MESSAGE,
     });
     expect(out.details).toBeUndefined();
     expect(validate).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("reads when it fits, what to vary and what to do first, then the card as one JSON object on the last line", async () => {
+    // On mai at 478cef247 the instruction came after 2.5 KB of components and every hotel ask then loaded the skill.
+    const recipe = getRecipe("stays")!;
+    const text = (await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "stays" })).content[0]!.text;
+    const lines = text.split("\n");
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toBe(`Recipe stays, when: ${recipe.when}`);
+    expect(lines[1]).toBe(`Vary: ${recipe.vary}`);
+    expect(lines[2]).toBe(UI_SHOW_RECIPE_MESSAGE);
+    expect(JSON.parse(lines[3]!)).toEqual(result({ content: [{ type: "text", text }] }));
+    expect(lines[3]).toMatch(/^\{"status":"recipe","recipe":"stays",/);
+    // The when and vary lines are not repeated in the card.
+    expect(lines[3]).not.toContain(recipe.when);
+  });
+
+  it("says in one line to change the card and send it back, and that it needs no skill", () => {
+    expect(UI_SHOW_RECIPE_MESSAGE).not.toMatch(/\n/);
+    expect(UI_SHOW_RECIPE_MESSAGE).toMatch(/^Nothing is shown yet\. Change this card's data and anything that does not fit.*then send it with ui_show.*It needs no skill\.$/);
+    expect(UI_SHOW_RECIPE_MESSAGE).not.toMatch(/load|ui-cards/i);
+  });
+
+  it("finds no card in text that has none, and none in a result that is not a recipe's", () => {
+    expect(readRecipeCard("no card here")).toBeNull();
+    expect(readRecipeCard("a line\n{not json")).toBeNull();
+    expect(readRecipeCard('a line\n["a", "list"]')).toBeNull();
+    expect(readRecipeCard('{"uiId":"ui_x","status":"shown"}')).toEqual({ uiId: "ui_x", status: "shown" });
   });
 
   it("carries the sample data when the recipe has some, and leaves out what it does not have", async () => {

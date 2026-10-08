@@ -1,6 +1,6 @@
 {
   "name": "accommodation",
-  "when": "A few stays (or places, venues, homes) to read in depth: one tab each with a big picture, a pill, the summary, facts, a note and the link.",
+  "when": "A few stays (or places, venues, homes) to read in depth: one tab each with a big picture, a pill, the summary, facts, a note and the link. For many, results.",
   "vary": "One tab per stay (a short tab title), two to six; the eyebrow, heading and intro; per stay the picture, pill and tone, name and place, summary, facts, note and link; one stay draws without tabs.",
   "title": "Gozo, with room to breathe",
   "components": [

@@ -1,10 +1,12 @@
 /**
  * What an agent that holds `ui_show` is told about cards on every turn: three
- * lines and the names of the a2ui recipes it can start from (planning/ui-cards
- * DECISIONS 53, 55, 57 and 60). Nothing else about cards rides every turn. A
- * recipe is handed out when the agent reaches for it: `ui_show` with only
- * `recipe` returns that finished card to adapt (`ui-cards/recipes`); building
- * a card from components when no recipe is close is the `ui-cards` skill's.
+ * lines and the names of the a2ui recipes it can start from, grouped by what
+ * the card is for (planning/ui-cards DECISIONS 53, 55, 57 and 60, lane
+ * cards-teach-4). Nothing else about cards rides every turn. A recipe is
+ * handed out when the agent reaches for it: `ui_show` with only `recipe`
+ * returns that finished card, which the agent changes and sends back with no
+ * skill (`ui-cards/recipes`); building a card from components when no recipe
+ * is close is the `ui-cards` skill's.
  * An agent that does not hold the tool is told nothing and pays nothing: the
  * section is empty and nothing is read.
  *
@@ -19,10 +21,11 @@
  * WHY NOTHING IS PINNED. The recipes are bundled assets: they change only
  * with a release, which starts new prompts anyway, so the same bytes ride
  * every turn of a session and the prompt cache holds (operator ruling
- * 2026-09-11, DECISIONS 13). The names are the set's, in name order.
+ * 2026-09-11, DECISIONS 13). The names are the set's, in name order within
+ * each group.
  */
 
-import { recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { RECIPE_USES, type RecipeUse, recipeUses, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 
 /** The tool whose holders see this section. */
 export const UI_SHOW_TOOL = "ui_show";
@@ -49,15 +52,23 @@ export const UI_CARDS_LAYOUT_LINE =
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
  * then the recipe names. The words that got the operator the best card
  * ("invent a nice ui for me to see these hotels using a2ui"), every field
- * filled and several pictures per item; the data gathered and the layout
- * thought through first; a recipe when one is close, else the skill and
- * components, which are no slower (DECISIONS 53, 55, 57, 60).
+ * filled and several pictures per item, and that holds for what a teammate
+ * reports as much as for what the agent found itself; the data gathered and
+ * the layout thought through first; the closest recipe changed and sent back,
+ * the skill only to compose with no recipe (DECISIONS 53, 55, 57, 60).
+ *
+ * Lane cards-teach-4, from the live check at 478cef247: all three hotel asks
+ * fetched a recipe and then loaded the skill anyway, because the line read
+ * "start from it ... when none is close, load the skill" and nothing said a
+ * fetched recipe needs none; and the flights ask got plain text on the turn
+ * Wanda's report woke, where `delegate` says to add only synthesis, so the
+ * first line names a teammate's findings too.
  */
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Show what you found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have and several pictures per item.`,
+  `Show what you or a teammate found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have and several pictures per item.`,
   UI_CARDS_LAYOUT_LINE,
-  `When a recipe is close, start from it: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card to adapt. When none is close, load the \`${UI_CARDS_SKILL}\` skill and compose from A2UI components, just as quick. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
+  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card; change its data and anything that does not fit, then send it with \`${UI_SHOW_TOOL}\`. Load the \`${UI_CARDS_SKILL}\` skill only to compose with no recipe. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**
@@ -70,12 +81,28 @@ export const UI_CARDS_NANO_SANDBOXED = [
   `Start from a recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card to adapt; then show your own.`,
 ].join("\n");
 
-/** What the names-only list of recipes starts with. */
-export const RECIPES_LEAD = "Recipes: ";
+/** What the list of recipes starts with. */
+export const RECIPES_LEAD = "Recipes, ";
 
-/** The names-only list line, or the empty string when there is nothing to name. */
-export function renderRecipeList(names: readonly string[]): string {
-  return names.length > 0 ? `${RECIPES_LEAD}${names.join(", ")}.` : "";
+/** Each group's words in the list: what the person does with the card. */
+export const RECIPE_USE_LABELS: Readonly<Record<RecipeUse, string>> = Object.freeze({
+  pick: "to pick one",
+  read: "to read",
+  ask: "to ask",
+});
+
+/**
+ * The list line: the names grouped by use, in the groups' order and each
+ * group's names in the order given (the set's, which is name order), an empty
+ * group left out; the empty string when there is nothing to name. The names
+ * alone did not let an agent tell stays (to pick) from accommodation (to read)
+ * or places from results, so it fetched one and composed something else.
+ */
+export function renderRecipeList(recipes: ReadonlyArray<{ name: string; use: RecipeUse }>): string {
+  const groups = RECIPE_USES.map((use) => ({ use, names: recipes.filter((recipe) => recipe.use === use).map((recipe) => recipe.name) })).filter(
+    (group) => group.names.length > 0,
+  );
+  return groups.length > 0 ? `${RECIPES_LEAD}${groups.map((group) => `${RECIPE_USE_LABELS[group.use]}: ${group.names.join(", ")}`).join("; ")}.` : "";
 }
 
 /** The tiers of one turn's tool visibility, by name: any tier the agent may call or load counts. */
@@ -105,14 +132,14 @@ export async function buildUiCardsSection(params: {
   if (!holdsUiShow(params.tools)) {
     return "";
   }
-  let names: string[] = [];
+  let recipes: Array<{ name: string; use: RecipeUse }> = [];
   try {
-    names = recipeNames();
+    recipes = recipeUses();
   } catch (error) {
     // Fail open: a broken recipe file costs this turn its list, never the turn.
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
   }
-  const list = renderRecipeList(params.sandboxed ? names.filter((name) => SANDBOX_RECIPES.includes(name)) : names);
+  const list = renderRecipeList(params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : recipes);
   const nano = params.sandboxed ? UI_CARDS_NANO_SANDBOXED : UI_CARDS_NANO;
   return list ? `${nano}\n${list}` : nano;
 }
