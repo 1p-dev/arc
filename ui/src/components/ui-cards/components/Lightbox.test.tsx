@@ -10,6 +10,8 @@ import { describe, expect, it, vi } from "vitest";
 import Card from "./Card";
 import ChoiceCards from "./ChoiceCards";
 import Image from "./Image";
+import List from "./List";
+import Row from "./Row";
 import { collectPictures, fitRect, fromThumbnail, poseAt } from "./lightbox-geometry";
 import { host } from "./test-host";
 import { host as hostB } from "./test-host-b";
@@ -155,5 +157,32 @@ describe("the lightbox", () => {
     expect(found.index).toBe(2);
     expect(found.pictures.map((p) => p.alt)).toEqual(["The room", "The view", "The bathroom"]);
     act(() => undefined);
+  });
+
+  it("opens a row's strip square with every picture of the row, the thumbnail first (DECISIONS 53)", async () => {
+    render(
+      <List {...host()}>
+        <Card {...host()}>
+          <Row {...host()}>
+            <Image {...host()} url={pic("room")} description="The Lindenhof" variant="smallFeature" />
+            <Row {...host()}>
+              <Image {...host()} url={pic("view")} description="The Lindenhof (2)" variant="smallFeature" />
+              <Image {...host()} url={pic("bath")} description="The Lindenhof (3)" variant="smallFeature" />
+              <Image {...host()} url={pic("pool")} description="The Lindenhof (4)" variant="smallFeature" />
+            </Row>
+          </Row>
+        </Card>
+        <Card {...host()}>
+          <Image {...host()} url={pic("other")} description="Hotel Isarblick" variant="smallFeature" />
+        </Card>
+      </List>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The Lindenhof (3)" }));
+    const dialog = await screen.findByRole("dialog");
+    // The row's own pictures only: the next row's stays out.
+    expect(dialog).toHaveAccessibleName("Picture 3 of 4: The Lindenhof (3)");
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(dialog).toHaveAccessibleName("Picture 1 of 4: The Lindenhof");
   });
 });

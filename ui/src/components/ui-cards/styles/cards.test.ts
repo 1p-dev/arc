@@ -491,3 +491,13 @@ describe("the segmented track Segmented and Tabs share (lane cards-tabs, the ope
   });
 });
 
+describe("the picture strip (DECISIONS 53)", () => {
+  it("is one rule set in the list rows: small squares under a row's text, four shown, a count on a deck face", () => {
+    const strip = rules().filter((rule) => rule.file === "components.css" && rule.selector.includes(".uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure)))"));
+    expect(strip.length).toBeGreaterThanOrEqual(5);
+    const squares = strip.find((rule) => rule.selector.endsWith("> .uc-figure") && rule.selector.includes('.uc-card[data-tier="row"]'));
+    expect(squares?.body).toMatch(/width:\s*40px/);
+    expect(strip.some((rule) => rule.selector.includes(":nth-child(n + 5)") && /display:\s*none/.test(rule.body))).toBe(true);
+    expect(strip.some((rule) => rule.selector.includes("::after") && /counter\(uc-pictures\)/.test(rule.body))).toBe(true);
+  });
+});
