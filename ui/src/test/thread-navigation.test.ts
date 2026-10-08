@@ -6,6 +6,7 @@ import {
   captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
+  findLatestOperatorMessageId,
   findThreadEntryElement,
   findThreadMessageIdByEntryId,
   findThreadMessageElement,
@@ -64,6 +65,25 @@ describe("thread navigation", () => {
         { id: "notice", role: "system" },
       ]),
     ).toBeNull();
+  });
+
+  it("finds the operator's latest message across a teammate's rows, the runtime's rows and the reply's live tail", () => {
+    // The Valletta wake turn (planning/ui-cards/lanes/live-check-3.md): the card's row is followed by a teammate's
+    // message and the live tail, so the newest assistant row is not the card's.
+    const turn = [
+      { id: "ask", role: "user", content: "find me 4 or 5 nice hotels in Valletta" },
+      { id: "msg-seq-8", role: "assistant" },
+      { id: "msg-team-wanda", role: "user", content: "Interim: five sites", metadata: { custom: { teamChat: { threadId: "t" } } } },
+      { id: "hint", role: "system", content: "Use teammate to reply" },
+      { id: "msg-seq-42", role: "assistant" },
+      { id: "msg-a2a", role: "user", content: "From the planner", metadata: { custom: { interSession: { sourceSessionKey: "agent:planner:main" } } } },
+      { id: "tools", role: "user", content: "[[oc:tools-loaded]] {}" },
+      { id: "msg-17", role: "assistant" },
+    ];
+    expect(findCurrentAssistantReplyId(turn)).toBe("msg-17");
+    expect(findLatestOperatorMessageId(turn)).toBe("ask");
+    expect(findLatestOperatorMessageId([...turn, { id: "next", role: "user", content: "and Gozo?" }])).toBe("next");
+    expect(findLatestOperatorMessageId([{ id: "cron", role: "assistant" }])).toBeNull();
   });
 
   it("shows the start control while the latest long reply crosses the viewport", () => {

@@ -58,6 +58,7 @@ interface ThreadNavigationMessage {
   id: string;
   role: string;
   content?: unknown;
+  metadata?: { custom?: unknown };
 }
 
 /**
@@ -288,6 +289,30 @@ export function findCurrentAssistantReplyId(
     if (!message) continue;
     if (message.role === "user" && !isRuntimeContinuationRow(message)) return null;
     if (message.role === "assistant") return message.id;
+  }
+  return null;
+}
+
+/** A user row another agent put into the turn: a teammate's team-chat message or an inter-session message. */
+function isAgentRow(message: ThreadNavigationMessage): boolean {
+  const custom = message.metadata?.custom;
+  if (!custom || typeof custom !== "object") return false;
+  const { teamChat, interSession } = custom as { teamChat?: unknown; interSession?: unknown };
+  return Boolean(teamChat || interSession);
+}
+
+/**
+ * The operator's latest message: the current turn is everything after it. Unlike the current reply
+ * (`findCurrentAssistantReplyId`), a teammate's message, an inter-session message and the runtime's continuation
+ * rows do not end the turn, so a card in a row they follow still belongs to it (the reply-start hold,
+ * `reply-start-hold.ts`). Null when no such message is in the window.
+ */
+export function findLatestOperatorMessageId(
+  messages: readonly ThreadNavigationMessage[],
+): string | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "user" && !isRuntimeContinuationRow(message) && !isAgentRow(message)) return message.id;
   }
   return null;
 }

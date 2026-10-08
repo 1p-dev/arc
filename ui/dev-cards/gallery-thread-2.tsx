@@ -30,8 +30,9 @@ import { UiCardEntry } from "../src/components/ui-cards/chat/UiCardEntry";
 import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
 
 type HoldModule = {
-  createBlockGrowthTracker: () => { grown: (reply: HTMLElement | null) => HTMLElement | null };
-  holdsReplyStart: (viewport: HTMLElement, reply: HTMLElement, block: HTMLElement) => boolean;
+  createBlockGrowthTracker: () => { grown: (root: HTMLElement | null, after?: HTMLElement | null) => HTMLElement | null };
+  /** `(viewport, block)` since lane cards-fixes-4 (the row is read from the block); `(viewport, reply, block)` before. */
+  holdsReplyStart: (viewport: HTMLElement, a: HTMLElement, b?: HTMLElement) => boolean;
   // The tab switch's hold (lane cards-tabs-2); absent before it.
   createFollowSkip?: () => { set(): void; take(): boolean };
   createBottomSpacer?: (spacer: HTMLElement) => { extend(px: number): void; trim(viewport: HTMLElement): void; height(): number };
@@ -161,7 +162,7 @@ function FollowColumn({ record, after }: { record: CardRecord; after?: ReactNode
       const grown = growth?.grown(reply) ?? null;
       if (skip?.take()) return;
       if (!stick) return;
-      if (hold && grown && reply && hold.holdsReplyStart(el, reply, grown)) {
+      if (hold && grown && reply && (hold.holdsReplyStart.length === 2 ? hold.holdsReplyStart(el, grown) : hold.holdsReplyStart(el, reply, grown))) {
         released = true;
         stick = false;
         el.dataset.follow = "held";

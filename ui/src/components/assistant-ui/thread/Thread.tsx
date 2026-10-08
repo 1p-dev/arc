@@ -46,6 +46,7 @@ import {
   captureThreadReaderAnchor,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
+  findLatestOperatorMessageId,
   findThreadMessageElement,
   forwardThreadNavigationScroll,
   getThreadReaderAnchorAdjustment,
@@ -663,6 +664,8 @@ const Thread = ({
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
+  // Where the current turn starts, for the reply-start hold (reply-start-hold.ts).
+  const latestOperatorMessageId = useAuiState((s) => findLatestOperatorMessageId(s.thread.messages));
   const threadTailTrace = useAuiState((s) =>
     chatDebug.enabled
       ? s.thread.messages
@@ -1054,12 +1057,13 @@ const Thread = ({
   // the TOP (loading older history) only happens once you've scrolled up out of
   // the band, so the lock is already off and this leaves it alone.
   //
-  // One exception: a card that grows so tall that following would carry the
-  // reply's start off the top of the view (reply-start-hold.ts) holds the view
-  // instead, and the follow lets go as if the operator had scrolled up. Not
-  // while the thread settles at load: the reveal pins the bottom itself.
-  const currentReplyIdRef = useRef(latestAssistantMessageId);
-  currentReplyIdRef.current = latestAssistantMessageId;
+  // One exception: a card anywhere in the current turn that grows so tall that
+  // following would carry its row's start off the top of the view
+  // (reply-start-hold.ts) holds the view instead, whatever rows follow it, and
+  // the follow lets go as if the operator had scrolled up. Not while the thread
+  // settles at load: the reveal pins the bottom itself.
+  const turnStartIdRef = useRef(latestOperatorMessageId);
+  turnStartIdRef.current = latestOperatorMessageId;
   const threadRevealedRef = useRef(threadRevealed);
   threadRevealedRef.current = threadRevealed;
   useEffect(() => {
@@ -1067,13 +1071,13 @@ const Thread = ({
     const content = contentRef.current;
     if (!el || !content) return;
     const growth = createBlockGrowthTracker();
-    let reply: HTMLElement | null = null;
+    let turnStart: HTMLElement | null = null;
     const ro = new ResizeObserver(() => {
-      const replyId = currentReplyIdRef.current;
-      if (!replyId) reply = null;
-      else if (!reply?.isConnected || reply.dataset.messageId !== replyId) reply = findThreadMessageElement(el, replyId);
+      const turnStartId = turnStartIdRef.current;
+      if (!turnStartId) turnStart = null;
+      else if (!turnStart?.isConnected || turnStart.dataset.messageId !== turnStartId) turnStart = findThreadMessageElement(el, turnStartId);
       // Every resize, followed or not, so a block's last height is always the one on screen.
-      const grown = growth.grown(reply);
+      const grown = growth.grown(content, turnStart);
       // A tab switch in a card has just put its track back where it was (lib/keep-in-place.ts): this frame's
       // resize is that switch, and following it would undo the hold.
       if (followSkip.take()) {
@@ -1081,7 +1085,7 @@ const Thread = ({
         return;
       }
       if (stickToBottomRef.current) {
-        if (grown && reply && threadRevealedRef.current && holdsReplyStart(el, reply, grown)) {
+        if (grown && threadRevealedRef.current && holdsReplyStart(el, grown)) {
           lockReleasedRef.current = true;
           stickToBottomRef.current = false;
           readerAnchorRef.current = captureThreadReaderAnchor(el);

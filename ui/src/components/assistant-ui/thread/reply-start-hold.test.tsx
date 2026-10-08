@@ -78,7 +78,7 @@ describe("whether following the bottom would lose the start", () => {
     viewportAt(viewport, { scrollTop: 4_200, scrollHeight: 8_699 });
     place(reply, 520, 3_900);
     place(card, 600, 3_795);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(true);
+    expect(holdsReplyStart(viewport, card)).toBe(true);
   });
 
   it("holds the card's own head when the card opens the reply", () => {
@@ -86,7 +86,7 @@ describe("whether following the bottom would lose the start", () => {
     viewportAt(viewport, { scrollTop: 4_200, scrollHeight: 8_699 });
     place(reply, 700, 3_800);
     place(card, 700, 3_795);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(true);
+    expect(holdsReplyStart(viewport, card)).toBe(true);
   });
 
   it("holds the card's head when the reply's start had already scrolled away", () => {
@@ -94,7 +94,7 @@ describe("whether following the bottom would lose the start", () => {
     viewportAt(viewport, { scrollTop: 4_200, scrollHeight: 8_699 });
     place(reply, -1_400, 5_900);
     place(card, 780, 3_795);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(true);
+    expect(holdsReplyStart(viewport, card)).toBe(true);
   });
 
   it("follows a short card as before: the start stays in view after the pin", () => {
@@ -103,7 +103,7 @@ describe("whether following the bottom would lose the start", () => {
     viewportAt(viewport, { scrollTop: 4_200, scrollHeight: 5_231 });
     place(reply, 520, 430);
     place(card, 600, 327);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(false);
+    expect(holdsReplyStart(viewport, card)).toBe(false);
   });
 
   it("follows when there is no start in view to keep, or nothing to follow", () => {
@@ -111,12 +111,111 @@ describe("whether following the bottom would lose the start", () => {
     viewportAt(viewport, { scrollTop: 4_200, scrollHeight: 8_699 });
     place(reply, -3_000, 7_000);
     place(card, -2_000, 3_795);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(false);
+    expect(holdsReplyStart(viewport, card)).toBe(false);
     // Already at the bottom: following moves nothing.
     viewportAt(viewport, { scrollTop: 7_899, scrollHeight: 8_699 });
     place(reply, 520, 3_900);
     place(card, 600, 3_795);
-    expect(holdsReplyStart(viewport, reply, card)).toBe(false);
+    expect(holdsReplyStart(viewport, card)).toBe(false);
+  });
+});
+
+/**
+ * The Valletta card (planning/ui-cards/lanes/live-check-3.md, fault 2; chat f0429e84 on mai): on a wake turn the
+ * card's row (`msg-seq-42`) was followed by a teammate's message (a user row carrying `teamChat`) and the reply's live
+ * tail (`msg-17`). The thread read growth only inside the newest assistant row, the tail, so the card's growth from
+ * 96 to 2,947 px was never seen and the view followed the bottom: the card's head ended 2,607 px above the screen.
+ */
+function wakeTurn() {
+  render(
+    <div data-testid="viewport" style={{ overflowY: "auto" }}>
+      <div data-message-id="ask" aria-label="Ask" role="note">Find me 4 or 5 nice hotels in Valletta</div>
+      <article data-message-id="msg-seq-39" aria-label="Earlier reply">
+        <div role="region" aria-label="Earlier card" {...{ [HOLD_REPLY_START]: "" }} />
+      </article>
+      <article data-message-id="msg-team-wanda" aria-label="Wanda's results" />
+      <article data-message-id="msg-seq-42" aria-label="Card reply">
+        <p>I have five good options and property photos.</p>
+        <div role="region" aria-label="Card" {...{ [HOLD_REPLY_START]: "" }} />
+      </article>
+      <article data-message-id="msg-client-teammate" aria-label="Wanda's note" />
+      <article data-message-id="msg-17" aria-label="Live tail" />
+    </div>,
+  );
+  return {
+    viewport: screen.getByTestId("viewport"),
+    ask: screen.getByRole("note", { name: "Ask" }),
+    reply: screen.getByRole("article", { name: "Card reply" }),
+    card: screen.getByRole("region", { name: "Card" }),
+    earlier: screen.getByRole("region", { name: "Earlier card" }),
+    tail: screen.getByRole("article", { name: "Live tail" }),
+  };
+}
+
+describe("a card whose row is not the newest in the turn", () => {
+  it("names the card that grew anywhere after the operator's message, whatever rows follow it", () => {
+    const { viewport, ask, card, earlier } = wakeTurn();
+    const growth = createBlockGrowthTracker();
+    place(earlier, -300, 327);
+    const height = place(card, 244, 96);
+    expect(growth.grown(viewport, ask)).toBeNull();
+    height.mockReturnValue(rect(244, 2_947));
+    expect(growth.grown(viewport, ask)).toBe(card);
+  });
+
+  it("does not name a card from before the operator's message", () => {
+    render(
+      <div data-testid="viewport">
+        <article data-message-id="reply-1">
+          <div role="region" aria-label="Old card" {...{ [HOLD_REPLY_START]: "" }} />
+        </article>
+        <div data-message-id="ask-2" role="note" aria-label="Second ask">And in Gozo?</div>
+        <article data-message-id="reply-2">
+          <div role="region" aria-label="New card" {...{ [HOLD_REPLY_START]: "" }} />
+        </article>
+      </div>,
+    );
+    const viewport = screen.getByTestId("viewport");
+    const ask = screen.getByRole("note", { name: "Second ask" });
+    const old = place(screen.getByRole("region", { name: "Old card" }), 100, 300);
+    const fresh = place(screen.getByRole("region", { name: "New card" }), 500, 96);
+    const growth = createBlockGrowthTracker();
+    expect(growth.grown(viewport, ask)).toBeNull();
+    // A picture loads late in the old card: not this turn's, so the follow is left alone.
+    old.mockReturnValue(rect(100, 700));
+    expect(growth.grown(viewport, ask)).toBeNull();
+    fresh.mockReturnValue(rect(500, 2_000));
+    expect(growth.grown(viewport, ask)).toBe(screen.getByRole("region", { name: "New card" }));
+    // With no operator message in the window the whole thread is the turn.
+    old.mockReturnValue(rect(100, 1_200));
+    expect(createBlockGrowthTracker().grown(viewport, null)).toBeNull();
+  });
+
+  it("holds the card's row's first line in place, read from the row that holds the card", () => {
+    const { viewport, reply, card, tail } = wakeTurn();
+    // The live frames: pinned at 1,517 of 2,231 in a 714 px view, then the card grew by 2,851 px.
+    viewportAt(viewport, { scrollTop: 1_517, scrollHeight: 5_082 });
+    place(reply, 304.8, 3_036);
+    place(card, 344, 2_947);
+    place(tail, 3_500, 30);
+    expect(holdsReplyStart(viewport, card)).toBe(true);
+  });
+
+  it("holds the card's head when its row's first line has already left the view", () => {
+    const { viewport, reply, card } = wakeTurn();
+    viewportAt(viewport, { scrollTop: 1_517, scrollHeight: 5_082 });
+    place(reply, 40, 3_036);
+    place(card, 140, 2_947);
+    expect(holdsReplyStart(viewport, card)).toBe(true);
+  });
+
+  it("follows when the card grows by less than would carry its row's start out of view", () => {
+    const { viewport, reply, card } = wakeTurn();
+    // Grown by 150 px: following moves the view 150 px and the row's first line stays in it.
+    viewportAt(viewport, { scrollTop: 1_517, scrollHeight: 2_467 });
+    place(reply, 304.8, 290);
+    place(card, 344, 246);
+    expect(holdsReplyStart(viewport, card)).toBe(false);
   });
 });
 
