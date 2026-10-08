@@ -139,7 +139,7 @@ export function resetQuickListTemplateSourceForTests(): void {
  * components" with the same sentence, pinned to this one by its parity test.
  */
 export const UI_CARDS_LAYOUT_LINE =
-  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it), then build that.";
+  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information), then build that.";
 
 /**
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
