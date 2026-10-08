@@ -91,6 +91,13 @@ describe("describing a press", () => {
     expect(describeUiResponse(confirm, record).text).toBe("Book it · Your name: Ada");
   });
 
+  it("leaves a field left empty out of the line", () => {
+    const empty = parseUiResponseEntry(`T: submit\n\n${marker({ action: "submit", round: 1, revision: 1, values: { "answers/name": "", picks: [], note: null } })}`)!;
+    expect(describeUiResponse(empty, null).text).toBe("Confirmed");
+    const some = parseUiResponseEntry(`T: confirm\n\n${marker({ action: "confirm", round: 1, revision: 1, values: { "answers/name": "", selection: "opt-1" } })}`)!;
+    expect(describeUiResponse(some, record).text).toBe("Book it · The Old Mill");
+  });
+
   it("has its own words for a dismiss and a reopen, never the action name", () => {
     expect(describeUiResponse(parseUiResponseEntry(`T: dismiss\n\n${marker({ action: "dismiss", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({ text: "Dismissed", kind: "dismissed" });
     expect(describeUiResponse(parseUiResponseEntry(`T: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`)!, record)).toMatchObject({
@@ -132,6 +139,27 @@ describe("the answer bubble", () => {
     expect(screen.getByText("changed")).toHaveClass("uc-response-was");
     // The words stay: the answer is dimmed and marked, not replaced.
     expect(screen.getByText("Shortlist · Harbour House, The Old Mill · Your name: Ada")).toBeInTheDocument();
+  });
+
+  it("never marks the reopen row itself as changed, only the answer it withdrew", () => {
+    const answer = `Which hotel?: choose\n\n${marker({ action: "choose", round: 1, revision: 1, values: { selection: "opt-0" } })}`;
+    const reopen = `Which hotel?: reopen\n\n${marker({ action: "reopen", round: 1, revision: 1, values: {} })}`;
+    const again = `Which hotel?: choose\n\n${marker({ action: "choose", round: 2, revision: 2, values: { selection: "opt-1" } })}`;
+    aui.set([
+      { id: "m1", role: "user", content: answer },
+      { id: "m2", role: "user", content: reopen },
+      { id: "m3", role: "user", content: again },
+    ]);
+    render(
+      <>
+        <UiResponseCard entry={parseUiResponseEntry(answer)!} messageId="m1" />
+        <UiResponseCard entry={parseUiResponseEntry(reopen)!} messageId="m2" />
+        <UiResponseCard entry={parseUiResponseEntry(again)!} messageId="m3" />
+      </>,
+    );
+    const bubbles = [...document.querySelectorAll('[data-ui-cards="response"]')];
+    expect(bubbles.map((b) => b.getAttribute("data-superseded"))).toEqual(["true", "false", "false"]);
+    expect(screen.getAllByText("changed")).toHaveLength(1);
   });
 
   it("draws a reopen and a dismiss with their own glyph and words", () => {

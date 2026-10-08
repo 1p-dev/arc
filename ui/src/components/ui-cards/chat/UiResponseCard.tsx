@@ -9,7 +9,8 @@
  * chat/cardRecords.ts); without it the line falls back to the keys and values
  * the runtime wrote. A later reopen or revision of the same card dims the
  * answer and marks it "changed", as the demo does; a dismiss and a reopen
- * carry their own glyph. The card's title is read to a screen reader before
+ * carry their own glyph, and the reopen row is never itself "changed". A field
+ * left empty is left out of the line. The card's title is read to a screen reader before
  * the line. The marker is never shown.
  */
 import { useCallback, useSyncExternalStore } from "react";
@@ -121,6 +122,8 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
   const kind: UiResponseKind = entry.action === DISMISS_ACTION ? "dismissed" : entry.action === REOPEN_ACTION ? "withdrawn" : "answer";
   const parts: string[] = [];
   for (const [key, value] of Object.entries(entry.values)) {
+    // A field left empty says nothing: "Your name:" with no name is noise on a one-line answer.
+    if (value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0)) continue;
     const field = record ? fieldFor(record, key) : null;
     if (field?.titles) {
       parts.push((Array.isArray(value) ? value : [value]).map((item) => field.titles!.get(String(item)) ?? String(item)).join(", "));
@@ -144,8 +147,9 @@ export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; m
     useCallback(() => readCardLoad(entry.uiId), [entry.uiId]),
   );
   const record = load.status === "ready" ? load.record : null;
-  const superseded = useAuiState((s) => supersededInThread(s.thread.messages as never, messageId, entry));
   const summary = describeUiResponse(entry, record);
+  // Only an answer is changed by a later one; the row that withdrew it is not an answer.
+  const superseded = useAuiState((s) => summary.kind !== "withdrawn" && supersededInThread(s.thread.messages as never, messageId, entry));
   const Glyph = GLYPHS[summary.kind];
   return (
     <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-kind={summary.kind} data-superseded={superseded}>
