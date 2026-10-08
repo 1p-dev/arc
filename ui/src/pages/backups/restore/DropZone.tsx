@@ -12,6 +12,7 @@ import {
   type RejectReason,
   type RestoreState,
 } from "./restore-state";
+import { Notice } from "@/components/ui/notice";
 
 const REJECT_WORDS: Record<RejectReason, string> = {
   notBackup: "isn't part of an Easy backup.",
@@ -168,7 +169,7 @@ export function DropZone({
       </div>
 
       {hasNotice ? (
-        <div id={noticeId} className="space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3 text-sm">
+        <Notice id={noticeId} tone="warning" accent className="space-y-2">
           {state.rejected.map((file, index) => (
             <p key={`${file.name}-${index}`}>
               <span className="font-medium">{file.name}</span> {REJECT_WORDS[file.reason]}
@@ -191,7 +192,7 @@ export function DropZone({
               </div>
             </div>
           ) : null}
-        </div>
+        </Notice>
       ) : null}
 
       {uploads.length > 0 ? (

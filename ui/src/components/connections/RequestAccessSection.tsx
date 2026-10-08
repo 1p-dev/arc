@@ -27,6 +27,7 @@ import {
   type A2aPublicationRow,
   type A2aShareCard as A2aShareCardData,
 } from "@/lib/a2a-connections";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /** The host of an origin the runtime sent, or undefined when it will not parse. */
 function hostOfOrigin(origin: string | undefined): string | undefined {
@@ -282,9 +283,9 @@ export function RequestAccessSection({
       />
 
       {ended ? (
-        <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-          {ended}
-        </p>
+        <Notice role="alert" tone="danger" accent>
+          <NoticeText>{ended}</NoticeText>
+        </Notice>
       ) : null}
 
       {outgoing.length === 0 ? (

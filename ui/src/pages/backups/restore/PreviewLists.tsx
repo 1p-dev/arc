@@ -14,6 +14,7 @@ import {
   type ReplacedBuiltIns,
 } from "@/gateway/backupApi";
 import { describeFreshFindings, describeReplacedBuiltIns, entityNoun } from "./restore-state";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 /** "This one already has", then one line per group: "Your work: 12 chats and 3 agents". Nothing when the check found nothing. */
 export function FreshFindings({ fresh }: { fresh: FreshCheckResult | null }) {
@@ -42,12 +43,10 @@ export function BuiltInsReplaced({ replaces }: { replaces: ReplacedBuiltIns | nu
   const lines = describeReplacedBuiltIns(replaces);
   if (lines.length === 0) return null;
   return (
-    <div className="space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
-      <p className="flex items-center gap-2 text-sm font-medium">
-        <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
-        This restore replaces built-in items
-      </p>
-      <p className="text-xs text-muted-foreground">{REPLACED_BUILT_INS_WORDS}</p>
+    <Notice tone="warning" accent className="gap-y-2">
+      <AlertTriangle aria-hidden="true" />
+      <NoticeTitle>This restore replaces built-in items</NoticeTitle>
+      <NoticeText>{REPLACED_BUILT_INS_WORDS}</NoticeText>
       <ul className="space-y-1 text-sm" aria-label="This restore replaces">
         {lines.map((line) => (
           <li key={line.group} className="break-words">
@@ -55,8 +54,8 @@ export function BuiltInsReplaced({ replaces }: { replaces: ReplacedBuiltIns | nu
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">{ENGRAM_KEPT_WORDS}</p>
-    </div>
+      <NoticeText>{ENGRAM_KEPT_WORDS}</NoticeText>
+    </Notice>
   );
 }
 
@@ -66,14 +65,14 @@ export function ItemProblems({ preview }: { preview: ImportPreviewSummary }) {
   const total = Math.max(preview.itemProblemCount ?? 0, problems.length);
   if (total === 0) return null;
   return (
-    <div className="space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
-      <p className="flex items-center gap-2 text-sm font-medium">
-        <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+    <Notice tone="warning" accent className="gap-y-2">
+      <AlertTriangle aria-hidden="true" />
+      <NoticeTitle>
         {total === 1 ? "1 item in this backup can't be restored" : `${total.toLocaleString()} items in this backup can't be restored`}
-      </p>
-      <p className="text-xs text-muted-foreground">
+      </NoticeTitle>
+      <NoticeText>
         The restore leaves {total === 1 ? "it" : "them"} out and brings everything else. Anything that needs {total === 1 ? "it" : "one of them"} shows as missing something it needs.
-      </p>
+      </NoticeText>
       <ul className="space-y-1 text-sm" aria-label="Can't be restored">
         {problems.map((item) => (
           <li key={`${item.type}:${item.id}`} className="break-words">
@@ -82,8 +81,8 @@ export function ItemProblems({ preview }: { preview: ImportPreviewSummary }) {
         ))}
       </ul>
       {total > problems.length ? (
-        <p className="text-xs text-muted-foreground">And {(total - problems.length).toLocaleString()} more.</p>
+        <NoticeText>And {(total - problems.length).toLocaleString()} more.</NoticeText>
       ) : null}
-    </div>
+    </Notice>
   );
 }

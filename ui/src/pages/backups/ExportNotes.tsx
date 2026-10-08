@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { entityTypeLabel } from "./export-summary";
 import { usePagedList } from "./usePagedList";
 import { VirtualRows } from "./VirtualRows";
+import { noticeClassName } from "@/components/ui/notice";
 
 const PAGE_SIZE = 100;
 const ROW_HEIGHT = 44;
@@ -150,8 +151,8 @@ export function ExportNotes({
       open={open}
       onOpenChange={onOpenChange}
       className={cn(
-        "rounded-lg border border-l-4 border-border bg-card px-3 py-2 text-sm",
-        skippedCount > 0 ? "border-l-amber-400" : "border-l-blue-400",
+        noticeClassName({ tone: skippedCount > 0 ? "warning" : "info", accent: true }, false),
+        "px-[14px] py-3",
       )}
     >
       <p>

@@ -30,6 +30,7 @@ import { useAgentList } from "@/monitors/hooks";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 
 import { ShareLink } from "./ShareLink";
+import { Notice, NoticeTitle } from "@/components/ui/notice";
 
 const SELECT_CLASS =
   "h-11 min-w-0 max-w-full rounded-full border border-border bg-card px-3 text-xs focus:outline-none focus:ring-1 focus:ring-ring sm:h-8";
@@ -362,10 +363,10 @@ export function PublishSection({
           arrives rather than mounting silently with its region. */}
       <div role="status">
         {freshUrl ? (
-          <div className="rounded-lg border border-border border-l-4 border-l-primary bg-card p-3">
-            <p className="text-xs font-medium text-foreground">Send this link to the other person</p>
+          <Notice tone="info" accent>
+            <NoticeTitle>Send this link to the other person</NoticeTitle>
             <ShareLink url={freshUrl} label="Link" className="mt-1.5" />
-          </div>
+          </Notice>
         ) : null}
       </div>
 

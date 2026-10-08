@@ -41,6 +41,7 @@ import {
   type RestoreState,
 } from "./restore-state";
 import { useRestoreFlow } from "./useRestoreFlow";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 
 const RESTORE_ASSIST_DEF = defineAssist({
   id: "backups-restore",
@@ -183,20 +184,16 @@ function StartOver({ onClick, label = "Start over" }: { onClick: () => void; lab
   );
 }
 
-function Notice({ tone, title, children }: { tone: "warn" | "error" | "info"; title: string; children?: ReactNode }) {
+/**
+ * A restore message on the shared notice surface. What the caller passes (lines, buttons, lists) sits in a plain
+ * block under the title, so it keeps its own flow: the notice's grid would stretch a lone button across the box.
+ */
+function RestoreNotice({ tone, title, children }: { tone: "warn" | "error" | "info"; title: string; children?: ReactNode }) {
   return (
-    <div
-      className={
-        tone === "error"
-          ? "space-y-2 rounded-lg border border-l-4 border-border border-l-destructive bg-card px-4 py-3"
-          : tone === "warn"
-            ? "space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3"
-            : "space-y-2 rounded-lg border border-l-4 border-border border-l-blue-400 bg-card px-4 py-3"
-      }
-    >
-      <p className="text-sm font-medium text-foreground">{title}</p>
-      {children}
-    </div>
+    <Notice tone={tone === "error" ? "danger" : tone === "warn" ? "warning" : "info"} accent className="space-y-2">
+      <NoticeTitle>{title}</NoticeTitle>
+      {children ? <div className="space-y-2">{children}</div> : null}
+    </Notice>
   );
 }
 
@@ -377,13 +374,13 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "wontFit" ? (
-        <Notice tone="error" title="This backup won't fit on this instance">
+        <RestoreNotice tone="error" title="This backup won't fit on this instance">
           {(() => {
             const detail = blockerDetail(server, "wont_fit");
             const needed = numberFrom(detail, "neededBytes") ?? (state.parts.length > 0 ? totalDroppedBytes(state) : summary?.restoredBytes ?? null);
             const free = numberFrom(detail, "freeBytes") ?? state.freeBytes;
             return (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-muted-foreground">
                 {needed !== null && free !== null
                   ? `It needs about ${formatDecimalBytes(needed)}; this instance has ${formatDecimalBytes(free)} free. `
                   : ""}
@@ -392,51 +389,51 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             );
           })()}
           <StartOver onClick={() => void flow.reset()} />
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "tooNew" ? (
-        <Notice tone="error" title="This backup is from a newer version of Easy">
-          <p className="text-sm text-muted-foreground">Update this instance first, then restore it.</p>
+        <RestoreNotice tone="error" title="This backup is from a newer version of Easy">
+          <p className="text-muted-foreground">Update this instance first, then restore it.</p>
           <StartOver onClick={() => void flow.reset()} />
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "tooOld" ? (
-        <Notice tone="error" title="This backup is too old for this version of Easy">
-          <p className="text-sm text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
+        <RestoreNotice tone="error" title="This backup is too old for this version of Easy">
+          <p className="text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
             <StartOver onClick={() => void flow.reset()} />
           </div>
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "instanceInUse" ? (
-        <Notice tone="warn" title="A full restore needs a new, empty instance">
+        <RestoreNotice tone="warn" title="A full restore needs a new, empty instance">
           {describeFreshFindings(server?.preview?.fresh ?? null).length > 0 ? (
             <FreshFindings fresh={server?.preview?.fresh ?? null} />
           ) : (
-            <p className="text-sm text-muted-foreground">This one is already in use.</p>
+            <p className="text-muted-foreground">This one is already in use.</p>
           )}
-          <p className="text-sm text-muted-foreground">You can still import chosen items from the backup into it.</p>
+          <p className="text-muted-foreground">You can still import chosen items from the backup into it.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
             <StartOver onClick={() => void flow.reset()} />
           </div>
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "unrestorable" ? (
-        <Notice tone="error" title="This backup can't be restored whole">
-          <p className="text-sm text-muted-foreground">
+        <RestoreNotice tone="error" title="This backup can't be restored whole">
+          <p className="text-muted-foreground">
             {UNRESTORABLE_BACKUP_WORDS} Import chosen items can still bring its chats, agents and other items.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
             <StartOver onClick={() => void flow.reset()} />
           </div>
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "checking" ? (
@@ -447,16 +444,16 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "checkFailed" ? (
-        <Notice tone="error" title="The backup couldn't be checked">
-          <p className="break-words text-sm text-muted-foreground">{server?.error}</p>
-          <p className="text-sm text-muted-foreground">
+        <RestoreNotice tone="error" title="The backup couldn't be checked">
+          <p className="break-words text-muted-foreground">{server?.error}</p>
+          <p className="text-muted-foreground">
             Every part is still here, so you can check it again. If it stops for the same reason, start over with a new copy of the backup.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => void flow.checkAgain()}>Check again</Button>
             <StartOver onClick={() => void flow.reset()} />
           </div>
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "preview" && summary ? (
@@ -470,9 +467,9 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             </p>
           </div>
           {!summary.encrypted ? (
-            <Notice tone="warn" title="Not encrypted">
-              <p className="text-sm text-muted-foreground">{UNENCRYPTED_BACKUP_WORDS}</p>
-            </Notice>
+            <RestoreNotice tone="warn" title="Not encrypted">
+              <p className="text-muted-foreground">{UNENCRYPTED_BACKUP_WORDS}</p>
+            </RestoreNotice>
           ) : null}
           <SummaryCounts summary={summary} />
           {server?.preview ? <ItemProblems preview={server.preview} /> : null}
@@ -514,19 +511,19 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "restarting" ? (
-        <Notice tone="info" title="Easy is restarting">
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <RestoreNotice tone="info" title="Easy is restarting">
+          <p className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             Easy restarts once to put the restored settings in place. This page reconnects by itself.
           </p>
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {phase === "done" ? <DoneView state={state} onGoLive={() => void goLive()} onStartOver={() => void flow.reset()} /> : null}
 
       {phase === "failed" ? (
-        <Notice tone="error" title="The restore stopped">
-          <p className="text-sm text-muted-foreground">
+        <RestoreNotice tone="error" title="The restore stopped">
+          <p className="text-muted-foreground">
             {state.error ??
               server?.error ??
               (state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "Something went wrong.")}
@@ -540,7 +537,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             <>
               {/* A restore reads each part once and deletes it, so there is nothing
                   to retry from: the backup has to come in again. */}
-              <p className="text-sm text-muted-foreground">
+              <p className="text-muted-foreground">
                 {state.source === "pull"
                   ? "Start over and pull the backup again with a new code from the old instance."
                   : "Start over and upload the backup again."}
@@ -548,7 +545,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               <StartOver onClick={() => void flow.reset()} />
             </>
           )}
-        </Notice>
+        </RestoreNotice>
       ) : null}
 
       {passwordDialog}
@@ -572,12 +569,12 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
         {state.goLive.restarting ? (
-          <Notice tone="info" title="Easy is restarting">
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <RestoreNotice tone="info" title="Easy is restarting">
+            <p className="flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
             </p>
-          </Notice>
+          </RestoreNotice>
         ) : null}
         {failed.length > 0 ? (
           <div className="space-y-1">
@@ -593,21 +590,21 @@ function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => v
     );
   }
   return (
-    <div className="space-y-3 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+    <Notice tone="warning" accent className="gap-y-3">
+      <AlertTriangle aria-hidden="true" />
+      <NoticeTitle>
         {heldCount.toLocaleString()} {heldCount === 1 ? "item is" : "items are"} switched off until you go live
-      </div>
+      </NoticeTitle>
       <HeldItems items={hold.items} />
-      <p className="text-sm text-muted-foreground">
+      <NoticeText>
         Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
-      </p>
-      {goLiveRestarts(hold.items) ? <p className="text-sm text-muted-foreground">{GO_LIVE_RESTART_WORDS}</p> : null}
-      <Button type="button" onClick={onGoLive} disabled={state.goLive.status === "working"}>
+      </NoticeText>
+      {goLiveRestarts(hold.items) ? <NoticeText>{GO_LIVE_RESTART_WORDS}</NoticeText> : null}
+      <Button type="button" className="justify-self-start" onClick={onGoLive} disabled={state.goLive.status === "working"}>
         {state.goLive.status === "working" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
         Go live
       </Button>
-    </div>
+    </Notice>
   );
 }
 

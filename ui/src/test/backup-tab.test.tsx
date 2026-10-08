@@ -506,7 +506,7 @@ describe("a past backup's ways to download", () => {
     const list = await screen.findByRole("list", { name: "Past backups" });
     const line = await within(list).findByText(/184 items left out · 12 files flagged ·/);
     expect(within(line).getByRole("button", { name: "Show what and why" })).toBeInTheDocument();
-    expect(list.querySelector(".border-l-4")).toBeNull();
+    expect(list.querySelector(".notice, .notice-surface")).toBeNull();
     fireEvent.click(within(line).getByRole("button", { name: "Show what and why" }));
     await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.export.notes", { exportId: "e1", cursor: undefined, limit: 100 }));
   });

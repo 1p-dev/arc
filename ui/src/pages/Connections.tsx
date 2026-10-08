@@ -24,6 +24,8 @@ import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-t
 import { useTabRoute } from "@/lib/tab-routes";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
+import { Notice, NoticeText, noticeClassName } from "@/components/ui/notice";
+import { cn } from "@/lib/utils";
 
 /**
  * Agent Sharing (`CONNECTIONS_PAGE_LABEL`; the code keeps the old word
@@ -176,12 +178,9 @@ export default function Connections() {
     >
       <div className="w-full" data-assist-surface={`Admin › ${CONNECTIONS_PAGE_LABEL} › ${CONNECTIONS_TAB_LABELS[tab]}`}>
         {error ? (
-          <div
-            role="alert"
-            className="mb-6 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-          >
-            {error}
-          </div>
+          <Notice role="alert" tone="danger" accent className="mb-6">
+            <NoticeText>{error}</NoticeText>
+          </Notice>
         ) : null}
 
         {/* SOMEBODY IS WAITING, said on every tab but the one that shows them.
@@ -194,10 +193,13 @@ export default function Connections() {
         <div role="status">
           {incomingCount > 0 && tab !== "requests" ? (
             <div
-              className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
+              className={cn(
+                noticeClassName({ tone: "warning", accent: true }, false),
+                "mb-6 flex flex-wrap items-center justify-between gap-2 px-[14px] py-3",
+              )}
               data-connections-waiting={incomingCount}
             >
-              <p className="text-sm text-foreground">
+              <p>
                 {incomingCount === 1
                   ? "1 request is waiting for you."
                   : `${incomingCount} requests are waiting for you.`}

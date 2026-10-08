@@ -6,6 +6,7 @@ import { publicationCard, type A2aPairingRequestRow, type A2aPublicationRow } fr
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 
 import { RowAction } from "./RowAction";
+import { noticeClassName } from "@/components/ui/notice";
 
 /**
  * Where a request went, as the installation's origin and nothing after it.
@@ -68,10 +69,7 @@ export function OutgoingRequestRow({
   const codeRemaining = shown ? formatTimeUntil(shown.expiresAtMs, now) : null;
 
   return (
-    <li
-      className="rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
-      data-a2a-request={row.requestId}
-    >
+    <li className={noticeClassName({ tone: "warning", accent: true })} data-a2a-request={row.requestId}>
       <ShareCard
         card={publicationCard(publication)}
         compact

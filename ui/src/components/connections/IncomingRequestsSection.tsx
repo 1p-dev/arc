@@ -26,6 +26,7 @@ import {
 } from "@/lib/a2a-connections";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useAgentList } from "@/monitors/hooks";
+import { NoticeTitle, noticeClassName } from "@/components/ui/notice";
 
 /**
  * Requests waiting on a person here: the approve half of pairing.
@@ -175,11 +176,8 @@ function IncomingRequestRow({
   };
 
   return (
-    <li
-      className="rounded-lg border border-border border-l-4 border-l-amber-400 bg-card p-3 dark:border-l-amber-500"
-      data-a2a-request={row.requestId}
-    >
-      <p className="text-sm font-medium text-foreground">{who} wants this agent</p>
+    <li className={noticeClassName({ tone: "warning", accent: true })} data-a2a-request={row.requestId}>
+      <NoticeTitle>{who} wants this agent</NoticeTitle>
       {/* WHAT THEY WILL GET, as the card they were shown when they opened the
           link. The same component the publish preview drew, so an operator
           approving somebody is looking at what that person is looking at.

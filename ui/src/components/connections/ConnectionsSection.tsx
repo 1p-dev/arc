@@ -3,6 +3,7 @@ import { Loader2, type LucideIcon } from "lucide-react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { cn } from "@/lib/utils";
+import { noticeClassName } from "@/components/ui/notice";
 
 /**
  * One block of the Connections page: a heading, a line saying what it is for,
@@ -82,7 +83,7 @@ export function ConnectionsEmpty({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-border">
+    <div className={noticeClassName({}, false)}>
       <EmptyState icon={icon} title={title} description={children} action={action} className="py-6" />
     </div>
   );

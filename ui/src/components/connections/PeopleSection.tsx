@@ -34,6 +34,7 @@ import {
 } from "@/lib/remoteContacts";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
+import { Notice, NoticeText } from "@/components/ui/notice";
 
 /** Rows per page. One `contacts.list` call per page, which also answers the total. */
 export const PEOPLE_PAGE_SIZE = 25;
@@ -302,9 +303,9 @@ export function PeopleSection({
       </div>
 
       {error ? (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          {error}
-        </div>
+        <Notice role="alert" tone="danger" accent>
+          <NoticeText>{error}</NoticeText>
+        </Notice>
       ) : null}
 
       {loading && rows.length === 0 ? (
