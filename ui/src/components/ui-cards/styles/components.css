@@ -538,18 +538,40 @@
 .ui-card .uc-btn[aria-busy="true"] {
   cursor: default;
 }
+/* The measured pill: its width is written in whole pixels (Button.tsx); each state's content is laid out once at the
+   left padding, absolutely, so neither the pill's move nor the wipe between states ever moves or re-lays the glyphs */
 .ui-card .uc-btn-measured {
-  display: inline-grid;
-  grid-template-columns: 1fr;
-  align-items: center;
-  justify-items: center;
+  --uc-btn-pad: 14px;
+  display: inline-block;
+  padding: 0;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.ui-card .uc-btn-measured[data-size="sm"] {
+  --uc-btn-pad: 12px;
+  padding: 0;
 }
 .ui-card .uc-btn-inner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: var(--uc-btn-pad);
   display: inline-flex;
   align-items: center;
   gap: 7px;
   white-space: nowrap;
   min-width: 0;
+  /* An even line box in the 34 px pill: the label's box sits a whole 10 px from the pill's top */
+  line-height: 14px;
+}
+/* A weighted pill takes its width from its row: its content stays in the flow, centred */
+.ui-card .uc-btn-measured[data-weighted="true"] {
+  display: inline-flex;
+  justify-content: center;
+  padding: 0 var(--uc-btn-pad);
+}
+.ui-card .uc-btn-measured[data-weighted="true"] .uc-btn-inner {
+  position: static;
 }
 .ui-card .uc-btn-inner .uc-text {
   display: inline;
