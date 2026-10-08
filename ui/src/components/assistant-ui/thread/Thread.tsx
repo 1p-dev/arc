@@ -58,6 +58,7 @@ import {
   type ThreadReaderAnchor,
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
+import { createBlockGrowthTracker, holdsReplyStart } from "./reply-start-hold";
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
  *  avatar-arrival window -- not a global "live" flag -- means the
@@ -1025,12 +1026,34 @@ const Thread = ({
   // the send jump and the "scroll to end" pill drop you back into it. Growth at
   // the TOP (loading older history) only happens once you've scrolled up out of
   // the band, so the lock is already off and this leaves it alone.
+  //
+  // One exception: a card that grows so tall that following would carry the
+  // reply's start off the top of the view (reply-start-hold.ts) holds the view
+  // instead, and the follow lets go as if the operator had scrolled up. Not
+  // while the thread settles at load: the reveal pins the bottom itself.
+  const currentReplyIdRef = useRef(latestAssistantMessageId);
+  currentReplyIdRef.current = latestAssistantMessageId;
+  const threadRevealedRef = useRef(threadRevealed);
+  threadRevealedRef.current = threadRevealed;
   useEffect(() => {
     const el = viewportRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
+    const growth = createBlockGrowthTracker();
+    let reply: HTMLElement | null = null;
     const ro = new ResizeObserver(() => {
+      const replyId = currentReplyIdRef.current;
+      if (!replyId) reply = null;
+      else if (!reply?.isConnected || reply.dataset.messageId !== replyId) reply = findThreadMessageElement(el, replyId);
+      // Every resize, followed or not, so a block's last height is always the one on screen.
+      const grown = growth.grown(reply);
       if (stickToBottomRef.current) {
+        if (grown && reply && threadRevealedRef.current && holdsReplyStart(el, reply, grown)) {
+          lockReleasedRef.current = true;
+          stickToBottomRef.current = false;
+          readerAnchorRef.current = captureThreadReaderAnchor(el);
+          return;
+        }
         el.scrollTop = el.scrollHeight;
         return;
       }

@@ -986,6 +986,22 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
   });
 });
 
+describe("the card in the thread's follow", () => {
+  it("marks its mount as a block that keeps the reply's start in view when it grows tall, from the placeholder on", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    // The placeholder, before the record: the block the thread sees first, at its place's height.
+    const placeholder = await waitFor(() => {
+      const skeleton = document.querySelector('[data-ui-cards="skeleton"]');
+      expect(skeleton).not.toBeNull();
+      return skeleton!.closest('[data-ui-cards="mount"]');
+    });
+    expect(placeholder).toHaveAttribute("data-hold-reply-start");
+    await confirmButton();
+    expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-hold-reply-start");
+  });
+});
+
 describe("the head of a card built from components", () => {
   // The live hotels check (planning/ui-cards/lanes/live-check.md, fault 3): `ui_show` stores a title and a summary with
   // every card, a template draws them as its head, and a card the agent composed drew neither.

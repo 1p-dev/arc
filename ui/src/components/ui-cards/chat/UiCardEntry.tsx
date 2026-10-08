@@ -20,6 +20,7 @@ import { Suspense, memo, useCallback, useContext, useEffect, useRef, useState, u
 import { useAuiState } from "@assistant-ui/store";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
+import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-hold";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useGateway } from "@/gateway/hooks";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
@@ -288,6 +289,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       data-state={record?.state ?? "loading"}
       data-read-only={readOnly}
       data-frame={framing}
+      // Grown from its placeholder taller than the room left, the card keeps the reply's start in view (thread/reply-start-hold.ts).
+      {...{ [HOLD_REPLY_START]: "" }}
       className={framing === "frame" ? FRAME_CLASS : MOUNT_CLASS}
     >
       {record ? (
