@@ -24,6 +24,7 @@ import TextField from "../components/TextField";
 import type { View } from "./binding";
 import { COMPONENTS, ICONS, type ComponentSpec, type PropSpec } from "./canon";
 import { prop } from "./engine";
+import { registryB } from "../registry-b";
 
 export type Catalogue = Readonly<Record<string, ComponentSpec>>;
 
@@ -32,10 +33,10 @@ export type AnyComponent = FC<ComponentProps<any>>;
 
 // IMPORT SLOT (coordinator, at the components merge): the placeholders go and
 // the two lanes' registries come in their place:
-//   import { registryA } from "../components/registry-a";
-//   import { registryB } from "../components/registry-b";
+//   import { registryA } from "../registry-a";
 //   export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
-export const VIEW_COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField };
+// components-b is in (2026-10-08); the five placeholders stand in for components-a until it merges.
+export const VIEW_COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField, ...registryB };
 
 /** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding, for an enum too. */
 function schemaFor(spec: PropSpec): z.ZodTypeAny {
