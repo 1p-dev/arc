@@ -70,3 +70,61 @@ export function holdsReplyStart(viewport: HTMLElement, reply: HTMLElement, block
   const start = inView(replyTop) ? replyTop : inView(blockTop) ? blockTop : null;
   return start !== null && start - followBy < top;
 }
+
+/**
+ * The thread's side of a hold asked from inside a card (`lib/keep-in-place.ts`): a tab switch keeps its track on
+ * screen, and the thread must not undo that.
+ *
+ * `createFollowSkip`: the follow-to-bottom leaves one frame alone. The skip is set in the switch's layout effect
+ * and taken by the content `ResizeObserver` callback of the frame that paints the switch; if no resize comes (two
+ * panels of one height) it lapses two frames later, so it can never swallow a later, unrelated resize.
+ */
+export function createFollowSkip(): { set(): void; take(): boolean } {
+  let skip = false;
+  let generation = 0;
+  return {
+    set() {
+      skip = true;
+      const mine = ++generation;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (generation === mine) skip = false;
+        }),
+      );
+    },
+    take() {
+      const was = skip;
+      skip = false;
+      return was;
+    },
+  };
+}
+
+/**
+ * `createBottomSpacer`: room under the last message, for a card that is last and switched to a shorter panel. The
+ * scroll range shrank by the difference, so the bottom edge rose and everything above would fall; the spacer keeps
+ * the range, so nothing on screen moves. It never moves what is on screen when it goes: a scroll trims away the
+ * part of it below the view (the person's own scroll up removes it as it leaves, and at the bottom it stays until
+ * there is something to show there), and the next message removes it.
+ */
+export function createBottomSpacer(spacer: HTMLElement): { extend(px: number): void; trim(viewport: HTMLElement): void; collapse(): void; height(): number } {
+  let height = 0;
+  const set = (px: number) => {
+    height = Math.max(0, Math.round(px));
+    spacer.style.height = height > 0 ? `${height}px` : "";
+  };
+  return {
+    extend(px) {
+      set(height + px);
+    },
+    trim(viewport) {
+      if (height === 0) return;
+      const visible = viewport.getBoundingClientRect().bottom - spacer.getBoundingClientRect().top;
+      if (visible < height) set(Math.max(0, visible));
+    },
+    collapse() {
+      if (height > 0) set(0);
+    },
+    height: () => height,
+  };
+}

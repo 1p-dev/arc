@@ -9,7 +9,7 @@
  */
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBlockGrowthTracker, holdsReplyStart, HOLD_REPLY_START } from "./reply-start-hold";
+import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart, HOLD_REPLY_START } from "./reply-start-hold";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -117,5 +117,70 @@ describe("whether following the bottom would lose the start", () => {
     place(reply, 520, 3_900);
     place(card, 600, 3_795);
     expect(holdsReplyStart(viewport, reply, card)).toBe(false);
+  });
+});
+
+describe("the thread's side of a tab switch's hold", () => {
+  it("skips the follow for the frame that paints the switch, once, and lets an unused skip lapse after two frames", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => frames.push(callback));
+    /** One frame: the callbacks queued so far run; what they queue waits for the next. */
+    const frame = () => {
+      for (const callback of frames.splice(0)) callback(0);
+    };
+    const skip = createFollowSkip();
+    expect(skip.take()).toBe(false);
+    skip.set();
+    expect(skip.take()).toBe(true);
+    expect(skip.take()).toBe(false);
+    frame();
+    frame();
+    // Still set through the frame that paints the switch, for its resize to take.
+    skip.set();
+    frame();
+    expect(skip.take()).toBe(true);
+    frame();
+    // Two panels of one height: no resize comes to take the skip, and it lapses after two frames.
+    skip.set();
+    frame();
+    frame();
+    expect(skip.take()).toBe(false);
+    // A newer skip is not cleared by an older one's lapse.
+    skip.set();
+    frame();
+    skip.set();
+    frame();
+    expect(skip.take()).toBe(true);
+  });
+
+  it("keeps room under the last message, trims what has left the view on a scroll, and goes with the next message", () => {
+    render(
+      <div data-testid="viewport">
+        <div role="separator" aria-label="Spacer" />
+      </div>,
+    );
+    const viewport = screen.getByTestId("viewport");
+    const spacer = screen.getByRole("separator", { name: "Spacer" });
+    const bottom = createBottomSpacer(spacer);
+    bottom.extend(250);
+    expect(spacer.style.height).toBe("250px");
+    vi.spyOn(viewport, "getBoundingClientRect").mockReturnValue(rect(0, 600));
+    const place = vi.spyOn(spacer, "getBoundingClientRect").mockReturnValue(rect(350, 250));
+    // At the bottom, all of it in view: nothing to trim, nothing moves.
+    bottom.trim(viewport);
+    expect(bottom.height()).toBe(250);
+    // Scrolled up 100 px: the 100 px below the view go.
+    place.mockReturnValue(rect(450, 250));
+    bottom.trim(viewport);
+    expect(bottom.height()).toBe(150);
+    // Out of view: gone.
+    place.mockReturnValue(rect(700, 150));
+    bottom.trim(viewport);
+    expect(bottom.height()).toBe(0);
+    expect(spacer.style.height).toBe("");
+    // The next message takes its place.
+    bottom.extend(80);
+    bottom.collapse();
+    expect(bottom.height()).toBe(0);
   });
 });

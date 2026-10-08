@@ -58,7 +58,8 @@ import {
   type ThreadReaderAnchor,
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
-import { createBlockGrowthTracker, holdsReplyStart } from "./reply-start-hold";
+import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart } from "./reply-start-hold";
+import { registerScrollerHold } from "@/lib/keep-in-place";
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
  *  avatar-arrival window -- not a global "live" flag -- means the
@@ -657,6 +658,8 @@ const Thread = ({
   // the Thread remounts per session. Driven off the aui message count so it's
   // agnostic to chat type/surface. See `.chat-thread-reveal` in index.css.
   const messageCount = useAuiState((s) => s.thread.messages.length);
+  // The newest message's identity: it changes when a message arrives, also once the window is full and slides.
+  const newestMessageId = useAuiState((s) => s.thread.messages[s.thread.messages.length - 1]?.id ?? null);
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
@@ -847,6 +850,28 @@ const Thread = ({
   // until they're back at the very bottom (sending or tapping the pill both land
   // there and re-arm it).
   const lockReleasedRef = useRef(false);
+  // A tab switch in a card holds its track on screen (lib/keep-in-place.ts). The thread offers that hold for its
+  // viewport: a one-frame skip of the follow below, and room under the last message when the card is last and the
+  // switch shrank the range (reply-start-hold.ts). The room goes as it leaves the view and with the next message.
+  const followSkip = useMemo(createFollowSkip, []);
+  const spacerElRef = useRef<HTMLDivElement>(null);
+  const bottomSpacerRef = useRef<ReturnType<typeof createBottomSpacer> | null>(null);
+  useEffect(() => {
+    const el = viewportRef.current;
+    const spacer = spacerElRef.current;
+    if (!el || !spacer) return;
+    const bottom = createBottomSpacer(spacer);
+    bottomSpacerRef.current = bottom;
+    const off = registerScrollerHold(el, { skipFollow: followSkip.set, extendBottom: bottom.extend });
+    return () => {
+      off();
+      bottom.collapse();
+      bottomSpacerRef.current = null;
+    };
+  }, [followSkip]);
+  useLayoutEffect(() => {
+    bottomSpacerRef.current?.collapse();
+  }, [newestMessageId]);
   // When following is off, keep one visible message at the same viewport
   // offset. This distinguishes a prepend or resize ABOVE the reader from an
   // append below: total scrollHeight cannot make that distinction.
@@ -911,6 +936,8 @@ const Thread = ({
       if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) markInput();
     };
     const onScroll = () => {
+      // Room left under the last message by a tab switch goes as it leaves the view (reply-start-hold.ts).
+      bottomSpacerRef.current?.trim(el);
       const top = el.scrollTop;
       const height = el.scrollHeight;
       // Content shrinking (a tool/reasoning card collapsing) clamps scrollTop down
@@ -1047,6 +1074,12 @@ const Thread = ({
       else if (!reply?.isConnected || reply.dataset.messageId !== replyId) reply = findThreadMessageElement(el, replyId);
       // Every resize, followed or not, so a block's last height is always the one on screen.
       const grown = growth.grown(reply);
+      // A tab switch in a card has just put its track back where it was (lib/keep-in-place.ts): this frame's
+      // resize is that switch, and following it would undo the hold.
+      if (followSkip.take()) {
+        if (!stickToBottomRef.current) readerAnchorRef.current = captureThreadReaderAnchor(el);
+        return;
+      }
       if (stickToBottomRef.current) {
         if (grown && reply && threadRevealedRef.current && holdsReplyStart(el, reply, grown)) {
           lockReleasedRef.current = true;
@@ -1071,7 +1104,7 @@ const Thread = ({
     });
     ro.observe(content);
     return () => ro.disconnect();
-  }, []);
+  }, [followSkip]);
   useEffect(() => {
     const slot = aboveComposerRef.current;
     if (!slot || !viewportRef.current) return;
@@ -1349,6 +1382,8 @@ const Thread = ({
             runs -- it just no longer draws anything of its own. */}
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
+        {/* Room under the last message that a tab switch asked for; empty otherwise (reply-start-hold.ts). */}
+        <div ref={spacerElRef} data-thread-spacer aria-hidden className="shrink-0" />
         </ThreadPrimitive.Viewport>
         {/* The phone's overlay scrollbar, always on show there; the side
             panel's fades in while scrolling and out after, a desktop's

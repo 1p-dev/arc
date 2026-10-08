@@ -12,12 +12,16 @@
  *   placeholder in one frame. Where `src/components/assistant-ui/thread/reply-start-hold.ts` exists (this lane),
  *   the column asks it whether to hold, as Thread.tsx does; where it does not (main), the column only pins. Every
  *   animation frame is recorded in `window.__frames` for the shooter.
+ * - `tabs-last` and `tabs-middle`: the same column with the turn-2 card (Tabs) as the last message, or with a later
+ *   turn under it. Where `src/lib/keep-in-place.ts` exists (lane cards-tabs-2), the column offers a tab switch the
+ *   thread's hold (a one-frame skip of the follow and a spacer under the last message), as Thread.tsx does; each
+ *   frame records the track's place and the column's height. Shot by `gallery-tabs-2.shoot.mjs`.
  *
  * The records are the live check's, read from `./thread-2-cases.json` (untracked; copy it from
  * `.local/cards-shots/live-check/2026-10-08T09-33-55Z/card-records.json`). `?only=<section>`, `?theme=dark`.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
 import "../src/index.css";
@@ -28,9 +32,14 @@ import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
 type HoldModule = {
   createBlockGrowthTracker: () => { grown: (reply: HTMLElement | null) => HTMLElement | null };
   holdsReplyStart: (viewport: HTMLElement, reply: HTMLElement, block: HTMLElement) => boolean;
+  // The tab switch's hold (lane cards-tabs-2); absent before it.
+  createFollowSkip?: () => { set(): void; take(): boolean };
+  createBottomSpacer?: (spacer: HTMLElement) => { extend(px: number): void; trim(viewport: HTMLElement): void; height(): number };
 };
+type KeepModule = { registerScrollerHold: (scroller: Element, hold: { skipFollow(): void; extendBottom(px: number): void }) => () => void };
 // Present on this lane, absent on main: the "before" shots run this page against main's tree.
 const hold = Object.values(import.meta.glob<HoldModule>("../src/components/assistant-ui/thread/reply-start-hold.ts", { eager: true }))[0] ?? null;
+const keep = Object.values(import.meta.glob<KeepModule>("../src/lib/keep-in-place.ts", { eager: true }))[0] ?? null;
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
@@ -40,6 +49,8 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const only = params.get("only")?.split(",").filter(Boolean);
 const delay = Number(params.get("delay") ?? "1500");
+/** The follow column's height in px (`?h=`), so a tabs card's track can be in view while the column is at its bottom. */
+const columnHeight = params.get("h");
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.body.classList.add("bg-background", "text-foreground");
 
@@ -118,21 +129,40 @@ function InReply({ record }: { record: CardRecord }) {
   );
 }
 
-/** Stands in for the thread's viewport: follows the bottom as Thread.tsx's streaming follow does, and holds where the lane's module says to. */
-function FollowColumn({ record }: { record: CardRecord }) {
+/**
+ * Stands in for the thread's viewport: follows the bottom as Thread.tsx's streaming follow does (pinned while within
+ * 300 px of the bottom, released by a hold until the bottom is reached again), holds a tall card where the lane's
+ * module says to, and offers a tab switch the thread's hold (a one-frame skip and a bottom spacer) where those
+ * exist. `after` is what follows the card in the thread (a card in the middle); without it the card is last.
+ */
+function FollowColumn({ record, after }: { record: CardRecord; after?: ReactNode }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const spacerEl = useRef<HTMLDivElement>(null);
   // The card is new to the page, as a card arriving mid-reply is: it enters with its move.
   const [createdAt] = useState(() => new Date());
   useEffect(() => {
     const el = viewport.current!;
     const growth = hold?.createBlockGrowthTracker() ?? null;
+    const skip = hold?.createFollowSkip?.() ?? null;
+    const bottom = hold?.createBottomSpacer && spacerEl.current ? hold.createBottomSpacer(spacerEl.current) : null;
+    const off = keep && skip && bottom ? keep.registerScrollerHold(el, { skipFollow: skip.set, extendBottom: bottom.extend }) : () => {};
+    let released = false;
     let stick = true;
+    const onScroll = () => {
+      bottom?.trim(el);
+      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+      if (dist <= 2) released = false;
+      stick = !released && dist <= 300;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(() => {
       const reply = el.querySelector<HTMLElement>('[data-message-id="reply"]');
       const grown = growth?.grown(reply) ?? null;
+      if (skip?.take()) return;
       if (!stick) return;
       if (hold && grown && reply && hold.holdsReplyStart(el, reply, grown)) {
+        released = true;
         stick = false;
         el.dataset.follow = "held";
         return;
@@ -141,7 +171,7 @@ function FollowColumn({ record }: { record: CardRecord }) {
     });
     ro.observe(content.current!);
     el.scrollTop = el.scrollHeight;
-    // Every frame: where the reply and the card sit in the viewport, for the shooter.
+    // Every frame: where the reply, the card and its track sit in the viewport, and the column's height.
     const frames: unknown[] = [];
     (window as unknown as { __frames: unknown[] }).__frames = frames;
     const t0 = performance.now();
@@ -150,6 +180,7 @@ function FollowColumn({ record }: { record: CardRecord }) {
       const top = el.getBoundingClientRect().top;
       const reply = el.querySelector('[data-message-id="reply"]')?.getBoundingClientRect();
       const card = el.querySelector('[data-ui-cards="mount"]')?.getBoundingClientRect();
+      const track = el.querySelector(".uc-tabs > .uc-track")?.getBoundingClientRect();
       frames.push({
         t: Math.round(performance.now() - t0),
         scrollTop: Math.round(el.scrollTop),
@@ -157,18 +188,22 @@ function FollowColumn({ record }: { record: CardRecord }) {
         replyTop: reply ? Math.round(reply.top - top) : null,
         cardTop: card ? Math.round(card.top - top) : null,
         cardHeight: card ? Math.round(card.height) : null,
-        follow: el.dataset.follow ?? "pinned",
+        trackTop: track ? Math.round((track.top - top) * 10) / 10 : null,
+        spacer: bottom?.height() ?? 0,
+        follow: el.dataset.follow ?? (stick ? "pinned" : "free"),
       });
-      if (frames.length < 600) raf = requestAnimationFrame(tick);
+      if (frames.length < 6000) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => {
+      off();
       ro.disconnect();
+      el.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(raf);
     };
   }, []);
   return (
-    <div ref={viewport} className="g-viewport" data-follow-viewport>
+    <div ref={viewport} className="g-viewport" data-follow-viewport style={columnHeight ? ({ "--g-viewport-h": `${Number(columnHeight)}px` } as CSSProperties) : undefined}>
       <div ref={content}>
         <div data-message-id="earlier" className={PROSE}>
           {Array.from({ length: 14 }, (_, i) => (
@@ -184,10 +219,24 @@ function FollowColumn({ record }: { record: CardRecord }) {
           </div>
           <Card record={record} createdAt={createdAt} />
         </div>
+        {after}
       </div>
+      <div ref={spacerEl} data-thread-spacer aria-hidden />
     </div>
   );
 }
+
+/** A later turn, so the card sits in the middle of the thread. */
+const LATER = (
+  <>
+    <div data-message-id="user-2" className="g-user">
+      which of these is quietest?
+    </div>
+    <div data-message-id="reply-2" className={PROSE}>
+      <p>Casa Ellul: eight rooms on a side street, and no bar.</p>
+    </div>
+  </>
+);
 
 type Cases = Record<string, { card: CardRecord }>;
 
@@ -249,6 +298,18 @@ function Gallery() {
               <section className="g-section g-chat" data-section="follow-short">
                 <p className="g-label">follow-short<small>a short card arrives while the column follows the bottom</small></p>
                 <FollowColumn record={setup.short} />
+              </section>
+            ) : null}
+            {shows("tabs-last") ? (
+              <section className="g-section g-chat" data-section="tabs-last">
+                <p className="g-label">tabs-last<small>the tabs card is the last message, the column pinned to its bottom</small></p>
+                <FollowColumn record={setup.tabs} />
+              </section>
+            ) : null}
+            {shows("tabs-middle") ? (
+              <section className="g-section g-chat" data-section="tabs-middle">
+                <p className="g-label">tabs-middle<small>the tabs card with a later turn under it</small></p>
+                <FollowColumn record={setup.tabs} after={LATER} />
               </section>
             ) : null}
           </Chat>

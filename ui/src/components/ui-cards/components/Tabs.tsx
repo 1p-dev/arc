@@ -24,10 +24,12 @@
  * typed in another tab stays put and a field in it stays registered with its
  * form: a required field in the second tab holds the submit back, and the
  * held-back submit brings its tab forward (form-context-b, `RevealScope`).
- * The panels share one grid cell under the track (styles/components.css), so
- * the tabs hold the height of the tallest and a switch moves nothing around
- * the card; a hidden panel keeps its place, draws nothing, and is inert and
- * out of the accessibility tree. An
+ * Each panel is its own height, so a short tab leaves no space under it; a
+ * switch holds the track where it was on screen instead: its top is read when
+ * a tab is chosen, and after the swap, in the same frame, the scroller is moved
+ * back by however far the track moved (lib/keep-in-place.ts, which also asks
+ * the chat thread to skip that frame's follow and, when the card is last and
+ * the range shrank, to add the missing height under the last message). An
  * answered or read-only card keeps its tabs for reading: they still switch and
  * stay one tab stop, while the fields in the panels are locked by their form.
  *
@@ -36,6 +38,7 @@
  * hand the panels over as `children`, in order.
  */
 import { Children, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { keepInPlace } from "@/lib/keep-in-place";
 import { animate } from "framer-motion";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { RevealScope } from "./form-context-b";
@@ -70,6 +73,20 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
   const count = specs.length;
   const keys = useMemo(() => Array.from({ length: count }, (_, i) => String(i)), [count]);
   const track = useTrack(keys, String(index));
+  // The track's top on screen when a tab is chosen; after the swap it is put back there (lib/keep-in-place.ts).
+  const root = useRef<HTMLDivElement>(null);
+  const trackTop = useRef<number | null>(null);
+  const choose = (value: string) => {
+    const anchor = root.current?.querySelector(":scope > .uc-track");
+    trackTop.current = anchor ? anchor.getBoundingClientRect().top : null;
+    setActive(value);
+  };
+  useLayoutEffect(() => {
+    const before = trackTop.current;
+    trackTop.current = null;
+    const anchor = root.current?.querySelector(":scope > .uc-track");
+    if (before !== null && anchor) keepInPlace(anchor, before);
+  }, [index]);
   const bodies = useRef<(HTMLDivElement | null)[]>([]);
   // A panel is a tab stop only while nothing in it takes focus (the APG tabs pattern): a live form's panel hands Tab
   // straight to its field, an answered one, whose fields are locked, still takes focus so it can be read.
@@ -95,7 +112,7 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     return () => controls.stop();
   }, [index]);
   return (
-    <TabsPrimitive.Root value={String(index)} onValueChange={setActive} className="uc-tabs" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
+    <TabsPrimitive.Root ref={root} value={String(index)} onValueChange={choose} className="uc-tabs" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
       <div ref={track.frame} className="uc-track">
         {/* The row is not a tab stop: the chosen tab is (Radix would otherwise give the list tabindex 0 and forward focus). */}
         <TabsPrimitive.List ref={track.row} className="uc-track-row" aria-label={accessibility?.label} tabIndex={-1}>
@@ -110,16 +127,7 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
       {specs.map((tab, i) => {
         const panel = tab.child != null && typeof tab.child !== "string" ? tab.child : panels[i];
         return (
-          <TabsPrimitive.Content
-            key={i}
-            value={String(i)}
-            forceMount
-            hidden={i !== index}
-            aria-hidden={i !== index ? true : undefined}
-            {...(i !== index ? { inert: "" } : {})}
-            tabIndex={stops[i] === false ? -1 : 0}
-            className="uc-tabpanel"
-          >
+          <TabsPrimitive.Content key={i} value={String(i)} forceMount hidden={i !== index} tabIndex={stops[i] === false ? -1 : 0} className="uc-tabpanel">
             <div
               ref={(body) => {
                 bodies.current[i] = body;
