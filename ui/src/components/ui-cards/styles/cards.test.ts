@@ -175,11 +175,10 @@ describe("tokens", () => {
 });
 
 describe("rules", () => {
-  it("scopes every rule under .ui-card, but the scroll lock the fan sets on the page", () => {
+  it("scopes every rule under .ui-card, the page included: the fan's scroll lock is set on its scroller in code", () => {
     const all = rules();
     expect(all.length).toBeGreaterThan(200);
     for (const rule of all) {
-      if (rule.selector === 'html[data-uc-lock="true"]') continue;
       for (const part of rule.selector.split(/,(?![^(]*\))/)) expect(part.trim(), rule.selector).toMatch(/\.ui-card/);
     }
   });

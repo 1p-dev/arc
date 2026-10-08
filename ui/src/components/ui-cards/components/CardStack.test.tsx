@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import CardStack from "./CardStack";
 import { host } from "./test-host-b";
@@ -40,6 +40,71 @@ describe("CardStack", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
     expect(document.activeElement).toBe(deck);
     expect(document.documentElement.getAttribute("data-uc-lock")).toBeNull();
+  });
+
+  it("locks the scroll of the container it sits in, keeps that container's gutter, and restores its styles exactly", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflow = "auto";
+    document.body.appendChild(scroller);
+    // jsdom's CSS parser drops scrollbar-gutter, so the calls are watched; a browser keeps the property.
+    const set = vi.spyOn(scroller.style, "setProperty");
+    const removed = vi.spyOn(scroller.style, "removeProperty");
+    // jsdom lays nothing out: the chat's stream, 600 px tall holding 2,000, with a 15 px scrollbar.
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: () => 2000 },
+      clientHeight: { configurable: true, get: () => 600 },
+      offsetWidth: { configurable: true, get: () => 760 },
+      clientWidth: { configurable: true, get: () => 745 },
+    });
+    render(
+      <CardStack {...host("stack")} label="3 car sites" choose action={action}>
+        {cards()}
+      </CardStack>,
+      { container: scroller.appendChild(document.createElement("div")) },
+    );
+    const before = scroller.getAttribute("style");
+    const pageBefore = document.documentElement.getAttribute("style");
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    await screen.findByRole("dialog");
+    expect(scroller.style.overflow).toBe("hidden");
+    expect(set).toHaveBeenCalledWith("scrollbar-gutter", "stable");
+    expect(scroller).toHaveAttribute("data-uc-scroll-lock", "true");
+    // The page itself is left alone: it never scrolls in the chat, and a gutter on it is what shifted the screen.
+    expect(document.documentElement.getAttribute("style")).toBe(pageBefore);
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    expect(scroller.getAttribute("style")).toBe(before);
+    expect(removed).toHaveBeenCalledWith("scrollbar-gutter");
+    expect(scroller).not.toHaveAttribute("data-uc-scroll-lock");
+    scroller.remove();
+  });
+
+  it("keeps no gutter where the container's scrollbar takes no room (an overlay scrollbar)", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "scroll";
+    document.body.appendChild(scroller);
+    const set = vi.spyOn(scroller.style, "setProperty");
+    Object.defineProperties(scroller, {
+      scrollHeight: { configurable: true, get: () => 2000 },
+      clientHeight: { configurable: true, get: () => 600 },
+      offsetWidth: { configurable: true, get: () => 760 },
+      clientWidth: { configurable: true, get: () => 760 },
+    });
+    render(
+      <CardStack {...host("stack")} label="3 car sites" choose action={action}>
+        {cards()}
+      </CardStack>,
+      { container: scroller.appendChild(document.createElement("div")) },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    await screen.findByRole("dialog");
+    expect(scroller.style.overflow).toBe("hidden");
+    expect(set).not.toHaveBeenCalledWith("scrollbar-gutter", "stable");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    expect(scroller.style.overflow).toBe("");
+    expect(scroller.style.overflowY).toBe("scroll");
+    scroller.remove();
   });
 
   it("Escape drops a focused card before it closes; blank space closes", async () => {

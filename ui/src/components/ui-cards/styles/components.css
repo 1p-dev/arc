@@ -1576,11 +1576,8 @@
   width: auto;
   height: auto;
 }
-/* While the fan is open the page does not scroll, and the scrollbar's gutter is kept so nothing shifts on close */
-html[data-uc-lock="true"] {
-  overflow: hidden;
-  scrollbar-gutter: stable;
-}
+/* While the fan is open the scroll under the card is locked on its own scrolling container, with that container's
+   gutter kept, in components/scroll-lock.ts: a rule on the page reserved a gutter the chat's page never had */
 
 /* ── SortableList: grips slide out and collapse when the list locks ── */
 .ui-card .uc-sortable-wrap {

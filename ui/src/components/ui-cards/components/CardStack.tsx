@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
 import Button from "./Button";
+import { lockScroll } from "./scroll-lock";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
 import { SPRING_DECK, useReduce } from "./motion";
@@ -101,7 +102,8 @@ type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: numbe
  * anchor animates from the deck's measured rect to the viewport centre and
  * back, with the deck's cards kept mounted underneath, so the return lands
  * exactly. One shadow value animates with the move; the scrim fades; the
- * scrollbar gutter is reserved while scroll is locked; Esc and blank space
+ * scroll under the card is locked on its own scrolling container with that
+ * container's gutter kept (scroll-lock.ts); Esc and blank space
  * close (or drop a focused card first); focus is trapped and returned; one
  * 270 ms bounce-0 move with no stagger. A focused card grows by real size;
  * Choose is the small button; the chosen card is on top as the fan collapses.
@@ -204,10 +206,20 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     else close();
   }, [view, close, closeNow]);
 
-  // Scroll lock, Escape, the focus trap, and the first focus once the fan has landed.
+  // The scroll under the card is locked in the same commit that opens and closes the overlay (scroll-lock.ts).
+  useLayoutEffect(() => {
+    if (!open) return;
+    const release = lockScroll(deckBtn.current);
+    document.documentElement.setAttribute("data-uc-lock", "true");
+    return () => {
+      release();
+      document.documentElement.removeAttribute("data-uc-lock");
+    };
+  }, [open]);
+
+  // Escape, the focus trap, and the first focus once the fan has landed.
   useEffect(() => {
     if (!open) return;
-    document.documentElement.setAttribute("data-uc-lock", "true");
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -235,7 +247,6 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     return () => {
       window.removeEventListener("keydown", k);
       clearTimeout(t);
-      document.documentElement.removeAttribute("data-uc-lock");
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, closeCurrent]);
