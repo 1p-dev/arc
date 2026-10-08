@@ -1,0 +1,121 @@
+---
+name: ui-cards
+description: "Build an interactive chat card from A2UI components when no ui_show template fits, and change a shown card with ui_update. Load for a custom card, a choice card, a form as a card, a live status card, or when ui_show refused a card as ui_invalid."
+tier: deferred
+tags: [cards, card, a2ui, ui_show, ui_update, ui_invalid, components, widget, form, choice, picker, vault, status, interactive]
+metadata:
+  easy:
+    emoji: "\U0001F5C2"
+disable-model-invocation: true
+---
+
+# Cards from components
+
+Fill a template whenever one fits: a few hundred bytes of data, always valid. Build from components when the layout is your own. Cards are A2UI {{a2ui.version}} drawn from Easy's own catalogue: write exactly the shapes below.
+
+## The tools
+
+`{{ui_show.signature}}`, exactly one of `template` or `components`. With a template, `data` is its data (table below). With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
+
+- `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `{{action.reopen}}` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `{{action.dismiss}}` answer closes the card without an answer.
+- `status: "shown"`: carry on.
+- `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most {{ui_invalid.max_errors}} errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
+- `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
+
+`{{ui_update.signature}}`, from the chat that showed the card. `patches`: up to {{ui_update.max_patches}} `{{ui_update.patch}}` into the data model, in order, never under `/__vault`. `close: true` closes it; `reset: true` reopens it for another answer. Returns `{ uiId, state, round, revision }`; each change is a new revision, and a press made on the old one is refused.
+
+## Templates
+
+{{templates.table}}
+
+## Building from components
+
+`components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
+
+- Children: `["a", "b"]`, or one component repeated per item, `{ "componentId": "row", "path": "/items" }`; inside it, `{ "path": "name" }` (no slash) is relative to the item.
+- Bindings: most props take `{ "path": "/plan" }` for a literal; enums are literal, except {{enums.bindable}}. An input writes back to its path, and the answer carries those paths.
+- Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
+- Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: {{functions}}.
+
+`*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes {{components.common}}.
+
+{{components.list}}
+
+Tones: {{tones}}.
+
+Icons, lucide names only: {{icons}}.
+
+## Easy's rules
+
+These are what cards fail on.
+
+- **Secrets** go only in a `VaultField` whose `value` binds `/__vault/<name>` (letters, digits, `.`, `-`, `_`), inside a `FormFlow`, which owns the submit. The data never seeds `__vault`, nothing else binds there, and no text, label or default carries a secret. `persist: { "name": "stripe-api-key", "kind": "api-key" }` offers to keep it.
+- **Icon-only buttons** need `accessibility: { "label": "Share this idea" }`, saying what the press does.
+- **Ids**: a letter, then letters, digits, `_` or `-`, at most {{id.max_chars}} characters.
+- **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most {{action_name.max_chars}} characters. {{reserved_actions}} are reserved.
+- **Reserved icons**: the {{reserved_icons.families}} families are Easy's security marks; a card never draws them.
+- **Links**: only `Link`, with an {{link.protocols}} href.
+- **Pictures and sounds**: {{media.protocols}} only, never SVG. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
+- **Limits**: {{limits}}.
+
+## Examples
+
+A choice card; the answer reads `Pick a plan: choose`, `billing: yearly`, `plan: team`.
+
+```json
+{"title": "Pick a plan", "finalActions": ["choose"], "data": {"billing": "monthly"}, "components": [
+  {"id": "root", "component": "Column", "children": ["billing", "plans"]},
+  {"id": "billing", "component": "Segmented", "value": {"path": "/billing"}, "options": [{"label": "Monthly", "value": "monthly"}, {"label": "Yearly", "value": "yearly"}]},
+  {"id": "plans", "component": "ChoiceCards", "value": {"path": "/plan"}, "action": {"event": {"name": "choose"}}, "chooseLabel": "Start trial", "options": [
+    {"value": "starter", "title": "Starter", "price": "£9", "description": "One seat"},
+    {"value": "team", "title": "Team", "price": "£29", "badge": "Popular", "tone": "brand"}]}]}
+```
+
+A status card with a bound badge tone, shown without waiting, then moved to Done.
+
+```json
+{"title": "Site audit", "data": {"state": {"label": "Running", "tone": "info", "busy": true}, "facts": [{"label": "Pages checked", "value": 0}]}, "components": [
+  {"id": "root", "component": "Column", "children": ["state", "facts"]},
+  {"id": "state", "component": "Badge", "label": {"path": "/state/label"}, "tone": {"path": "/state/tone"}, "busy": {"path": "/state/busy"}},
+  {"id": "facts", "component": "FactList", "facts": {"path": "/facts"}}]}
+```
+
+```json
+{"uiId": "<from ui_show>", "patches": [{"op": "set", "path": "/facts/0/value", "value": 1240},
+  {"op": "merge", "path": "/state", "value": {"label": "Done", "tone": "success", "busy": false}}]}
+```
+<!-- ui-cards-skill: the skill ends above this line; what follows is for the generator and its readers -->
+
+# The ui-cards skill's prose
+
+`runtime/scripts/generate-ui-cards-skill.ts` writes `runtime/assets/skills/ui-cards/SKILL.md` from this file: the text above the marker line, with every `{{slot}}` filled from the canon catalogue (`runtime/src/canon/a2ui-chat-catalogue.mjs`), the template assets (`listTemplates()`) and the `ui_show` and `ui_update` schemas, so the skill cannot teach a component, prop, value, cap, icon, tone, limit, reserved name or template the renderer and the validator do not have. What is written here is only what is not data: the tool contract's wording, Easy's rules as sentences, the two worked examples, and the notes below.
+
+After changing this file, the canon, a template asset or a tool schema, run `pnpm ui-cards:skill:gen` in `runtime/`. `src/agents/skills/ui-cards-skill.generated.test.ts` fails until the committed skill is the generator's output byte for byte, and `ui-cards-skill.parity.test.ts` checks what the skill says against the canon, the templates and the real tools. The file is `.md.tmpl` so that no Markdown formatter rewrites it: the bytes here are the skill's bytes.
+
+The generator stops, rather than writing a skill with a hole in it, on a slot it does not know, a slot it fills that this file does not use, a `LIMITS` key with no phrase below, a phrase for a key `LIMITS` does not have, a note on a prop the canon does not have, a note on a record-list prop whose shape the canon already exports, and a template whose use-for or data shape would break its table row.
+
+## Limits
+
+The limits line, one phrase per key of `LIMITS`, in the canon's key order; `{n}` is the canon's number.
+
+- `maxComponents`: {n} components
+- `maxDepth`: {n} levels deep
+- `maxRenderedNodes`: {n} rendered nodes
+- `maxListItems`: {n} list items
+- `maxVaultFields`: {n} vault fields
+- `maxActionNames`: {n} action names
+- `maxDataBytes`: {n} bytes of data
+- `maxTextChars`: {n} characters of text
+- `maxLabelChars`: {n} per label
+- `maxFieldLabelChars`: {n} per field label
+
+## Prop notes
+
+Written in brackets after the prop on its component's line, for a shape the canon checks in code rather than holds as data. A record list's shape (`ChoiceCards.options`, `Stepper.steps`, `FactList.facts`, `Tabs.tabs`) is the canon's `RECORD_FIELDS` and takes no note. `*.<prop>` annotates a prop every component takes. The generated test runs each `[{...}]` or `{...}` shape here through the canon's validator, every field present and each required one left out in turn.
+
+- `Button.child`: an id, or write label, icon and iconEnd instead
+- `ChoicePicker.options`: [{label, value, description?}]
+- `ChoicePicker.value`: a list
+- `Segmented.options`: [{label, value}], two or more
+- `VaultField.persist`: {name, kind?, title?, description?, label?, default?, tags?, aliases?}
+- `*.accessibility`: `{ label?, description? }`

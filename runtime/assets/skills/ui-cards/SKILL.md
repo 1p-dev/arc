@@ -17,8 +17,7 @@ Fill a template whenever one fits: a few hundred bytes of data, always valid. Bu
 
 `ui_show { title, summary?, template?, data?, components?, wait?, finalActions? }`, exactly one of `template` or `components`. With a template, `data` is its data (table below). With components, `data` is the model they bind, and `finalActions` names the actions that answer the card: then it waits. Without final actions it is a display card.
 
-- `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker.
-A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
+- `status: "waiting"`: **end your turn now**. The answer arrives as the next user message: `<title>: <action>`, a `key: value` line per bound field (its path without the slash), then a `<!-- ui_response:<uiId> {...} -->` marker. A `reopen` answer means the operator unlocked the card to change the answer: do not act on the earlier one; end your turn and wait for the new answer. A `dismiss` answer closes the card without an answer.
 - `status: "shown"`: carry on.
 - `{ error: "ui_invalid", errors: [{ path, message, hint? }], hint }`: at most 8 errors, each at a JSON pointer into what you sent. Fix them and call again in the same turn.
 - `ui_unsupported_channel`: cards show only in the web chat; ask in words or with `user_prompt`.
@@ -29,29 +28,29 @@ A `reopen` answer means the operator unlocked the card to change the answer: do 
 
 | Template | Use for | Data |
 | --- | --- | --- |
-| `choice-cards` | 2 to 12 rich options | `{title?, options: [{value, title, description?, image?, price?}], multiple?}` |
-| `compare` | 2 to 4 side by side | `{options: [{name, image?, price?}], attributes: [{name, values, best?}], verdict?, choose?}` |
-| `confirm` | yes or no before acting | `{title, body?, message?, confirmLabel?, cancelLabel?}` |
-| `detail` | one thing in depth | `{name, image?, description?, facts?: [{label, value}], verdict?, pros?, cons?, offers?}` |
-| `events` | events, dates, tickets | `{events: [{name, startDate, endDate?, location?, image?, price?, url?}], choose?}` |
-| `flights` | flights to book | `{flights: [{departureTime, arrivalTime, departureAirport, arrivalAirport, stops?, price}]}` |
-| `gallery` | pictures with captions | `{images: [{image, alt?, caption?}]}` |
-| `hotels` | stays to book | `{hotels: [{name, image?, address?, ratingValue?, totalPrice, nightlyPrice?}], nights?}` |
-| `items` | things to show or pick | `{items: [{name, image?, description?, price?, url?}], choose?}` |
-| `menu` | a menu in sections | `{sections: [{name, items: [{name, price?, description?, diet?: [V, GF]}]}], note?}` |
-| `option-list` | short options to pick | `{options: [{value, label}], multiple?, min?, max?, chooseLabel?}` |
-| `people` | people, organisations | `{people: [{name, image?, jobTitle?, worksFor?, email?, url?}], choose?}` |
-| `places` | places, ratings, hours | `{places: [{name, image?, category?, ratingValue?, distance?, openingHours?, hasMap?}], choose?}` |
-| `plan-review` | a plan to approve | `{steps?, current?, weeks: [{name, headline?, status?, ideas: [{name, meta?}]}]}` |
-| `recipe` | a recipe | `{title?, image?, recipeYield?, totalTime?, ingredients: [text], steps: [{name?, text}]}` |
-| `restaurants` | restaurants | `{restaurants: [{name, image?, servesCuisine?, priceRange?, ratingValue?, distance?}]}` |
-| `results` | web results, sources | `{results: [{title, url?, description?, siteName?, published?, thumbnail?}], mode?}` |
-| `schedule` | a plan by day or week | `{days: [{name, items: [{time?, name, location?}]}] or weeks: [{name, days}], approve?}` |
-| `stats` | key numbers, change | `{stats: [{name, value, unit?, change?, changeLabel?, good?: up/down}]}` |
-| `status` | a long job, live | `{state: {label, tone?, busy?}, steps?: [text], current?, stats?: [{name, value, note?}]}` |
-| `steps` | how-to, checklist | `{steps: [{name?, text?, image?, duration?}], checklist?, submit?}` |
-| `user-prompt` | a form, secrets too | `{title?, description?, fields: [{type, id, label, description?, required?, options?}], skippable?, submitLabel?}` |
-| `form` | several answers at once, secrets too | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
+| `choice-cards` | Pick one or several of 2 to 12 rich options with picture and price. | `{title?, options: [{value, title, description?, image?, price?}], multiple?}` |
+| `compare` | 2 to 4 options side by side, best per row marked, verdict. | `{options: [{name, image?, price?}], attributes: [{name, values, best?}], verdict?, choose?}` |
+| `confirm` | A yes or no before you act: delete, pay, send, deploy. Optional message preview the user can edit. | `{title, body?, message?, confirmLabel?, cancelLabel?}` |
+| `detail` | One thing in depth: facts, verdict, pros, cons, offers. | `{name, image?, description?, facts?: [{label, value}], verdict?, pros?, cons?, offers?}` |
+| `events` | Events to attend or choose: date, venue, price, tickets. | `{events: [{name, startDate, endDate?, location?, image?, price?, url?}], choose?}` |
+| `flights` | Flights as rows with times, stops, price; picks one to book. | `{flights: [{departureTime, arrivalTime, departureAirport, arrivalAirport, stops?, price}]}` |
+| `form` | Several answers at once: text, choices, confirmations, secrets. | `{fields: [{type, id, label, options?, required?}], title?, skippable?}` |
+| `gallery` | One to twelve pictures with captions. | `{images: [{image, alt?, caption?}]}` |
+| `hotels` | Stays: total for the stay large, nightly small; picks one to book. | `{hotels: [{name, image?, address?, ratingValue?, totalPrice, nightlyPrice?}], nights?}` |
+| `items` | Things to show or pick; one is a detail view, 3 to 8 with pictures a deck. | `{items: [{name, image?, description?, price?, url?}], choose?}` |
+| `menu` | A menu in sections: dishes, prices, diet marks. Up to 40 dishes. | `{sections: [{name, items: [{name, price?, description?, diet?: [V, GF]}]}], note?}` |
+| `option-list` | A plain list of short options to pick one or several from. | `{options: [{value, label}], multiple?, min?, max?, chooseLabel?}` |
+| `people` | People or organisations: face, role, contact; choose picks. | `{people: [{name, image?, jobTitle?, worksFor?, email?, url?}], choose?}` |
+| `places` | Places with rating, hours, distance, map; choose picks one. | `{places: [{name, image?, category?, ratingValue?, distance?, openingHours?, hasMap?}], choose?}` |
+| `plan-review` | A plan to approve: weeks as tabs, ideas to keep per week. | `{steps?, current?, weeks: [{name, headline?, status?, ideas: [{name, meta?}]}]}` |
+| `recipe` | A recipe: picture, times, ingredients, then the method. | `{title?, image?, recipeYield?, totalTime?, ingredients: [text], steps: [{name?, text}]}` |
+| `restaurants` | Restaurants: cuisine, price, rating, hours; choose books one. | `{restaurants: [{name, image?, servesCuisine?, priceRange?, ratingValue?, distance?}]}` |
+| `results` | Web results, sources, news; mode findings for an audit. | `{results: [{title, url?, description?, siteName?, published?, thumbnail?}], mode?}` |
+| `schedule` | A plan by day, or by week as tabs: trip, workout, agenda. | `{days: [{name, items: [{time?, name, location?}]}] or weeks: [{name, days}], approve?}` |
+| `stats` | Key numbers with their change: KPIs, spend, prices. | `{stats: [{name, value, unit?, change?, changeLabel?, good?: up/down}]}` |
+| `status` | A long job updated in place: live state, phases, figures. | `{state: {label, tone?, busy?}, steps?: [text], current?, stats?: [{name, value, note?}]}` |
+| `steps` | How-to steps or a checklist; submit waits for Done. | `{steps: [{name?, text?, image?, duration?}], checklist?, submit?}` |
+| `user-prompt` | The user_prompt form as a card: text, choice, multi-choice, confirm, secret and key-value fields. | `{title?, description?, fields: [{type, id, label, description?, required?, options?}], skippable?, submitLabel?}` |
 
 ## Building from components
 
@@ -62,7 +61,7 @@ A `reopen` answer means the operator unlocked the card to change the answer: do 
 - Actions: `{ "event": { "name": "approve", "context": { "week": 2 } } }`.
 - Checks: `[{ "condition": { "call": "required", "args": { "value": { "path": "/email" } } }, "message": "Add an email" }]`. Functions: required, length, numeric, email, formatString, formatNumber, formatCurrency, formatDate, pluralize, and, or, not.
 
-`*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes `accessibility` (`{ label, description }`) and `weight`.
+`*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes `accessibility` (`{ label?, description? }`) and `weight`.
 
 - `Text` text*, variant h1|h2|h3|h4|h5|caption|body|overline, tone, maxLines
 - `Icon` name*
@@ -70,24 +69,24 @@ A `reopen` answer means the operator unlocked the card to change the answer: do 
 - `List` children*, direction vertical|horizontal, align start|center|end|stretch
 - `Card` child*
 - `Divider` axis horizontal|vertical
-- `Button` action*, label, icon, iconEnd (or child, an id), variant default|primary|borderless, tone, busy, checks
-- `TextField` label*, value, variant shortText|longText|number, placeholder, description, required, checks
+- `Button` action*, child (an id, or write label, icon and iconEnd instead), variant default|primary|borderless, checks, tone, busy, label, icon, iconEnd
+- `TextField` label*, description, required, placeholder, value, variant shortText|longText|number, checks
 - `CheckBox` label*, value*, description, required, checks
-- `ChoicePicker` options* ≤100 ([{label, value, description?}]), value* (a list), label, variant multipleSelection|mutuallyExclusive, displayStyle checkbox|chips, filterable, allowCustom, min, max, description, required, checks
-- `Slider` max*, value*, min, label, description, required, checks
-- `DateTimeInput` value*, enableDate, enableTime, min, max, label, description, required, checks
+- `ChoicePicker` options* ≤100 ([{label, value, description?}]), value* ≤100 (a list), label, description, required, variant multipleSelection|mutuallyExclusive, displayStyle checkbox|chips, filterable, allowCustom, min, max, checks
+- `Slider` max*, value*, label, description, required, min, checks
+- `DateTimeInput` value*, label, description, required, enableDate, enableTime, min, max, checks
 - `Badge` label*, tone, busy, icon
-- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), value, variant multipleSelection|mutuallyExclusive, action, chooseLabel, columns, min, max, readOnly, label
+- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, chooseLabel, min, max
 - `Stepper` steps* ≤20 ([{label, state?, description?}], state todo, current, done or error), current
 - `Grid` children*, columns
 - `FactList` facts* ≤100 ([{label, value, icon?, tone?}]), columns
 - `Link` href*, label, icon
-- `ConfirmField` label*, value, confirmLabel, denyLabel, description, required, checks
-- `KeyValueField` label*, value, keys, allowCustomKeys, placeholder, description, required, checks
-- `VaultField` label*, value*, kind secret-text|secure-note|api-key|private-key|certificate|password|oauth-bundle|credential-bundle, persist ({name, kind?, title?, description?, label?, default?, tags?, aliases?}), placeholder, description, required, disablePasswordManager
+- `ConfirmField` label*, description, required, value, confirmLabel, denyLabel, checks
+- `KeyValueField` label*, description, required, placeholder, value ≤100, keys ≤100, allowCustomKeys, checks
+- `VaultField` label*, value*, kind secret-text|secure-note|api-key|private-key|certificate|password|oauth-bundle|credential-bundle, description, required, placeholder, disablePasswordManager, persist ({name, kind?, title?, description?, label?, default?, tags?, aliases?})
 - `FormFlow` children*, action*, title, description, submitLabel, skipLabel, allowSkip, autoSubmit
 - `Disclosure` summary*, child*, open
-- `SortableList` children*, value, readOnly, label
+- `SortableList` children*, value ≤100, readOnly, label
 - `CardStack` children*, choose, value, action, label
 - `Tabs` tabs* ≤8 ([{title, child}])
 - `Image` url*, description, fit contain|cover|fill|none|scaleDown, variant icon|avatar|smallFeature|mediumFeature|largeFeature|header

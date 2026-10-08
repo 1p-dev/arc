@@ -802,7 +802,9 @@
     "tsgo": "node ./node_modules/@typescript/native/bin/tsc",
     "tui": "node scripts/run-node.mjs tui",
     "tui:dev": "EASY_PROFILE=dev node scripts/run-node.mjs --dev tui",
-    "typecheck": "pnpm tsgo -p tsconfig.json"
+    "typecheck": "pnpm tsgo -p tsconfig.json",
+    "ui-cards:skill:check": "node --import tsx scripts/generate-ui-cards-skill.ts --check",
+    "ui-cards:skill:gen": "node --import tsx scripts/generate-ui-cards-skill.ts --write"
   },
   "dependencies": {
     "@a2a-js/sdk": "1.1.0",
