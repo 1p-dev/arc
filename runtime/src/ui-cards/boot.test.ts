@@ -18,7 +18,8 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/s
 import type { SessionEntry } from "../config/sessions/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
-import { getUiCardsRuntime, uiShowToolFactory, uiUpdateToolFactory, type UiCardsRuntime } from "./index.js";
+import { createUiShowTool, createUiUpdateTool } from "../agents/tools/ui-show.js";
+import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
 
 let runtime: UiCardsRuntime | null = null;
 
@@ -34,16 +35,27 @@ afterEach(() => {
 });
 
 describe("installUiCardsAtBoot", () => {
-  it("installs the runtime the factories and the doors reach, and nothing is reachable before it", () => {
+  it("binds tools that exist before the install, refuse by name until it, and run the installed tools after it", async () => {
+    const ctx = { sessionKey: "agent:main:main", agentId: "main", messageChannel: "webchat" };
     expect(getUiCardsRuntime()).toBeNull();
-    expect(uiShowToolFactory({ sessionKey: "agent:main:main" })).toBeNull();
-    expect(uiUpdateToolFactory({ sessionKey: "agent:main:main" })).toBeNull();
+    // The registrar probes each factory for its name before boot: both answer.
+    // Bound exactly as core-tools-install.ts binds them.
+    const show = createUiShowTool(ctx, uiCardsTools);
+    const update = createUiUpdateTool(ctx, uiCardsTools);
+    expect([show.name, update.name]).toEqual(["ui_show", "ui_update"]);
+    const before = JSON.parse((await show.execute("c0", { template: "confirm", title: "Send?" })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    expect(before).toMatchObject({ error: "ui_unavailable" });
+    expect(JSON.parse((await update.execute("c0", { uiId: "ui_abcdefghijklmnopqrst", close: true })).content[0]?.text ?? "{}")).toMatchObject({ error: "ui_unavailable" });
 
     runtime = installUiCardsAtBoot();
 
     expect(getUiCardsRuntime()).toBe(runtime);
-    expect(uiShowToolFactory({ sessionKey: "agent:main:main" })?.name).toBe("ui_show");
-    expect(uiUpdateToolFactory({ sessionKey: "agent:main:main" })?.name).toBe("ui_update");
+    // The same tool objects, made before the install, run the installed tools now.
+    const shown = JSON.parse((await show.execute("c1", { template: "confirm", title: "Send?", data: { body: "Now?" } })).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
+    expect(shown.error, JSON.stringify(shown)).toBeUndefined();
+    expect(shown.status).toBe("waiting");
+    const closed = JSON.parse((await update.execute("c2", { uiId: shown.uiId, close: true })).content[0]?.text ?? "{}") as Record<string, unknown>;
+    expect(closed).toMatchObject({ uiId: shown.uiId, state: "closed", revision: 2 });
   });
 
   it("shows a confirm template through the real catalogue, expander and schemas", async () => {

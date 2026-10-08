@@ -274,13 +274,12 @@ export function markUiCardsSessionStale(sessionKey: string): number {
 }
 
 /**
- * The per-run tool factories the core registrar binds (`core-tools-install.ts`):
- * nothing before the boot install, the installed runtime's tools after it.
+ * What the core registrar binds `ui_show` and `ui_update` over
+ * (`core-tools-install.ts`: `createUiShowTool(ctx, uiCardsTools)`): the
+ * installed runtime's two tools, or null before the boot install. The tools
+ * themselves exist before it, so the registrar's probe names them and
+ * `tools_search` lists them; they refuse by name (`ui_unavailable`) until it.
  */
-export function uiShowToolFactory(ctx: UiToolContext): UiTool | null {
-  return current?.tools.uiShow(ctx) ?? null;
-}
-
-export function uiUpdateToolFactory(ctx: UiToolContext): UiTool | null {
-  return current?.tools.uiUpdate(ctx) ?? null;
+export function uiCardsTools(): UiCardsRuntime["tools"] | null {
+  return current?.tools ?? null;
 }

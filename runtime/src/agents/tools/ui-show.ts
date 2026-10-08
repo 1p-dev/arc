@@ -4,7 +4,7 @@ import { newUiId } from "../../ui-cards/ids.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
-import { createUiUpdateTool } from "./ui-update.js";
+import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
 /**
  * `ui_show` and `ui_update` (seam S3): the agent-facing card tools.
@@ -21,6 +21,12 @@ import { createUiUpdateTool } from "./ui-update.js";
  * next user message. A display card returns `shown` and the agent carries
  * on. An invalid card returns `ui_invalid` with at most eight located errors
  * and a hint, so the agent fixes it in the same turn.
+ *
+ * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
+ * the tools exist before the boot install (the registrar probes every factory
+ * for its name, and `tools_search` lists what it finds) and resolve the
+ * installed runtime's tools when they run, refusing by name before it, the
+ * way `ui_templates` resolves the registry.
  */
 
 export const UI_SHOW_TOOL_NAME = "ui_show";
@@ -32,6 +38,15 @@ export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards show only in the web chat for now. Ask in words on this channel, or use user_prompt.";
+export const UI_UNAVAILABLE_MESSAGE =
+  "Cards are not available on this runtime right now. Ask in words, or use user_prompt.";
+
+export const UI_SHOW_LABEL = "Show Card";
+export const UI_SHOW_DESCRIPTION =
+  "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
+  "Pass a template with its data, or components you built. " +
+  "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
+  "A display card returns at once and you carry on.";
 
 /** What the registrar hands a per-run tool factory, the part these tools read. */
 export type UiToolContext = {
@@ -107,12 +122,8 @@ export function createUiTools(deps: UiToolsDeps): {
 
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
-    label: "Show Card",
-    description:
-      "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
-      "Pass a template with its data, or components you built. " +
-      "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
-      "A display card returns at once and you carry on.",
+    label: UI_SHOW_LABEL,
+    description: UI_SHOW_DESCRIPTION,
     parameters: UiShowInput,
     async execute(_id, params) {
       if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
@@ -146,7 +157,42 @@ export function createUiTools(deps: UiToolsDeps): {
     },
   });
 
-  const uiUpdate = (ctx: UiToolContext): UiTool => createUiUpdateTool(ctx, deps);
+  const uiUpdate = (ctx: UiToolContext): UiTool => buildUiUpdateTool(ctx, deps);
 
   return { uiShow, uiUpdate };
+}
+
+/** The installed cards runtime's two tools, or null before the boot install. */
+export type UiToolsSource = () => ReturnType<typeof createUiTools> | null;
+
+function unavailable(): UiToolResult {
+  return toolText({ error: "ui_unavailable", message: UI_UNAVAILABLE_MESSAGE });
+}
+
+/** `ui_show` as the registrar binds it: present before the boot install, the installed tool when it runs. */
+export function createUiShowTool(ctx: UiToolContext, resolveDeps: UiToolsSource): UiTool {
+  return {
+    name: UI_SHOW_TOOL_NAME,
+    label: UI_SHOW_LABEL,
+    description: UI_SHOW_DESCRIPTION,
+    parameters: UiShowInput,
+    async execute(id, params) {
+      const tools = resolveDeps();
+      return tools ? await tools.uiShow(ctx).execute(id, params) : unavailable();
+    },
+  };
+}
+
+/** `ui_update` as the registrar binds it: present before the boot install, the installed tool when it runs. */
+export function createUiUpdateTool(ctx: UiToolContext, resolveDeps: UiToolsSource): UiTool {
+  return {
+    name: UI_UPDATE_TOOL_NAME,
+    label: UI_UPDATE_LABEL,
+    description: UI_UPDATE_DESCRIPTION,
+    parameters: UiUpdateInput,
+    async execute(id, params) {
+      const tools = resolveDeps();
+      return tools ? await tools.uiUpdate(ctx).execute(id, params) : unavailable();
+    },
+  };
 }

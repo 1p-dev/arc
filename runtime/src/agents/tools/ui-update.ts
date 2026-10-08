@@ -37,16 +37,20 @@ export const UiUpdateInput = {
   },
 } as const;
 
-export function createUiUpdateTool(
+export const UI_UPDATE_LABEL = "Update Card";
+export const UI_UPDATE_DESCRIPTION =
+  "Change a card you showed earlier: patch its data model, close it, or reset it for another answer. " +
+  "Every change makes the card a new revision.";
+
+/** The tool over an installed store; `ui-show.ts` `createUiUpdateTool` is what the registrar binds. */
+export function buildUiUpdateTool(
   ctx: UiToolContext,
   deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes"> },
 ): UiTool {
   return {
     name: "ui_update",
-    label: "Update Card",
-    description:
-      "Change a card you showed earlier: patch its data model, close it, or reset it for another answer. " +
-      "Every change makes the card a new revision.",
+    label: UI_UPDATE_LABEL,
+    description: UI_UPDATE_DESCRIPTION,
     parameters: UiUpdateInput,
     async execute(_id, params) {
       const uiId = typeof params.uiId === "string" ? params.uiId.trim() : "";

@@ -122,7 +122,8 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUiQuicklistTool } from "../../agents/tools/ui-quicklist.js";
 import { createUiTemplatesTool } from "../../agents/tools/ui-templates.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
-import { uiShowToolFactory, uiUpdateToolFactory } from "../../ui-cards/index.js";
+import { createUiShowTool, createUiUpdateTool } from "../../agents/tools/ui-show.js";
+import { uiCardsTools } from "../../ui-cards/index.js";
 import { uiQuicklistToolDeps, uiTemplatesToolDeps } from "../../ui-cards/registry/index.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
@@ -722,9 +723,10 @@ export function installCoreAgentTools(): void {
 
   // --- User prompt (interactive UI input) ---
   api.registerTool((_ctx: any) => createUserPromptTool());
-  // --- UI cards (planning/ui-cards): per-run factories over the boot-installed runtime ---
-  api.registerTool((ctx: any) => uiShowToolFactory(ctx));
-  api.registerTool((ctx: any) => uiUpdateToolFactory(ctx));
+  // --- UI cards (planning/ui-cards): the tools exist before the boot install and
+  // run the installed runtime's tools, refusing by name before it ---
+  api.registerTool((ctx: any) => createUiShowTool(ctx, uiCardsTools));
+  api.registerTool((ctx: any) => createUiUpdateTool(ctx, uiCardsTools));
   // The card registry (planning/ui-cards/lanes/registry.md): templates and
   // saved views, and the project's quick list. Same group as ui_show; the
   // tools exist for the catalogue before the boot install and read the
