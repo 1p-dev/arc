@@ -28,6 +28,8 @@ export type CardBuildDeps = {
 export type CardBuildContext = {
   sessionKey: string;
   agentId?: string;
+  /** The template version the card was shown with, when the rebuild replays a `ui_show`; absent, the current one. */
+  templateVersion?: number;
 };
 
 export type CardBuildResult =
@@ -107,7 +109,13 @@ export function createCardBuilder(deps: CardBuildDeps): {
       // `title` field: the agent says it once. Every built-in template admits
       // `title` in its data; the data's own value wins when both are given.
       const templateData = Object.prototype.hasOwnProperty.call(data, "title") ? data : { title, ...data };
-      const expanded = deps.expand(name, templateData, { limits: deps.limits, sessionKey: ctx.sessionKey, agentId: ctx.agentId, projectId });
+      const expanded = deps.expand(name, templateData, {
+        limits: deps.limits,
+        sessionKey: ctx.sessionKey,
+        agentId: ctx.agentId,
+        projectId,
+        ...(ctx.templateVersion !== undefined ? { version: ctx.templateVersion } : {}),
+      });
       if (!expanded.ok) {
         // The expander locates errors in its own data (`/body`); the agent
         // passed that data as `data`, so it is told `/data/body`. An error on

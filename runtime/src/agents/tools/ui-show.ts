@@ -64,7 +64,7 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
 };
 
-export type UiToolResult = { content: Array<{ type: "text"; text: string }> };
+export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
 
 export type UiTool = {
   name: string;
@@ -147,13 +147,20 @@ export function createUiTools(deps: UiToolsDeps): {
           message: `The card could not be stored: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
-      return toolText({
+      const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
       });
+      // The template version this card was drawn from, kept in the transcript
+      // beside the result (never sent to the model, left out of the chat's
+      // history), so the rebuild draws the card from that version and not from
+      // one saved since (`ui-cards/rebuild.ts`).
+      return record.template
+        ? { ...shown, details: { template: { name: record.template.name, version: record.template.version } } }
+        : shown;
     },
   });
 

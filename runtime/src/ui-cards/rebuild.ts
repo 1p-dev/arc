@@ -104,6 +104,24 @@ function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
   return calls;
 }
 
+/**
+ * The template version a `ui_show` result says its card was drawn from
+ * (`details.template`, written by the tool beside the result), when it names
+ * the template the call asked for. Absent in transcripts written before it
+ * was recorded, which rebuild at the current version as they always did.
+ */
+function shownTemplateVersion(message: Record<string, unknown>, args: Record<string, unknown>): number | undefined {
+  const details = message.details;
+  const template = isPlainObject(details) ? details.template : undefined;
+  if (!isPlainObject(template) || typeof args.template !== "string") {
+    return undefined;
+  }
+  const version = template.version;
+  return template.name === args.template.trim() && Number.isSafeInteger(version) && (version as number) >= 1
+    ? (version as number)
+    : undefined;
+}
+
 function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
   const text = textOf(message.content);
   if (!text.trim()) {
@@ -200,7 +218,16 @@ export function rebuildSessionCards(params: {
         if (!uiId || (payload && typeof payload.error === "string")) {
           continue;
         }
-        const built = builder.build(show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
+        const templateVersion = shownTemplateVersion(message, show.args);
+        const built = builder.build(
+          show.args,
+          {
+            sessionKey: params.sessionKey,
+            agentId: params.agentId,
+            ...(templateVersion !== undefined ? { templateVersion } : {}),
+          },
+          { uiId, at: entry.timestamp },
+        );
         if (built.ok) {
           cards.set(uiId, built.record);
         }

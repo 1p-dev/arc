@@ -82,6 +82,12 @@ export type ExpandContext = {
   sessionKey?: string;
   agentId?: string;
   projectId?: string | null;
+  /**
+   * The template version to expand: the one a card was shown with, when the
+   * rebuild replays its `ui_show`. Absent, the current version. Only a saved
+   * template keeps its earlier versions; a built-in expands from this build.
+   */
+  version?: number;
 };
 
 /** Seam S4: the templates lane's expander. Deterministic for a template version. */
