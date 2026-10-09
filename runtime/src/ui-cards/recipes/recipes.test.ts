@@ -281,6 +281,158 @@ describe("a link to each item's own site (ruling 62)", () => {
   });
 });
 
+describe("pictures and links an agent can copy (lane cards-sample-pictures)", () => {
+  // A sample is drawn as it is (the gallery, `ui_show { recipe, data }` with the sample) and copied by agents, so
+  // every address in it must load. The places sample once pointed at images.example.com/demo/*, which resolves to
+  // nothing: "Dinner near Borough" drew three rows with no picture on mai, and an agent that copied it shipped them.
+
+  /**
+   * Where a sample's pictures may come from. Wikimedia Commons (only its own files, under /wikipedia/commons/; a
+   * wiki's local upload can be a non-free one), each real stay's and shop's own picture of itself, and each real
+   * site's own favicon. Every address on this list was fetched and returned 200 with an image type when it was
+   * added. A new host joins only with a real, stable picture of the item it shows: never a stand-in service.
+   */
+  const PICTURE_HOSTS = new Set([
+    "upload.wikimedia.org",
+    // accommodation: the three Gozo stays' own sites.
+    "gozoescape.com",
+    "thedukehotelgozo.com",
+    "www.fanalholidayhomes.com",
+    // products: Apple's store pictures and Lenovo's static host.
+    "store.storeimages.cdn-apple.com",
+    "p2-ofp.static.pub",
+    "p4-ofp.static.pub",
+    // deck: each car site's own /favicon.ico.
+    "www.autoscout24.com",
+    "www.mobile.de",
+    "www.autohaus24.de",
+    "www.autode.net",
+    "www.theparking.eu",
+  ]);
+
+  /** Hosts that are never real: the documentation names (RFC 2606, 6761) and the stand-in picture services. */
+  const PLACEHOLDER_HOST =
+    /(^|\.)(example\.(com|org|net)|placehold\.(co|it)|placeholder\.com|dummyimage\.com|picsum\.photos|placekitten\.com|placebear\.com|loremflickr\.com|lorempixel\.com|fakeimg\.pl|placeimg\.com|source\.unsplash\.com)$|\.(example|test|invalid|localhost|local)$|^localhost$/;
+
+  /** The recipes that show pictures, so a recipe that stops carrying them, or a walk that stops finding them, is seen. */
+  const PICTURED = ["accommodation", "compare", "cooking", "deck", "detail", "gallery", "menu", "places", "products", "results", "stays"];
+
+  const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "";
+
+  /**
+   * Every picture address a recipe's card can draw: a literal on an Image or AudioPlayer `url`, a Mark's `image` or a
+   * choice option's `image`, and every value in the sample data under a key one of those binds (`image`, `picture`,
+   * `favicon`), at any depth, since a template binds relative to its item.
+   */
+  const pictureAddresses = (name: string): Array<{ at: string; value: unknown }> => {
+    const recipe = getRecipe(name);
+    const found: Array<{ at: string; value: unknown }> = [];
+    const keys = new Set<string>();
+    recipe?.components.forEach((component, index) => {
+      const media = component.component === "Image" || component.component === "AudioPlayer" ? component.url : component.component === "Mark" ? component.image : undefined;
+      if (typeof media === "string") {
+        found.push({ at: `/components/${index}`, value: media });
+      } else if (media && typeof media === "object" && typeof (media as { path?: unknown }).path === "string") {
+        keys.add(lastSegment((media as { path: string }).path));
+      }
+      if (component.component === "ChoiceCards") {
+        // A choice option's picture is its `image`, literal or in the list its options are bound to.
+        keys.add("image");
+        if (Array.isArray(component.options)) {
+          (component.options as Array<{ image?: unknown }>).forEach((option, at) => {
+            if (option.image !== undefined) {
+              found.push({ at: `/components/${index}/options/${at}`, value: option.image });
+            }
+          });
+        }
+      }
+    });
+    const walk = (value: unknown, at: string) => {
+      if (Array.isArray(value)) {
+        value.forEach((item, index) => walk(item, `${at}/${index}`));
+      } else if (value && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) {
+          if (keys.has(key) && (typeof inner !== "object" || inner === null)) {
+            found.push({ at: `/data${at}/${key}`, value: inner });
+          } else {
+            walk(inner, `${at}/${key}`);
+          }
+        }
+      }
+    };
+    walk(recipe?.data ?? {}, "");
+    return found;
+  };
+
+  /** Every web address anywhere in a recipe: its components' literals and its sample data, pictures and links alike. */
+  const webAddresses = (name: string): Array<{ at: string; value: string }> => {
+    const found: Array<{ at: string; value: string }> = [];
+    const walk = (value: unknown, at: string) => {
+      if (typeof value === "string") {
+        if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || /^www\./i.test(value)) {
+          found.push({ at, value });
+        }
+      } else if (Array.isArray(value)) {
+        value.forEach((item, index) => walk(item, `${at}/${index}`));
+      } else if (value && typeof value === "object") {
+        for (const [key, inner] of Object.entries(value)) {
+          walk(inner, `${at}/${key}`);
+        }
+      }
+    };
+    const recipe = getRecipe(name);
+    walk(recipe?.components ?? [], "/components");
+    walk(recipe?.data ?? {}, "/data");
+    return found;
+  };
+
+  it("finds the pictures of every recipe that shows them, and none in the rest", () => {
+    for (const name of RECIPE_SET) {
+      expect(pictureAddresses(name).length > 0, name).toBe(PICTURED.includes(name));
+    }
+  });
+
+  for (const name of PICTURED) {
+    it(`${name}: every picture is an https address of a real picture, never an SVG, from a host on the list`, () => {
+      for (const { at, value } of pictureAddresses(name)) {
+        const where = `${name} ${at}`;
+        expect(typeof value, where).toBe("string");
+        const url = new URL(value as string);
+        expect(url.protocol, where).toBe("https:");
+        expect(url.username + url.password, where).toBe("");
+        // Never an SVG: not by name, not as a rendering of one (Commons' `<n>px-<file>.svg.png`), not by query.
+        expect(decodeURIComponent(url.pathname).toLowerCase(), where).not.toMatch(/\.svgz?(\b|$)/);
+        expect(decodeURIComponent(url.search).toLowerCase(), where).not.toMatch(/svg/);
+        expect(url.hostname, where).not.toMatch(PLACEHOLDER_HOST);
+        expect(PICTURE_HOSTS.has(url.hostname), `${where}: ${url.hostname} is not on the list`).toBe(true);
+        if (url.hostname === "upload.wikimedia.org") {
+          expect(url.pathname, where).toMatch(/^\/wikipedia\/commons\//);
+          expect(url.search, where).toBe("");
+        }
+      }
+    });
+  }
+
+  it("carries no address on a placeholder host anywhere, links included, and every web address is https", () => {
+    for (const name of RECIPE_SET) {
+      for (const { at, value } of webAddresses(name)) {
+        const where = `${name} ${at}: ${value}`;
+        expect(value, where).toMatch(/^https:\/\//);
+        expect(new URL(value).hostname, where).not.toMatch(PLACEHOLDER_HOST);
+      }
+    }
+  });
+
+  it("knows a placeholder when it sees one", () => {
+    for (const host of ["images.example.com", "example.com", "www.example.org", "cdn.example.net", "pics.example", "a.test", "x.invalid", "localhost", "placehold.co", "via.placeholder.com", "picsum.photos", "source.unsplash.com"]) {
+      expect(host, host).toMatch(PLACEHOLDER_HOST);
+    }
+    for (const host of [...PICTURE_HOSTS, "www.emberandrye.co.uk", "www.google.com", "www.examples.com", "example.com.au"]) {
+      expect(host, host).not.toMatch(PLACEHOLDER_HOST);
+    }
+  });
+});
+
 describe("the products recipe", () => {
   // Lane cards-products: one Card per product, two-up in a Grid on a desktop and stacked on a phone (the Grid rules
   // of lanes layout-3 and responsive), each the picture whole in its box, the name, the price line, a rating and a
