@@ -24,7 +24,7 @@ import {
 
 const NANO = [
   "## Cards",
-  "Show what you or a teammate found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
+  "Show what your answer is about as a card with `ui_show` whenever it holds several things, figures or a plan, whether you, a teammate or the person supplied them: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
   "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
@@ -81,9 +81,10 @@ describe("the nano layer", () => {
     expect(UI_UPDATE_TOOL).toBe(UI_UPDATE_TOOL_NAME);
   });
 
-  it("names a teammate's findings as well as the agent's own: a report that wakes a turn is shown as a card too", () => {
-    // Chat 6edd3bed on mai: Wanda reported three priced flights and the wake turn answered in one paragraph.
-    expect(NANO.split("\n")[1]).toMatch(/^Show what you or a teammate found as a card with `ui_show`/);
+  it("shows as a card whatever the answer holds, whoever supplied it: the agent, a teammate's report or the person", () => {
+    // Chat 6edd3bed on mai: Wanda reported three priced flights and the wake turn answered in one paragraph. Lane
+    // cards-steering round 1: data the person pasted and then asked about got text on both models.
+    expect(NANO.split("\n")[1]).toMatch(/^Show what your answer is about as a card with `ui_show` whenever it holds several things, figures or a plan, whether you, a teammate or the person supplied them:/);
   });
 
   it("uses a fetched recipe as it is first, adapts it to change the layout, with no skill, and keeps the skill for composing with no recipe", () => {
@@ -171,10 +172,11 @@ describe("buildUiCardsSection", () => {
     // 1,066 bytes before lane cards-teach-4 (the list 182); 1,133 after (the list 212); 1,400 after the operator's
     // own layout line (497 to 764 bytes, 2026-10-09); 2,204 with ruling 63's facts sentence and component names; the
     // products recipe adds 10 to the list (lane cards-products); the fill first in the recipe line adds 37 (lane
-    // cards-recipe-fill, DECISIONS 68); the Mark adds 6 to the component names (DECISIONS 67).
+    // cards-recipe-fill, DECISIONS 68); the Mark adds 6 to the component names (DECISIONS 67); the first line's trigger
+    // naming whatever the answer holds, from any source, adds 102 (lane cards-steering, round 2).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(222);
-    expect(Buffer.byteLength(section)).toBe(2273);
+    expect(Buffer.byteLength(section)).toBe(2375);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(972);
   });
 
