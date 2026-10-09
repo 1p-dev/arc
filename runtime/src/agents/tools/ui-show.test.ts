@@ -301,11 +301,11 @@ describe("ui_show { recipe }", () => {
     expect(readRecipeCard('{"uiId":"ui_x","status":"shown"}')).toEqual({ uiId: "ui_x", status: "shown" });
   });
 
-  it("carries the sample data when the recipe has some, and leaves out what it does not have", async () => {
+  it("carries the sample data, the shape a fill takes (DECISIONS 68)", async () => {
     const out = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: " places ", title: "ignored" }));
     expect(out).toMatchObject({ status: "recipe", recipe: "places", data: getRecipe("places")!.data });
     const question = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "question" }));
-    expect(question).not.toHaveProperty("data");
+    expect(question.data).toEqual(getRecipe("question")!.data);
   });
 
   it("shows the agent's own card when it names the recipe it started from beside its components", async () => {
@@ -467,7 +467,8 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
   });
 
   it("fills a sandboxed agent's asking recipes the same way, with their sample data, and no other recipe", async () => {
-    const jailed = real().uiShow({ ...ctx, agentId: "support", sandboxed: true });
+    let made = 0;
+    const jailed = real({ newId: () => `ui_sandbox${String((made += 1)).padStart(11, "0")}` }).uiShow({ ...ctx, agentId: "support", sandboxed: true });
     for (const name of SANDBOX_RECIPES) {
       const recipe = getRecipe(name)!;
       const out = result(await jailed.execute("c", { recipe: name, title: recipe.title, data: recipe.data ?? { nothing: true } }));

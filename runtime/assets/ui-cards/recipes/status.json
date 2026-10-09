@@ -1,7 +1,7 @@
 {
   "name": "status",
   "when": "Progress on a job you are doing: a live pill, a bar over the phases ticked off as a checklist, figures as tiles; move it on with ui_update.",
-  "vary": "The title and line, the pill (label, tone, busy), the steps, current and progress (0 to 1), the stats (label, value, note or badge); patch /state, /current, /progress and /stats as you go.",
+  "vary": "Fill: data shaped like the sample (title, description, state; steps: label; current, progress; stats: label, value, note, badge); patch /state, /current, /progress and /stats as you go.",
   "title": "Site move",
   "components": [
     {"id":"root","component":"Column","children":["head","progress","stats"]},

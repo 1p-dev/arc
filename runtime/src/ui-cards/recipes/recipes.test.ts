@@ -18,6 +18,7 @@ import { projectCard } from "../channels/projection.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import { RETIRED_CARD_KEY } from "../types.js";
+import { checkFillData, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
   PICK_ACTION,
   RECIPE_LINE_MAX_CHARS,
@@ -238,7 +239,8 @@ describe("a link to each item's own site (ruling 62)", () => {
       expect(links).toEqual([expect.objectContaining({ href: { path: "href" }, label, icon: "external-link" })]);
       // The link is a component of the row, never the option's action: the pick still answers with its choose event.
       expect(pick?.action).toEqual({ event: { name: PICK_ACTION } });
-      expect((pick?.options as Array<Record<string, unknown>>).every((option) => !("href" in option))).toBe(true);
+      // The picks are the rows the template draws (DECISIONS 68): one list, so a fill names each pick beside its row.
+      expect(pick?.options).toEqual({ path: `/${list}` });
       const items = (recipe?.data?.[list] ?? []) as Array<{ href?: unknown }>;
       expect(items.length).toBeGreaterThan(1);
       for (const item of items) {
@@ -252,20 +254,23 @@ describe("a link to each item's own site (ruling 62)", () => {
   it("compare: each product's column carries its own page under its name", () => {
     const components = byId("compare");
     const head = components.get("table-head")?.children as string[];
-    const columns = head.filter((id) => (components.get(id)?.children as string[]).length > 0);
+    const columns = head.filter((id) => ((components.get(id)?.children ?? []) as string[]).length > 0);
     expect(columns).toHaveLength(3);
-    for (const id of columns) {
-      const parts = (components.get(id)?.children as string[]).map((child) => components.get(child));
+    const data = getRecipe("compare")?.data?.columns as Array<{ href: string }>;
+    columns.forEach((id, index) => {
+      const parts = ((components.get(id)?.children ?? []) as string[]).map((child) => components.get(child));
       expect(parts.map((part) => part?.component)).toEqual(["Image", "Text", "Link"]);
-      expect(parts[2]).toMatchObject({ icon: "external-link", href: expect.stringMatching(/^https:\/\//) });
-    }
+      expect(parts[2]).toMatchObject({ icon: "external-link", href: { path: `/columns/${index}/href` } });
+      expect(data[index]?.href).toMatch(/^https:\/\//);
+    });
     expect(getRecipe("compare")?.vary).toMatch(/link.*kept per column/);
   });
 
   it("menu: the venue's own menu page under the sections", () => {
     const components = byId("menu");
-    const last = (components.get("root")?.children as string[]).at(-1) as string;
-    expect(components.get(last)).toMatchObject({ component: "Link", icon: "external-link", href: expect.stringMatching(/^https:\/\//) });
+    const last = ((components.get("root")?.children ?? []) as string[]).at(-1) as string;
+    expect(components.get(last)).toMatchObject({ component: "Link", icon: "external-link", href: { path: "/href" } });
+    expect(getRecipe("menu")?.data?.href).toMatch(/^https:\/\//);
     expect(getRecipe("menu")?.vary).toMatch(/link.*kept/);
   });
 
@@ -279,16 +284,18 @@ describe("a link to each item's own site (ruling 62)", () => {
 describe("the products recipe", () => {
   // Lane cards-products: one Card per product, two-up in a Grid on a desktop and stacked on a phone (the Grid rules
   // of lanes layout-3 and responsive), each the picture whole in its box, the name, the price line, a rating and a
-  // pill where there is one, the deciding facts in two columns, one line and the link to the maker (ruling 62).
+  // pill where there is one, the deciding facts in two columns, one line and the link to the maker (ruling 62). The
+  // Card is drawn once per product from the data (DECISIONS 68), so a fill takes any number.
   const recipe = getRecipe("products") as NonNullable<ReturnType<typeof getRecipe>>;
   const byId = new Map(recipe.components.map((component) => [component.id, component]));
   const at = (id: unknown) => byId.get(id as string) as RecipeComponent;
   const grid = recipe.components.find((component) => component.component === "Grid") as RecipeComponent;
-  const cards = (grid.children as string[]).map(at);
-  const partsOf = (card: RecipeComponent) => (at(card.child).children as string[]).map(at);
+  const card = at((grid.children as { componentId: string }).componentId);
+  const parts = (at(card.child).children as string[]).map(at);
+  const products = recipe.data?.products as Array<Record<string, unknown>>;
   const build = () => {
     const built = builder.build(
-      { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components },
+      { title: recipe.title, ...(recipe.summary ? { summary: recipe.summary } : {}), components: recipe.components, data: recipe.data },
       { sessionKey: "agent:main:main" },
       { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
     );
@@ -298,60 +305,63 @@ describe("the products recipe", () => {
     return built.record;
   };
 
-  it("is a Card per product in a two-column Grid under the root, every value literal, so one product drops a part alone", () => {
+  it("is a Card per product drawn from the data in a two-column Grid under the root, so a product drops a part alone", () => {
     expect(at("root").children).toEqual([grid.id]);
     expect(grid.columns).toBe(2);
-    expect(cards.length).toBeGreaterThanOrEqual(2);
-    expect(cards.length).toBeLessThanOrEqual(6);
-    expect(cards.every((card) => card.component === "Card" && at(card.child).component === "Column")).toBe(true);
-    expect(recipe.data).toBeUndefined();
+    expect(grid.children).toEqual({ componentId: "product", path: "/products" });
+    expect(card.component).toBe("Card");
+    expect(at(card.child).component).toBe("Column");
+    expect(products.length).toBeGreaterThanOrEqual(2);
+    expect(products.length).toBeLessThanOrEqual(6);
     expect(recipe.finalActions).toBeUndefined();
     // Real makers' pictures and pages, never a stand-in host.
-    expect(JSON.stringify(recipe.components)).not.toMatch(/example\.(com|org|net)/);
+    expect(JSON.stringify(recipe.data)).not.toMatch(/example\.(com|org|net)/);
   });
 
-  for (const index of [0, 1, 2]) {
-    it(`product ${index + 1} opens with its picture whole in a fixed box and closes on the maker's link`, () => {
-      const parts = partsOf(cards[index]);
-      const [image, name, priceLine] = parts;
-      // A header always covers its box (Image.tsx), which would crop a product shot on white; a feature picture keeps its fit.
-      expect(image).toMatchObject({ component: "Image", variant: "largeFeature", fit: "contain" });
-      expect(image.url).toMatch(/^https:\/\//);
-      expect(String(image.description).length).toBeGreaterThan(0);
-      expect(name).toMatchObject({ component: "Text", variant: "h2" });
-      // The demo's price line: the amount, then its note, on one Row.
-      expect(priceLine.component).toBe("Row");
-      const [amount, note, ...rest] = (priceLine.children as string[]).map(at);
-      expect(rest).toEqual([]);
-      expect(amount).toMatchObject({ component: "Text", variant: "h2" });
-      expect(amount.text).toMatch(/^£\d[\d,]*(\.\d\d)?$/);
-      expect(note).toMatchObject({ component: "Text", variant: "caption" });
-      const facts = parts.filter((part) => part.component === "FactList");
-      expect(facts).toHaveLength(1);
-      expect(facts[0].columns).toBe(2);
-      const list = facts[0].facts as Array<{ label: string; value: string }>;
+  it("opens each product with its picture whole in a fixed box and closes on the maker's link", () => {
+    const [image, name, priceLine] = parts;
+    // A header always covers its box (Image.tsx), which would crop a product shot on white; a feature picture keeps its fit.
+    expect(image).toMatchObject({ component: "Image", variant: "largeFeature", fit: "contain", url: { path: "image" }, description: { path: "alt" } });
+    expect(name).toMatchObject({ component: "Text", variant: "h2", text: { path: "name" } });
+    // The demo's price line: the amount, then its note, on one Row.
+    expect(priceLine.component).toBe("Row");
+    const [amount, note, ...rest] = (priceLine.children as string[]).map(at);
+    expect(rest).toEqual([]);
+    expect(amount).toMatchObject({ component: "Text", variant: "h2", text: { path: "price" } });
+    expect(note).toMatchObject({ component: "Text", variant: "caption", text: { path: "note" } });
+    const facts = parts.filter((part) => part.component === "FactList");
+    expect(facts).toEqual([expect.objectContaining({ columns: 2, facts: { path: "facts" } })]);
+    expect(parts.at(-2)).toMatchObject({ component: "Text", variant: "body", text: { path: "line" } });
+    expect(parts.at(-1)).toMatchObject({ component: "Link", icon: "external-link", href: { path: "href" }, label: { path: "link" } });
+    for (const product of products) {
+      expect(product.image).toMatch(/^https:\/\//);
+      expect(String(product.alt).length).toBeGreaterThan(0);
+      expect(product.price).toMatch(/^£\d[\d,]*(\.\d\d)?$/);
+      const list = product.facts as Array<{ label: string; value: string }>;
       expect(list.length).toBeGreaterThanOrEqual(4);
       expect(list.length).toBeLessThanOrEqual(6);
-      const line = parts.at(-2);
-      expect(line).toMatchObject({ component: "Text", variant: "body" });
-      expect(String(line?.text)).not.toMatch(/[\r\n]/);
-      const link = parts.at(-1);
-      expect(link).toMatchObject({ component: "Link", icon: "external-link" });
-      expect(link?.href).toMatch(/^https:\/\//);
-      expect(String(link?.label).length).toBeGreaterThan(0);
-    });
-  }
+      expect(String(product.line)).not.toMatch(/[\r\n]/);
+      expect(product.href).toMatch(/^https:\/\//);
+      expect(String(product.link).length).toBeGreaterThan(0);
+    }
+  });
 
   it("draws a rating and a pill only where the product has one: a toned pill for the standout, a rating as a number", () => {
-    // The line under the price line: the rating, then the pill.
-    const kinds = cards.map((card) => (partsOf(card)[3].children as string[]).map((id) => at(id).component));
+    // The line under the price line: the rating, then the pill, each drawing nothing for a product without one.
+    expect((parts[3].children as string[]).map((id) => at(id).component)).toEqual(["Rating", "Badge"]);
     // One without a rating (Apple's store shows none), one without a pill: the recipe shows that each part is dropped alone.
-    expect(kinds).toEqual([["Badge"], ["Rating", "Badge"], ["Rating"]]);
-    for (const badge of recipe.components.filter((component) => component.component === "Badge")) {
-      expect(["success", "info", "brand", "warning"]).toContain(badge.tone);
-    }
-    for (const rating of recipe.components.filter((component) => component.component === "Rating")) {
-      expect(typeof rating.value).toBe("number");
+    expect(products.map((product) => [product.rating !== undefined, product.badge !== undefined])).toEqual([
+      [false, true],
+      [true, true],
+      [true, false],
+    ]);
+    for (const product of products) {
+      if (product.badge !== undefined) {
+        expect(["success", "info", "brand", "warning"]).toContain(product.tone);
+      }
+      if (product.rating !== undefined) {
+        expect(typeof product.rating).toBe("number");
+      }
     }
   });
 
@@ -360,17 +370,13 @@ describe("the products recipe", () => {
     expect(projection.kind).toBe("display");
     const lines = projection.text.split("\n");
     let from = 0;
-    for (const card of cards) {
-      const parts = partsOf(card);
-      const name = `**${String(parts[1].text)}**`;
-      const [amount, note] = (parts[2].children as string[]).map(at);
-      const facts = (parts.find((part) => part.component === "FactList")?.facts ?? []) as Array<{ label: string; value: string }>;
-      const link = parts.at(-1) as RecipeComponent;
+    for (const product of products) {
+      const facts = product.facts as Array<{ label: string; value: string }>;
       const expected = [
-        name,
-        `**${String(amount.text)}** · ${String(note.text)}`,
+        `**${String(product.name)}**`,
+        `**${String(product.price)}** · ${String(product.note)}`,
         ...facts.map((fact) => `${fact.label}: ${fact.value}`),
-        `[${String(link.label)}](${String(link.href)})`,
+        `[${String(product.link)}](${String(product.href)})`,
       ];
       // Each line after the one before it, and the product's all before the next product's name.
       for (const line of expected) {
@@ -378,6 +384,106 @@ describe("the products recipe", () => {
         expect(found, line).toBeGreaterThanOrEqual(from);
         from = found + 1;
       }
+    }
+  });
+});
+
+describe("every recipe used as it is, filled with data shaped like its sample (DECISIONS 68)", () => {
+  /** Words a fill keeps: the recipe's own headings, the same for any card of its kind. */
+  const CHROME: Readonly<Record<string, readonly string[]>> = { cooking: ["Ingredients", "Method"], detail: ["Pros", "Cons", "Where to buy", "Sources"] };
+  /** A form's fields are its structure (which inputs, which secrets go to the vault and under which names): a fill prefills its answers. */
+  const STRUCTURE = new Set(["form"]);
+  /** The lists a recipe draws one place per item for (a tab, a column, a row of a table), and how many. */
+  const FIXED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+    accommodation: { stays: 3 },
+    compare: { columns: 3, rows: 5 },
+    "plan-review": { weeks: 2 },
+    schedule: { weeks: 3 },
+  };
+  const isBinding = (value: unknown) => Boolean(value) && typeof value === "object" && typeof (value as { path?: unknown }).path === "string";
+  const builds = (name: string, data: unknown) => {
+    const recipe = getRecipe(name) as NonNullable<ReturnType<typeof getRecipe>>;
+    const filled = fillRecipe(recipe, { recipe: name, data });
+    if (!filled.ok) {
+      return filled.errors;
+    }
+    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
+    return built.ok ? [] : built.errors;
+  };
+
+  for (const recipe of listRecipes()) {
+    describe(recipe.name, () => {
+      it("carries sample data, its vary line naming the sample's keys first, and fills with it", () => {
+        expect(recipe.data).toBeDefined();
+        expect(recipe.vary.startsWith(`Fill: data shaped like the sample (${sampleKeysLine(recipe.data)})`), recipe.vary).toBe(true);
+        expect(checkFillData(recipe, recipe.data)).toEqual([]);
+        expect(builds(recipe.name, recipe.data)).toEqual([]);
+      });
+
+      if (!STRUCTURE.has(recipe.name)) {
+        it("holds no literal item value a fill could not replace: its words, pictures, links, options, facts, steps, pills and tabs are bound", () => {
+          for (const component of recipe.components) {
+            const literal = (prop: string) => component[prop] !== undefined && !isBinding(component[prop]);
+            const where = `${component.id}`;
+            if (component.component === "Text" && literal("text")) {
+              expect(CHROME[recipe.name] ?? [], where).toContain(component.text);
+            }
+            for (const [name, prop] of [
+              ["Image", "url"],
+              ["Image", "description"],
+              ["Link", "href"],
+              ["ChoiceCards", "options"],
+              ["ChoicePicker", "options"],
+              ["Segmented", "options"],
+              ["FactList", "facts"],
+              ["Stepper", "steps"],
+              ["Badge", "label"],
+              ["Rating", "value"],
+            ]) {
+              if (component.component === name) {
+                expect(literal(prop as string), `${where}.${prop}`).toBe(false);
+              }
+            }
+            if (component.component === "Tabs") {
+              for (const tab of component.tabs as Array<{ title: unknown }>) {
+                expect(isBinding(tab.title), where).toBe(true);
+              }
+            }
+          }
+        });
+      }
+
+      const lists = Object.entries(recipe.data ?? {}).filter(
+        ([, value]) => Array.isArray(value) && value.length > 0 && value.every((item) => item && typeof item === "object" && !Array.isArray(item)),
+      ) as Array<[string, Array<Record<string, unknown>>]>;
+      for (const [key, items] of lists) {
+        const fixed = FIXED[recipe.name]?.[key];
+        if (fixed !== undefined) {
+          it(`draws exactly ${fixed} ${key}, one place each, and refuses another count`, () => {
+            expect(items).toHaveLength(fixed);
+            expect(builds(recipe.name, { ...recipe.data, [key]: items.slice(1) })).toEqual([
+              expect.objectContaining({ path: `/data/${key}`, message: `this recipe draws exactly ${fixed} here (got ${fixed - 1})` }),
+            ]);
+          });
+        } else {
+          it(`takes any number of ${key}: one, and one more than the sample`, () => {
+            const [first] = items;
+            const more = { ...first, ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}) };
+            expect(builds(recipe.name, { ...recipe.data, [key]: [first] })).toEqual([]);
+            expect(builds(recipe.name, { ...recipe.data, [key]: [...items, more] })).toEqual([]);
+          });
+        }
+      }
+    });
+  }
+
+  it("names every fixed list above, so a recipe that starts drawing a list by place is seen here", () => {
+    for (const recipe of listRecipes()) {
+      const refused = Object.entries(recipe.data ?? {})
+        .filter(([, value]) => Array.isArray(value) && value.length > 1)
+        .filter(([key, value]) => checkFillData(recipe, { ...recipe.data, [key]: (value as unknown[]).slice(1) }).some((error) => /draws exactly/.test(error.message)))
+        .map(([key]) => key);
+      expect(refused, recipe.name).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
     }
   });
 });

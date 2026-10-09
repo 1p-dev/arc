@@ -530,11 +530,14 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       return [];
     }
     const child = walk.byId.get(children.componentId);
+    // An item that holds a fact list keeps its lines, a fact to a line, as the same card listed by id reads (the
+    // products recipe draws a Card per product from its data, DECISIONS 68); any other item is one bullet.
+    const block = holdsFactList(child, walk.byId);
     const lines: string[] = [];
     for (const item of items.slice(0, MAX_LIST_ITEMS)) {
       const parts = renderComponent(walk, child, isPlainObject(item) ? item : undefined, depth + 1);
       if (parts.length > 0) {
-        lines.push(`• ${parts.map(oneLine).join(" · ")}`);
+        lines.push(...(block ? parts : [`• ${parts.map(oneLine).join(" · ")}`]));
       }
     }
     if (items.length > MAX_LIST_ITEMS) {
@@ -543,6 +546,18 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     return lines;
   }
   return [];
+}
+
+/** Whether a component, or one it draws by id, is a fact list. */
+function holdsFactList(component: A2UIComponent | undefined, byId: ReadonlyMap<string, A2UIComponent>, depth = 0): boolean {
+  if (!component || depth > MAX_DEPTH) {
+    return false;
+  }
+  if (component.component === "FactList") {
+    return true;
+  }
+  const ids = [...(Array.isArray(component.children) ? component.children : []), ...(typeof component.child === "string" ? [component.child] : [])];
+  return ids.some((id) => typeof id === "string" && holdsFactList(byId.get(id), byId, depth + 1));
 }
 
 /** The card's readable text: its title, its summary, then what its components show, bounded. */

@@ -1,7 +1,7 @@
 {
   "name": "stats",
   "when": "A few figures at a glance (sales, traffic, an inbox): tiles with a label, the figure, a change pill and a line.",
-  "vary": "The stats (label, value, change with its tone and label, a description).",
+  "vary": "Fill: data shaped like the sample (stats: label, value, change, description, changeLabel).",
   "title": "This week at the bakery",
   "summary": "Monday to Sunday, against the week before",
   "components": [

@@ -1,12 +1,12 @@
 {
   "name": "cooking",
   "when": "A recipe or how-to with a picture: time and yield tiles, ingredients, then the method as numbered steps.",
-  "vary": "The picture, the facts (label and value), the ingredients, the steps (label, meta, text, number).",
+  "vary": "Fill: data shaped like the sample (image, alt; facts: label, value; ingredients: text; steps: number, label, text, meta).",
   "title": "Cardamom buns",
   "summary": "Soft, sticky and better the same day.",
   "components": [
     {"id":"root","component":"Column","children":["image","facts","ingredients-label","ingredients","method-label","steps"]},
-    {"id":"image","component":"Image","url":"https://images.example.com/demo/food-at-little-saffron.png","description":"Knotted buns on a tray","variant":"mediumFeature"},
+    {"id":"image","component":"Image","url":{"path":"/image"},"description":{"path":"/alt"},"variant":"mediumFeature"},
     {"id":"facts","component":"Grid","children":{"componentId":"fact","path":"/facts"}},
     {"id":"fact","component":"Card","child":"fact-body"},
     {"id":"fact-body","component":"Column","children":["fact-label","fact-value"]},
@@ -26,6 +26,8 @@
     {"id":"step-text","component":"Text","text":{"path":"text"}}
   ],
   "data": {
+    "image": "https://images.example.com/demo/food-at-little-saffron.png",
+    "alt": "Knotted buns on a tray",
     "facts": [
       {
         "label": "Serves",

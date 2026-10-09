@@ -1,7 +1,7 @@
 {
   "name": "compare",
   "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick. For products to read with pictures and facts, products.",
-  "vary": "The columns (picture, name, the link to its own page, kept per column), the rows (label and one value per column, the best as h5 with tone success), the pick options, the verdict line.",
+  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, five rows, a cell { value } or, the best of its row, { best }; the link kept per column.",
   "title": "Your shortlist",
   "summary": "Prices are on-the-road, from the makers' sites today",
   "components": [
@@ -10,46 +10,159 @@
     {"id":"table-head","component":"Row","children":["head-corner","kestrel","arden","vela"],"align":"end"},
     {"id":"head-corner","component":"Column","children":[],"weight":1},
     {"id":"kestrel","component":"Column","children":["kestrel-image","kestrel-name","kestrel-link"],"weight":1},
-    {"id":"kestrel-image","component":"Image","url":"https://images.example.com/demo/kestrel-ev.png","description":"Kestrel EV","variant":"mediumFeature"},
-    {"id":"kestrel-name","component":"Text","text":"Kestrel EV","variant":"h5"},
-    {"id":"kestrel-link","component":"Link","href":"https://www.kestrelcars.co.uk/kestrel-ev","label":"See it","icon":"external-link"},
+    {"id":"kestrel-image","component":"Image","url":{"path":"/columns/0/picture"},"description":{"path":"/columns/0/alt"},"variant":"mediumFeature"},
+    {"id":"kestrel-name","component":"Text","text":{"path":"/columns/0/title"},"variant":"h5"},
+    {"id":"kestrel-link","component":"Link","href":{"path":"/columns/0/href"},"label":"See it","icon":"external-link"},
     {"id":"arden","component":"Column","children":["arden-image","arden-name","arden-link"],"weight":1},
-    {"id":"arden-image","component":"Image","url":"https://images.example.com/demo/arden-hybrid.png","description":"Arden Hybrid","variant":"mediumFeature"},
-    {"id":"arden-name","component":"Text","text":"Arden Hybrid","variant":"h5"},
-    {"id":"arden-link","component":"Link","href":"https://www.ardenmotors.co.uk/models/arden-hybrid","label":"See it","icon":"external-link"},
+    {"id":"arden-image","component":"Image","url":{"path":"/columns/1/picture"},"description":{"path":"/columns/1/alt"},"variant":"mediumFeature"},
+    {"id":"arden-name","component":"Text","text":{"path":"/columns/1/title"},"variant":"h5"},
+    {"id":"arden-link","component":"Link","href":{"path":"/columns/1/href"},"label":"See it","icon":"external-link"},
     {"id":"vela","component":"Column","children":["vela-image","vela-name","vela-link"],"weight":1},
-    {"id":"vela-image","component":"Image","url":"https://images.example.com/demo/vela-sport.png","description":"Vela Sport","variant":"mediumFeature"},
-    {"id":"vela-name","component":"Text","text":"Vela Sport","variant":"h5"},
-    {"id":"vela-link","component":"Link","href":"https://www.vela-auto.com/uk/vela-sport","label":"See it","icon":"external-link"},
-    {"id":"price","component":"Row","children":["price-label","price-kestrel","price-arden","price-vela"],"align":"start"},
-    {"id":"price-label","component":"Text","text":"Price","variant":"caption","weight":1},
-    {"id":"price-kestrel","component":"Text","text":"£31,400","weight":1},
-    {"id":"price-arden","component":"Text","text":"£28,950","variant":"h5","tone":"success","weight":1},
-    {"id":"price-vela","component":"Text","text":"£36,200","weight":1},
-    {"id":"range","component":"Row","children":["range-label","range-kestrel","range-arden","range-vela"],"align":"start"},
-    {"id":"range-label","component":"Text","text":"Range","variant":"caption","weight":1},
-    {"id":"range-kestrel","component":"Text","text":"312 mi","weight":1},
-    {"id":"range-arden","component":"Text","text":"640 mi","variant":"h5","tone":"success","weight":1},
-    {"id":"range-vela","component":"Text","text":"280 mi","weight":1},
-    {"id":"pace","component":"Row","children":["pace-label","pace-kestrel","pace-arden","pace-vela"],"align":"start"},
-    {"id":"pace-label","component":"Text","text":"0 to 62 mph","variant":"caption","weight":1},
-    {"id":"pace-kestrel","component":"Text","text":"6.9 s","weight":1},
-    {"id":"pace-arden","component":"Text","text":"8.4 s","weight":1},
-    {"id":"pace-vela","component":"Text","text":"5.2 s","variant":"h5","tone":"success","weight":1},
-    {"id":"boot","component":"Row","children":["boot-label","boot-kestrel","boot-arden","boot-vela"],"align":"start"},
-    {"id":"boot-label","component":"Text","text":"Boot","variant":"caption","weight":1},
-    {"id":"boot-kestrel","component":"Text","text":"470 L","weight":1},
-    {"id":"boot-arden","component":"Text","text":"510 L","variant":"h5","tone":"success","weight":1},
-    {"id":"boot-vela","component":"Text","text":"395 L","weight":1},
-    {"id":"warranty","component":"Row","children":["warranty-label","warranty-kestrel","warranty-arden","warranty-vela"],"align":"start"},
-    {"id":"warranty-label","component":"Text","text":"Battery warranty","variant":"caption","weight":1},
-    {"id":"warranty-kestrel","component":"Text","text":"8 yrs","variant":"h5","tone":"success","weight":1},
-    {"id":"warranty-arden","component":"Text","text":"5 yrs","weight":1},
-    {"id":"warranty-vela","component":"Text","text":"4 yrs","weight":1},
+    {"id":"vela-image","component":"Image","url":{"path":"/columns/2/picture"},"description":{"path":"/columns/2/alt"},"variant":"mediumFeature"},
+    {"id":"vela-name","component":"Text","text":{"path":"/columns/2/title"},"variant":"h5"},
+    {"id":"vela-link","component":"Link","href":{"path":"/columns/2/href"},"label":"See it","icon":"external-link"},
+    {"id":"price","component":"Row","children":["price-label","price-kestrel","price-kestrel-best","price-arden","price-arden-best","price-vela","price-vela-best"],"align":"start"},
+    {"id":"price-label","component":"Text","text":{"path":"/rows/0/label"},"variant":"caption","weight":1},
+    {"id":"price-kestrel","component":"Text","text":{"path":"/rows/0/cells/0/value"},"weight":1},
+    {"id":"price-kestrel-best","component":"Text","text":{"path":"/rows/0/cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"price-arden","component":"Text","text":{"path":"/rows/0/cells/1/value"},"weight":1},
+    {"id":"price-arden-best","component":"Text","text":{"path":"/rows/0/cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"price-vela","component":"Text","text":{"path":"/rows/0/cells/2/value"},"weight":1},
+    {"id":"price-vela-best","component":"Text","text":{"path":"/rows/0/cells/2/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"range","component":"Row","children":["range-label","range-kestrel","range-kestrel-best","range-arden","range-arden-best","range-vela","range-vela-best"],"align":"start"},
+    {"id":"range-label","component":"Text","text":{"path":"/rows/1/label"},"variant":"caption","weight":1},
+    {"id":"range-kestrel","component":"Text","text":{"path":"/rows/1/cells/0/value"},"weight":1},
+    {"id":"range-kestrel-best","component":"Text","text":{"path":"/rows/1/cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"range-arden","component":"Text","text":{"path":"/rows/1/cells/1/value"},"weight":1},
+    {"id":"range-arden-best","component":"Text","text":{"path":"/rows/1/cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"range-vela","component":"Text","text":{"path":"/rows/1/cells/2/value"},"weight":1},
+    {"id":"range-vela-best","component":"Text","text":{"path":"/rows/1/cells/2/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"pace","component":"Row","children":["pace-label","pace-kestrel","pace-kestrel-best","pace-arden","pace-arden-best","pace-vela","pace-vela-best"],"align":"start"},
+    {"id":"pace-label","component":"Text","text":{"path":"/rows/2/label"},"variant":"caption","weight":1},
+    {"id":"pace-kestrel","component":"Text","text":{"path":"/rows/2/cells/0/value"},"weight":1},
+    {"id":"pace-kestrel-best","component":"Text","text":{"path":"/rows/2/cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"pace-arden","component":"Text","text":{"path":"/rows/2/cells/1/value"},"weight":1},
+    {"id":"pace-arden-best","component":"Text","text":{"path":"/rows/2/cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"pace-vela","component":"Text","text":{"path":"/rows/2/cells/2/value"},"weight":1},
+    {"id":"pace-vela-best","component":"Text","text":{"path":"/rows/2/cells/2/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"boot","component":"Row","children":["boot-label","boot-kestrel","boot-kestrel-best","boot-arden","boot-arden-best","boot-vela","boot-vela-best"],"align":"start"},
+    {"id":"boot-label","component":"Text","text":{"path":"/rows/3/label"},"variant":"caption","weight":1},
+    {"id":"boot-kestrel","component":"Text","text":{"path":"/rows/3/cells/0/value"},"weight":1},
+    {"id":"boot-kestrel-best","component":"Text","text":{"path":"/rows/3/cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"boot-arden","component":"Text","text":{"path":"/rows/3/cells/1/value"},"weight":1},
+    {"id":"boot-arden-best","component":"Text","text":{"path":"/rows/3/cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"boot-vela","component":"Text","text":{"path":"/rows/3/cells/2/value"},"weight":1},
+    {"id":"boot-vela-best","component":"Text","text":{"path":"/rows/3/cells/2/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"warranty","component":"Row","children":["warranty-label","warranty-kestrel","warranty-kestrel-best","warranty-arden","warranty-arden-best","warranty-vela","warranty-vela-best"],"align":"start"},
+    {"id":"warranty-label","component":"Text","text":{"path":"/rows/4/label"},"variant":"caption","weight":1},
+    {"id":"warranty-kestrel","component":"Text","text":{"path":"/rows/4/cells/0/value"},"weight":1},
+    {"id":"warranty-kestrel-best","component":"Text","text":{"path":"/rows/4/cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"warranty-arden","component":"Text","text":{"path":"/rows/4/cells/1/value"},"weight":1},
+    {"id":"warranty-arden-best","component":"Text","text":{"path":"/rows/4/cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"warranty-vela","component":"Text","text":{"path":"/rows/4/cells/2/value"},"weight":1},
+    {"id":"warranty-vela-best","component":"Text","text":{"path":"/rows/4/cells/2/best"},"variant":"h5","tone":"success","weight":1},
     {"id":"pick-row","component":"Row","children":["pick-corner","pick"],"align":"start"},
     {"id":"pick-corner","component":"Column","children":[],"weight":1},
-    {"id":"pick","component":"ChoiceCards","options":[{"value":"kestrel","title":"Kestrel EV"},{"value":"arden","title":"Arden Hybrid"},{"value":"vela","title":"Vela Sport"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":3,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose","weight":3},
-    {"id":"verdict","component":"Text","text":"**Verdict:** the Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town."}
+    {"id":"pick","component":"ChoiceCards","options":{"path":"/columns"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":3,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose","weight":3},
+    {"id":"verdict","component":"Text","text":{"path":"/verdict"}}
   ],
+  "data": {
+    "columns": [
+      {
+        "value": "kestrel",
+        "title": "Kestrel EV",
+        "picture": "https://images.example.com/demo/kestrel-ev.png",
+        "alt": "Kestrel EV",
+        "href": "https://www.kestrelcars.co.uk/kestrel-ev"
+      },
+      {
+        "value": "arden",
+        "title": "Arden Hybrid",
+        "picture": "https://images.example.com/demo/arden-hybrid.png",
+        "alt": "Arden Hybrid",
+        "href": "https://www.ardenmotors.co.uk/models/arden-hybrid"
+      },
+      {
+        "value": "vela",
+        "title": "Vela Sport",
+        "picture": "https://images.example.com/demo/vela-sport.png",
+        "alt": "Vela Sport",
+        "href": "https://www.vela-auto.com/uk/vela-sport"
+      }
+    ],
+    "rows": [
+      {
+        "label": "Price",
+        "cells": [
+          {
+            "value": "£31,400"
+          },
+          {
+            "best": "£28,950"
+          },
+          {
+            "value": "£36,200"
+          }
+        ]
+      },
+      {
+        "label": "Range",
+        "cells": [
+          {
+            "value": "312 mi"
+          },
+          {
+            "best": "640 mi"
+          },
+          {
+            "value": "280 mi"
+          }
+        ]
+      },
+      {
+        "label": "0 to 62 mph",
+        "cells": [
+          {
+            "value": "6.9 s"
+          },
+          {
+            "value": "8.4 s"
+          },
+          {
+            "best": "5.2 s"
+          }
+        ]
+      },
+      {
+        "label": "Boot",
+        "cells": [
+          {
+            "value": "470 L"
+          },
+          {
+            "best": "510 L"
+          },
+          {
+            "value": "395 L"
+          }
+        ]
+      },
+      {
+        "label": "Battery warranty",
+        "cells": [
+          {
+            "best": "8 yrs"
+          },
+          {
+            "value": "5 yrs"
+          },
+          {
+            "value": "4 yrs"
+          }
+        ]
+      }
+    ],
+    "verdict": "**Verdict:** the Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town."
+  },
   "finalActions": ["choose"]
 }

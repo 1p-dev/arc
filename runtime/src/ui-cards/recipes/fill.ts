@@ -150,13 +150,24 @@ function shapeOf(value: unknown): Shape {
   return typeof value === "boolean" ? { kind: "boolean" } : { kind: "any" };
 }
 
-/** Two items of one sample list: their keys together (the stays that have a rating and the one that has none). */
+/**
+ * Two items of one sample list: their keys together (the stays that have a rating and the one that has none), a key
+ * only the second has placed after the key it follows there, so the sample's order reads as one record's.
+ */
 function mergeShapes(left: Shape, right: Shape): Shape {
   if (left.kind === "object" && right.kind === "object") {
-    const keys = new Map(left.keys);
-    for (const [key, shape] of right.keys) {
-      const known = keys.get(key);
-      keys.set(key, known ? mergeShapes(known, shape) : shape);
+    const order = [...left.keys.keys()];
+    let previous: string | undefined;
+    for (const key of right.keys.keys()) {
+      if (!left.keys.has(key)) {
+        order.splice(previous === undefined ? 0 : order.indexOf(previous) + 1, 0, key);
+      }
+      previous = key;
+    }
+    const keys = new Map<string, Shape>();
+    for (const key of order) {
+      const [mine, theirs] = [left.keys.get(key), right.keys.get(key)];
+      keys.set(key, mine && theirs ? mergeShapes(mine, theirs) : ((mine ?? theirs) as Shape));
     }
     return { kind: "object", keys };
   }

@@ -1,44 +1,142 @@
 {
   "name": "accommodation",
   "when": "A few stays (or places, venues, homes) to read in depth: one tab each with a big picture, a pill, the summary, facts, a note and the link. For many, results.",
-  "vary": "One tab per stay (a short tab title), two to six; the eyebrow, heading and intro; per stay the picture, pill and tone, name and place, summary, facts, note and link; one stay draws without tabs.",
+  "vary": "Fill: data shaped like the sample (eyebrow, heading, intro; stays: tab, image, alt, badge, tone, name, summary, facts, note, href, link; footer); three stays as it is, adapt the tabs for two to six or one.",
   "title": "Gozo, with room to breathe",
   "components": [
     {"id":"root","component":"Column","children":["eyebrow","heading","intro","stays","footer"]},
-    {"id":"eyebrow","component":"Text","text":"THE GOZO EDIT · FAMILY OF THREE","variant":"overline"},
-    {"id":"heading","component":"Text","text":"Gozo, with room to breathe","variant":"h1"},
-    {"id":"intro","component":"Text","text":"Three different ways to stay, from a private pool to an easy Victoria base. The first is my best fit for three. Tap a name to see the details.","variant":"body"},
-    {"id":"stays","component":"Tabs","tabs":[{"title":"Dar ta’ Betta","child":"stay1-card"},{"title":"The Duke","child":"stay2-card"},{"title":"Sinjura","child":"stay3-card"}]},
+    {"id":"eyebrow","component":"Text","text":{"path":"/eyebrow"},"variant":"overline"},
+    {"id":"heading","component":"Text","text":{"path":"/heading"},"variant":"h1"},
+    {"id":"intro","component":"Text","text":{"path":"/intro"},"variant":"body"},
+    {"id":"stays","component":"Tabs","tabs":[{"title":{"path":"/stays/0/tab"},"child":"stay1-card"},{"title":{"path":"/stays/1/tab"},"child":"stay2-card"},{"title":{"path":"/stays/2/tab"},"child":"stay3-card"}]},
     {"id":"stay1-card","component":"Card","child":"stay1-body"},
     {"id":"stay1-body","component":"Column","children":["stay1-image","stay1-badge","stay1-name","stay1-summary","stay1-divider","stay1-facts","stay1-note","stay1-link"]},
-    {"id":"stay1-image","component":"Image","url":"https://gozoescape.com/wp-content/uploads/2020/02/2022061900049LRnl.jpg","description":"Dar ta’ Betta farmhouse in Għarb, Gozo","variant":"header","fit":"cover"},
-    {"id":"stay1-badge","component":"Badge","label":"BEST FIT FOR THREE","tone":"success"},
-    {"id":"stay1-name","component":"Text","text":"Dar ta’ Betta · Għarb","variant":"h2"},
-    {"id":"stay1-summary","component":"Text","text":"A small private farmhouse by the village square: plenty of independence without renting a house for ten.","variant":"body"},
+    {"id":"stay1-image","component":"Image","url":{"path":"/stays/0/image"},"description":{"path":"/stays/0/alt"},"variant":"header","fit":"cover"},
+    {"id":"stay1-badge","component":"Badge","label":{"path":"/stays/0/badge"},"tone":{"path":"/stays/0/tone"}},
+    {"id":"stay1-name","component":"Text","text":{"path":"/stays/0/name"},"variant":"h2"},
+    {"id":"stay1-summary","component":"Text","text":{"path":"/stays/0/summary"},"variant":"body"},
     {"id":"stay1-divider","component":"Divider"},
-    {"id":"stay1-facts","component":"FactList","facts":[{"label":"Beds","value":"1 double + 1 twin, en-suite"},{"label":"Pool","value":"Private"},{"label":"Extras","value":"BBQ, loungers, fireplace"},{"label":"Style","value":"Quiet, self-catering"}],"columns":2},
-    {"id":"stay1-note","component":"Text","text":"KNOW BEFORE GOING · Coin-operated A/C; toiletries not supplied. Village stay, not a beach hotel.","variant":"caption"},
-    {"id":"stay1-link","component":"Link","href":"https://gozoescape.com/properties/dar-ta-betta/","label":"See rooms and property","icon":"external-link"},
+    {"id":"stay1-facts","component":"FactList","facts":{"path":"/stays/0/facts"},"columns":2},
+    {"id":"stay1-note","component":"Text","text":{"path":"/stays/0/note"},"variant":"caption"},
+    {"id":"stay1-link","component":"Link","href":{"path":"/stays/0/href"},"label":{"path":"/stays/0/link"},"icon":"external-link"},
     {"id":"stay2-card","component":"Card","child":"stay2-body"},
     {"id":"stay2-body","component":"Column","children":["stay2-image","stay2-badge","stay2-name","stay2-summary","stay2-divider","stay2-facts","stay2-note","stay2-link"]},
-    {"id":"stay2-image","component":"Image","url":"https://thedukehotelgozo.com/wp-content/uploads/2023/08/Garden-view-family-room1-scaled.jpeg","description":"Garden View family room at The Duke Boutique Hotel","variant":"header","fit":"cover"},
-    {"id":"stay2-badge","component":"Badge","label":"EASIEST WITHOUT A CAR","tone":"info"},
-    {"id":"stay2-name","component":"Text","text":"The Duke Boutique Hotel · Victoria","variant":"h2"},
-    {"id":"stay2-summary","component":"Text","text":"A proper hotel base by the gardens, food and cinema, about 200 m from the bus terminal.","variant":"body"},
+    {"id":"stay2-image","component":"Image","url":{"path":"/stays/1/image"},"description":{"path":"/stays/1/alt"},"variant":"header","fit":"cover"},
+    {"id":"stay2-badge","component":"Badge","label":{"path":"/stays/1/badge"},"tone":{"path":"/stays/1/tone"}},
+    {"id":"stay2-name","component":"Text","text":{"path":"/stays/1/name"},"variant":"h2"},
+    {"id":"stay2-summary","component":"Text","text":{"path":"/stays/1/summary"},"variant":"body"},
     {"id":"stay2-divider","component":"Divider"},
-    {"id":"stay2-facts","component":"FactList","facts":[{"label":"For three","value":"Selected Garden View rooms"},{"label":"Setup","value":"Extra bed or double sofa bed"},{"label":"Pool","value":"No standard pool confirmed"},{"label":"Style","value":"Central hotel service"}],"columns":2},
-    {"id":"stay2-note","component":"Text","text":"KNOW BEFORE GOING · Ask for the specific three-person room; not every Garden View room accommodates three.","variant":"caption"},
-    {"id":"stay2-link","component":"Link","href":"https://thedukehotelgozo.com/rooms/garden-view-rooms-with-balcony/","label":"See the family room","icon":"external-link"},
+    {"id":"stay2-facts","component":"FactList","facts":{"path":"/stays/1/facts"},"columns":2},
+    {"id":"stay2-note","component":"Text","text":{"path":"/stays/1/note"},"variant":"caption"},
+    {"id":"stay2-link","component":"Link","href":{"path":"/stays/1/href"},"label":{"path":"/stays/1/link"},"icon":"external-link"},
     {"id":"stay3-card","component":"Card","child":"stay3-body"},
     {"id":"stay3-body","component":"Column","children":["stay3-image","stay3-badge","stay3-name","stay3-summary","stay3-divider","stay3-facts","stay3-note","stay3-link"]},
-    {"id":"stay3-image","component":"Image","url":"https://www.fanalholidayhomes.com/rentals/fotos/2/1681222434497b7d0e6f90d607e3e2cf74054dc30e/big171863387030ab77374802efdfae87fe95af7f642a.jpg","description":"Sinjura rural holiday farmhouse in Xagħra","variant":"header","fit":"cover"},
-    {"id":"stay3-badge","component":"Badge","label":"MOST PRIVATE","tone":"brand"},
-    {"id":"stay3-name","component":"Text","text":"Sinjura · Xagħra","variant":"h2"},
-    {"id":"stay3-summary","component":"Text","text":"At the end of a quiet lane, with valley views, terraces and your own pool. Space to spread out.","variant":"body"},
+    {"id":"stay3-image","component":"Image","url":{"path":"/stays/2/image"},"description":{"path":"/stays/2/alt"},"variant":"header","fit":"cover"},
+    {"id":"stay3-badge","component":"Badge","label":{"path":"/stays/2/badge"},"tone":{"path":"/stays/2/tone"}},
+    {"id":"stay3-name","component":"Text","text":{"path":"/stays/2/name"},"variant":"h2"},
+    {"id":"stay3-summary","component":"Text","text":{"path":"/stays/2/summary"},"variant":"body"},
     {"id":"stay3-divider","component":"Divider"},
-    {"id":"stay3-facts","component":"FactList","facts":[{"label":"Bedrooms","value":"3; sleeps 6"},{"label":"Pool","value":"Private"},{"label":"Extras","value":"Terraces and BBQ"},{"label":"Style","value":"Rural self-catering"}],"columns":2},
-    {"id":"stay3-note","component":"Text","text":"KNOW BEFORE GOING · More house than three need; coin-operated A/C and a car may make life easier.","variant":"caption"},
-    {"id":"stay3-link","component":"Link","href":"https://www.fanalholidayhomes.com/rentals/villa-ix-xaghra-sinjura-xaghra-holiday-home-425702.html","label":"See the farmhouse","icon":"external-link"},
-    {"id":"footer","component":"Text","text":"Official property or manager photos. No live price or availability checked; confirm the exact unit and include any children's ages when requesting a quote.","variant":"caption"}
-  ]
+    {"id":"stay3-facts","component":"FactList","facts":{"path":"/stays/2/facts"},"columns":2},
+    {"id":"stay3-note","component":"Text","text":{"path":"/stays/2/note"},"variant":"caption"},
+    {"id":"stay3-link","component":"Link","href":{"path":"/stays/2/href"},"label":{"path":"/stays/2/link"},"icon":"external-link"},
+    {"id":"footer","component":"Text","text":{"path":"/footer"},"variant":"caption"}
+  ],
+  "data": {
+    "eyebrow": "THE GOZO EDIT · FAMILY OF THREE",
+    "heading": "Gozo, with room to breathe",
+    "intro": "Three different ways to stay, from a private pool to an easy Victoria base. The first is my best fit for three. Tap a name to see the details.",
+    "stays": [
+      {
+        "tab": "Dar ta’ Betta",
+        "image": "https://gozoescape.com/wp-content/uploads/2020/02/2022061900049LRnl.jpg",
+        "alt": "Dar ta’ Betta farmhouse in Għarb, Gozo",
+        "badge": "BEST FIT FOR THREE",
+        "tone": "success",
+        "name": "Dar ta’ Betta · Għarb",
+        "summary": "A small private farmhouse by the village square: plenty of independence without renting a house for ten.",
+        "facts": [
+          {
+            "label": "Beds",
+            "value": "1 double + 1 twin, en-suite"
+          },
+          {
+            "label": "Pool",
+            "value": "Private"
+          },
+          {
+            "label": "Extras",
+            "value": "BBQ, loungers, fireplace"
+          },
+          {
+            "label": "Style",
+            "value": "Quiet, self-catering"
+          }
+        ],
+        "note": "KNOW BEFORE GOING · Coin-operated A/C; toiletries not supplied. Village stay, not a beach hotel.",
+        "href": "https://gozoescape.com/properties/dar-ta-betta/",
+        "link": "See rooms and property"
+      },
+      {
+        "tab": "The Duke",
+        "image": "https://thedukehotelgozo.com/wp-content/uploads/2023/08/Garden-view-family-room1-scaled.jpeg",
+        "alt": "Garden View family room at The Duke Boutique Hotel",
+        "badge": "EASIEST WITHOUT A CAR",
+        "tone": "info",
+        "name": "The Duke Boutique Hotel · Victoria",
+        "summary": "A proper hotel base by the gardens, food and cinema, about 200 m from the bus terminal.",
+        "facts": [
+          {
+            "label": "For three",
+            "value": "Selected Garden View rooms"
+          },
+          {
+            "label": "Setup",
+            "value": "Extra bed or double sofa bed"
+          },
+          {
+            "label": "Pool",
+            "value": "No standard pool confirmed"
+          },
+          {
+            "label": "Style",
+            "value": "Central hotel service"
+          }
+        ],
+        "note": "KNOW BEFORE GOING · Ask for the specific three-person room; not every Garden View room accommodates three.",
+        "href": "https://thedukehotelgozo.com/rooms/garden-view-rooms-with-balcony/",
+        "link": "See the family room"
+      },
+      {
+        "tab": "Sinjura",
+        "image": "https://www.fanalholidayhomes.com/rentals/fotos/2/1681222434497b7d0e6f90d607e3e2cf74054dc30e/big171863387030ab77374802efdfae87fe95af7f642a.jpg",
+        "alt": "Sinjura rural holiday farmhouse in Xagħra",
+        "badge": "MOST PRIVATE",
+        "tone": "brand",
+        "name": "Sinjura · Xagħra",
+        "summary": "At the end of a quiet lane, with valley views, terraces and your own pool. Space to spread out.",
+        "facts": [
+          {
+            "label": "Bedrooms",
+            "value": "3; sleeps 6"
+          },
+          {
+            "label": "Pool",
+            "value": "Private"
+          },
+          {
+            "label": "Extras",
+            "value": "Terraces and BBQ"
+          },
+          {
+            "label": "Style",
+            "value": "Rural self-catering"
+          }
+        ],
+        "note": "KNOW BEFORE GOING · More house than three need; coin-operated A/C and a car may make life easier.",
+        "href": "https://www.fanalholidayhomes.com/rentals/villa-ix-xaghra-sinjura-xaghra-holiday-home-425702.html",
+        "link": "See the farmhouse"
+      }
+    ],
+    "footer": "Official property or manager photos. No live price or availability checked; confirm the exact unit and include any children's ages when requesting a quote."
+  }
 }

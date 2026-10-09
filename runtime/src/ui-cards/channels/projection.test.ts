@@ -428,6 +428,27 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     expect(flights.kind === "buttons" && flights.buttons.map((button) => button.label)).toEqual(["07:15 LHR → MUC · £142", "09:40 LGW → MUC · £98", "18:20 LHR → MUC · £176"]);
   });
 
+  it("reads a card drawn once per item from the data as the same card listed by id: an item with a fact list keeps its lines, any other is a bullet", () => {
+    // The products recipe draws a Card per product from its data (DECISIONS 68); a fact list reads a fact to a line.
+    const tile = (id: string, path: string) => [
+      { id, component: "Card", child: `${id}-body` },
+      { id: `${id}-body`, component: "Column", children: [`${id}-name`, `${id}-facts`] },
+      { id: `${id}-name`, component: "Text", text: { path: `${path}name` }, variant: "h2" },
+      { id: `${id}-facts`, component: "FactList", facts: { path: `${path}facts` } },
+    ];
+    const products = [
+      { name: "Studio", facts: [{ label: "Memory", value: "96GB" }, { label: "Storage", value: "1TB" }] },
+      { name: "Legion", facts: [{ label: "Memory", value: "64GB" }] },
+    ];
+    const listed = composed("Desktops", [{ id: "root", component: "Grid", children: ["a", "b"] }, ...tile("a", "/products/0/"), ...tile("b", "/products/1/")], { products });
+    const drawn = composed("Desktops", [{ id: "root", component: "Grid", children: { componentId: "p", path: "/products" } }, ...tile("p", "")], { products });
+    expect(projectCard(drawn).text).toBe("**Desktops**\n\n**Studio**\nMemory: 96GB\nStorage: 1TB\n**Legion**\nMemory: 64GB");
+    expect(projectCard(drawn).text).toBe(projectCard(listed).text);
+    // Control: an item with no fact list is still one bullet.
+    const rows = composed("Sites", [{ id: "root", component: "List", children: { componentId: "r", path: "/rows" } }, { id: "r", component: "Text", text: { path: "name" } }], { rows: products });
+    expect(projectCard(rows).text).toBe("**Sites**\n\n• Studio\n• Legion");
+  });
+
   it("reads a row child's choice as bullets when it gives no buttons, and an option's title when its row says nothing", () => {
     const card = composed(
       "Rooms",

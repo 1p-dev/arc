@@ -1,15 +1,35 @@
 {
   "name": "steps",
   "when": "A checklist the person ticks off and confirms, or a list of steps to follow.",
-  "vary": "The steps (label, description), the done values, the button label.",
+  "vary": "Fill: data shaped like the sample (steps: value, title, meta, description; done).",
   "title": "Site move",
   "summary": "Tick each phase off as it lands",
   "components": [
     {"id":"root","component":"Column","children":["steps","submit"]},
-    {"id":"steps","component":"ChoiceCards","options":[{"value":"1","title":"Read the old site"},{"value":"2","title":"Copy 1,240 product photos","description":"From the old media library to the new store."},{"value":"3","title":"Rebuild the menu pages"},{"value":"4","title":"Check every link","meta":"About 10 min"}],"value":{"path":"/done"},"variant":"multipleSelection","columns":1},
+    {"id":"steps","component":"ChoiceCards","options":{"path":"/steps"},"value":{"path":"/done"},"variant":"multipleSelection","columns":1},
     {"id":"submit","component":"Button","label":"Done","action":{"event":{"name":"submit"}},"variant":"primary"}
   ],
   "data": {
+    "steps": [
+      {
+        "value": "1",
+        "title": "Read the old site"
+      },
+      {
+        "value": "2",
+        "title": "Copy 1,240 product photos",
+        "description": "From the old media library to the new store."
+      },
+      {
+        "value": "3",
+        "title": "Rebuild the menu pages"
+      },
+      {
+        "value": "4",
+        "title": "Check every link",
+        "meta": "About 10 min"
+      }
+    ],
     "done": []
   },
   "finalActions": ["submit"]

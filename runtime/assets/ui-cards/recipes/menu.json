@@ -1,7 +1,7 @@
 {
   "name": "menu",
   "when": "A menu, a price list or a catalogue in sections: rows with a picture, the name, marks, a description and the price.",
-  "vary": "The sections and their items (title, description, picture, marks with tones, price); the link to the venue's own menu page, kept.",
+  "vary": "Fill: data shaped like the sample (sections: name, items; href, link); an item is title, description, image, alt, diet marks with tones, price; the venue's own menu link kept.",
   "title": "Ember & Rye · Dinner",
   "summary": "Prices include VAT · 12.5% service added",
   "components": [
@@ -20,7 +20,7 @@
     {"id":"dish-mark","component":"Badge","label":{"path":"label"},"tone":{"path":"tone"}},
     {"id":"dish-description","component":"Text","text":{"path":"description"},"variant":"caption"},
     {"id":"dish-price","component":"Text","text":{"path":"price"},"variant":"h4"},
-    {"id":"venue-link","component":"Link","href":"https://www.emberandrye.co.uk/menus/dinner","label":"The menu at Ember & Rye","icon":"external-link"}
+    {"id":"venue-link","component":"Link","href":{"path":"/href"},"label":{"path":"/link"},"icon":"external-link"}
   ],
   "data": {
     "sections": [
@@ -108,6 +108,8 @@
           }
         ]
       }
-    ]
+    ],
+    "href": "https://www.emberandrye.co.uk/menus/dinner",
+    "link": "The menu at Ember & Rye"
   }
 }

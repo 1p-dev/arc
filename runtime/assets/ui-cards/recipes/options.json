@@ -1,15 +1,34 @@
 {
   "name": "options",
   "when": "Ask for one pick from a short list of plain words (a time, a size, a day), with one button to answer. For products to read with pictures and facts, products.",
-  "vary": "The options (label and value), the button label; variant multipleSelection for several.",
+  "vary": "Fill: data shaped like the sample (options: value, label; chooseLabel, selection). Adapt it with variant multipleSelection for several.",
   "title": "What time for Ember & Rye?",
   "summary": "Tonight, a table for four.",
   "components": [
     {"id":"root","component":"Column","children":["times","choose"]},
-    {"id":"times","component":"ChoicePicker","options":[{"value":"1900","label":"19:00"},{"value":"1930","label":"19:30"},{"value":"2015","label":"20:15"},{"value":"2100","label":"21:00"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive"},
-    {"id":"choose","component":"Button","label":"Book this time","action":{"event":{"name":"choose"}},"variant":"primary"}
+    {"id":"times","component":"ChoicePicker","options":{"path":"/options"},"value":{"path":"/selection"},"variant":"mutuallyExclusive"},
+    {"id":"choose","component":"Button","label":{"path":"/chooseLabel"},"action":{"event":{"name":"choose"}},"variant":"primary"}
   ],
   "data": {
+    "options": [
+      {
+        "value": "1900",
+        "label": "19:00"
+      },
+      {
+        "value": "1930",
+        "label": "19:30"
+      },
+      {
+        "value": "2015",
+        "label": "20:15"
+      },
+      {
+        "value": "2100",
+        "label": "21:00"
+      }
+    ],
+    "chooseLabel": "Book this time",
     "selection": ""
   },
   "finalActions": ["choose"]

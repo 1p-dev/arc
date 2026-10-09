@@ -1,18 +1,20 @@
 {
   "name": "confirm",
   "when": "A yes or no before you act (send, pay, delete, deploy), with an optional preview the person can edit.",
-  "vary": "The summary (what happens and what cannot be undone), the preview field or none, the two button labels; finalActions stays the two actions.",
+  "vary": "Fill: data shaped like the sample (message, cancelLabel, confirmLabel); the summary says what happens and what cannot be undone. Adapt it to drop the preview.",
   "title": "Send the newsletter?",
   "summary": "It goes to **1,204 subscribers** on the bakery list now. You can't unsend it.",
   "components": [
     {"id":"root","component":"Column","children":["message","actions"]},
     {"id":"message","component":"TextField","label":"Preview line","variant":"longText","value":{"path":"/message"}},
     {"id":"actions","component":"Row","children":["cancel","confirm"],"justify":"end"},
-    {"id":"cancel","component":"Button","label":"Not yet","action":{"event":{"name":"cancel"}}},
-    {"id":"confirm","component":"Button","variant":"primary","label":"Send now","action":{"event":{"name":"confirm"}}}
+    {"id":"cancel","component":"Button","label":{"path":"/cancelLabel"},"action":{"event":{"name":"cancel"}}},
+    {"id":"confirm","component":"Button","variant":"primary","label":{"path":"/confirmLabel"},"action":{"event":{"name":"confirm"}}}
   ],
   "data": {
-    "message": "Autumn is on the counter: cardamom buns, berry galette and a flat white worth the walk."
+    "message": "Autumn is on the counter: cardamom buns, berry galette and a flat white worth the walk.",
+    "cancelLabel": "Not yet",
+    "confirmLabel": "Send now"
   },
   "finalActions": ["confirm","cancel"]
 }

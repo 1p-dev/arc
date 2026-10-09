@@ -1,12 +1,12 @@
 {
   "name": "schedule",
   "when": "A plan by day and week to approve (posts, shifts, a trip): one tab per week, each day's entries as rows.",
-  "vary": "The weeks (tab title, the pill under it from /weeks/N/badge, days), each day's entries (name, time and meta, description), the two buttons; patch a week's badge as it moves.",
+  "vary": "Fill: data shaped like the sample (weeks: name, badge, days); three weeks as it is, each day { name, items: [{ name, meta, description }] }; patch a week's badge as it moves.",
   "title": "Autopilot",
   "summary": "Next week's ideas are ready for you",
   "components": [
     {"id":"root","component":"Column","children":["weeks","actions"]},
-    {"id":"weeks","component":"Tabs","tabs":[{"title":"This week · Sep 21 to 27","child":"week1","badge":{"path":"/weeks/0/badge"}},{"title":"Next week · Sep 28 to Oct 4","child":"week2","badge":{"path":"/weeks/1/badge"}},{"title":"Week after · Oct 5 to 11","child":"week3","badge":{"path":"/weeks/2/badge"}}]},
+    {"id":"weeks","component":"Tabs","tabs":[{"title":{"path":"/weeks/0/name"},"child":"week1","badge":{"path":"/weeks/0/badge"}},{"title":{"path":"/weeks/1/name"},"child":"week2","badge":{"path":"/weeks/1/badge"}},{"title":{"path":"/weeks/2/name"},"child":"week3","badge":{"path":"/weeks/2/badge"}}]},
     {"id":"week1","component":"Column","children":{"componentId":"day","path":"/weeks/0/days"}},
     {"id":"day","component":"Column","children":["day-name","day-entries"]},
     {"id":"day-name","component":"Text","text":{"path":"name"},"variant":"overline"},

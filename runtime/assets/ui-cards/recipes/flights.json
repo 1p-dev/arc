@@ -1,12 +1,12 @@
 {
   "name": "flights",
   "when": "Journeys to choose and book (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
-  "vary": "The rows (value and title in options, the drawn fields in flights, same order): from and to, duration, stops (a count or a label starting with one draws dots), fare line, price, rules, the fare's link (kept per row); the choose label.",
+  "vary": "Fill: data shaped like the sample (flights: value, title, from, to, duration, stops, fare, price, priceNote, rules, href); stops a count or a label starting with one draws dots; the link kept per row.",
   "title": "London → Munich · Fri 17 Oct",
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
   "components": [
     {"id":"root","component":"Column","children":["flights"]},
-    {"id":"flights","component":"ChoiceCards","options":[{"value":"f1","title":"07:15 LHR → MUC · £142"},{"value":"f2","title":"09:40 LGW → MUC · £98"},{"value":"f3","title":"18:20 LHR → MUC · £176"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"},"prompt":"Select a flight to book"},
+    {"id":"flights","component":"ChoiceCards","options":{"path":"/flights"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"},"prompt":"Select a flight to book"},
     {"id":"flight","component":"Column","children":["flight-row","flight-link"]},
     {"id":"flight-row","component":"Row","children":["flight-main","flight-side"],"align":"center"},
     {"id":"flight-main","component":"Column","children":["flight-route","flight-fare","flight-rules"],"weight":1},
@@ -22,6 +22,8 @@
   "data": {
     "flights": [
       {
+        "value": "f1",
+        "title": "07:15 LHR → MUC · £142",
         "from": {
           "label": "07:15"
         },
@@ -50,6 +52,8 @@
         "href": "https://www.lufthansa.com/gb/en/flights-from-london-to-munich"
       },
       {
+        "value": "f2",
+        "title": "09:40 LGW → MUC · £98",
         "from": {
           "label": "09:40"
         },
@@ -74,6 +78,8 @@
         "href": "https://www.klm.co.uk/en/flights/london/munich"
       },
       {
+        "value": "f3",
+        "title": "18:20 LHR → MUC · £176",
         "from": {
           "label": "18:20"
         },
