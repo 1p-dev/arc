@@ -72,7 +72,9 @@ export const UI_CARDS_LAYOUT_LINE = [
  * Lane cards-steering, round 1 (16 kinds of data given by the person, then asked about): GPT-6 Sol answered 14
  * in text and Claude Opus 5.5 8 of 15, a fetched `flights` or `compare` recipe dropped for a table: "what you or a
  * teammate found" did not reach data the person supplied, so the first line names every source and the trigger is
- * what the answer holds.
+ * what the answer holds. Round 2: a question that asks for a pick ("which of these should I book?") and one
+ * structured thing (a recipe's method, an import's progress, a week, a changelog) still got words on both
+ * models, so the trigger is what the reply would set out, and the words are kept for the verdict.
  *
  * Lane cards-recipe-fill (DECISIONS 68): on gpt-6-sol the agent fetched the
  * flights recipe and rewrote its components, so none of the designed layout
@@ -85,7 +87,7 @@ export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort
 
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Show what your answer is about as a card with \`${UI_SHOW_TOOL}\` whenever it holds several things, figures or a plan, whether you, a teammate or the person supplied them: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
+  `Whenever your reply would set out items, options, steps, figures or a schedule, whoever supplied them (you, a teammate or the person), show them as a card with \`${UI_SHOW_TOOL}\` and keep your words for the verdict: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,
