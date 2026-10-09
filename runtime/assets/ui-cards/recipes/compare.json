@@ -1,91 +1,60 @@
 {
   "name": "compare",
   "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick. For products to read with pictures and facts, products.",
-  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, the five rows that decide (merge the rest), a cell { value } or, the best, { best }; the link kept per column.",
-  "title": "Your shortlist",
-  "summary": "Prices are on-the-road, from the makers' sites today",
+  "vary": "Fill: data shaped like the sample (products: value, title, picture, alt, href; rows: label, cells; verdict); three products, every spec a row, its cells one per product, { value } or, the best, { best }; the link kept per product.",
+  "title": "Your laptop shortlist",
+  "summary": "UK prices from the makers' sites today, including VAT",
   "components": [
     {"id":"root","component":"Column","children":["table","verdict"]},
-    {"id":"table","component":"List","children":["table-head","price","range","pace","boot","warranty","pick"]},
-    {"id":"table-head","component":"Row","children":["head-corner","kestrel","arden","vela"],"align":"end"},
+    {"id":"table","component":"List","children":["table-head","specs","pick"]},
+    {"id":"table-head","component":"Row","children":["head-corner","product-a","product-b","product-c"],"align":"end"},
     {"id":"head-corner","component":"Column","children":[],"weight":1},
-    {"id":"kestrel","component":"Column","children":["kestrel-image","kestrel-name","kestrel-link"],"weight":1},
-    {"id":"kestrel-image","component":"Image","url":{"path":"/columns/0/picture"},"description":{"path":"/columns/0/alt"},"variant":"mediumFeature"},
-    {"id":"kestrel-name","component":"Text","text":{"path":"/columns/0/title"},"variant":"h5"},
-    {"id":"kestrel-link","component":"Link","href":{"path":"/columns/0/href"},"label":"See it","icon":"external-link"},
-    {"id":"arden","component":"Column","children":["arden-image","arden-name","arden-link"],"weight":1},
-    {"id":"arden-image","component":"Image","url":{"path":"/columns/1/picture"},"description":{"path":"/columns/1/alt"},"variant":"mediumFeature"},
-    {"id":"arden-name","component":"Text","text":{"path":"/columns/1/title"},"variant":"h5"},
-    {"id":"arden-link","component":"Link","href":{"path":"/columns/1/href"},"label":"See it","icon":"external-link"},
-    {"id":"vela","component":"Column","children":["vela-image","vela-name","vela-link"],"weight":1},
-    {"id":"vela-image","component":"Image","url":{"path":"/columns/2/picture"},"description":{"path":"/columns/2/alt"},"variant":"mediumFeature"},
-    {"id":"vela-name","component":"Text","text":{"path":"/columns/2/title"},"variant":"h5"},
-    {"id":"vela-link","component":"Link","href":{"path":"/columns/2/href"},"label":"See it","icon":"external-link"},
-    {"id":"price","component":"Row","children":["price-label","price-kestrel","price-kestrel-best","price-arden","price-arden-best","price-vela","price-vela-best"],"align":"start"},
-    {"id":"price-label","component":"Text","text":{"path":"/rows/0/label"},"variant":"caption","weight":1},
-    {"id":"price-kestrel","component":"Text","text":{"path":"/rows/0/cells/0/value"},"weight":1},
-    {"id":"price-kestrel-best","component":"Text","text":{"path":"/rows/0/cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"price-arden","component":"Text","text":{"path":"/rows/0/cells/1/value"},"weight":1},
-    {"id":"price-arden-best","component":"Text","text":{"path":"/rows/0/cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"price-vela","component":"Text","text":{"path":"/rows/0/cells/2/value"},"weight":1},
-    {"id":"price-vela-best","component":"Text","text":{"path":"/rows/0/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"range","component":"Row","children":["range-label","range-kestrel","range-kestrel-best","range-arden","range-arden-best","range-vela","range-vela-best"],"align":"start"},
-    {"id":"range-label","component":"Text","text":{"path":"/rows/1/label"},"variant":"caption","weight":1},
-    {"id":"range-kestrel","component":"Text","text":{"path":"/rows/1/cells/0/value"},"weight":1},
-    {"id":"range-kestrel-best","component":"Text","text":{"path":"/rows/1/cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"range-arden","component":"Text","text":{"path":"/rows/1/cells/1/value"},"weight":1},
-    {"id":"range-arden-best","component":"Text","text":{"path":"/rows/1/cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"range-vela","component":"Text","text":{"path":"/rows/1/cells/2/value"},"weight":1},
-    {"id":"range-vela-best","component":"Text","text":{"path":"/rows/1/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pace","component":"Row","children":["pace-label","pace-kestrel","pace-kestrel-best","pace-arden","pace-arden-best","pace-vela","pace-vela-best"],"align":"start"},
-    {"id":"pace-label","component":"Text","text":{"path":"/rows/2/label"},"variant":"caption","weight":1},
-    {"id":"pace-kestrel","component":"Text","text":{"path":"/rows/2/cells/0/value"},"weight":1},
-    {"id":"pace-kestrel-best","component":"Text","text":{"path":"/rows/2/cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pace-arden","component":"Text","text":{"path":"/rows/2/cells/1/value"},"weight":1},
-    {"id":"pace-arden-best","component":"Text","text":{"path":"/rows/2/cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pace-vela","component":"Text","text":{"path":"/rows/2/cells/2/value"},"weight":1},
-    {"id":"pace-vela-best","component":"Text","text":{"path":"/rows/2/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"boot","component":"Row","children":["boot-label","boot-kestrel","boot-kestrel-best","boot-arden","boot-arden-best","boot-vela","boot-vela-best"],"align":"start"},
-    {"id":"boot-label","component":"Text","text":{"path":"/rows/3/label"},"variant":"caption","weight":1},
-    {"id":"boot-kestrel","component":"Text","text":{"path":"/rows/3/cells/0/value"},"weight":1},
-    {"id":"boot-kestrel-best","component":"Text","text":{"path":"/rows/3/cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"boot-arden","component":"Text","text":{"path":"/rows/3/cells/1/value"},"weight":1},
-    {"id":"boot-arden-best","component":"Text","text":{"path":"/rows/3/cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"boot-vela","component":"Text","text":{"path":"/rows/3/cells/2/value"},"weight":1},
-    {"id":"boot-vela-best","component":"Text","text":{"path":"/rows/3/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"warranty","component":"Row","children":["warranty-label","warranty-kestrel","warranty-kestrel-best","warranty-arden","warranty-arden-best","warranty-vela","warranty-vela-best"],"align":"start"},
-    {"id":"warranty-label","component":"Text","text":{"path":"/rows/4/label"},"variant":"caption","weight":1},
-    {"id":"warranty-kestrel","component":"Text","text":{"path":"/rows/4/cells/0/value"},"weight":1},
-    {"id":"warranty-kestrel-best","component":"Text","text":{"path":"/rows/4/cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"warranty-arden","component":"Text","text":{"path":"/rows/4/cells/1/value"},"weight":1},
-    {"id":"warranty-arden-best","component":"Text","text":{"path":"/rows/4/cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"warranty-vela","component":"Text","text":{"path":"/rows/4/cells/2/value"},"weight":1},
-    {"id":"warranty-vela-best","component":"Text","text":{"path":"/rows/4/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pick","component":"ChoiceCards","options":{"path":"/columns"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","layout":"columns","columns":4,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose"},
+    {"id":"product-a","component":"Column","children":["product-a-image","product-a-name","product-a-link"],"weight":1},
+    {"id":"product-a-image","component":"Image","url":{"path":"/products/0/picture"},"description":{"path":"/products/0/alt"},"variant":"mediumFeature"},
+    {"id":"product-a-name","component":"Text","text":{"path":"/products/0/title"},"variant":"h5"},
+    {"id":"product-a-link","component":"Link","href":{"path":"/products/0/href"},"label":"See it","icon":"external-link"},
+    {"id":"product-b","component":"Column","children":["product-b-image","product-b-name","product-b-link"],"weight":1},
+    {"id":"product-b-image","component":"Image","url":{"path":"/products/1/picture"},"description":{"path":"/products/1/alt"},"variant":"mediumFeature"},
+    {"id":"product-b-name","component":"Text","text":{"path":"/products/1/title"},"variant":"h5"},
+    {"id":"product-b-link","component":"Link","href":{"path":"/products/1/href"},"label":"See it","icon":"external-link"},
+    {"id":"product-c","component":"Column","children":["product-c-image","product-c-name","product-c-link"],"weight":1},
+    {"id":"product-c-image","component":"Image","url":{"path":"/products/2/picture"},"description":{"path":"/products/2/alt"},"variant":"mediumFeature"},
+    {"id":"product-c-name","component":"Text","text":{"path":"/products/2/title"},"variant":"h5"},
+    {"id":"product-c-link","component":"Link","href":{"path":"/products/2/href"},"label":"See it","icon":"external-link"},
+    {"id":"specs","component":"List","children":{"componentId":"spec","path":"/rows"}},
+    {"id":"spec","component":"Row","children":["spec-label","spec-a","spec-a-best","spec-b","spec-b-best","spec-c","spec-c-best"],"align":"start"},
+    {"id":"spec-label","component":"Text","text":{"path":"label"},"variant":"caption","weight":1},
+    {"id":"spec-a","component":"Text","text":{"path":"cells/0/value"},"weight":1},
+    {"id":"spec-a-best","component":"Text","text":{"path":"cells/0/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"spec-b","component":"Text","text":{"path":"cells/1/value"},"weight":1},
+    {"id":"spec-b-best","component":"Text","text":{"path":"cells/1/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"spec-c","component":"Text","text":{"path":"cells/2/value"},"weight":1},
+    {"id":"spec-c-best","component":"Text","text":{"path":"cells/2/best"},"variant":"h5","tone":"success","weight":1},
+    {"id":"pick","component":"ChoiceCards","options":{"path":"/products"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","layout":"columns","columns":4,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose"},
     {"id":"verdict","component":"Text","text":{"path":"/verdict"}}
   ],
   "data": {
-    "columns": [
+    "products": [
       {
-        "value": "kestrel",
-        "title": "Kestrel EV",
-        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Volkswagen_ID.3_Neo_IMG_7255.jpg/960px-Volkswagen_ID.3_Neo_IMG_7255.jpg",
-        "alt": "Kestrel EV",
-        "href": "https://www.kestrelcars.co.uk/kestrel-ev"
+        "value": "fenwick",
+        "title": "Fenwick Air 13",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9f/M2_Macbook_Air_Starlight_model.jpg/960px-M2_Macbook_Air_Starlight_model.jpg",
+        "alt": "Fenwick Air 13, open on a desk",
+        "href": "https://www.fenwick-computers.co.uk/air-13"
       },
       {
-        "value": "arden",
-        "title": "Arden Hybrid",
-        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
-        "alt": "Arden Hybrid",
-        "href": "https://www.arden-cars.co.uk/arden-hybrid"
+        "value": "corvo",
+        "title": "Corvo Book 14",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/48/Lenovo_ThinkPad_X1_Carbon_Ultrabook.jpg/960px-Lenovo_ThinkPad_X1_Carbon_Ultrabook.jpg",
+        "alt": "Corvo Book 14, open on a shelf",
+        "href": "https://www.corvo.tech/uk/book-14"
       },
       {
-        "value": "vela",
-        "title": "Vela Sport",
-        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg/960px-2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg",
-        "alt": "Vela Sport",
-        "href": "https://www.vela-auto.com/uk/vela-sport"
+        "value": "larch",
+        "title": "Larch Laptop 13",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Microsoft_Surface_Laptop_7.jpg/960px-Microsoft_Surface_Laptop_7.jpg",
+        "alt": "Larch Laptop 13, open on its box",
+        "href": "https://www.larchdevices.com/uk/laptop-13"
       }
     ],
     "rows": [
@@ -93,74 +62,116 @@
         "label": "Price",
         "cells": [
           {
-            "value": "£31,400"
+            "best": "£1,099"
           },
           {
-            "best": "£28,950"
+            "value": "£1,449"
           },
           {
-            "value": "£36,200"
+            "value": "£1,299"
           }
         ]
       },
       {
-        "label": "Range",
+        "label": "Processor",
         "cells": [
           {
-            "value": "312 mi"
+            "value": "8 cores"
           },
           {
-            "best": "640 mi"
+            "best": "12 cores"
           },
           {
-            "value": "280 mi"
+            "value": "10 cores"
           }
         ]
       },
       {
-        "label": "0 to 62 mph",
+        "label": "Memory",
         "cells": [
           {
-            "value": "6.9 s"
+            "value": "16 GB"
           },
           {
-            "value": "8.4 s"
+            "best": "32 GB"
           },
           {
-            "best": "5.2 s"
+            "value": "16 GB"
           }
         ]
       },
       {
-        "label": "Boot",
+        "label": "Storage",
         "cells": [
           {
-            "value": "470 L"
+            "value": "512 GB"
           },
           {
-            "best": "510 L"
+            "best": "1 TB"
           },
           {
-            "value": "395 L"
+            "value": "512 GB"
           }
         ]
       },
       {
-        "label": "Battery warranty",
+        "label": "Screen",
         "cells": [
           {
-            "best": "8 yrs"
+            "value": "13.6″ LCD"
           },
           {
-            "value": "5 yrs"
+            "best": "14″ OLED"
           },
           {
-            "value": "4 yrs"
+            "value": "13.8″ LCD"
+          }
+        ]
+      },
+      {
+        "label": "Weight",
+        "cells": [
+          {
+            "value": "1.24 kg"
+          },
+          {
+            "best": "1.09 kg"
+          },
+          {
+            "value": "1.34 kg"
+          }
+        ]
+      },
+      {
+        "label": "Battery",
+        "cells": [
+          {
+            "best": "18 h"
+          },
+          {
+            "value": "15 h"
+          },
+          {
+            "value": "16 h"
+          }
+        ]
+      },
+      {
+        "label": "Ports",
+        "cells": [
+          {
+            "value": "2 USB-C"
+          },
+          {
+            "best": "2 USB-C, 2 USB-A, HDMI"
+          },
+          {
+            "value": "2 USB-C, USB-A"
           }
         ]
       }
     ],
-    "verdict": "**Verdict:** the Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town."
+    "verdict": "**Verdict:** the Corvo Book 14 is the lightest and has the most memory, storage and ports. Pick the Fenwick Air 13 if you want the longest battery for the least money."
   },
   "finalActions": ["choose"]
 }

@@ -521,17 +521,28 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     expect(cardPressAt(card, 1)).toEqual({ action: "choose", values: { selection: ["pro"] }, label: "Pro" });
   });
 
-  it("keeps the compare's buttons under its columns as one button per car, the table read row by row (DECISIONS 67)", () => {
+  it("keeps the compare's buttons under its columns as one button per product, the table read row by row (DECISIONS 67)", () => {
     const card = fromRecipe("compare");
     expect(card.spec.components.find((component) => component.id === "pick")).toMatchObject({ layout: "columns", columns: 4 });
     const projection = projectCard(card);
     if (projection.kind !== "buttons") {
       throw new Error(`not buttons: ${projection.kind}`);
     }
-    expect(projection.buttons.map((button) => button.label)).toEqual(["Kestrel EV", "Arden Hybrid", "Vela Sport"]);
-    expect(projection.text).toContain("\nPrice: £31,400 · £28,950 · £36,200\nRange: 312 mi · 640 mi · 280 mi\n");
-    expect(projection.text).toMatch(/Battery warranty: 8 yrs · 5 yrs · 4 yrs\n\*\*Verdict:\*\* the Arden Hybrid/);
-    expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["vela"] }, label: "Vela Sport" });
+    expect(projection.buttons.map((button) => button.label)).toEqual(["Fenwick Air 13", "Corvo Book 14", "Larch Laptop 13"]);
+    // Its rows come from the data (lane cards-compare-rows): a line per spec, its label first, every one of the eight.
+    expect(projection.text).toContain(
+      "\nPrice: £1,099 · £1,449 · £1,299\nProcessor: 8 cores · 12 cores · 10 cores\nMemory: 16 GB · 32 GB · 16 GB\nStorage: 512 GB · 1 TB · 512 GB\n" +
+        "Screen: 13.6″ LCD · 14″ OLED · 13.8″ LCD\nWeight: 1.24 kg · 1.09 kg · 1.34 kg\nBattery: 18 h · 15 h · 16 h\nPorts: 2 USB-C · 2 USB-C, 2 USB-A, HDMI · 2 USB-C, USB-A\n**Verdict:** the Corvo Book 14",
+    );
+    expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["larch"] }, label: "Larch Laptop 13" });
+  });
+
+  it("reads the compare's rows as many as the data has: three specs three lines, none none (lane cards-compare-rows)", () => {
+    const card = fromRecipe("compare");
+    const rows = (card.data.rows as Array<{ label: string }>).filter((row) => ["Price", "Weight", "Battery"].includes(row.label));
+    const lines = (data: Record<string, unknown>) => projectCard({ ...card, data }).text.split("\n").filter((line) => /^[A-Z][a-z]+: /.test(line));
+    expect(lines({ ...card.data, rows })).toEqual(["Price: £1,099 · £1,449 · £1,299", "Weight: 1.24 kg · 1.09 kg · 1.34 kg", "Battery: 18 h · 15 h · 16 h"]);
+    expect(lines({ ...card.data, rows: [] })).toEqual([]);
   });
 
   it("reads a row child's choice as bullets when it gives no buttons, and an option's title when its row says nothing", () => {

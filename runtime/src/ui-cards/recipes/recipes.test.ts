@@ -259,17 +259,18 @@ describe("a link to each item's own site (ruling 62)", () => {
     const head = components.get("table-head")?.children as string[];
     const columns = head.filter((id) => ((components.get(id)?.children ?? []) as string[]).length > 0);
     expect(columns).toHaveLength(3);
-    const data = getRecipe("compare")?.data?.columns as Array<{ href: string }>;
+    const data = getRecipe("compare")?.data?.products as Array<{ href: string }>;
     columns.forEach((id, index) => {
       const parts = ((components.get(id)?.children ?? []) as string[]).map((child) => components.get(child));
       expect(parts.map((part) => part?.component)).toEqual(["Image", "Text", "Link"]);
-      expect(parts[2]).toMatchObject({ icon: "external-link", href: { path: `/columns/${index}/href` } });
+      expect(parts[2]).toMatchObject({ icon: "external-link", href: { path: `/products/${index}/href` } });
       expect(data[index]?.href).toMatch(/^https:\/\//);
     });
-    expect(getRecipe("compare")?.vary).toMatch(/link.*kept per column/);
+    expect(getRecipe("compare")?.vary).toMatch(/link.*kept per product/);
     // Lane cards-steering: Sol fetched compare for seven and eight specs in four rounds and composed narrow columns
-    // instead, its rows being five; the line says which five to keep, so the fill stays open.
-    expect(getRecipe("compare")?.vary).toMatch(/ three columns, the five rows that decide \(merge the rest\), /);
+    // instead, its rows being five. The rows now come from the data (lane cards-compare-rows): every spec a row.
+    expect(getRecipe("compare")?.vary).toMatch(/; three products, every spec a row, its cells one per product, /);
+    expect(getRecipe("compare")?.vary).not.toMatch(/five rows|merge the rest/);
   });
 
   it("menu: the venue's own menu page under the sections", () => {
@@ -555,7 +556,7 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
   /** The lists a recipe draws one place per item for (a tab, a column, a row of a table), and how many. */
   const FIXED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     accommodation: { stays: 3 },
-    compare: { columns: 3, rows: 5 },
+    compare: { products: 3 },
     "plan-review": { weeks: 2 },
     schedule: { weeks: 3 },
   };
@@ -644,6 +645,103 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
         .map(([key]) => key);
       expect(refused, recipe.name).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
     }
+  });
+});
+
+describe("compare: its rows come from the data (lane cards-compare-rows)", () => {
+  // Lane cards-steering: gpt-6-sol fetched compare for seven and eight specs in four rounds and never filled it, its
+  // five rows being fixed components a fill could reword but not add to. The rows are now a template over /rows.
+  const recipe = () => getRecipe("compare") as NonNullable<ReturnType<typeof getRecipe>>;
+  const byId = () => new Map(recipe().components.map((component) => [component.id, component]));
+  type Row = { label: string; cells: Array<{ value?: string; best?: string }> };
+  const sample = () => recipe().data as { products: Array<{ value: string; title: string }>; rows: Row[]; verdict: string };
+  const show = (data: unknown) => {
+    const filled = fillRecipe(recipe(), { recipe: "compare", data });
+    if (!filled.ok) {
+      return { errors: filled.errors };
+    }
+    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" });
+    return built.ok ? { record: built.record } : { errors: built.errors };
+  };
+  /** The table's lines on a channel: the rows, a spec each, in order. */
+  const tableLines = (data: { rows: Row[] }) => {
+    const { record } = show(data);
+    return projectCard(record!).text.split("\n").filter((line) => data.rows.some((row) => line.startsWith(`${row.label}: `)));
+  };
+
+  it("draws a Row per item of /rows inside the table, between the head and the pick", () => {
+    const components = byId();
+    expect(components.get("table")?.children).toEqual(["table-head", "specs", "pick"]);
+    expect(components.get("specs")).toMatchObject({ component: "List", children: { componentId: "spec", path: "/rows" } });
+    const row = components.get("spec");
+    expect(row?.component).toBe("Row");
+    const cells = ((row?.children ?? []) as string[]).map((id) => components.get(id));
+    // The label, then a value and a best cell per product, read from the row's own item.
+    expect(cells[0]).toMatchObject({ component: "Text", text: { path: "label" }, variant: "caption" });
+    const products = ((components.get("table-head")?.children ?? []) as string[]).length - 1;
+    expect(cells.slice(1)).toHaveLength(products * 2);
+    cells.slice(1).forEach((cell, index) => {
+      const at = Math.floor(index / 2);
+      expect(cell).toMatchObject(
+        index % 2 === 0 ? { component: "Text", text: { path: `cells/${at}/value` }, weight: 1 } : { component: "Text", text: { path: `cells/${at}/best` }, variant: "h5", tone: "success", weight: 1 },
+      );
+    });
+    // The pick's buttons sit in the same columns: the label's and one per product.
+    expect(components.get("pick")).toMatchObject({ layout: "columns", columns: products + 1, options: { path: "/products" } });
+    // No row is written as components any more: the one Row of cells is the template's.
+    expect(recipe().components.filter((component) => component.component === "Row" && JSON.stringify(component.children).includes("label"))).toHaveLength(1);
+  });
+
+  it("carries three products and eight specs, the best of each row marked", () => {
+    expect(sample().products.map((product) => product.title)).toEqual(["Fenwick Air 13", "Corvo Book 14", "Larch Laptop 13"]);
+    expect(sample().rows.map((row) => row.label)).toEqual(["Price", "Processor", "Memory", "Storage", "Screen", "Weight", "Battery", "Ports"]);
+    for (const row of sample().rows) {
+      expect(row.cells, row.label).toHaveLength(3);
+      expect(row.cells.filter((cell) => cell.best).length, row.label).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("fills with eight specs, three, one or none, drawing and reading a row for each", () => {
+    const rows = sample().rows;
+    for (const count of [8, 3, 1, 0]) {
+      const data = { ...sample(), rows: rows.slice(0, count) };
+      const { record, errors } = show(data);
+      expect(errors, String(count)).toBeUndefined();
+      // Eight rendered nodes a row: the Row, its label, and a value and a best cell per product.
+      expect(countRenderedNodes(record!.spec, data)).toBe(19 + 8 * count);
+      expect(tableLines(data)).toHaveLength(count);
+    }
+    expect(tableLines(sample())[7]).toBe("Ports: 2 USB-C · 2 USB-C, 2 USB-A, HDMI · 2 USB-C, USB-A");
+  });
+
+  it("takes more specs than the sample, any label, a best anywhere", () => {
+    const more = [...sample().rows, { label: "Webcam", cells: [{ value: "1080p" }, { best: "4K" }, { value: "720p" }] }, { label: "Warranty", cells: [{ best: "3 years" }, { value: "1 year" }, { best: "3 years" }] }];
+    const data = { ...sample(), rows: more };
+    expect(show(data).errors).toBeUndefined();
+    expect(tableLines(data).slice(-2)).toEqual(["Webcam: 1080p · 4K · 720p", "Warranty: 3 years · 1 year · 3 years"]);
+  });
+
+  it("keeps every row as wide as the head: cells one per product, else refused at the row with the count", () => {
+    const rows = sample().rows.map((row, index) => (index === 1 ? { ...row, cells: row.cells.slice(0, 2) } : row));
+    expect(show({ ...sample(), rows }).errors).toEqual([
+      expect.objectContaining({ path: "/data/rows/1/cells", message: "this recipe draws exactly 3 here (got 2)" }),
+    ]);
+    const wide = sample().rows.map((row, index) => (index === 6 ? { ...row, cells: [...row.cells, { value: "20 h" }] } : row));
+    expect(show({ ...sample(), rows: wide }).errors).toEqual([expect.objectContaining({ path: "/data/rows/6/cells", message: "this recipe draws exactly 3 here (got 4)" })]);
+    // And the products, which the head draws by place, as before.
+    expect(show({ ...sample(), products: sample().products.slice(0, 2) }).errors).toEqual([expect.objectContaining({ path: "/data/products", message: "this recipe draws exactly 3 here (got 2)" })]);
+  });
+
+  it("refuses a row's slip at its pointer with the sample's shape: a cell key it does not read, a label as a list", () => {
+    const slip = sample().rows.map((row, index) => (index === 2 ? { ...row, cells: [{ valeu: "16 GB" }, ...row.cells.slice(1)] } : row));
+    expect(show({ ...sample(), rows: slip }).errors).toEqual([
+      expect.objectContaining({
+        path: "/data/rows/2/cells/0/valeu",
+        hint: 'did you mean "value"? compare takes data shaped like its sample: { products: [{ value, title, picture, alt, href }], rows: [{ label, cells: [{ value, best }] }], verdict }',
+      }),
+    ]);
+    const listed = sample().rows.map((row, index) => (index === 0 ? { ...row, label: ["Price"] } : row));
+    expect(show({ ...sample(), rows: listed }).errors).toEqual([expect.objectContaining({ path: "/data/rows/0/label", message: "must be a text or a number, as in the sample" })]);
   });
 });
 
