@@ -41,7 +41,7 @@
                 "tone": "success"
               }
             ],
-            "image": "https://images.example.com/demo/charred-leeks-romesco.png",
+            "image": "https://upload.wikimedia.org/wikipedia/commons/7/72/Cal%C3%A7ots_i_romesco.jpg",
             "alt": "Charred leeks, romesco"
           },
           {
@@ -54,7 +54,7 @@
                 "tone": "warning"
               }
             ],
-            "image": "https://images.example.com/demo/crispy-squid.png",
+            "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b3/Fried_calamari_with_sauces_-_Massachusetts.jpg/960px-Fried_calamari_with_sauces_-_Massachusetts.jpg",
             "alt": "Crispy squid"
           }
         ]
@@ -72,7 +72,7 @@
                 "tone": "warning"
               }
             ],
-            "image": "https://images.example.com/demo/lamb-shoulder.png",
+            "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Star_and_Garter%2C_Falmouth%2C_Cornwall_-_SMOKE_ROAST_LAMB_SHOULDER_with_aubergine%2C_white_beans_%26_harissa_%2842617129602%29.jpg/960px-Star_and_Garter%2C_Falmouth%2C_Cornwall_-_SMOKE_ROAST_LAMB_SHOULDER_with_aubergine%2C_white_beans_%26_harissa_%2842617129602%29.jpg",
             "alt": "Lamb shoulder"
           },
           {
@@ -85,7 +85,7 @@
                 "tone": "success"
               }
             ],
-            "image": "https://images.example.com/demo/wild-mushroom-orzo.png",
+            "image": "https://upload.wikimedia.org/wikipedia/commons/e/e5/%EB%BD%81%EC%8B%9D%EB%8B%B9_%EB%A8%B8%EC%89%AC%EB%A3%B8_%ED%81%AC%EB%A6%BC_%EB%A6%AC%EC%A1%B0%EB%98%90_2.jpg",
             "alt": "Wild mushroom orzo"
           }
         ]
@@ -103,7 +103,7 @@
                 "tone": "success"
               }
             ],
-            "image": "https://images.example.com/demo/burnt-honey-tart.png",
+            "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/03/Oroklini%2C_Cyprus%2C_tart_with_honey.jpg/960px-Oroklini%2C_Cyprus%2C_tart_with_honey.jpg",
             "alt": "Burnt honey tart"
           }
         ]

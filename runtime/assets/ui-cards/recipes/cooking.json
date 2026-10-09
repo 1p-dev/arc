@@ -26,8 +26,8 @@
     {"id":"step-text","component":"Text","text":{"path":"text"}}
   ],
   "data": {
-    "image": "https://images.example.com/demo/food-at-little-saffron.png",
-    "alt": "Knotted buns on a tray",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/72/Cardamom_buns.jpg/960px-Cardamom_buns.jpg",
+    "alt": "Knotted cardamom buns in a bowl",
     "facts": [
       {
         "label": "Serves",

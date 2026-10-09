@@ -113,7 +113,7 @@
         "title": "New and used cars marketplace",
         "description": "Europe-wide listings with filters for price, mileage and country of registration.",
         "meta": "autoscout24.com",
-        "image": "https://images.example.com/demo/new-and-used-cars-marketplace.png",
+        "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/46/Japanese_Import_Dealer_%282424594968%29.jpg/960px-Japanese_Import_Dealer_%282424594968%29.jpg",
         "alt": "New and used cars marketplace",
         "links": [
           {
@@ -127,7 +127,7 @@
         "title": "mobile.de",
         "description": "Germany's largest car marketplace, with dealer and private listings.",
         "meta": "mobile.de",
-        "image": "https://images.example.com/demo/mobile-de.png",
+        "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Japanese_Import_Dealer_%282424594970%29.jpg/960px-Japanese_Import_Dealer_%282424594970%29.jpg",
         "alt": "mobile.de",
         "links": [
           {
@@ -141,7 +141,7 @@
         "title": "Autohaus24: new cars at dealer prices",
         "description": "A dealer group selling new cars with delivery across Germany.",
         "meta": "autohaus24.de",
-        "image": "https://images.example.com/demo/autohaus24-new-cars-at-dealer-prices.png",
+        "image": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Car_Showroom_-_geograph.org.uk_-_507967.jpg",
         "alt": "Autohaus24: new cars at dealer prices",
         "links": [
           {

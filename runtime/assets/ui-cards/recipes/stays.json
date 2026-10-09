@@ -141,7 +141,7 @@
       {
         "value": "lindenhof",
         "title": "The Lindenhof",
-        "image": "https://images.example.com/demo/room-at-the-lindenhof.png",
+        "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c2/Mercure_hotel_taksim.jpg/960px-Mercure_hotel_taksim.jpg",
         "alt": "The Lindenhof",
         "area": "Altstadt · 0.3 mi from Marienplatz",
         "price": "£612",
@@ -156,7 +156,7 @@
       {
         "value": "isarblick",
         "title": "Hotel Isarblick",
-        "image": "https://images.example.com/demo/room-at-hotel-isarblick.png",
+        "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/1f/Motorworld_Muenchen%2C_Munich_%28IAA10078%29.jpg/960px-Motorworld_Muenchen%2C_Munich_%28IAA10078%29.jpg",
         "alt": "Hotel Isarblick",
         "area": "Au-Haidhausen · riverside",
         "price": "£489",

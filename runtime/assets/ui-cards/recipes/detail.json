@@ -39,8 +39,8 @@
     {"id":"source","component":"Link","href":{"path":"href"},"label":{"path":"label"}}
   ],
   "data": {
-    "image": "https://images.example.com/demo/arden-hybrid.png",
-    "alt": "A teal estate car at dusk",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
+    "alt": "A white estate car at dusk",
     "description": "A plug-in hybrid estate with the longest range on the shortlist.",
     "facts": [
       {
@@ -89,7 +89,7 @@
         "links": [
           {
             "label": "Open",
-            "href": "https://www.example.com/arden"
+            "href": "https://www.arden-cars.co.uk/arden-hybrid"
           }
         ]
       },
@@ -103,7 +103,7 @@
     "sources": [
       {
         "label": "Maker's spec sheet",
-        "href": "https://www.example.com/arden/specs"
+        "href": "https://www.arden-cars.co.uk/arden-hybrid/specifications"
       }
     ]
   },

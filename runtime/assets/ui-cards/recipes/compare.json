@@ -69,21 +69,21 @@
       {
         "value": "kestrel",
         "title": "Kestrel EV",
-        "picture": "https://images.example.com/demo/kestrel-ev.png",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Volkswagen_ID.3_Neo_IMG_7255.jpg/960px-Volkswagen_ID.3_Neo_IMG_7255.jpg",
         "alt": "Kestrel EV",
         "href": "https://www.kestrelcars.co.uk/kestrel-ev"
       },
       {
         "value": "arden",
         "title": "Arden Hybrid",
-        "picture": "https://images.example.com/demo/arden-hybrid.png",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
         "alt": "Arden Hybrid",
-        "href": "https://www.ardenmotors.co.uk/models/arden-hybrid"
+        "href": "https://www.arden-cars.co.uk/arden-hybrid"
       },
       {
         "value": "vela",
         "title": "Vela Sport",
-        "picture": "https://images.example.com/demo/vela-sport.png",
+        "picture": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg/960px-2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg",
         "alt": "Vela Sport",
         "href": "https://www.vela-auto.com/uk/vela-sport"
       }
