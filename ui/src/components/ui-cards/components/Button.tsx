@@ -64,10 +64,13 @@ function variantOf(value: unknown): ButtonVariant {
   return value === "primary" || value === "borderless" ? value : "default";
 }
 
-/** An SVG stroke rotating inside a static wrapper, so the squircle clip never applies to the moving layer. */
-export function Spinner() {
+/**
+ * An SVG stroke rotating inside a static wrapper, so the squircle clip never applies to the moving layer: the demo's
+ * spinner, 14 px in a button and `xs` (the demo's `.spin-wrap.xs`, 10 px) in a status card's current phase.
+ */
+export function Spinner({ size }: { size?: "xs" } = {}) {
   return (
-    <span className="uc-spin" aria-hidden="true">
+    <span className="uc-spin" data-size={size} aria-hidden="true">
       <svg viewBox="0 0 16 16" fill="none">
         <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray="28" strokeDashoffset="10" />
       </svg>

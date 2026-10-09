@@ -4,6 +4,7 @@
  * damped springs, and reduced motion read from the user's setting so every
  * move can become instant.
  */
+import { useEffect, useState, type RefObject } from "react";
 import { useReducedMotion } from "framer-motion";
 
 export const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -29,4 +30,29 @@ export const SPRING_STEP = { type: "spring", visualDuration: 0.45, bounce: 0 } a
 /** Whether the user asked for reduced motion; false when the setting cannot be read. */
 export function useReduce(): boolean {
   return useReducedMotion() === true;
+}
+
+/**
+ * Whether a loop may run (dev-skill ui-motion, idle rules): `enabled` (the state is live) while the element is on screen
+ * and the document is visible. The busy pill's pulse (Badge) and a status card's turning phase (Stepper) share it.
+ */
+export function useOnScreen(ref: RefObject<HTMLElement>, enabled: boolean): boolean {
+  const [onScreen, setOnScreen] = useState(true);
+  const [visible, setVisible] = useState(() => (typeof document === "undefined" ? true : document.visibilityState !== "hidden"));
+  useEffect(() => {
+    if (!enabled) return;
+    const onVisibility = () => setVisible(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    const el = ref.current;
+    let observer: IntersectionObserver | undefined;
+    if (el && "IntersectionObserver" in window) {
+      observer = new IntersectionObserver((entries) => setOnScreen(entries.some((entry) => entry.isIntersecting)), { threshold: 0.1 });
+      observer.observe(el);
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      observer?.disconnect();
+    };
+  }, [ref, enabled]);
+  return enabled && onScreen && visible;
 }

@@ -1,10 +1,11 @@
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
 import { motion } from "framer-motion";
 
 import { readStepProgress } from "../host/canon";
 import type { ComponentProps } from "./props-b";
+import { Spinner } from "./Button";
 import { ChromeIcon } from "./icons";
-import { EASE, useReduce } from "./motion";
+import { EASE, useOnScreen, useReduce } from "./motion";
 
 export type StepState = "todo" | "current" | "done" | "error";
 
@@ -56,13 +57,17 @@ function ProgressBar({ share, label }: { share: number; label: string }) {
  *
  * Down the card (`direction: "vertical"`, DECISIONS 67) it is the demo's status
  * checklist: a green tick for a step done, the current step's ring in the info
- * colour around a still dot, the steps to come muted. The current mark does not
- * spin: a stored card cannot know the work is still running, and nothing loops
- * on a settled page (ui-motion); a live pill says that. With `progress` the
- * demo's thin bar sits above the steps in either direction.
+ * colour around the demo's spinner (DECISIONS 69: the cards' one spinner, Button's,
+ * at the demo's 10 px), the steps to come muted. The spinner turns only while
+ * its card is busy (the pill bound to the card's state, the one thing a card
+ * carries that says the work is running) and the steps are live on screen in a
+ * visible tab: the list carries `data-live` for the second and motion.css stops
+ * the arc for either, so a settled card draws the same arc standing still. With
+ * `progress` the demo's thin bar sits above the steps in either direction.
  */
-export default function Stepper({ steps, current, direction, progress }: ComponentProps<StepperProps>) {
+export default function Stepper({ steps, current, direction, progress, live }: ComponentProps<StepperProps>) {
   const reduce = useReduce();
+  const listRef = useRef<HTMLDivElement>(null);
   const list = Array.isArray(steps) ? steps : [];
   const n = list.length;
   const states = list.map((s, i) => stateOf(s, i, current));
@@ -70,16 +75,17 @@ export default function Stepper({ steps, current, direction, progress }: Compone
   const shown = currentIndex >= 0 ? currentIndex + 1 : Math.min(Math.max((current ?? 0) + 1, 1), Math.max(n, 1));
   const name = `Step ${shown} of ${n}`;
   const share = readStepProgress(progress);
+  const turning = useOnScreen(listRef, direction === "vertical" && live && states.includes("current"));
 
   const steplist =
     direction === "vertical" ? (
-      <div className="uc-steplist" role="list" aria-label={name}>
+      <div ref={listRef} className="uc-steplist" role="list" aria-label={name} data-live={turning ? "true" : undefined}>
         {list.map((s, i) => {
           const state = states[i];
           return (
             <div key={`${i}:${s.label}`} role="listitem" className="uc-steplist-item" aria-current={state === "current" ? "step" : undefined} data-state={state}>
               <span className="uc-steplist-mark uc-round" aria-hidden="true">
-                {state === "done" ? <ChromeIcon name="check" size="sm" /> : state === "error" ? <ChromeIcon name="triangle-alert" size="sm" /> : state === "current" ? <i className="uc-round" /> : null}
+                {state === "done" ? <ChromeIcon name="check" size="sm" /> : state === "error" ? <ChromeIcon name="triangle-alert" size="sm" /> : state === "current" ? <Spinner size="xs" /> : null}
               </span>
               <span className="uc-steplist-text">
                 <span className="uc-steplist-label">{s.label}</span>

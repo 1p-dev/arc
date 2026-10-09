@@ -4,8 +4,9 @@
  * Owns the timings of the simple state changes (hover, press, pick, a tier
  * change), the transforms that ease into a state (the button's end icon, the
  * disclosure chevron, the form's progress), the two loops a live card may run
- * (the busy badge's pulse and the button's spinner, both unmounted when they
- * stop), and what reduced motion turns off. Moves with momentum (the track's
+ * (the busy badge's pulse and the spinner: a busy button's, unmounted when it
+ * stops, and a busy status card's current phase, stopped with its card), and
+ * what reduced motion turns off. Moves with momentum (the track's
  * thumb, steps, the fan, reordering, measured heights) are Motion springs in the
  * components, not CSS. Rules from dev-skills ui-motion and ui-performance:
  * transform and opacity for anything that moves, never `transition: all`, never
@@ -71,6 +72,14 @@
   to {
     transform: rotate(360deg);
   }
+}
+/* A status card's current phase (Stepper down the card, DECISIONS 69) is the spinner above, and turns only while its
+   card is busy (the pill bound to the card's state, the one thing a card carries that says the work is running) and
+   its steps are live on screen in a visible tab (Stepper's `data-live`); otherwise the same arc stands still, so a
+   settled card never animates */
+.ui-card[data-ui-cards="surface"]:not(:has(.uc-badge[data-busy="true"])) .uc-steplist-mark .uc-spin svg,
+.ui-card .uc-steplist:not([data-live="true"]) .uc-steplist-mark .uc-spin svg {
+  animation: none;
 }
 
 /* ── Reduced motion: every move is instant, nothing pulses, the spinner slows ── */

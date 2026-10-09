@@ -1,5 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
@@ -29,7 +31,7 @@ describe("Stepper", () => {
 });
 
 describe("Stepper down the card, with its bar (DECISIONS 67)", () => {
-  it("draws the demo's status checklist: a tick for each step done, the current one ringed round a still dot, the rest to do", () => {
+  it("draws the demo's status checklist: a tick for each step done, the current one ringed round the demo's spinner, the rest to do", () => {
     const { container } = render(<Stepper {...host("s")} steps={PHASES} current={2} direction="vertical" />);
     const list = screen.getByRole("list", { name: "Step 3 of 4" });
     expect(list).toHaveClass("uc-steplist");
@@ -38,11 +40,11 @@ describe("Stepper down the card, with its bar (DECISIONS 67)", () => {
     expect(items[2]).toHaveAttribute("aria-current", "step");
     // The words a screen reader hears, in order: each label and what state it is in.
     expect(items.map((item) => item.textContent)).toEqual(["Read the old site, done", "Copy 1,240 product photos, done", "Rebuild the menu pages", "Check every link, to do"]);
-    // A tick for done, a still dot for the current step (nothing loops on a settled card), nothing in a step to come.
+    // A tick for done, the demo's spinner for the current step (DECISIONS 69: not a still dot), nothing in a step to come.
     const marks = items.map((item) => item.querySelector(".uc-steplist-mark") as HTMLElement);
     expect(marks.every((mark) => mark.getAttribute("aria-hidden") === "true" && mark.classList.contains("uc-round"))).toBe(true);
-    expect(marks.map((mark) => (mark.querySelector("svg") ? "svg" : mark.querySelector("i") ? "dot" : "empty"))).toEqual(["svg", "svg", "dot", "empty"]);
-    expect(container.querySelector(".uc-spin")).toBeNull();
+    expect(marks.map((mark) => (mark.querySelector(".uc-spin") ? "spinner" : mark.querySelector("svg") ? "tick" : mark.querySelector("i") ? "dot" : "empty"))).toEqual(["tick", "tick", "spinner", "empty"]);
+    expect(container.querySelectorAll(".uc-spin")).toHaveLength(1);
     // No bar without progress, and none of the across-the-card parts.
     expect(container.querySelector('[role="progressbar"]')).toBeNull();
     expect(container.querySelector(".uc-step-line, .uc-step-node")).toBeNull();
@@ -125,6 +127,125 @@ describe("Stepper down the card, with its bar (DECISIONS 67)", () => {
     rerender(<UiSurface card={record({ steps: PHASES, current: 4, progress: 1 }, 2)} onAction={() => {}} live />);
     await waitFor(() => expect(states()).toEqual(["done", "done", "done", "done"]));
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+  });
+});
+
+/**
+ * The status card's current phase spins as the demo's does (DECISIONS 69). The demo draws its `.status-list` current
+ * mark as its spinner (`Spinner className="xs"`: the SVG arc in a 10 px static wrapper inside the 20 px info ring); the
+ * cards already carry that spinner for a busy button (`.uc-spin`, Button.tsx), so the step's mark is that spinner at
+ * the demo's small size, not a second copy. It turns only while the card's state is busy (the status recipe binds
+ * `/state/busy` to its pill, the one thing a card carries that says the work is running) and the steps are live on
+ * screen in a visible tab; otherwise the same arc stands still, so a settled card never animates. The gate is the
+ * stylesheet's own stop rule, read from motion.css and matched here against the real DOM.
+ */
+const MOTION_CSS = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const COMPONENTS_CSS = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const STATUS = JSON.parse(readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/status.json"), "utf8")) as {
+  components: CardSpec["components"];
+  data: Record<string, unknown>;
+};
+
+/** The selector of motion.css's rule that stops the step mark's spinner (`animation: none`), outside any at-rule. */
+function stopSelector(): string {
+  const top = MOTION_CSS.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, "");
+  const rule = [...top.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, selector, body]) => selector.includes("uc-steplist-mark") && /animation:\s*none/.test(body));
+  expect(rule, "motion.css stops the step mark's spinner").toBeDefined();
+  return rule![1].trim();
+}
+
+function statusCard(data: Record<string, unknown>, revision = 1): CardRecord {
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: "ui_settle69status0000001",
+    sessionKey: "agent:main:aa:test",
+    projectId: null,
+    title: "Site move",
+    spec: { components: STATUS.components },
+    data,
+    finalActions: [],
+    wait: false,
+    round: 1,
+    revision,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-10T00:00:00.000Z",
+    updatedAt: "2026-10-10T00:00:00.000Z",
+    answeredEntryId: null,
+  };
+}
+
+const RUNNING = { ...STATUS.data, description: "About 4 min left", state: { label: "Running", tone: "info", busy: true }, current: 2, progress: 0.5 };
+const SETTLED = { ...RUNNING, description: "Paused at 14:32", state: { label: "Paused", tone: "warning", busy: false } };
+
+describe("the status card's current phase spins as the demo's does (DECISIONS 69)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("draws the demo's spinner in the current mark: the shared arc (r 6, stroke 2, dash 28 offset 10 in 16) at the demo's 10 px", () => {
+    const { container } = render(<Stepper {...host("s")} steps={PHASES} current={1} direction="vertical" />);
+    const mark = container.querySelector('[data-state="current"] .uc-steplist-mark') as HTMLElement;
+    const spin = mark.querySelector(".uc-spin") as HTMLElement;
+    expect(spin).not.toBeNull();
+    expect(spin).toHaveAttribute("data-size", "xs");
+    expect(spin).toHaveAttribute("aria-hidden", "true");
+    const svg = spin.querySelector("svg") as SVGElement;
+    expect(svg.getAttribute("viewBox")).toBe("0 0 16 16");
+    const circle = svg.querySelector("circle") as SVGCircleElement;
+    expect(["cx", "cy", "r", "stroke", "stroke-width", "stroke-linecap", "stroke-dasharray", "stroke-dashoffset"].map((name) => circle.getAttribute(name))).toEqual(["8", "8", "6", "currentColor", "2", "round", "28", "10"]);
+    // The same element the busy button draws: one spinner in the cards, not a second copy.
+    expect(mark.querySelector("i")).toBeNull();
+    // The across-the-card stepper keeps its numbered node: the ruling is the status checklist's.
+    const { container: across } = render(<Stepper {...host("t")} steps={PHASES} current={1} />);
+    expect(across.querySelector(".uc-spin")).toBeNull();
+  });
+
+  it("sizes the small spinner as the demo's `.spin-wrap.xs` and keeps the one shared loop", () => {
+    expect(COMPONENTS_CSS).toMatch(/\.uc-spin\[data-size="xs"\]\s*\{[^}]*width:\s*10px;[^}]*height:\s*10px;/);
+    // No new loop: the step mark turns on the button's `.uc-spin svg` rule, 0.8 s linear, 1.6 s under reduced motion.
+    expect(MOTION_CSS.match(/animation:[^;]*infinite/g) ?? []).toHaveLength(2);
+    expect(MOTION_CSS).toMatch(/\.ui-card \.uc-spin svg \{\s*animation: uc-spin 0\.8s linear infinite;/);
+  });
+
+  it("turns only in a card whose state is busy: the running status card's arc is not stopped, the settled one's is", async () => {
+    const stop = stopSelector();
+    const { container, rerender } = render(<UiSurface card={statusCard(RUNNING)} onAction={() => {}} live />);
+    await screen.findByText("Check every link");
+    expect(container.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
+    const arc = () => container.querySelector('[data-state="current"] .uc-steplist-mark .uc-spin svg') as SVGElement;
+    expect(container.querySelector('.uc-badge[data-busy="true"]')).not.toBeNull();
+    expect(arc().matches(stop)).toBe(false);
+
+    // ui_update settles the card: the pill is no longer busy, and the same arc stands still.
+    rerender(<UiSurface card={statusCard(SETTLED, 2)} onAction={() => {}} live />);
+    await waitFor(() => expect(container.querySelector('.uc-badge[data-busy="true"]')).toBeNull());
+    expect(arc().matches(stop)).toBe(true);
+
+    // Done: no current phase, so no spinner at all.
+    rerender(<UiSurface card={statusCard(STATUS.data, 3)} onAction={() => {}} live />);
+    await waitFor(() => expect(container.querySelector(".uc-spin")).toBeNull());
+  });
+
+  it("stands still in a replay or an export, and while the tab is hidden, even when the card is busy", async () => {
+    const stop = stopSelector();
+    const { container, unmount } = render(<UiSurface card={statusCard(RUNNING)} onAction={() => {}} live={false} />);
+    await screen.findByText("Check every link");
+    const arc = () => container.querySelector('[data-state="current"] .uc-steplist-mark .uc-spin svg') as SVGElement;
+    expect(arc().matches(stop)).toBe(true);
+    unmount();
+
+    const live = render(<UiSurface card={statusCard(RUNNING)} onAction={() => {}} live />);
+    await screen.findByText("Check every link");
+    const liveArc = () => live.container.querySelector('[data-state="current"] .uc-steplist-mark .uc-spin svg') as SVGElement;
+    expect(liveArc().matches(stop)).toBe(false);
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(liveArc().matches(stop)).toBe(true);
   });
 });
 

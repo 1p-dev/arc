@@ -765,6 +765,11 @@
   height: 100%;
   display: block;
 }
+/* The demo's `.spin-wrap.xs`: a status card's current phase, centred in its 20 px ring (DECISIONS 69) */
+.ui-card .uc-spin[data-size="xs"] {
+  width: 10px;
+  height: 10px;
+}
 
 /* ── Fields: label, required mark, description, value and failing checks ── */
 .ui-card .uc-field {
@@ -2552,7 +2557,8 @@
 
 /* Stepper down the card (`direction: "vertical"`): the demo's `.status-list`, a 20 px mark and the step's words 10 px
    from it, steps 8 px apart. Done: the green disc with a white tick and the words in the text colour. Current: the
-   info ring round a still dot. To do: a hairline ring, mark and words muted. Error: the danger ring with its mark. */
+   info ring round the demo's 10 px spinner (DECISIONS 69; it turns only while the card is busy, motion.css). To do: a
+   hairline ring, mark and words muted. Error: the danger ring with its mark. */
 .ui-card .uc-steplist {
   display: flex;
   flex-direction: column;
@@ -2579,12 +2585,6 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
   color: var(--uc-muted-fg);
-}
-.ui-card .uc-steplist-mark i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
 }
 .ui-card .uc-steplist-item[data-state="done"] .uc-steplist-mark {
   background: var(--uc-success);

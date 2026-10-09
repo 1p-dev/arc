@@ -5,10 +5,11 @@
  * adds a dot whose pulse runs only while the card is live, on screen and in a
  * visible tab, and never under reduced motion: a settled page costs nothing.
  */
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef } from "react";
 import { badgeVariants } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { iconFor } from "./icons";
+import { useOnScreen } from "./motion";
 import { toneOf, weightStyle, type ComponentProps, type Tone } from "./types";
 
 export interface BadgeProps {
@@ -16,28 +17,6 @@ export interface BadgeProps {
   tone?: Tone;
   busy?: boolean;
   icon?: string;
-}
-
-/** True while the element is on screen and the document is visible. */
-function useOnScreen(ref: RefObject<HTMLElement>, enabled: boolean): boolean {
-  const [onScreen, setOnScreen] = useState(true);
-  const [visible, setVisible] = useState(() => (typeof document === "undefined" ? true : document.visibilityState !== "hidden"));
-  useEffect(() => {
-    if (!enabled) return;
-    const onVisibility = () => setVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onVisibility);
-    const el = ref.current;
-    let observer: IntersectionObserver | undefined;
-    if (el && "IntersectionObserver" in window) {
-      observer = new IntersectionObserver((entries) => setOnScreen(entries.some((entry) => entry.isIntersecting)), { threshold: 0.1 });
-      observer.observe(el);
-    }
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      observer?.disconnect();
-    };
-  }, [ref, enabled]);
-  return enabled && onScreen && visible;
 }
 
 export default function Badge({ label, tone, busy, icon, accessibility, weight, live }: ComponentProps<BadgeProps>) {
