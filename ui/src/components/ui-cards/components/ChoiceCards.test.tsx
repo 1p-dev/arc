@@ -426,13 +426,13 @@ describe("ChoiceCards", () => {
       expect(rows[0]).toHaveAttribute("aria-checked", "true");
     });
 
-    it("keeps the detail open once the card is answered, so nothing under the card moves", () => {
+    it("folds the picked row's detail once the card is answered, as the demo does (DECISIONS 69), and a press does not open it", () => {
       const h = host("places", { answered: "choose" });
       render(<ChoiceCards {...h} label="Restaurant" options={PLACES} columns={1} action={action} value="saffron" detail={detail} />);
       const rows = screen.getAllByRole("radio");
-      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+      expect(detailOf(rows[1])).toHaveAttribute("aria-hidden", "true");
       fireEvent.click(rows[1]);
-      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+      expect(detailOf(rows[1])).toHaveAttribute("aria-hidden", "true");
     });
 
     it("draws a detail under the words of a row that draws its own fields", () => {

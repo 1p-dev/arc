@@ -8,17 +8,28 @@
  * draws at rest on mount and moves instantly under reduced motion, and nothing
  * runs once it has settled. A Disclosure's body and a choice row's detail
  * (DECISIONS 67) share it, each with its own duration.
+ *
+ * `hold` keeps the body's top where it is on screen while it closes
+ * (lib/keep-in-place.ts, every frame and the instant close alike): a choice
+ * row's detail folding after the answer (DECISIONS 69) shrinks the card, and
+ * when the card is last in a thread at its bottom the range shrinks under it,
+ * which would drag everything above it down. Each written height is followed
+ * in the same frame by the correction, so nothing above the body moves.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { animate } from "framer-motion";
+import { keepInPlace } from "@/lib/keep-in-place";
 import { useReduce } from "./motion";
 
-export function useHeightReveal(open: boolean, visualDuration: number) {
+export function useHeightReveal(open: boolean, visualDuration: number, hold = false) {
   const reduce = useReduce();
   const [collapsed, setCollapsed] = useState(!open);
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const mounted = useRef(false);
+  // Read when a height is written, so a hold that comes with the close needs no restart of the move.
+  const holding = useRef(hold);
+  holding.current = hold;
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -32,9 +43,18 @@ export function useHeightReveal(open: boolean, visualDuration: number) {
     }
     const to = open ? content.offsetHeight : 0;
     const from = el.style.height === "auto" ? el.offsetHeight : parseFloat(el.style.height) || 0;
+    const write = (height: string) => {
+      if (open || !holding.current) {
+        el.style.height = height;
+        return;
+      }
+      const before = el.getBoundingClientRect().top;
+      el.style.height = height;
+      keepInPlace(el, before);
+    };
     if (open) setCollapsed(false);
     if (reduce) {
-      el.style.height = open ? "auto" : "0px";
+      write(open ? "auto" : "0px");
       if (!open) setCollapsed(true);
       return;
     }
@@ -43,7 +63,7 @@ export function useHeightReveal(open: boolean, visualDuration: number) {
       visualDuration,
       bounce: 0,
       onUpdate: (value) => {
-        el.style.height = `${Math.round(value)}px`;
+        write(`${Math.round(value)}px`);
       },
       onComplete: () => {
         if (open) el.style.height = "auto";

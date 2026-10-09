@@ -68,7 +68,8 @@ export type ChoiceCardsProps = {
   /**
    * The rendered row detail (DECISIONS 67, the canon's `detail`), one per option in the options' order: the picked row's
    * unfolds under its words (the demo's places: a place's hours, its Menu, Map and Call) and folds away when another row
-   * is picked or the picked one is pressed again. Rows only.
+   * is picked, the picked one is pressed again, or the card is answered (DECISIONS 69, as the demo folds it; a reopened
+   * card shows it again on the picked row). Rows only.
    */
   detail?: ReactNode;
   /** The common share of a Row (the compare's pick under its option columns). */
@@ -81,9 +82,11 @@ const MAX_OPTIONS = 12;
  * A row's detail: open under the picked row, its height a measured 270 ms spring with no bounce (reveal.ts), instant
  * under reduced motion, nothing moving at rest; closed, it is out of the tab order and the accessibility tree. A click
  * on its words stays there (the row is not picked again, so the detail does not fold); a control in it is its own.
+ * `hold`: the fold is the answer's (DECISIONS 69), so the card shrinks under a thread the person did not touch; its top
+ * is kept where it is on screen through the fold, and nothing above the card moves.
  */
-function RowDetail({ open, children }: { open: boolean; children: ReactNode }) {
-  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration);
+function RowDetail({ open, hold, children }: { open: boolean; hold: boolean; children: ReactNode }) {
+  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration, hold);
   return (
     <div
       ref={box}
@@ -170,10 +173,12 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   // While its answer is on its way a one-tap question takes no second pick; the pick's ring is the feedback, no spinner.
   const answering = oneTap && sending !== undefined && sending === action.event.name;
   const locked = Boolean(readOnly) || answered !== undefined || formLocked || answering;
-  // A row's detail: open under the one row picked, unless the person folded it by pressing that row again.
+  // A row's detail: open under the one row picked, unless the person folded it by pressing that row again, and folded
+  // once the card is answered, as the demo folds it (DECISIONS 69); a reopen shows it again on the picked row.
   const details = Children.toArray(props.detail);
   const [folded, setFolded] = useState<string | null>(null);
-  const opened = !multiple && sel[0] !== undefined && sel[0] !== folded ? sel[0] : null;
+  const settled = answered !== undefined;
+  const opened = !multiple && !settled && sel[0] !== undefined && sel[0] !== folded ? sel[0] : null;
 
   const emit = (next: string[]) => {
     if (!controlled) setInner(next);
@@ -324,7 +329,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                   ) : null}
                   <span className="uc-choice-slot">{slot}</span>
-                  {rows && details[index] !== undefined ? <RowDetail open={opened === o.value}>{details[index]}</RowDetail> : null}
+                  {rows && details[index] !== undefined ? <RowDetail open={opened === o.value} hold={settled}>{details[index]}</RowDetail> : null}
                 </>
               ) : rows ? (
                 <>
@@ -341,7 +346,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                     {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                     {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
-                    {details[index] !== undefined ? <RowDetail open={opened === o.value}>{details[index]}</RowDetail> : null}
+                    {details[index] !== undefined ? <RowDetail open={opened === o.value} hold={settled}>{details[index]}</RowDetail> : null}
                   </span>
                   {o.price ? <Price text={o.price} /> : null}
                 </>
