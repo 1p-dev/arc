@@ -77,9 +77,7 @@ export const UI_CARDS_LAYOUT_LINE = [
  * models, so the trigger is what the reply would set out, and the words are kept for the verdict. Round 4:
  * asked "who were the people for the move again?" or "is the import nearly done?", Opus set the data out as a
  * markdown list seven times in sixteen, so the trigger is said as the thing never to do, which a model can check
- * as it writes. Round 7 (the coordinator's change (a)): a verdict or a single pick ("any news on the import?",
- * "pick me a book for the flight") was still a sentence on both models, so the line says to show the card the pick
- * was made from as well.
+ * as it writes.
  *
  * Lane cards-recipe-fill (DECISIONS 68): on gpt-6-sol the agent fetched the
  * flights recipe and rewrote its components, so none of the designed layout
@@ -92,7 +90,7 @@ export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort
 
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them (you, a teammate or the person): show them as a card with \`${UI_SHOW_TOOL}\` and keep your words for the verdict. Even when your answer is a verdict or a single pick: say it, and show the card the pick was made from. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
+  `Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them (you, a teammate or the person): show them as a card with \`${UI_SHOW_TOOL}\` and keep your words for the verdict. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,
