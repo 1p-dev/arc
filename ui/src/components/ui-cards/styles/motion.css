@@ -46,6 +46,16 @@
   transition: transform 0.45s var(--uc-ease);
 }
 
+/* ── A button leaving a locked card (Button.tsx, data-leaving): faded here, 150 ms ease-in, then unmounted on a timer,
+   so nothing waits on a Motion exit, which was seen to stop for good on the live chat page (lanes/form-keys.md) ── */
+.ui-card .uc-btn[data-leaving] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.15s cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s linear 0.15s;
+}
+
 /* ── Loops: only on the live element, and only while it is live ──────── */
 .ui-card .uc-badge[data-pulse="true"] .uc-dot::after {
   content: "";
@@ -93,7 +103,7 @@
   .ui-card .uc-btn:active:not(:disabled) {
     filter: none;
   }
-  .ui-card :is(.uc-btn-end, .uc-disc-chev, .uc-form-progress-bar i, .uc-stepbar i) {
+  .ui-card :is(.uc-btn-end, .uc-disc-chev, .uc-form-progress-bar i, .uc-stepbar i, .uc-btn[data-leaving]) {
     transition: none;
   }
 }

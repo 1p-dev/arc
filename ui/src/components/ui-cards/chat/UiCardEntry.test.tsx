@@ -282,6 +282,43 @@ describe("the chat mount", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
+  // Seen live on mai by the form-keys lane (planning/ui-cards/lanes/form-keys.md): the press cleared once the card went
+  // pending and the chat's row naming the action came later, so the pressed button went busy, idle, busy and Done
+  // inside 700 ms, and an answer that landed before the row took every button away until the row came.
+  it("keeps the pressed button busy while its answer is pending and turns it into Done, before the chat's row names it", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    const button = await confirmButton();
+    await act(async () => {
+      button.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveAttribute("aria-busy", "true");
+    const mountEl = () => document.querySelector('[data-ui-cards="mount"]');
+
+    // The runtime holds the answer while the turn takes it; no row about the card has reached the thread yet.
+    gateway.card = record({ state: "pending" });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "pending", round: 1, revision: 1 });
+    });
+    await waitFor(() => expect(mountEl()).toHaveAttribute("data-state", "pending"));
+    expect(screen.getByRole("button", { name: "Confirm" })).toHaveAttribute("aria-busy", "true");
+
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "answered", round: 1, revision: 1 });
+    });
+    await waitFor(() => expect(mountEl()).toHaveAttribute("data-state", "answered"));
+    // The pressed button turns into Done at once, rather than leaving with the rest until the row names it.
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull());
+    // The row, when it comes, names the same action: nothing moves.
+    act(() => {
+      aui.set({ messages: [answerRow()] });
+    });
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  });
+
   it("carries the selection made through the real ChoiceCards view in the envelope's values, keyed as the acceptor keys them", async () => {
     // The question as it was shown before recipes (choice-cards): ChoiceCards with value bound to /selection and the footer action choose.
     const cards = fixture("question.maximal.json");

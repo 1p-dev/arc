@@ -22,6 +22,14 @@
  * all the way. Reduced motion swaps at once. A weighted button takes its
  * width from its row and keeps its window centred in the flow.
  *
+ * What the button shows never waits on a Motion animation finishing. On the
+ * live chat page frames came hundreds of milliseconds apart around an
+ * answer, and a Motion exit and a Motion target were seen to stop there for
+ * good: an answered form kept "Submit" drawn over "Done" and its Back beside
+ * it (planning/ui-cards/lanes/form-keys.md). So a roll and a width move are
+ * landed on a timer as well as on their last frame (`LAND_MS`): the leaving
+ * label goes and the new one sits in its window whatever the frames did.
+ *
  * The plain button (`PlainButton`) is a separate component with no motion:
  * the demo's shared `.btn` rules broke the plain ones twice (DEMO-LOG), so
  * the measured grid lives only on the measured one.
@@ -29,13 +37,16 @@
  * When the card locks (the host's `answered`), the button whose action
  * answered it turns into Done (the tick, the word, the success fill) and
  * every other button leaves with a short fade, as the demo's primary did
- * (planning/ui-cards/MOTION-AND-SURFACES.md, locking). An answer the
+ * (planning/ui-cards/MOTION-AND-SURFACES.md, locking): out of reach at once
+ * (`data-leaving`: disabled, aria-hidden, out of the tab order), faded by CSS
+ * (styles/motion.css) and unmounted on a timer, with no presence exit to
+ * wait on. A card drawn locked never draws it. An answer the
  * transcript cannot name (`answered: true`) leaves no button behind; the
  * answered tag says it.
  */
-import { AnimatePresence, animate, motion, useIsPresent, type HTMLMotionProps } from "framer-motion";
+import { animate, motion } from "framer-motion";
 import { animatePillWidth, pillPadding, pillWidth, rollFrame } from "./pill";
-import { useCallback, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { iconFor, iconLabel } from "./icons";
 import { EASE, useReduce } from "./motion";
 import { failingChecks, toneOf, weightStyle, type ActionRef, type CheckResult, type ComponentProps, type Tone } from "./types";
@@ -87,11 +98,10 @@ export function SuccessTick({ reduce }: { reduce: boolean }) {
   );
 }
 
-/** The pill: on its way out (a card that locked) it leaves the accessibility tree and the tab order at once. */
-function Pill({ pillRef, ...props }: HTMLMotionProps<"button"> & { pillRef?: (el: HTMLButtonElement | null) => void }) {
-  const present = useIsPresent();
-  return <motion.button {...props} ref={pillRef} aria-hidden={present ? undefined : true} tabIndex={present ? undefined : -1} />;
-}
+/** When a roll and a width move are landed whatever Motion's frames did; the roll's own frames take 180 ms. */
+const LAND_MS = 450;
+/** When a button leaving a locked card is unmounted: its 150 ms CSS fade (styles/motion.css), and a margin. */
+const LEAVE_MS = 240;
 
 /** A translate the roll writes: none at rest, so nothing is left on the label once it lands. */
 function lift(y: number): string {
@@ -169,7 +179,7 @@ export default function Button({
   const isBusy = (busy === true || (sending !== undefined && event?.name === sending)) && live && !answeredHere;
   const isDone = (done === true || answeredHere) && !isBusy;
   const state = isBusy ? "busy" : isDone ? "done" : "idle";
-  const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true;
+  const disabled = readOnly || isBusy || isDone || failing.length > 0 || busy === true || leaves;
   const hasShorthand = label !== undefined || icon !== undefined || iconEnd !== undefined;
   const content = isDone ? <span>Done</span> : (child ?? children ?? (label !== undefined ? <span>{label}</span> : null));
   const name = isDone ? undefined : (accessibility?.label ?? (content === null && hasShorthand ? iconLabel((icon ?? iconEnd) as string) : undefined));
@@ -213,9 +223,14 @@ export default function Button({
     },
     [weighted, reduce, padding],
   );
-  const holdPill = useCallback((el: HTMLButtonElement | null) => {
-    pill.current = el;
-  }, []);
+  // Sized as it is drawn: on mount, and when a button that left a locked card comes back with a withdrawn answer.
+  const holdPill = useCallback(
+    (el: HTMLButtonElement | null) => {
+      pill.current = el;
+      if (el) fit(false);
+    },
+    [fit],
+  );
   useLayoutEffect(() => {
     fit(false);
     let on = true;
@@ -246,6 +261,10 @@ export default function Button({
     const label = current.current;
     if (label) label.style.transform = lift(20);
     fit(true);
+    const done = () => {
+      if (label) label.style.transform = "none";
+      setLeaving(null);
+    };
     const roll = animate(20, 0, {
       duration: 0.18,
       ease: EASE,
@@ -254,52 +273,64 @@ export default function Button({
         if (label) label.style.transform = lift(y);
         if (outgoing.current) outgoing.current.style.transform = lift(y - 20);
       },
-      onComplete: () => {
-        if (label) label.style.transform = "none";
-        setLeaving(null);
-      },
+      onComplete: done,
     });
+    // Landed whatever the frames did: the roll's end, and the width's.
+    const land = setTimeout(() => {
+      roll.stop();
+      stopWidth.current();
+      done();
+    }, LAND_MS);
     return () => {
+      clearTimeout(land);
       roll.stop();
       if (label) label.style.transform = "none";
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  // Leaving a locked card: out of reach at once, faded by CSS, then unmounted. A card drawn locked never draws it.
+  const [gone, setGone] = useState(leaves);
+  useEffect(() => {
+    if (!leaves) {
+      setGone(false);
+      return;
+    }
+    const timer = setTimeout(() => setGone(true), reduce ? 0 : LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [leaves, reduce]);
+  if (leaves && gone) return null;
   return (
-    <AnimatePresence initial={false}>
-      {leaves ? null : (
-        <Pill
-          key="button"
-          pillRef={holdPill}
-          type="button"
-          className="uc-btn uc-btn-measured" data-view="Button"
-          data-variant={variantOf(variant)}
-          data-tone={toneOf(tone)}
-          data-size={size === "sm" ? "sm" : undefined}
-          data-done={isDone ? "true" : undefined}
-          data-weighted={weighted ? "true" : undefined}
-          aria-busy={isBusy ? "true" : undefined}
-          aria-label={name}
-          title={failing[0]?.message ?? accessibility?.description}
-          disabled={disabled}
-          onClick={press}
-          style={{ ...weightStyle(weight), borderRadius: 999 }}
-          exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.15, ease: EASE } }}
-        >
-          {leaving !== null ? (
-            <span className="uc-btn-face" aria-hidden="true">
-              <span className="uc-btn-inner" ref={outgoing}>
-                {leaving}
-              </span>
-            </span>
-          ) : null}
-          <span className="uc-btn-face">
-            <span className="uc-btn-inner" ref={current}>
-              {face}
-            </span>
+    <button
+      ref={holdPill}
+      type="button"
+      className="uc-btn uc-btn-measured" data-view="Button"
+      data-variant={variantOf(variant)}
+      data-tone={toneOf(tone)}
+      data-size={size === "sm" ? "sm" : undefined}
+      data-done={isDone ? "true" : undefined}
+      data-weighted={weighted ? "true" : undefined}
+      data-leaving={leaves ? "" : undefined}
+      aria-hidden={leaves ? true : undefined}
+      tabIndex={leaves ? -1 : undefined}
+      aria-busy={isBusy ? "true" : undefined}
+      aria-label={name}
+      title={failing[0]?.message ?? accessibility?.description}
+      disabled={disabled}
+      onClick={press}
+      style={{ ...weightStyle(weight), borderRadius: 999 }}
+    >
+      {leaving !== null ? (
+        <span className="uc-btn-face" aria-hidden="true">
+          <span className="uc-btn-inner" ref={outgoing}>
+            {leaving}
           </span>
-        </Pill>
-      )}
-    </AnimatePresence>
+        </span>
+      ) : null}
+      <span className="uc-btn-face">
+        <span className="uc-btn-inner" ref={current}>
+          {face}
+        </span>
+      </span>
+    </button>
   );
 }

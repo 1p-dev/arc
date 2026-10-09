@@ -119,7 +119,9 @@ function Skeleton({ height }: { height?: number }) {
 }
 
 /** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
-type Press = { key: string; revision: number; action: string; preview: string; reopens: boolean; refusal?: string };
+type Press = { key: string; round: number; revision: number; action: string; preview: string; reopens: boolean; refusal?: string };
+/** An answer this page sent that the card has moved past (pending, then answered), at the numbers it was sent at. */
+type Passed = { action: string; round: number; revision: number };
 
 export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
@@ -146,6 +148,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   }, [gateway, uiId, sessionKey]);
 
   const [press, setPress] = useState<Press | null>(null);
+  const [passed, setPassed] = useState<Passed | null>(null);
   // A press is on its way: a second one (a double click on the cross) is not sent.
   const pressing = useRef(false);
   pressing.current = press !== null && !press.refusal;
@@ -197,7 +200,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       const declared = nonEmpty(event.values);
       const key = crypto.randomUUID();
       const preview = pressPreviewText(record.title, event.name, declared);
-      setPress({ key, revision: record.revision, action: event.name, preview, reopens });
+      setPress({ key, round: record.round, revision: record.revision, action: event.name, preview, reopens });
       void (async () => {
         // The answer waits for its secrets to be staged, and is not sent when one failed (DESIGN 7).
         const captures = record.finalActions.includes(event.name) ? await vault.settle() : ({ ok: true, values: {} } as const);
@@ -243,6 +246,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   if (press && !press.refusal && record && (record.revision !== press.revision || (press.reopens ? record.state === "open" : record.state !== "open"))) {
     activePress = null;
     setPress(null);
+    // An answer the card moved past: until the chat's row naming it arrives, it is still the action in flight.
+    setPassed(press.reopens ? null : { action: press.action, round: press.round, revision: press.revision });
     // The cross that held focus has gone with the tag: the card it unlocked takes it.
     if (press.reopens && record.state === "open") setRefocus((n) => n + 1);
   }
@@ -280,10 +285,15 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   // The tag is for a card that waited for input. A card that only shows something has nothing to answer or close:
   // a close that reached it (a runtime before the fix) changes nothing on screen.
   const tag = record && settled && asksForInput(record) ? (record.state === "closed" ? "closed" : "answered") : null;
+  // The answer this page sent, while the card still stands at its numbers. It names the action at once; the chat's
+  // row naming it can land later. Without it the pressed button fell back to idle while the answer was pending and
+  // left as the card was answered, then came back: the run of states seen drawn as "Submit" over "Done" on mai
+  // (planning/ui-cards/lanes/form-keys.md).
+  const ownAnswer = record && passed && passed.round === record.round && passed.revision === record.revision ? passed.action : undefined;
   // A closed card was dismissed: nothing shows Done, every affordance leaves.
-  const answered = tag === "answered" ? (answeredBy ?? true) : tag === "closed" ? true : undefined;
+  const answered = tag === "answered" ? (ownAnswer ?? answeredBy ?? true) : tag === "closed" ? true : undefined;
   // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
-  const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
+  const inFlight = sending ? activePress!.action : record?.state === "pending" ? (ownAnswer ?? answeredBy ?? undefined) : undefined;
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
   // A card built from components carries its title and summary only in the record: the mount draws them as its head.
