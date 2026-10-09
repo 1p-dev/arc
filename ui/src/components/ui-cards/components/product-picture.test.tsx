@@ -102,8 +102,11 @@ describe("a product's picture is square and filled (DECISIONS 70)", () => {
     rerender(<Image {...host("i")} url="https://images.example.com/a.jpg" description="A" />);
     expect(container.querySelector(".uc-figure")).not.toHaveAttribute("data-fit");
     expect((container.querySelector("img") as HTMLImageElement).style.objectFit).toBe("cover");
-    // An empty box (an item with no picture) keeps its place at the same size.
+    // A missing feature picture draws nothing (a filled recipe with no pictures drew a blank box per row); only the
+    // small thumbnail keeps its box so rows line up.
     rerender(<Image {...host("i")} url="" fit="cover" />);
+    expect(container.querySelector(".uc-figure")).toBeNull();
+    rerender(<Image {...host("i")} url="" fit="cover" variant="smallFeature" />);
     expect(container.querySelector(".uc-figure")).toHaveAttribute("data-fit", "cover");
   });
 
