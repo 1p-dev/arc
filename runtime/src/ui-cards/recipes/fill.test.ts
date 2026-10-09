@@ -99,7 +99,8 @@ describe("a fill", () => {
   it("is ui_show with a recipe and data and no components", () => {
     expect(isRecipeFill({ recipe: "results", data: {} })).toBe(true);
     expect(isRecipeFill({ recipe: "results" })).toBe(false);
-    expect(isRecipeFill({ recipe: "results", data: {}, components: [] })).toBe(false);
+    // Components beside a recipe and data are ignored: the recipe wins.
+    expect(isRecipeFill({ recipe: "results", data: {}, components: [] })).toBe(true);
     expect(isRecipeFill({ data: {} })).toBe(false);
   });
 

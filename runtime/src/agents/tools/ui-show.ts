@@ -74,7 +74,7 @@ export const UI_UNAVAILABLE_MESSAGE =
  * components lost its layout.
  */
 export const UI_SHOW_RECIPE_MESSAGE =
-  "Nothing is shown yet. To use it as it is, call ui_show with recipe and data shaped like its data below, with your own title and summary (the quickest, and it draws as designed; leave out what you do not have); to change the layout, send its components adapted with your own title, summary, data and finalActions. It needs no skill.";
+  "Nothing is shown yet. To use it as it is, call ui_show with recipe and data shaped like its data below, with your own title and summary (the quickest, and it draws as designed; leave out what you do not have); to change the layout, send its components adapted, without recipe, with your own title, summary, data and finalActions. It needs no skill.";
 
 export const UI_SHOW_LABEL = "Show Card";
 const UI_SHOW_WAIT_SENTENCES =
@@ -132,7 +132,7 @@ export const UiShowInput = {
     recipe: {
       type: "string",
       description:
-        "An a2ui recipe's name from the Recipes list. Alone, it returns that finished card and shows nothing; with data and no components, it shows the recipe as it is, filled with your data.",
+        "An a2ui recipe's name from the Recipes list. Alone, it returns that finished card and shows nothing; with data, it shows the recipe as it is, filled with your data (components sent beside it are ignored); for a custom layout send components without recipe.",
     },
     title: {
       type: "string",

@@ -1,21 +1,110 @@
 {
   "name": "results",
-  "when": "Many things to scan or read (web results, sources, ten hotels, a shop's products), as rows with a thumbnail, the site or a meta line, a line or two and the link. For a few products with their facts, products.",
+  "when": "The last choice, for things whose picture does not matter (web results, sources, articles): rows with a picture, the site or meta line, a line or two and the link. Hotels, places and products go to stays, accommodation, places or products.",
   "vary": "Fill: data shaped like the sample (results: value, title, description, meta, image, alt, links); several pictures per row as an images strip.",
   "title": "5 car sites in Germany",
   "components": [
-    {"id":"root","component":"Column","children":["results"]},
-    {"id":"results","component":"List","children":{"componentId":"result-card","path":"/results"}},
-    {"id":"result-card","component":"Card","child":"result-row"},
-    {"id":"result-row","component":"Row","children":["result-image","result-main","result-side"],"align":"start"},
-    {"id":"result-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"smallFeature"},
-    {"id":"result-main","component":"Column","children":["result-title","result-meta","result-description"],"weight":1},
-    {"id":"result-title","component":"Text","text":{"path":"title"},"variant":"h4"},
-    {"id":"result-meta","component":"Text","text":{"path":"meta"},"variant":"caption"},
-    {"id":"result-description","component":"Text","text":{"path":"description"}},
-    {"id":"result-side","component":"Column","children":["result-links"],"align":"end"},
-    {"id":"result-links","component":"Row","children":{"componentId":"result-link","path":"links"},"justify":"end"},
-    {"id":"result-link","component":"Link","href":{"path":"href"},"label":{"path":"label"}}
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "results"
+      ]
+    },
+    {
+      "id": "results",
+      "component": "List",
+      "children": {
+        "componentId": "result-card",
+        "path": "/results"
+      }
+    },
+    {
+      "id": "result-card",
+      "component": "Card",
+      "child": "result-row"
+    },
+    {
+      "id": "result-row",
+      "component": "Row",
+      "children": [
+        "result-image",
+        "result-main",
+        "result-side"
+      ],
+      "align": "start"
+    },
+    {
+      "id": "result-image",
+      "component": "Image",
+      "url": {
+        "path": "image"
+      },
+      "description": {
+        "path": "alt"
+      },
+      "variant": "mediumFeature"
+    },
+    {
+      "id": "result-main",
+      "component": "Column",
+      "children": [
+        "result-title",
+        "result-meta",
+        "result-description"
+      ],
+      "weight": 1
+    },
+    {
+      "id": "result-title",
+      "component": "Text",
+      "text": {
+        "path": "title"
+      },
+      "variant": "h4"
+    },
+    {
+      "id": "result-meta",
+      "component": "Text",
+      "text": {
+        "path": "meta"
+      },
+      "variant": "caption"
+    },
+    {
+      "id": "result-description",
+      "component": "Text",
+      "text": {
+        "path": "description"
+      }
+    },
+    {
+      "id": "result-side",
+      "component": "Column",
+      "children": [
+        "result-links"
+      ],
+      "align": "end"
+    },
+    {
+      "id": "result-links",
+      "component": "Row",
+      "children": {
+        "componentId": "result-link",
+        "path": "links"
+      },
+      "justify": "end"
+    },
+    {
+      "id": "result-link",
+      "component": "Link",
+      "href": {
+        "path": "href"
+      },
+      "label": {
+        "path": "label"
+      }
+    }
   ],
   "data": {
     "results": [

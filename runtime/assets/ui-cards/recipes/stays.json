@@ -1,23 +1,140 @@
 {
   "name": "stays",
-  "when": "Two to four stays, products or offers to choose and book, as picture cards two-up: the price, the stars and a pill. To read rather than book, accommodation; for many, results.",
+  "when": "Two to six stays, products or offers to choose and book, as picture cards two-up: the price, the stars and a pill. To read rather than book, accommodation; for many, results.",
   "vary": "Fill: data shaped like the sample (stays: value, title, image, alt, area, price, priceNote, rating, badge, href); the link kept per card.",
   "title": "Three nights in Munich",
   "summary": "Fri 17 to Mon 20 Oct · 1 room",
   "components": [
-    {"id":"root","component":"Column","children":["stays"]},
-    {"id":"stays","component":"ChoiceCards","options":{"path":"/stays"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","prompt":"Select a stay to book","children":{"componentId":"stay","path":"/stays"}},
-    {"id":"stay","component":"Column","children":["stay-image","stay-name","stay-area","stay-price-line","stay-rating-line","stay-link"]},
-    {"id":"stay-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"header","fit":"cover"},
-    {"id":"stay-name","component":"Text","text":{"path":"title"},"variant":"h4"},
-    {"id":"stay-area","component":"Text","text":{"path":"area"},"variant":"caption"},
-    {"id":"stay-price-line","component":"Row","children":["stay-price","stay-price-note"],"align":"end"},
-    {"id":"stay-price","component":"Text","text":{"path":"price"},"variant":"h2"},
-    {"id":"stay-price-note","component":"Text","text":{"path":"priceNote"},"variant":"caption"},
-    {"id":"stay-rating-line","component":"Row","children":["stay-rating","stay-badge"],"align":"center"},
-    {"id":"stay-rating","component":"Rating","value":{"path":"rating"}},
-    {"id":"stay-badge","component":"Badge","label":{"path":"badge/label"},"tone":{"path":"badge/tone"}},
-    {"id":"stay-link","component":"Link","href":{"path":"href"},"label":"See the hotel","icon":"external-link"}
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "stays"
+      ]
+    },
+    {
+      "id": "stays",
+      "component": "ChoiceCards",
+      "options": {
+        "path": "/stays"
+      },
+      "value": {
+        "path": "/selection"
+      },
+      "variant": "mutuallyExclusive",
+      "columns": 2,
+      "action": {
+        "event": {
+          "name": "choose"
+        }
+      },
+      "chooseLabel": "Book",
+      "prompt": "Select a stay to book",
+      "children": {
+        "componentId": "stay",
+        "path": "/stays"
+      }
+    },
+    {
+      "id": "stay",
+      "component": "Column",
+      "children": [
+        "stay-image",
+        "stay-name",
+        "stay-area",
+        "stay-price-line",
+        "stay-rating-line",
+        "stay-link"
+      ]
+    },
+    {
+      "id": "stay-image",
+      "component": "Image",
+      "url": {
+        "path": "image"
+      },
+      "description": {
+        "path": "alt"
+      },
+      "variant": "header",
+      "fit": "cover"
+    },
+    {
+      "id": "stay-name",
+      "component": "Text",
+      "text": {
+        "path": "title"
+      },
+      "variant": "h4"
+    },
+    {
+      "id": "stay-area",
+      "component": "Text",
+      "text": {
+        "path": "area"
+      },
+      "variant": "caption"
+    },
+    {
+      "id": "stay-price-line",
+      "component": "Row",
+      "children": [
+        "stay-price",
+        "stay-price-note"
+      ],
+      "align": "end"
+    },
+    {
+      "id": "stay-price",
+      "component": "Text",
+      "text": {
+        "path": "price"
+      },
+      "variant": "h2"
+    },
+    {
+      "id": "stay-price-note",
+      "component": "Text",
+      "text": {
+        "path": "priceNote"
+      },
+      "variant": "caption"
+    },
+    {
+      "id": "stay-rating-line",
+      "component": "Row",
+      "children": [
+        "stay-rating",
+        "stay-badge"
+      ],
+      "align": "center"
+    },
+    {
+      "id": "stay-rating",
+      "component": "Rating",
+      "value": {
+        "path": "rating"
+      }
+    },
+    {
+      "id": "stay-badge",
+      "component": "Badge",
+      "label": {
+        "path": "badge/label"
+      },
+      "tone": {
+        "path": "badge/tone"
+      }
+    },
+    {
+      "id": "stay-link",
+      "component": "Link",
+      "href": {
+        "path": "href"
+      },
+      "label": "See the hotel",
+      "icon": "external-link"
+    }
   ],
   "data": {
     "stays": [
@@ -53,5 +170,7 @@
       }
     ]
   },
-  "finalActions": ["choose"]
+  "finalActions": [
+    "choose"
+  ]
 }

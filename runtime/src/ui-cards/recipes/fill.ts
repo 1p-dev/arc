@@ -61,9 +61,13 @@ function actionIsOptional(component: string): boolean {
   return Boolean(spec?.props.action) && spec?.props.action?.kind === "action" && spec.props.action.required !== true;
 }
 
-/** Whether `ui_show`'s arguments ask to use a recipe as it is: a recipe and data, no components. */
+/**
+ * Whether `ui_show`'s arguments ask to use a recipe as it is: a recipe and data. Components sent beside them are
+ * ignored: an agent that names a recipe and gives its data gets the recipe (it rewrote the recipe's row and lost the
+ * design, chat 9bea88c1, 2026-10-10); a custom layout is components without a recipe.
+ */
 export function isRecipeFill(args: Record<string, unknown>): boolean {
-  return typeof args.recipe === "string" && args.components === undefined && args.data !== undefined;
+  return typeof args.recipe === "string" && args.data !== undefined;
 }
 
 /** The card a fill shows, as `ui_show` builds it from components, and as the details of its result keep it. */
