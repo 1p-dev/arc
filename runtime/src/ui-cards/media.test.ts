@@ -546,6 +546,26 @@ describe("checkCardMedia", () => {
     expect(checkCardMedia(fine, { flights: [flights[0], flights[2]] })).toEqual({ ok: true });
   });
 
+  it("walks a choice row's detail (DECISIONS 67): a picture in it is checked per item, as a row template's is", () => {
+    const spec: CardSpec = {
+      components: [
+        {
+          id: "root",
+          component: "ChoiceCards",
+          options: [{ value: "a", title: "A" }, { value: "b", title: "B" }],
+          columns: 1,
+          detail: { componentId: "more", path: "/rows" },
+        },
+        { id: "more", component: "Image", url: { path: "plate" }, variant: "smallFeature" },
+      ],
+    };
+    expect(checkCardMedia(spec, { rows: [{ plate: { src: BRAVE_THUMB } }, { plate: "https://cdn.example.org/b.png" }] })).toEqual({ ok: true });
+    expect(checkCardMedia(spec, { rows: [{ plate: { src: BRAVE_THUMB } }, { plate: { workspace: "../../etc/passwd.png" } }] })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/rows/1/plate" }],
+    });
+  });
+
   it("follows a literal choice card's bound image into the data", () => {
     const spec: CardSpec = {
       components: [

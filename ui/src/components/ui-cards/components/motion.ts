@@ -17,6 +17,9 @@ export const SPRING_QUICK = { type: "spring", visualDuration: 0.25, bounce: 0 } 
 /** The card stack opening to the fan and back: one 270 ms move, no stagger (DEMO-LOG). */
 export const SPRING_DECK = { type: "spring", visualDuration: 0.27, bounce: 0 } as const;
 
+/** A choice row's detail unfolding under it and folding away (DECISIONS 67): the demo's 270 ms move, bounce 0. */
+export const SPRING_DETAIL = { type: "spring", visualDuration: 0.27, bounce: 0 } as const;
+
 /** A measured body's height (the step form's recipe). */
 export const SPRING_BODY = { type: "spring", visualDuration: 0.4, bounce: 0 } as const;
 

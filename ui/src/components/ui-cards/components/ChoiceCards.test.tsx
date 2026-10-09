@@ -364,4 +364,88 @@ describe("ChoiceCards", () => {
       expect(screen.getByRole("button", { name: "Choose Vela Sport" })).toHaveAttribute("data-variant", "primary");
     });
   });
+
+  describe("detail: a row's details, opened when it is picked (DECISIONS 67)", () => {
+    const PLACES = [
+      { value: "ember", title: "Ember & Rye" },
+      { value: "saffron", title: "Little Saffron" },
+      { value: "harbour", title: "Harbour Noodle Bar" },
+    ];
+    const detailOf = (row: HTMLElement) => row.querySelector(".uc-detail") as HTMLElement;
+    const detail = PLACES.map((place) => (
+      <div key={place.value} className="more">
+        <span>{place.title} hours</span>
+        <a href="https://example.com/menu">Menu</a>
+      </div>
+    ));
+
+    it("opens the picked row's detail under it, closes it when another is picked, and folds it on a second press", () => {
+      const h = host("places");
+      render(
+        <ChoiceCards {...h} label="Restaurant" options={PLACES} columns={1} action={action} detail={detail}>
+          {PLACES.map((place) => (
+            <div key={place.value}>{place.title}</div>
+          ))}
+        </ChoiceCards>,
+      );
+      const rows = screen.getAllByRole("radio");
+      // Every row holds its detail, folded: hidden from the tree and the tab order until its row is picked.
+      expect(rows.map((row) => detailOf(row).getAttribute("data-collapsed"))).toEqual(["true", "true", "true"]);
+      expect(rows.map((row) => detailOf(row).getAttribute("aria-hidden"))).toEqual(["true", "true", "true"]);
+      fireEvent.click(rows[0]);
+      expect(detailOf(rows[0])).not.toHaveAttribute("data-collapsed");
+      expect(detailOf(rows[0])).not.toHaveAttribute("aria-hidden");
+      expect(detailOf(rows[0])).toHaveTextContent("Ember & Rye hours");
+      fireEvent.click(rows[1]);
+      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+      expect(detailOf(rows[0])).toHaveAttribute("aria-hidden", "true");
+      // A second press on the picked row folds its detail and keeps the pick; a third opens it again.
+      fireEvent.keyDown(rows[1], { key: "Enter" });
+      expect(rows[1]).toHaveAttribute("aria-checked", "true");
+      expect(detailOf(rows[1])).toHaveAttribute("aria-hidden", "true");
+      fireEvent.click(rows[1]);
+      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+      // The footer still names the pick and carries the action: the detail comes before the answer.
+      expect(screen.getByText("Selected: Little Saffron")).toBeInTheDocument();
+      expect(h.onAction).not.toHaveBeenCalled();
+    });
+
+    it("keeps a click on the detail's words in the detail, and a link in it its own, so neither picks nor folds the row", () => {
+      const h = host("places");
+      render(
+        <ChoiceCards {...h} label="Restaurant" options={PLACES} columns={1} action={action} value="ember" detail={detail}>
+          {PLACES.map((place) => (
+            <div key={place.value}>{place.title}</div>
+          ))}
+        </ChoiceCards>,
+      );
+      const rows = screen.getAllByRole("radio");
+      // A pick already made opens its detail at rest.
+      expect(detailOf(rows[0])).not.toHaveAttribute("aria-hidden");
+      fireEvent.click(screen.getByText("Ember & Rye hours"));
+      fireEvent.click(screen.getAllByRole("link", { name: "Menu" })[0]);
+      expect(detailOf(rows[0])).not.toHaveAttribute("aria-hidden");
+      expect(rows[0]).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("keeps the detail open once the card is answered, so nothing under the card moves", () => {
+      const h = host("places", { answered: "choose" });
+      render(<ChoiceCards {...h} label="Restaurant" options={PLACES} columns={1} action={action} value="saffron" detail={detail} />);
+      const rows = screen.getAllByRole("radio");
+      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+      fireEvent.click(rows[1]);
+      expect(detailOf(rows[1])).not.toHaveAttribute("aria-hidden");
+    });
+
+    it("draws a detail under the words of a row that draws its own fields", () => {
+      render(<ChoiceCards {...host("places")} label="Restaurant" options={PLACES} columns={1} detail={detail} />);
+      const rows = screen.getAllByRole("radio");
+      expect(rows[0].querySelector(".uc-choice-main > .uc-detail")).not.toBeNull();
+    });
+
+    it("draws no detail on cards: the canon refuses one there, and the view ignores it", () => {
+      const { container } = render(<ChoiceCards {...host("places")} label="Restaurant" options={PLACES} detail={detail} />);
+      expect(container.querySelector(".uc-detail")).toBeNull();
+    });
+  });
 });

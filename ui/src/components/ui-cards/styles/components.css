@@ -2777,3 +2777,53 @@
     grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));
   }
 }
+
+/* A row's detail (ChoiceCards `detail`, the demo's places `.more`): under the picked row's words, 10 px down, the
+   thumbnail's column left clear (the 72 px thumbnail and the row's 12 px gap; 56 px on a phone), so the hours line up
+   with the name as the demo's sit inside its `.main`; its height is a measured spring (ChoiceCards.tsx, reveal.ts) and
+   it is hidden once folded. Its lines and actions are 6 px apart, its links the demo's 28 px pills (`.btn` at 13 px and
+   550 on the surface with the chip's hairline). */
+.ui-card .uc-choice[data-layout="row"]:has(> .uc-detail) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ui-card .uc-detail {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.ui-card .uc-detail[data-collapsed="true"] {
+  visibility: hidden;
+}
+.ui-card .uc-detail-inner {
+  padding-top: 10px;
+}
+.ui-card .uc-choice:has(> .uc-choice-slot > .uc-row > .uc-figure[data-variant="smallFeature"]:first-child) > .uc-detail {
+  padding-inline-start: 84px;
+}
+.ui-card .uc-detail :is(.uc-row, .uc-column) {
+  gap: 6px;
+}
+.ui-card .uc-detail .uc-link {
+  gap: 7px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--uc-surface);
+  box-shadow:
+    var(--uc-sh-chip),
+    0 1px 2px rgb(0 0 0 / 0.04);
+  color: var(--uc-fg);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ui-card .uc-detail .uc-link:hover {
+  box-shadow: var(--uc-sh-inner);
+}
+@container uic (max-width: 440px) {
+  .ui-card .uc-choice:has(> .uc-choice-slot > .uc-row > .uc-figure[data-variant="smallFeature"]:first-child) > .uc-detail {
+    padding-inline-start: 68px;
+  }
+}

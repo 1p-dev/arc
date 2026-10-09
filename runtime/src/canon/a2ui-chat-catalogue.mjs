@@ -523,6 +523,11 @@ export const COMPONENTS = Object.freeze({
       // `options`, drawn inside each option in place of its own fields, so a selector can draw any row (the
       // flights grid, a stay with its strip of pictures); the options still carry each pick's value and title.
       children: p("children"),
+      // A row's detail (DECISIONS 67, the demo's places: a place's hours and its
+      // Menu, Map and Call): `{ componentId, path }` over a list as long as
+      // `options`, bound to each option as the row template is, unfolding under
+      // the picked row and closing when another is picked. Rows only, one pick.
+      detail: p("children"),
     }),
     children: "list",
   }),
@@ -1814,6 +1819,7 @@ const OBJECT_SHAPES = Object.freeze({
 const PROP_HINTS = Object.freeze({
   "Mark.code": `one to ${MARK_MAX_CHARS} characters: a carrier's code ("BA") or initials ("JS"); a name goes in a Text beside it`,
   "Mark.image": "the https address of a logo, drawn in place of the letters once it loads; leave it out for the letters",
+  "ChoiceCards.detail": '{ "componentId": "place-detail", "path": "/rows" }: one component repeated per option, as the rows are',
   "Route.from": '{ "label": "07:15", "sublabel": "LHR" }: where the journey starts',
   "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
   "Route.stops": 'a count such as 1, or a short label such as "Direct"',
@@ -2159,6 +2165,10 @@ function childReferences(component) {
   } else if (isPlainObject(component.children)) {
     refs.push({ id: component.children.componentId, at: base + pointer("children", "componentId"), template: true });
   }
+  // A choice's row detail (DECISIONS 67) is a template too.
+  if (isPlainObject(component.detail)) {
+    refs.push({ id: component.detail.componentId, at: base + pointer("detail", "componentId"), template: true });
+  }
   if (Array.isArray(component.tabs)) {
     component.tabs.forEach((tab, i) => refs.push({ id: tab.child, at: base + pointer("tabs", i, "child") }));
   }
@@ -2392,6 +2402,32 @@ function answersThrough(component) {
 }
 
 /**
+ * A row's detail (DECISIONS 67): one component repeated per option, as the row
+ * template is, unfolding under the one row picked before the footer's action.
+ * So it needs rows, one pick and the footer; each wrong use is refused at the
+ * detail with the way to write it.
+ */
+function checkChoiceDetail(component, at, ctx) {
+  if (!isPlainObject(component.detail)) {
+    ctx.fail(at, "a detail is one component repeated per option, not a list of ids", PROP_HINTS["ChoiceCards.detail"]);
+    return false;
+  }
+  if (component.columns !== 1) {
+    ctx.fail(at, "a detail unfolds under a row: draw the options as rows", '"columns": 1');
+    return false;
+  }
+  if (component.variant === "multipleSelection") {
+    ctx.fail(at, "a detail opens under the one row picked, and a multi-pick has none", "leave detail out, or let one be picked (variant mutuallyExclusive)");
+    return false;
+  }
+  if (component.autoSubmit === true) {
+    ctx.fail(at, "a one-tap answer comes before the detail could be read", "leave autoSubmit out: the footer's action follows the detail");
+    return false;
+  }
+  return true;
+}
+
+/**
  * The answers a ChoiceCards gives on a press (DECISIONS 67, amending ruling
  * 28): `autoSubmit` answers on the tap with no footer, and `layout: "columns"`
  * draws a button under each column of a table, each press an answer. Only one
@@ -2408,8 +2444,12 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     }
     const columns = component.layout === "columns";
     const at = (prop) => pointer("components", component.index, prop);
-    if (columns && component.children !== undefined) {
-      ctx.fail(at("children"), 'layout "columns" draws a button under each column, not rows', "leave children out; the table above draws each option");
+    if (columns && (component.children !== undefined || component.detail !== undefined)) {
+      const prop = component.children !== undefined ? "children" : "detail";
+      ctx.fail(at(prop), 'layout "columns" draws a button under each column, not rows', `leave ${prop} out; the table above draws each option`);
+      continue;
+    }
+    if (component.detail !== undefined && !checkChoiceDetail(component, at("detail"), ctx)) {
       continue;
     }
     const literal = Array.isArray(component.options) ? component.options.length : 0;
@@ -2584,13 +2624,18 @@ export function countRenderedNodes(card, data) {
           count(child, scope, depth + 1, next);
         }
       }
-    } else if (isPlainObject(component.children) && typeof component.children.componentId === "string" && typeof component.children.path === "string") {
-      const list = resolvePath(component.children.path, model, scope);
+    }
+    // A template child, and a choice's row detail (DECISIONS 67), each drawn once per item of its list.
+    for (const template of [isPlainObject(component.children) ? component.children : null, isPlainObject(component.detail) ? component.detail : null]) {
+      if (!template || typeof template.componentId !== "string" || typeof template.path !== "string") {
+        continue;
+      }
+      const list = resolvePath(template.path, model, scope);
       if (Array.isArray(list)) {
-        const listPath = component.children.path.startsWith("/") ? component.children.path : `${scope}/${component.children.path}`;
+        const listPath = template.path.startsWith("/") ? template.path : `${scope}/${template.path}`;
         const items = Math.min(list.length, LIMITS.maxListItems);
         for (let i = 0; i < items && !over(); i += 1) {
-          count(component.children.componentId, `${listPath}/${i}`, depth + 1, next);
+          count(template.componentId, `${listPath}/${i}`, depth + 1, next);
         }
       }
     }

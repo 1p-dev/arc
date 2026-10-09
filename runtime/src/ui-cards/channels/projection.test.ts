@@ -453,11 +453,15 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   it("reads a choice drawn from a row child as each row's words and its own site's link, numbered beside its buttons, its folded rules left to the web card", () => {
     const places = projectCard(fromRecipe("places"));
     expect(places.kind).toBe("buttons");
+    // Each row's detail (DECISIONS 67) reads on the line under it: a channel cannot unfold it, so it shows them all.
     expect(places.text).toBe(
       "**Dinner near Borough**\nTonight · 4 people · walking distance\n\n" +
         "1. **Ember & Rye** · Modern British · ££ · 4.7 ★ (812) · Open until 23:00 · 0.4 mi · [See the restaurant](https://www.emberandrye.co.uk/)\n" +
+        "Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00 · [Menu](https://www.emberandrye.co.uk/menu) · [Map](https://www.google.com/maps/search/?api=1&query=Ember+%26+Rye+Borough+London) · Call +44 20 7946 0123\n" +
         "2. **Little Saffron** · Persian · ££ · 4.6 ★ (1,264) · Open until 22:30 · 0.7 mi · [See the restaurant](https://www.littlesaffron.co.uk/menus)\n" +
-        "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi · [See the restaurant](https://www.harbournoodlebar.com/borough)",
+        "Every day 17:00 to 22:30 · [Menu](https://www.littlesaffron.co.uk/menus) · [Map](https://www.google.com/maps/search/?api=1&query=Little+Saffron+Borough+London) · Call +44 20 7946 0456\n" +
+        "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi · [See the restaurant](https://www.harbournoodlebar.com/borough)\n" +
+        "Mon to Fri 11:30 to 21:30 · [Menu](https://www.harbournoodlebar.com/borough/menu) · [Map](https://www.google.com/maps/search/?api=1&query=Harbour+Noodle+Bar+Borough+London) · Call +44 20 7946 0789",
     );
     const flights = projectCard(fromRecipe("flights"));
     expect(flights.text).toContain(
@@ -486,6 +490,18 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     // Control: an item with no fact list is still one bullet.
     const rows = composed("Sites", [{ id: "root", component: "List", children: { componentId: "r", path: "/rows" } }, { id: "r", component: "Text", text: { path: "name" } }], { rows: products });
     expect(projectCard(rows).text).toBe("**Sites**\n\n• Studio\n• Legion");
+  });
+
+  it("reads a detail under its option when the options draw their own fields, and leaves out a detail that says nothing", () => {
+    const card = composed(
+      "Rooms",
+      [
+        { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "Harbour" }, { value: "b", title: "Garden" }], columns: 1, detail: { componentId: "more", path: "/rows" } },
+        { id: "more", component: "Text", text: { path: "note" } },
+      ],
+      { rows: [{ note: "Sea view, breakfast included" }, {}] },
+    );
+    expect(projectCard(card).text).toBe("**Rooms**\n\n• Harbour\nSea view, breakfast included\n• Garden");
   });
 
   it("keeps a one-tap question's buttons, one per option, each answering as the tap does (DECISIONS 67)", () => {

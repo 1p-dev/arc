@@ -355,27 +355,35 @@ type Walk = {
 };
 
 /**
+ * A choice's template over a list as long as its options (`{ componentId, path }`): one line per option, the
+ * template's words for that item joined, or "" when it says nothing. Undefined when there is no such template.
+ * `folded` leaves what the template folds away (a Disclosure) to the web card.
+ */
+function choiceTemplateLines(walk: Walk, template: unknown, options: Option[], scope: Scope, depth: number, folded: boolean): string[] | undefined {
+  if (!isPlainObject(template) || typeof template.componentId !== "string" || typeof template.path !== "string") {
+    return undefined;
+  }
+  const items = readBound(template.path, walk.data, scope);
+  const drawn = walk.byId.get(template.componentId);
+  if (!Array.isArray(items) || !drawn) {
+    return undefined;
+  }
+  return options.slice(0, MAX_LIST_ITEMS).map((_option, index) => {
+    const item = items[index];
+    const parts = renderComponent({ ...walk, folded }, drawn, isPlainObject(item) ? item : undefined, depth + 1)
+      .map(oneLine)
+      .filter(Boolean);
+    return parts.length > 0 ? joinParts(parts) : "";
+  });
+}
+
+/**
  * A choice that draws each option from a row template child (`children: { componentId, path }` over a list as
  * long as its options): one line per option, that row's words joined (what a row folds away, its Disclosure,
  * stays the web card's), its title when the row says nothing. Undefined for a choice with no row child.
  */
 function choiceSlotLines(walk: Walk, component: A2UIComponent, options: Option[], scope: Scope, depth: number): string[] | undefined {
-  const children = component.children;
-  if (!isPlainObject(children) || typeof children.componentId !== "string" || typeof children.path !== "string") {
-    return undefined;
-  }
-  const rows = readBound(children.path, walk.data, scope);
-  const row = walk.byId.get(children.componentId);
-  if (!Array.isArray(rows) || !row) {
-    return undefined;
-  }
-  return options.slice(0, MAX_LIST_ITEMS).map((option, index) => {
-    const item = rows[index];
-    const parts = renderComponent({ ...walk, folded: true }, row, isPlainObject(item) ? item : undefined, depth + 1)
-      .map(oneLine)
-      .filter(Boolean);
-    return parts.length > 0 ? joinParts(parts) : option.label;
-  });
+  return choiceTemplateLines(walk, component.children, options, scope, depth, true)?.map((line, index) => line || options[index].label);
 }
 
 function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope: Scope, depth: number): string[] {
@@ -494,18 +502,21 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   if (CHOICE_COMPONENTS.has(kind)) {
     const options = optionsOf(component, data, scope);
     const slot = choiceSlotLines(walk, component, options, scope, depth);
+    // A row's detail (DECISIONS 67) reads on the line under its row: a channel cannot unfold it, so it shows them all.
+    const details = choiceTemplateLines(walk, component.detail, options, scope, depth, false);
+    const under = (lines: string[]) => (details ? lines.flatMap((line, index) => (details[index] ? [line, details[index]] : [line])) : lines);
     if (slot) {
       // Each option as the row the card draws for it; the buttons carry the titles.
-      return component.id === walk.buttonChoiceId ? slot.map((line, index) => `${index + 1}. ${line}`) : slot.map((line) => `• ${line}`);
+      return under(component.id === walk.buttonChoiceId ? slot.map((line, index) => `${index + 1}. ${line}`) : slot.map((line) => `• ${line}`));
     }
     if (component.id === walk.buttonChoiceId) {
       // The buttons carry the titles; the text lists the options only when
       // they say more than their title.
-      return options.some((option) => option.detail)
-        ? options.map((option, index) => `${index + 1}. ${option.label}${option.detail ? ` · ${option.detail}` : ""}`)
+      return options.some((option) => option.detail) || details?.some(Boolean)
+        ? under(options.map((option, index) => `${index + 1}. ${option.label}${option.detail ? ` · ${option.detail}` : ""}`))
         : [];
     }
-    return options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`);
+    return under(options.map((option) => `• ${option.label}${option.detail ? ` · ${option.detail}` : ""}`));
   }
   if (kind === "Disclosure" && walk.folded) {
     return [];

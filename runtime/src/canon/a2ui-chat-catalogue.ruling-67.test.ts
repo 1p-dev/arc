@@ -343,3 +343,95 @@ describe("Link: a call (tel:), the places' Call", () => {
     }
   });
 });
+
+describe("ChoiceCards.detail: a row's details, opened when it is picked", () => {
+  const PLACES = [
+    { value: "ember", title: "Ember & Rye" },
+    { value: "saffron", title: "Little Saffron" },
+  ];
+  const ROWS = [
+    { title: "Ember & Rye", hours: "Mon to Sat 12:00 to 23:00", phone: "tel:+44 20 7946 0123" },
+    { title: "Little Saffron", hours: "Every day 17:00 to 22:30", phone: "tel:+44 20 7946 0456" },
+  ];
+  const places = (props: Record<string, unknown>, more: Record<string, unknown>[] = []) =>
+    JSON.parse(
+      JSON.stringify({
+        components: [
+          {
+            id: "root",
+            component: "ChoiceCards",
+            options: PLACES,
+            value: { path: "/selection" },
+            columns: 1,
+            action: { event: { name: "choose" } },
+            children: { componentId: "place", path: "/rows" },
+            detail: { componentId: "place-detail", path: "/rows" },
+            ...props,
+          },
+          { id: "place", component: "Text", text: { path: "title" }, variant: "h4" },
+          { id: "place-detail", component: "Column", children: ["place-hours", "place-call"] },
+          { id: "place-hours", component: "Text", text: { path: "hours" }, variant: "caption" },
+          { id: "place-call", component: "Link", href: { path: "phone" }, label: "Call", icon: "phone" },
+          ...more,
+        ],
+        data: { rows: ROWS },
+      }),
+    ) as { components: Component[]; data: Record<string, unknown> };
+
+  it("is a template prop like children, held to the same shape", () => {
+    expect(COMPONENTS.ChoiceCards.props.detail).toEqual({ kind: "children" });
+    expect(refusal(places({ detail: { componentId: "place-detail" } }))).toMatchObject({ path: "/components/0/detail/path" });
+    expect(refusal(places({ detail: { componentId: "place-detail", path: "/rows", extra: 1 } }))).toMatchObject({ path: "/components/0/detail/extra" });
+  });
+
+  it("stores the demo's places: rows of one pick, each with its hours and its call, and a detail with no row template", () => {
+    expect(stored(places({}))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" }, columns: 1 });
+    expect(stored(places({ children: undefined }))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+    // Without an action the rows are an input and their details still open on a pick.
+    expect(stored(places({ action: undefined }))).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+  });
+
+  it("counts each item's detail as drawn, as a row template is counted", () => {
+    const input = places({});
+    const card = storedCard(input);
+    // The choice, then per row: the row's Text, and the detail's Column, Text and Link.
+    expect(countRenderedNodes(card, input.data)).toBe(1 + 2 * (1 + 3));
+  });
+
+  it("refuses a detail naming no component, with the nearest id, and a detail that contains its own choice", () => {
+    expect(refusal(places({ detail: { componentId: "place-detial", path: "/rows" } }))).toEqual({
+      path: "/components/0/detail/componentId",
+      message: 'no component has the id "place-detial"',
+      hint: "did you mean place-detail?",
+    });
+    expect(refusal(places({ detail: { componentId: "root", path: "/rows" } })).message).toMatch(/contains itself/);
+  });
+
+  it("refuses a list of ids, with the template to write", () => {
+    expect(refusal(places({ detail: ["place-hours"] }))).toEqual({
+      path: "/components/0/detail",
+      message: "a detail is one component repeated per option, not a list of ids",
+      hint: '{ "componentId": "place-detail", "path": "/rows" }: one component repeated per option, as the rows are',
+    });
+  });
+
+  it("refuses a detail where there is no one row to open it under: cards, a multi-pick, a one-tap answer, buttons under columns", () => {
+    expect(refusal(places({ columns: 2 }))).toEqual({ path: "/components/0/detail", message: "a detail unfolds under a row: draw the options as rows", hint: '"columns": 1' });
+    expect(refusal(places({ columns: undefined }))).toMatchObject({ path: "/components/0/detail", message: "a detail unfolds under a row: draw the options as rows" });
+    expect(refusal(places({ variant: "multipleSelection" }))).toEqual({
+      path: "/components/0/detail",
+      message: "a detail opens under the one row picked, and a multi-pick has none",
+      hint: "leave detail out, or let one be picked (variant mutuallyExclusive)",
+    });
+    expect(refusal(places({ autoSubmit: true }))).toEqual({
+      path: "/components/0/detail",
+      message: "a one-tap answer comes before the detail could be read",
+      hint: "leave autoSubmit out: the footer's action follows the detail",
+    });
+    expect(refusal(places({ layout: "columns", columns: 3, children: undefined }))).toEqual({
+      path: "/components/0/detail",
+      message: 'layout "columns" draws a button under each column, not rows',
+      hint: "leave detail out; the table above draws each option",
+    });
+  });
+});

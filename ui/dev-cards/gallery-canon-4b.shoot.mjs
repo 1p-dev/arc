@@ -192,6 +192,57 @@ const galleryCompare = (section) => {
   };
 };
 
+/** The demo's places with its first row opened: where its `.more` sits from the row's words, its line and its buttons. */
+const demoPlaces = () => {
+  const row = document.querySelector("section.turn#places .row");
+  const more = row.querySelector(".more");
+  const inner = more?.querySelector(".more-inner");
+  const name = window.__text(row.querySelector(".name"), row.querySelector(".name").textContent);
+  const hoursEl = inner?.querySelector("span");
+  const hours = hoursEl ? window.__text(hoursEl, hoursEl.textContent) : null;
+  const buttons = inner ? [...inner.querySelectorAll(".btn")].map((button) => window.__probe(button)) : [];
+  const above = window.__box(row.querySelector(".main > .line:last-of-type"));
+  return {
+    row: window.__box(row),
+    more: window.__box(more),
+    innerPadTop: inner ? getComputedStyle(inner).paddingTop : null,
+    hoursMinusNameX: hours && name ? Math.round((hours.x - name.x) * 100) / 100 : null,
+    hours: hoursEl ? window.__probe(hoursEl) : null,
+    lineAboveToHours: hours && above ? Math.round((hours.y - above.bottom) * 100) / 100 : null,
+    hoursToButtons: hours && buttons[0] ? Math.round((buttons[0].box.y - hours.bottom) * 100) / 100 : null,
+    buttons,
+    buttonGaps: buttons.slice(1).map((button, index) => Math.round((button.box.x - buttons[index].box.right) * 100) / 100),
+    buttonText: inner ? [...inner.querySelectorAll(".btn")].map((button) => button.textContent) : [],
+    rowBottomToButtons: buttons[0] ? Math.round((window.__box(row).bottom - buttons[0].box.bottom) * 100) / 100 : null,
+  };
+};
+
+/** The gallery's places with Ember & Rye picked: the same reading of its detail. */
+const galleryPlaces = (section) => {
+  const row = document.querySelector(`[data-section="${section}"] .uc-choice[aria-checked="true"]`) ?? document.querySelector(`[data-section="${section}"] .uc-choice`);
+  const detail = row.querySelector(".uc-detail");
+  const nameEl = row.querySelector('.uc-text[data-variant="h4"]');
+  const name = window.__text(nameEl, nameEl.textContent);
+  const hoursEl = detail?.querySelector('.uc-text[data-variant="caption"]');
+  const hours = hoursEl ? window.__text(hoursEl, hoursEl.textContent) : null;
+  const links = detail ? [...detail.querySelectorAll(".uc-link")].map((link) => window.__probe(link)) : [];
+  const above = window.__box([...row.querySelectorAll(".uc-choice-slot .uc-link")].pop());
+  return {
+    row: window.__box(row),
+    more: window.__box(detail),
+    innerPadTop: detail ? getComputedStyle(detail.querySelector(".uc-detail-inner")).paddingTop : null,
+    hoursMinusNameX: hours && name ? Math.round((hours.x - name.x) * 100) / 100 : null,
+    hours: hoursEl ? window.__probe(hoursEl) : null,
+    lineAboveToHours: hours && above ? Math.round((hours.y - above.bottom) * 100) / 100 : null,
+    hoursToButtons: hours && links[0] ? Math.round((links[0].box.y - hours.bottom) * 100) / 100 : null,
+    buttons: links,
+    buttonGaps: links.slice(1).map((link, index) => Math.round((link.box.x - links[index].box.right) * 100) / 100),
+    buttonText: detail ? [...detail.querySelectorAll(".uc-link")].map((link) => link.textContent) : [],
+    rowBottomToButtons: links[0] ? Math.round((window.__box(row).bottom - links[0].box.bottom) * 100) / 100 : null,
+    detailHeightStyle: detail?.style.height ?? null,
+  };
+};
+
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"] });
 const result = { startedAt: new Date().toISOString(), base: BASE, demo: DEMO, runs: {} };
 
@@ -211,6 +262,10 @@ for (const theme of THEMES) {
     run.demo.flights = await demo.evaluate(demoFlights);
     run.demo.question = await demo.evaluate(demoQuestion);
     run.demo.compare = await demo.evaluate(demoCompare);
+    // The places: the first row picked, which opens its details (instant under reduced motion).
+    await demo.locator("section.turn#places .row").first().click();
+    await sleep(400);
+    run.demo.places = await demo.evaluate(demoPlaces);
     for (const id of [...new Set(PAIRS.map(([demoId]) => demoId))]) {
       const section = demo.locator(`section.turn#${id}`);
       await section.scrollIntoViewIfNeeded();
@@ -236,6 +291,7 @@ for (const theme of THEMES) {
     run.gallery.questionAnswered = await page.evaluate(galleryQuestion, "question-answered");
     run.gallery.compare = await page.evaluate(galleryCompare, "compare");
     run.gallery.compareAnswered = await page.evaluate(galleryCompare, "compare-answered");
+    run.gallery.places = await page.evaluate(galleryPlaces, "places-open");
     run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     for (const section of await page.locator("[data-section]").evaluateAll((all) => all.map((el) => el.getAttribute("data-section")))) {
       const locator = page.locator(`[data-section="${section}"]`);
@@ -247,6 +303,60 @@ for (const theme of THEMES) {
     await context.close();
   }
 }
+
+// The detail's motion, with motion on and with reduced motion: a pick on the second place's row unfolds its detail,
+// the frames of its height read on every animation frame; then a pick on the third folds the second's and unfolds its
+// own. Every frame's height a whole pixel, the move over in about 270 ms, `auto` at rest, nothing animating after.
+async function detailMotion(reducedMotion) {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, deviceScaleFactor: 1, reducedMotion });
+  await servePictures(context);
+  const page = await context.newPage();
+  await page.goto(`${BASE}/dev-cards/gallery-canon-4b.html?only=places`, { waitUntil: "networkidle" });
+  await page.waitForSelector('body[data-gallery-ready="true"]');
+  await sleep(300);
+  const sample = (index) =>
+    page.evaluate(
+      (index) =>
+        new Promise((resolve) => {
+          const rows = [...document.querySelectorAll('[data-section="places"] .uc-choice')];
+          const details = rows.map((row) => row.querySelector(".uc-detail"));
+          const frames = [];
+          const start = performance.now();
+          rows[index].click();
+          const tick = () => {
+            frames.push({ t: Math.round(performance.now() - start), heights: details.map((detail) => detail.style.height) });
+            if (performance.now() - start < 700) requestAnimationFrame(tick);
+            else resolve({ frames, animations: document.getAnimations().length });
+          };
+          requestAnimationFrame(tick);
+        }),
+      index,
+    );
+  const open = await sample(1);
+  await sleep(200);
+  const swap = await sample(2);
+  await sleep(300);
+  const rest = await page.evaluate(() => ({
+    heights: [...document.querySelectorAll('[data-section="places"] .uc-detail')].map((detail) => detail.style.height),
+    collapsed: [...document.querySelectorAll('[data-section="places"] .uc-detail')].map((detail) => detail.getAttribute("data-collapsed")),
+    animations: document.getAnimations().length,
+  }));
+  await context.close();
+  const settledAt = (frames, at) => frames.find((frame) => frame.heights[at] === "auto" || frame.heights[at] === "0px")?.t ?? null;
+  const whole = (frames, at) => frames.every((frame) => frame.heights[at] === "auto" || /^\d+px$/.test(frame.heights[at]));
+  return {
+    reducedMotion,
+    openSettledMs: settledAt(open.frames.slice(1), 1),
+    openWholePixels: whole(open.frames, 1),
+    openFrames: open.frames.map((frame) => `${frame.t}:${frame.heights[1]}`),
+    foldSettledMs: settledAt(swap.frames.slice(1), 1),
+    foldWholePixels: whole(swap.frames, 1),
+    unfoldThirdWholePixels: whole(swap.frames, 2),
+    swapFrames: swap.frames.map((frame) => `${frame.t}:${frame.heights[1]}|${frame.heights[2]}`),
+    rest,
+  };
+}
+result.motion = [await detailMotion("no-preference"), await detailMotion("reduce")];
 
 // Pairs: the demo's section beside the gallery's, at each width and theme.
 const pairPage = await browser.newPage({ viewport: { width: 3000, height: 2400 }, deviceScaleFactor: 1 });

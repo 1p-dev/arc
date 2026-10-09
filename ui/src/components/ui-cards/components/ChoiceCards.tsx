@@ -1,4 +1,4 @@
-import { Children, useState } from "react";
+import { Children, useState, type ReactNode } from "react";
 
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
@@ -6,6 +6,8 @@ import Image, { PicturesOpen } from "./Image";
 import { type ActionRef, type CardState, childHost, type ComponentProps, type Tone } from "./props-b";
 import Icon from "./Icon";
 import { ChromeIcon } from "./icons";
+import { SPRING_DETAIL } from "./motion";
+import { useHeightReveal } from "./reveal";
 import { useRovingGroup } from "./roving";
 import { weightStyle } from "./types";
 
@@ -63,11 +65,39 @@ export type ChoiceCardsProps = {
    * grid); the option keeps its value, its title for the footer, its ring, its tick and its keys.
    */
   children?: React.ReactNode;
+  /**
+   * The rendered row detail (DECISIONS 67, the canon's `detail`), one per option in the options' order: the picked row's
+   * unfolds under its words (the demo's places: a place's hours, its Menu, Map and Call) and folds away when another row
+   * is picked or the picked one is pressed again. Rows only.
+   */
+  detail?: ReactNode;
   /** The common share of a Row (the compare's pick under its option columns). */
   weight?: number;
 } & CardState;
 
 const MAX_OPTIONS = 12;
+
+/**
+ * A row's detail: open under the picked row, its height a measured 270 ms spring with no bounce (reveal.ts), instant
+ * under reduced motion, nothing moving at rest; closed, it is out of the tab order and the accessibility tree. A click
+ * on its words stays there (the row is not picked again, so the detail does not fold); a control in it is its own.
+ */
+function RowDetail({ open, children }: { open: boolean; children: ReactNode }) {
+  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration);
+  return (
+    <div
+      ref={box}
+      className="uc-detail"
+      data-collapsed={collapsed ? "true" : undefined}
+      aria-hidden={open ? undefined : "true"}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div ref={inner} className="uc-detail-inner">
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function asList(v: ChoiceCardsProps["value"]): string[] {
   if (Array.isArray(v)) return v.filter((x) => typeof x === "string");
@@ -83,7 +113,8 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * locks the group. With `autoSubmit` a single pick is a one-tap question
  * (DECISIONS 67): the tap answers, and there is no footer. With `layout:
  * "columns"` each option is a button under its column of the table above, and
- * a press answers. With `columns: 1` the options are rows: the thumbnail, the
+ * a press answers. A row's `detail` unfolds under the picked row (DECISIONS
+ * 67): the demo's places, a place's hours and its Menu, Map and Call. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
  * end; every row keeps the thumbnail's box when any option has a picture, so
  * the rows line up; when several may be picked, each row starts with a tick
@@ -139,6 +170,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   // While its answer is on its way a one-tap question takes no second pick; the pick's ring is the feedback, no spinner.
   const answering = oneTap && sending !== undefined && sending === action.event.name;
   const locked = Boolean(readOnly) || answered !== undefined || formLocked || answering;
+  // A row's detail: open under the one row picked, unless the person folded it by pressing that row again.
+  const details = Children.toArray(props.detail);
+  const [folded, setFolded] = useState<string | null>(null);
+  const opened = !multiple && sel[0] !== undefined && sel[0] !== folded ? sel[0] : null;
 
   const emit = (next: string[]) => {
     if (!controlled) setInner(next);
@@ -148,6 +183,8 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const pick = (v: string) => {
     if (locked) return;
     if (!multiple) {
+      // Pressing the picked row again folds its detail, or unfolds it again; a new pick opens its own.
+      setFolded(details.length > 0 && v === sel[0] && folded !== v ? v : null);
       emit([v]);
       // The tap is the answer: the same event and value the footer's action would send.
       if (oneTap) props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: v } });
@@ -282,6 +319,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                   ) : null}
                   <span className="uc-choice-slot">{slot}</span>
+                  {rows && details[index] !== undefined ? <RowDetail open={opened === o.value}>{details[index]}</RowDetail> : null}
                 </>
               ) : rows ? (
                 <>
@@ -298,6 +336,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     </span>
                     {o.meta ? <span className="uc-choice-meta">{o.meta}</span> : null}
                     {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
+                    {details[index] !== undefined ? <RowDetail open={opened === o.value}>{details[index]}</RowDetail> : null}
                   </span>
                   {o.price ? <Price text={o.price} /> : null}
                 </>
