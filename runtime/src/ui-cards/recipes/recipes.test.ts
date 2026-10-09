@@ -267,6 +267,9 @@ describe("a link to each item's own site (ruling 62)", () => {
       expect(data[index]?.href).toMatch(/^https:\/\//);
     });
     expect(getRecipe("compare")?.vary).toMatch(/link.*kept per column/);
+    // Lane cards-steering: Sol fetched compare for seven and eight specs in four rounds and composed narrow columns
+    // instead, its rows being five; the line says which five to keep, so the fill stays open.
+    expect(getRecipe("compare")?.vary).toMatch(/ three columns, the five rows that decide \(merge the rest\), /);
   });
 
   it("menu: the venue's own menu page under the sections", () => {

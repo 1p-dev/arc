@@ -1,7 +1,7 @@
 {
   "name": "compare",
   "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick. For products to read with pictures and facts, products.",
-  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, five rows, a cell { value } or, the best of its row, { best }; the link kept per column, a Choose under it.",
+  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, the five rows that decide (merge the rest), a cell { value } or, the best, { best }; the link kept per column.",
   "title": "Your shortlist",
   "summary": "Prices are on-the-road, from the makers' sites today",
   "components": [
