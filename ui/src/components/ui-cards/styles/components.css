@@ -368,8 +368,11 @@
 }
 /* A table's rows (rows of texts in a List: the compare's) are the demo's cells, 9 px over and under each hairline, and
    its head row of pictured column heads sits 15 px down and ends 6 px under its names (the head cell's 9 and the
-   column head's 6 above, the column head's 6 below) */
-.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text) {
+   column head's 6 above, the column head's 6 below). Rows drawn from the data are a List of their own inside the
+   table's (the compare's `specs`, a row per item of /rows): the hairline over their first row is the table's, at the
+   same 9 px, and the rest are their own list's */
+.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text),
+.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-list[data-direction="vertical"] > li:first-child > .uc-row > .uc-text) {
   padding-top: 9px;
   margin-top: 9px;
 }

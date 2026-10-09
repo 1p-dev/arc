@@ -529,8 +529,8 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
       throw new Error(`not buttons: ${projection.kind}`);
     }
     expect(projection.buttons.map((button) => button.label)).toEqual(["Kestrel EV", "Arden Hybrid", "Vela Sport"]);
-    expect(projection.text).toContain("\nPrice · £31,400 · £28,950 · £36,200\nRange · 312 mi · 640 mi · 280 mi\n");
-    expect(projection.text).toMatch(/Battery warranty · 8 yrs · 5 yrs · 4 yrs\n\*\*Verdict:\*\* the Arden Hybrid/);
+    expect(projection.text).toContain("\nPrice: £31,400 · £28,950 · £36,200\nRange: 312 mi · 640 mi · 280 mi\n");
+    expect(projection.text).toMatch(/Battery warranty: 8 yrs · 5 yrs · 4 yrs\n\*\*Verdict:\*\* the Arden Hybrid/);
     expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["vela"] }, label: "Vela Sport" });
   });
 
@@ -544,6 +544,72 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
       { rows: [{ line: "Sea view · £90" }, {}] },
     );
     expect(projectCard(card).text).toBe("**Rooms**\n\n• Sea view · £90\n• Garden");
+  });
+});
+
+describe("a table's row: a Row of Texts led by a caption, its label (lane cards-compare-rows)", () => {
+  const cell = (id: string, text: unknown, extra: Record<string, unknown> = {}) => ({ id, component: "Text", text, ...extra });
+  const ROW = [
+    { id: "row", component: "Row", children: ["label", "a", "a-best", "b", "b-best"] },
+    cell("label", { path: "label" }, { variant: "caption" }),
+    cell("a", { path: "cells/0/value" }),
+    cell("a-best", { path: "cells/0/best" }, { variant: "h5", tone: "success" }),
+    cell("b", { path: "cells/1/value" }),
+    cell("b-best", { path: "cells/1/best" }, { variant: "h5", tone: "success" }),
+  ];
+  const SPECS = [
+    { label: "Battery", cells: [{ best: "30 h" }, { value: "28 h" }] },
+    { label: "Weight", cells: [{ value: "250 g" }, { best: "240 g" }] },
+  ];
+
+  it("reads as its label and its cells, a best cell as any other, from the data with no bullet", () => {
+    const card = composed("Headphones", [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW], { rows: SPECS });
+    expect(projectCard(card).text).toBe("**Headphones**\n\nBattery: 30 h · 28 h\nWeight: 250 g · 240 g");
+  });
+
+  it("reads the same when the rows are written as components", () => {
+    const card = composed(
+      "Headphones",
+      [
+        { id: "root", component: "List", children: ["battery"] },
+        { id: "battery", component: "Row", children: ["battery-label", "battery-a", "battery-b"] },
+        cell("battery-label", "Battery", { variant: "caption" }),
+        cell("battery-a", "30 h"),
+        cell("battery-b", "28 h"),
+      ],
+      {},
+    );
+    expect(projectCard(card).text).toBe("**Headphones**\n\nBattery: 30 h · 28 h");
+  });
+
+  it("skips a cell that draws nothing, and keeps a row with no label, or no cells, a plain line", () => {
+    const card = composed("Headphones", [{ id: "root", component: "List", children: { componentId: "row", path: "/rows" } }, ...ROW], {
+      rows: [{ label: "Battery", cells: [{ best: "30 h" }, {}] }, { cells: [{ value: "250 g" }, { best: "240 g" }] }, { label: "Colour", cells: [{}, {}] }],
+    });
+    expect(projectCard(card).text).toBe("**Headphones**\n\nBattery: 30 h\n250 g · 240 g\nColour");
+  });
+
+  it("is only a Row of Texts led by a caption: a row led by a heading, or holding a link, keeps its joined line", () => {
+    const heading = composed(
+      "Prices",
+      [
+        { id: "root", component: "Row", children: ["name", "price"] },
+        cell("name", "Pro", { variant: "h4" }),
+        cell("price", "£15"),
+      ],
+      {},
+    );
+    expect(projectCard(heading).text).toBe("**Prices**\n\n**Pro** · £15");
+    const linked = composed(
+      "Prices",
+      [
+        { id: "root", component: "Row", children: ["note", "link"] },
+        cell("note", "Updated today", { variant: "caption" }),
+        { id: "link", component: "Link", href: "https://www.example-shop.co.uk/pro", label: "See it" },
+      ],
+      {},
+    );
+    expect(projectCard(linked).text).toBe("**Prices**\n\nUpdated today · [See it](https://www.example-shop.co.uk/pro)");
   });
 });
 

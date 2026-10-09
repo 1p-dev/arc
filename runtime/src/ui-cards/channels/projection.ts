@@ -528,6 +528,8 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   const children = component.children;
   if (Array.isArray(children)) {
     const parts: string[] = [];
+    // How many parts a table row's label drew: one, or none when the row has no label to lead with.
+    let labelParts = -1;
     for (let index = 0; index < children.length; index += 1) {
       const id = children[index];
       const child = typeof id === "string" ? walk.byId.get(id) : undefined;
@@ -543,7 +545,15 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
           continue;
         }
       }
-      parts.push(...renderComponent(walk, child, scope, depth + 1));
+      const drawn = renderComponent(walk, child, scope, depth + 1);
+      if (index === 0) {
+        labelParts = drawn.length;
+      }
+      parts.push(...drawn);
+    }
+    if (labelParts === 1 && parts.length > 1 && isTableRow(component, walk.byId)) {
+      // A table's row reads as its label and its cells: "Battery: 18 h · 15 h · 16 h".
+      return [`${oneLine(parts[0])}: ${joinParts(parts.slice(1))}`];
     }
     return kind === "Row" && parts.length > 1 ? [joinParts(parts)] : parts;
   }
@@ -555,7 +565,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     const child = walk.byId.get(children.componentId);
     // An item that holds a fact list keeps its lines, a fact to a line, as the same card listed by id reads (the
     // products recipe draws a Card per product from its data, DECISIONS 68); any other item is one bullet.
-    const block = holdsFactList(child, walk.byId);
+    // A table's rows drawn from the data (the compare's, a row per spec) read as the same rows listed by id: a line
+    // each, its label first, no bullet.
+    const block = holdsFactList(child, walk.byId) || isTableRow(child, walk.byId);
     const lines: string[] = [];
     for (const item of items.slice(0, MAX_LIST_ITEMS)) {
       const parts = renderComponent(walk, child, isPlainObject(item) ? item : undefined, depth + 1);
@@ -569,6 +581,18 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     return lines;
   }
   return [];
+}
+
+/**
+ * Whether a component is a table's row: a Row of Texts led by a caption, the row's label (the compare's spec rows,
+ * "Battery" over a cell per product). It reads "Battery: 18 h · 15 h · 16 h".
+ */
+function isTableRow(component: A2UIComponent | undefined, byId: ReadonlyMap<string, A2UIComponent>): boolean {
+  if (component?.component !== "Row" || !Array.isArray(component.children) || component.children.length < 2) {
+    return false;
+  }
+  const cells = component.children.map((id) => (typeof id === "string" ? byId.get(id) : undefined));
+  return cells.every((cell) => cell?.component === "Text") && cells[0]?.variant === "caption";
 }
 
 /** Whether a component, or one it draws by id, is a fact list. */

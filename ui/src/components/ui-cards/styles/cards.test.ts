@@ -797,6 +797,11 @@ describe("the recipes lane's final re-pair against the demo (lane cards-polish-2
 
   it("pads a table's cells 9 px as the demo's and its pictured head 15 px over and 6 px under (3)", () => {
     expect(find('.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text)')).toMatch(/padding-top:\s*9px;\s*margin-top:\s*9px/);
+    // Rows drawn from the data (the compare's, lane cards-compare-rows) are a List in the table's item after the head:
+    // its first row takes the table's hairline at the same 9 px, so a filled table draws as one written row by row.
+    expect(find('.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-list[data-direction="vertical"] > li:first-child > .uc-row > .uc-text)')).toMatch(
+      /padding-top:\s*9px;\s*margin-top:\s*9px/,
+    );
     expect(find('.ui-card .uc-list[data-direction="vertical"] > li:first-child > .uc-row:has(> .uc-column > .uc-figure:first-child)')).toMatch(/padding:\s*15px 0 6px/);
   });
 
