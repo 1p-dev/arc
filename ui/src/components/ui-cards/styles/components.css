@@ -677,6 +677,9 @@
   background: var(--uc-danger);
   color: var(--uc-on-tone);
 }
+.ui-card .uc-btn[data-tone="danger"][data-variant="primary"]:where(:hover, :active):not(:disabled) {
+  background: var(--uc-danger-pressed);
+}
 .ui-card .uc-btn[data-tone="success"][data-variant="primary"],
 .ui-card .uc-btn[data-done="true"][data-variant="primary"] {
   background: var(--uc-success);

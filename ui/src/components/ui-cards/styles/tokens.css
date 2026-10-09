@@ -51,7 +51,10 @@
   --uc-info: hsl(var(--status-running));
   --uc-info-fg: rgb(29 78 216);
   --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 12%, var(--uc-surface));
-  --uc-danger: hsl(var(--destructive));
+  /* The "All projects" red (ui/src/lib/all-projects-tone.ts: red-700, white text, red-800 pressed): one red for a
+     state the operator chose, a removal, a danger or a confirm, the same in both themes */
+  --uc-danger: hsl(var(--all-projects));
+  --uc-danger-pressed: hsl(var(--all-projects-pressed));
   --uc-danger-fg: rgb(185 28 28);
   --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 12%, var(--uc-surface));
 

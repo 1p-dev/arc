@@ -131,6 +131,10 @@
     --accent-foreground: var(--gray-900);
 
     --destructive: 0 84% 60%;
+    /* The "All projects" red (lib/all-projects-tone.ts: Tailwind red-700 and red-800 pressed), as HSL parts so the
+       cards' danger tone reads the same red in both themes */
+    --all-projects: 0 74% 42%;
+    --all-projects-pressed: 0 70% 35%;
     --destructive-foreground: 0 0% 100%;
 
     /* Between gray-100 and gray-200, nudged toward the card surface
@@ -230,6 +234,10 @@
     --accent: 220 15% 15%;
     --accent-foreground: 40 10% 94%;
     --destructive: 0 62% 30%;
+    /* The "All projects" red (lib/all-projects-tone.ts: Tailwind red-700 and red-800 pressed), as HSL parts so the
+       cards' danger tone reads the same red in both themes */
+    --all-projects: 0 74% 42%;
+    --all-projects-pressed: 0 70% 35%;
     --destructive-foreground: 40 10% 94%;
     /* Keep default borders close to the card surface so dark-mode panels
        have a deeper, quieter outline; inputs retain the stronger tone. */
