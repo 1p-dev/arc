@@ -302,12 +302,12 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     "store.storeimages.cdn-apple.com",
     "p2-ofp.static.pub",
     "p4-ofp.static.pub",
-    // deck: each car site's own /favicon.ico.
+    // deck: each car site's own /favicon.ico, where Chrome will draw it from another origin. mobile.de (its bot wall
+    // answers a browser with a page, which ORB blocks) and theparking.eu (Cross-Origin-Resource-Policy: same-origin)
+    // will not, so their items carry no mark and draw their name alone.
     "www.autoscout24.com",
-    "www.mobile.de",
     "www.autohaus24.de",
     "www.autode.net",
-    "www.theparking.eu",
   ]);
 
   /** Hosts that are never real: the documentation names (RFC 2606, 6761) and the stand-in picture services. */
