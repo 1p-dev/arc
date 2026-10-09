@@ -20,8 +20,10 @@ import { SPRING_BODY, useReduce } from "./motion";
  * A box whose height follows its content: measured, animated with a bounce-0
  * spring and written to the DOM as whole pixels, so whatever sits below never
  * lands on a half pixel. `dep` forces a re-measure; a ResizeObserver covers
- * the rest. `still`: the change `dep` names came from a key (DECISIONS 51),
- * so the box takes its new height before the frame paints, with no move.
+ * the rest. `still`: the last change came from a key (DECISIONS 51), so the
+ * box takes its new height before the frame paints, with no move, whether
+ * `dep` named it or the observer saw it (a held field's "Required" line), and
+ * a spring still running from an earlier change stops where it is.
  */
 export function Measured({ children, dep, className, still }: { children: ReactNode; dep?: unknown; className?: string; still?: boolean }) {
   const reduce = useReduce();
@@ -30,6 +32,15 @@ export function Measured({ children, dep, className, still }: { children: ReactN
   const [h, setH] = useState<number | null>(null);
   const stillNow = useRef(still);
   stillNow.current = still;
+  const running = useRef<{ stop: () => void } | null>(null);
+  /** Takes `next` before the frame paints when the change came from a key; the spring otherwise. */
+  const take = (next: number) => {
+    if (stillNow.current && box.current) {
+      running.current?.stop();
+      box.current.style.height = `${next}px`;
+    }
+    setH(next);
+  };
   useEffect(() => {
     const el = box.current;
     if (!el || h == null) return;
@@ -44,19 +55,17 @@ export function Measured({ children, dep, className, still }: { children: ReactN
         el.style.height = `${Math.round(v)}px`;
       },
     });
+    running.current = c;
     return () => c.stop();
   }, [h, reduce]);
   useLayoutEffect(() => {
-    if (!inner.current) return;
-    const next = inner.current.offsetHeight;
-    if (stillNow.current && box.current) box.current.style.height = `${next}px`;
-    setH(next);
+    if (inner.current) take(inner.current.offsetHeight);
   }, [dep]);
   useEffect(() => {
     const el = inner.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      if (inner.current) setH(inner.current.offsetHeight);
+      if (inner.current) take(inner.current.offsetHeight);
     });
     ro.observe(el);
     return () => ro.disconnect();

@@ -299,6 +299,8 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   /** Stop on a field that holds: bring it forward (its step, tab, disclosure), have it say why, and focus it once drawn. */
   const hold = ([fieldId, field]: [string, FormField]) => {
     field.reveal?.();
+    // Held by a key, the line it draws takes its room at once, as a key's move does (DECISIONS 51).
+    setInstant(byKey.current);
     setHeldId(fieldId);
     requestFocus({ field });
   };
@@ -382,7 +384,17 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   return (
     <FormFlowContext.Provider value={api}>
       <FormHeldContext.Provider value={heldId}>
-      <div ref={formEl} className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
+      <div
+        ref={formEl}
+        className="uc-form"
+        role="form"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : "Form"}
+        onKeyDown={onKeyDown}
+        // The pointer's changes spring again: `instant` says the last change came from a key.
+        onPointerDown={() => setInstant(false)}
+        data-step={current}
+      >
         <div className="uc-form-head-row">
           {title || sub || description ? (
           <div className="uc-form-head">
