@@ -1,5 +1,5 @@
 /**
- * Link: an `https:` or `mailto:` href opens in a new tab (or through the
+ * Link: an `https:`, `mailto:` or `tel:` href opens in a new tab (or through the
  * host's `openLink` when it provides one); any other href renders its label as
  * plain text, with the address in the title so nothing is silently hidden.
  * Opened on click, never on render.

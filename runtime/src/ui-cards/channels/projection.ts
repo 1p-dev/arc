@@ -402,6 +402,11 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     if (!label) {
       return [];
     }
+    // A call (a `tel:` link, DECISIONS 67) says its number, which a channel's own app makes a link of.
+    const number = href && /^tel:/i.test(href) ? oneLine(href.slice(4)) : "";
+    if (number) {
+      return [label.includes(number) ? label : `${label} ${number}`];
+    }
     return [href && /^https:\/\//i.test(href) ? `[${label}](${href})` : label];
   }
   if (kind === "Route") {

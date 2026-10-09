@@ -145,7 +145,7 @@ function declaredAction(raw: unknown): { event: UiEvent } | undefined {
 
 /**
  * Defence in depth at draw time: a value outside its enum (an icon name the
- * canon never allowed), a bound href that is not https or mailto, or a bound
+ * canon never allowed), a bound href that is not https, mailto or tel, or a bound
  * picture or sound that is not https, is dropped before the view sees it. The
  * canon refuses the literal forms at validation; this is for what arrives
  * through the data model.

@@ -169,7 +169,7 @@ export default function UiSurface({
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
   const dispatch = useRef((press: UiPress) => onActionRef.current(press)).current;
-  // A link opens only where the canon allows (https, mailto), whatever a binding resolved to.
+  // A link opens only where the canon allows (https, mailto, tel), whatever a binding resolved to.
   const openLinkRef = useRef(openLink);
   openLinkRef.current = openLink;
   const guardedOpenLink = useRef<OpenLink>((href) => {

@@ -298,8 +298,8 @@ export const SANDBOX_BUILTINS = [
   // a choice). The handler writes one card row keyed to the caller's own
   // session and returns its id; it takes no filesystem argument. Everything a
   // card can point outside the chat at is gated by the canon before it is
-  // stored (`canon/a2ui-chat-catalogue.mjs`): a link opens https: or mailto:
-  // only, a picture loads from https: (never an SVG) or from the instance's
+  // stored (`canon/a2ui-chat-catalogue.mjs`): a link opens https:, mailto: or
+  // tel: only, a picture loads from https: (never an SVG) or from the instance's
   // own routes, signed per reader when the record is read and never stored.
   // A secret goes through the card vault path, saved under the operator as
   // the capture route always saved it, and the agent gets only a reference it

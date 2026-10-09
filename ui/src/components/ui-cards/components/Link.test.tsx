@@ -41,6 +41,17 @@ describe("Link", () => {
     expect(event).toBe(false);
   });
 
+  it("renders a call to a phone number as a link, and a tel: that is not a number as text (DECISIONS 67)", () => {
+    const { unmount } = render(<Link {...host()} href="tel:+44 20 7946 0000" label="Call" icon="phone" />);
+    expect(screen.getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+44 20 7946 0000");
+    unmount();
+    render(<Link {...host()} href="tel:javascript:alert(1)" label="Call" />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText("Call")).toBeInTheDocument();
+    expect(isAllowedLinkHref("tel:+1 555 0100")).toBe(true);
+    expect(isAllowedLinkHref("tel:")).toBe(false);
+  });
+
   it("holds the allow-list to https and mailto with a parsable URL", () => {
     expect(isAllowedLinkHref("https://example.com")).toBe(true);
     expect(isAllowedLinkHref("HTTPS://EXAMPLE.COM/a?b=c")).toBe(true);

@@ -326,6 +326,18 @@ describe("a Route (DECISIONS 61)", () => {
   });
 });
 
+describe("a call (a tel: link, DECISIONS 67)", () => {
+  it("says the number after the link's label, which the channel's own app makes a link of", () => {
+    const card = composed("Ember & Rye", [
+      { id: "root", component: "Row", children: ["call", "named", "site"] },
+      { id: "call", component: "Link", href: "tel:+44 20 7946 0000", label: "Call", icon: "phone" },
+      { id: "named", component: "Link", href: "tel:+44 20 7946 0000", label: "Call +44 20 7946 0000" },
+      { id: "site", component: "Link", href: "https://www.emberandrye.co.uk/", label: "Site" },
+    ]);
+    expect(projectCard(card).text).toBe("**Ember & Rye**\n\nCall +44 20 7946 0000 · Call +44 20 7946 0000 · [Site](https://www.emberandrye.co.uk/)");
+  });
+});
+
 describe("a Mark (DECISIONS 67)", () => {
   it("reads as its code, per bound item, before what its row shows; its logo is a picture a channel leaves out", () => {
     const card = composed(

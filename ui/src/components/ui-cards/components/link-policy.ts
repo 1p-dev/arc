@@ -1,6 +1,6 @@
 /**
  * The protocol allow-list for anything a card can open is the canon's
- * (`LINK_PROTOCOLS`, `https:` and `mailto:`, reached through `host/canon`;
+ * (`LINK_PROTOCOLS`, `https:`, `mailto:` and `tel:`, reached through `host/canon`;
  * planning/ui-cards/DESIGN.md section 1: `openUrl` is not registered and links
  * go only through an Easy `Link`). A literal href is refused by the validator
  * before storage; a bound one reaches the renderer, which asks here before
@@ -11,7 +11,7 @@ import { isAllowedLinkHref as canonAllows } from "../host/canon";
 
 const MAX_HREF_CHARS = 2048;
 
-/** True for a trimmed `https:` or `mailto:` URL within the href cap that the canon accepts. */
+/** True for a trimmed `https:`, `mailto:` or `tel:` URL within the href cap that the canon accepts. */
 export function isAllowedLinkHref(value: unknown): boolean {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();

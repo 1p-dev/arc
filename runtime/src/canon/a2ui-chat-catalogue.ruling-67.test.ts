@@ -5,6 +5,8 @@ import {
   COMPONENTS,
   countRenderedNodes,
   INPUT_COMPONENT_NAMES,
+  isAllowedLinkHref,
+  LINK_PROTOCOLS,
   MARK_MAX_CHARS,
   readMarkCode,
   TONES,
@@ -300,5 +302,44 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
       message: "inside a FormFlow the form owns the submit",
       hint: "leave layout out here and set the FormFlow's own autoSubmit",
     });
+  });
+});
+
+describe("Link: a call (tel:), the places' Call", () => {
+  const link = (href: string) => one("Link", { href, label: "Call", icon: "phone" });
+
+  it("adds tel: to the link protocols, after https: and mailto:", () => {
+    expect(LINK_PROTOCOLS).toEqual(["https:", "mailto:", "tel:"]);
+  });
+
+  it("stores a call to a phone number, written the ways numbers are", () => {
+    for (const href of ["tel:+442079460000", "tel:+44 20 7946 0000", "tel:020-7946-0000", "tel:(020) 7946.0000", "TEL:+1 555 0100"]) {
+      expect(stored(link(href)).href, href).toBe(href);
+      expect(isAllowedLinkHref(href), href).toBe(true);
+    }
+  });
+
+  it("refuses a call to anything but a number, a bare scheme, and words hidden in one, as it refuses any other scheme", () => {
+    for (const href of [
+      "tel:",
+      "tel:+",
+      "tel:12",
+      "tel:javascript:alert(1)",
+      "tel:+44 20 7946 0000;ext=12",
+      "tel:+44\n2079460000",
+      "tel:+44\u00002079460000",
+      "tel:1-800-FLOWERS",
+      "tel:+4420794600001234567890123456789",
+      "tel:((( ))",
+      "tel:(0)",
+      "tel://+442079460000",
+      "callto:+442079460000",
+      "sms:+442079460000",
+    ]) {
+      expect(isAllowedLinkHref(href), href).toBe(false);
+      // A control character is refused before the scheme is read, at the same pointer.
+      const message = href.includes("\u0000") ? "control characters are not allowed" : "a link opens https:, mailto:, tel: only";
+      expect(refusal(link(href)), href).toMatchObject({ path: "/components/0/href", message });
+    }
   });
 });

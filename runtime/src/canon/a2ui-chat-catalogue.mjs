@@ -268,8 +268,12 @@ const VAULT_ITEM_KINDS = Object.freeze([
   "credential-bundle",
 ]);
 
-/** The protocols a Link may open, and the only ones a picture or a sound may load from. */
-export const LINK_PROTOCOLS = Object.freeze(["https:", "mailto:"]);
+/**
+ * The protocols a Link may open, and the only ones a picture or a sound may
+ * load from. `tel:` dials (DECISIONS 67, the places' Call): like `mailto:` it
+ * hands an address to the reader's own app, and runs nothing in the page.
+ */
+export const LINK_PROTOCOLS = Object.freeze(["https:", "mailto:", "tel:"]);
 export const MEDIA_PROTOCOLS = Object.freeze(["https:"]);
 
 const RETURN_TYPES = Object.freeze(["string", "number", "boolean", "array", "object", "any", "void"]);
@@ -963,9 +967,20 @@ function hasAllowedProtocol(value, protocols) {
   return protocols.includes(url.protocol) && url.href.length > url.protocol.length;
 }
 
-/** True when a literal `href` may be opened: `https:` or `mailto:`, nothing else. */
+/** A call's address: a phone number, an optional leading plus, then digits with spaces, dots, dashes or brackets. */
+const TEL_HREF = /^tel:\+?[(0-9][0-9 ().-]{2,24}$/i;
+
+/**
+ * True when a literal `href` may be opened: `https:`, `mailto:` or `tel:`
+ * (LINK_PROTOCOLS), nothing else; a `tel:` only to a phone number, so the
+ * dialler is never handed words.
+ */
 export function isAllowedLinkHref(value) {
-  return hasAllowedProtocol(value, LINK_PROTOCOLS);
+  if (!hasAllowedProtocol(value, LINK_PROTOCOLS)) {
+    return false;
+  }
+  const href = value.trim();
+  return !/^tel:/i.test(href) || (TEL_HREF.test(href) && (href.match(/[0-9]/g) ?? []).length >= 3);
 }
 
 /** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
@@ -2045,7 +2060,7 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // Literal link and media URLs.
   if (!failed && name === "Link" && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
-    ctx.fail(propAt("href"), "a link opens https: or mailto: only", `allowed: ${LINK_PROTOCOLS.join(", ")}`);
+    ctx.fail(propAt("href"), `a link opens ${LINK_PROTOCOLS.join(", ")} only`, `allowed: ${LINK_PROTOCOLS.join(", ")}`);
     failed = true;
   }
   if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {

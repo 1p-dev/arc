@@ -1,7 +1,8 @@
 /**
  * Text: Markdown with HTML off, in one of the catalogue's variants. Headings
  * are capped so a card never shouts in a chat; a link inside the text obeys
- * the same `https:` and `mailto:` allow-list as the Link component, and an
+ * the Link component's allow-list after react-markdown's own (so `https:` and
+ * `mailto:` open, and a `tel:` in text stays words: a call is a Link), and an
  * image inside the text is dropped (media goes through Image).
  *
  * The renderer is react-markdown with GFM and hard breaks, the same library

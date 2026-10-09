@@ -66,7 +66,7 @@ export interface VaultPersist {
   /** Whether the checkbox starts ticked. */
   default?: boolean;
 }
-export const LINK_PROTOCOLS: readonly ["https:", "mailto:"];
+export const LINK_PROTOCOLS: readonly ["https:", "mailto:", "tel:"];
 export const MEDIA_PROTOCOLS: readonly ["https:"];
 
 export type PropKind =
@@ -264,7 +264,7 @@ export function validateDataModel(data: unknown): { ok: true } | { ok: false; er
  */
 export function countRenderedNodes(card: unknown, data: unknown): number;
 
-/** `https:` or `mailto:`. The renderer asks this before opening a bound href. */
+/** `https:`, `mailto:` or `tel:`. The renderer asks this before opening a bound href. */
 export function isAllowedLinkHref(value: unknown): boolean;
 /** `https:` only, and never an SVG. */
 export function isAllowedMediaUrl(value: unknown): boolean;
