@@ -59,6 +59,15 @@ function MarkdownText({ text, className }: { text: string; className?: string })
           code: ({ children }) => (
             <code className="text-[11px] bg-muted px-1 py-0.5 rounded">{children}</code>
           ),
+          // A block wraps rather than scrolls, as the chat's own code blocks do
+          // (thread/markdown.tsx, CodeBlock): `<pre>` keeps `white-space: pre`
+          // by default, and a proposed skill's long lines widened the card and
+          // the whole chat with it (2026-10-09). Its code drops the inline chip.
+          pre: ({ children }) => (
+            <pre className="my-1 max-w-full overflow-x-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded bg-muted px-2 py-1.5 font-mono text-[11px] [&_code]:bg-transparent [&_code]:p-0">
+              {children}
+            </pre>
+          ),
         }}
       >
         {decoded}
