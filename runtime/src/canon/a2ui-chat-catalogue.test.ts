@@ -684,6 +684,12 @@ describe("rule: links and media only on allowed protocols", () => {
   it("leaves a bound href to the renderer, which asks the same predicate", () => {
     accepted(card({ id: "root", component: "Link", href: { path: "/url" } }));
     expect(isAllowedLinkHref("https://x")).toBe(true);
+    // A page inside Easy is a link; a protocol-relative or schemed path is not.
+    expect(isAllowedLinkHref("/chat/agent/main/aa/0ec54be2")).toBe(true);
+    expect(isAllowedLinkHref("/jobs/12d6eaac")).toBe(true);
+    expect(isAllowedLinkHref("//evil.example")).toBe(false);
+    expect(isAllowedLinkHref("/javascript:1")).toBe(false);
+    expect(isAllowedLinkHref("chat/agent")).toBe(false);
     expect(isAllowedLinkHref("javascript:1")).toBe(false);
     expect(isAllowedLinkHref(undefined)).toBe(false);
     expect(isAllowedMediaUrl("https://x/a.jpg")).toBe(true);

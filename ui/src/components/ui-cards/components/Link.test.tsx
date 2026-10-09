@@ -26,6 +26,14 @@ describe("Link", () => {
     },
   );
 
+  it("opens a page in Easy in the same tab, with no external icon", () => {
+    render(<Link {...host()} href="/chat/agent/main/aa/0ec54be2" label="Open chat" />);
+    const link = screen.getByRole("link", { name: "Open chat" });
+    expect(link).toHaveAttribute("href", "/chat/agent/main/aa/0ec54be2");
+    expect(link).not.toHaveAttribute("target");
+    expect(link.querySelector("svg")).toBeNull();
+  });
+
   it("lets the anchor navigate itself when the host gives no opener", () => {
     render(<Link {...host()} href="https://example.com/x" label="Go" openLink={undefined} />);
     const event = fireEvent.click(screen.getByRole("link", { name: "Go" }));

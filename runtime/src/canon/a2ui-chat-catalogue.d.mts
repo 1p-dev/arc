@@ -266,5 +266,6 @@ export function countRenderedNodes(card: unknown, data: unknown): number;
 
 /** `https:`, `mailto:` or `tel:`. The renderer asks this before opening a bound href. */
 export function isAllowedLinkHref(value: unknown): boolean;
+export function isAppPath(value: unknown): boolean;
 /** `https:` only, and never an SVG. */
 export function isAllowedMediaUrl(value: unknown): boolean;

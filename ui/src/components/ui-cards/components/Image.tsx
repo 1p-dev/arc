@@ -57,6 +57,9 @@ export default function Image({ url, description, fit, variant = "largeFeature" 
   // its box is a product's square picture, DECISIONS 70); a picture left at the default covers its box all the same.
   const asked = typeof fit === "string" && Object.hasOwn(FIT, fit) ? fit : undefined;
   if (typeof url !== "string" || url.trim() === "") {
+    // A missing picture keeps its box only as a small thumbnail, so a list's rows line up; a missing feature picture
+    // draws nothing (a filled recipe with no pictures drew a blank box per row, 2026-10-10).
+    if (v !== "smallFeature" && v !== "icon" && v !== "avatar") return null;
     return (
       <figure className="uc-figure" data-variant={v} data-fit={asked} data-empty="true" aria-hidden="true">
         <div className="uc-img-box" />

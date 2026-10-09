@@ -40,8 +40,8 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
       className="uc-link"
       data-view="Link"
       href={address}
-      target="_blank"
-      rel="noopener noreferrer"
+      target={address.startsWith("/") ? undefined : "_blank"}
+      rel={address.startsWith("/") ? undefined : "noopener noreferrer"}
       onClick={onClick}
       style={weightStyle(weight)}
       aria-label={accessibility?.label}

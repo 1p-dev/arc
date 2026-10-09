@@ -981,11 +981,23 @@ const TEL_HREF = /^tel:\+?[(0-9][0-9 ().-]{2,24}$/i;
  * dialler is never handed words.
  */
 export function isAllowedLinkHref(value) {
+  if (isAppPath(value)) {
+    return true;
+  }
   if (!hasAllowedProtocol(value, LINK_PROTOCOLS)) {
     return false;
   }
   const href = value.trim();
   return !/^tel:/i.test(href) || (TEL_HREF.test(href) && (href.match(/[0-9]/g) ?? []).length >= 3);
+}
+
+/**
+ * A page inside Easy (`/chat/…`, `/jobs/…`, `/projects/…`): one leading slash,
+ * no scheme, no control characters, opened in the same tab. A card about
+ * Easy's own things links to them (the research chats, 2026-10-10).
+ */
+export function isAppPath(value) {
+  return typeof value === "string" && /^\/(?!\/)[^\s]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
 }
 
 /** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
@@ -2066,7 +2078,7 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // Literal link and media URLs.
   if (!failed && name === "Link" && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
-    ctx.fail(propAt("href"), `a link opens ${LINK_PROTOCOLS.join(", ")} only`, `allowed: ${LINK_PROTOCOLS.join(", ")}`);
+    ctx.fail(propAt("href"), `a link opens ${LINK_PROTOCOLS.join(", ")} or a page in Easy (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Easy such as /chat/...`);
     failed = true;
   }
   if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {

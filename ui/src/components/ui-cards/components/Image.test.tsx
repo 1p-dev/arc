@@ -61,5 +61,7 @@ describe("Image", () => {
   it("keeps the empty box only for an item with no picture at all, so the rows still line up", () => {
     const { container } = render(<Image {...host("i")} url="" description="No picture" variant="smallFeature" />);
     expect(container.querySelector("figure.uc-figure[data-empty='true']")).not.toBeNull();
+    const feature = render(<Image {...host("j")} url="" description="No picture" variant="mediumFeature" />);
+    expect(feature.container.querySelector("figure")).toBeNull();
   });
 });
