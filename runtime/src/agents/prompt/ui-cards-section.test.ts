@@ -25,7 +25,7 @@ import {
 const NANO = [
   "## Cards",
   "Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them (you, a teammate or the person): show them as a card with `ui_show` and keep your words for the verdict. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.",
-  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
+  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
   "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
 ].join("\n");
@@ -180,8 +180,8 @@ describe("buildUiCardsSection", () => {
     // adds 13 (round 5).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(222);
-    expect(Buffer.byteLength(section)).toBe(2433);
-    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(972);
+    expect(Buffer.byteLength(section)).toBe(2481);
+    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1020);
   });
 
   it("gives a sandboxed agent its own two lines and the recipes that ask", async () => {
