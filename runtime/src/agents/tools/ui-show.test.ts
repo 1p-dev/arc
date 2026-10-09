@@ -288,9 +288,12 @@ describe("ui_show { recipe }", () => {
     expect(lines[3]).not.toContain(recipe.when);
   });
 
-  it("says in one line to change the card and send it back, and that it needs no skill", () => {
+  it("says in one line to use it as it is with data shaped like its own, or to adapt it, and that it needs no skill", () => {
     expect(UI_SHOW_RECIPE_MESSAGE).not.toMatch(/\n/);
-    expect(UI_SHOW_RECIPE_MESSAGE).toMatch(/^Nothing is shown yet\. Change this card's data and anything that does not fit.*then send it with ui_show.*It needs no skill\.$/);
+    // The fill first, as the nano says it (DECISIONS 68).
+    expect(UI_SHOW_RECIPE_MESSAGE).toMatch(
+      /^Nothing is shown yet\. To use it as it is, call ui_show with recipe and data shaped like its data below, with your own title and summary \(the quickest, and it draws as designed.*\); to change the layout, send its components adapted.*It needs no skill\.$/,
+    );
     expect(UI_SHOW_RECIPE_MESSAGE).not.toMatch(/load|ui-cards/i);
   });
 

@@ -69,10 +69,12 @@ export const UI_UNAVAILABLE_MESSAGE =
  * The instruction a recipe comes with, the nano's in one line (lane
  * cards-teach-4): on mai at 478cef247 every hotel ask fetched `stays`, then
  * loaded the `ui-cards` skill to work out how to change it, and composed
- * something else. The recipe is the whole of what it needs.
+ * something else. The recipe is the whole of what it needs. The fill comes
+ * first (DECISIONS 68): the agent that rewrote the flights recipe's
+ * components lost its layout.
  */
 export const UI_SHOW_RECIPE_MESSAGE =
-  "Nothing is shown yet. Change this card's data and anything that does not fit (leave out what you do not have), then send it with ui_show as your own title, summary, components, data and finalActions. It needs no skill.";
+  "Nothing is shown yet. To use it as it is, call ui_show with recipe and data shaped like its data below, with your own title and summary (the quickest, and it draws as designed; leave out what you do not have); to change the layout, send its components adapted with your own title, summary, data and finalActions. It needs no skill.";
 
 export const UI_SHOW_LABEL = "Show Card";
 const UI_SHOW_WAIT_SENTENCES =
@@ -80,12 +82,12 @@ const UI_SHOW_WAIT_SENTENCES =
   "A display card returns at once and you carry on.";
 export const UI_SHOW_DESCRIPTION =
   "Show the person a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
-  "Start from an a2ui recipe when one is close: called with only recipe, it returns a finished card to adapt (title, summary, components, data) and shows nothing. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item. " +
+  "Start from an a2ui recipe when one is close: called with only recipe, it returns that finished card (title, summary, components, data) and shows nothing; called with recipe and data shaped like its sample, it shows the recipe as it is (the quickest, and it draws as designed); to change the layout, send its components adapted. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item. " +
   UI_SHOW_WAIT_SENTENCES;
 /** A sandboxed agent asks with the asking recipes and cannot load the skill. */
 export const UI_SHOW_DESCRIPTION_SANDBOXED =
   "Show the person a card in the chat: a question, a confirmation or a form. " +
-  "Start from an a2ui recipe: called with only recipe, it returns a finished card to adapt (title, summary, components, data) and shows nothing. " +
+  "Start from an a2ui recipe: called with only recipe, it returns that finished card (title, summary, components, data) and shows nothing; called with recipe and data shaped like its sample, it shows the recipe as it is; or adapt it and send your own components. " +
   UI_SHOW_WAIT_SENTENCES;
 
 /**

@@ -4,9 +4,10 @@
  * the card is for (planning/ui-cards DECISIONS 53, 55, 57 and 60, lane
  * cards-teach-4). Nothing else about cards rides every turn. A recipe is
  * handed out when the agent reaches for it: `ui_show` with only `recipe`
- * returns that finished card, which the agent changes and sends back with no
- * skill (`ui-cards/recipes`); building a card from components when no recipe
- * is close is the `ui-cards` skill's.
+ * returns that finished card, which the agent shows as it is with its own
+ * data (`ui_show { recipe, data }`, DECISIONS 68) or adapts and sends back,
+ * with no skill (`ui-cards/recipes`); building a card from components when
+ * no recipe is close is the `ui-cards` skill's.
  * An agent that does not hold the tool is told nothing and pays nothing: the
  * section is empty and nothing is read.
  *
@@ -67,6 +68,12 @@ export const UI_CARDS_LAYOUT_LINE = [
  * fetched recipe needs none; and the flights ask got plain text on the turn
  * Wanda's report woke, where `delegate` says to add only synthesis, so the
  * first line names a teammate's findings too.
+ *
+ * Lane cards-recipe-fill (DECISIONS 68): on gpt-6-sol the agent fetched the
+ * flights recipe and rewrote its components, so none of the designed layout
+ * reached the operator. The recipe line puts the fill first: the recipe with
+ * data shaped like its sample is the quickest call and draws as designed;
+ * adapting the components is for changing the layout.
  */
 /** The canon's component names, sorted, so the agent knows its options without the skill (the one owner is the canon). */
 export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort().join(", ")}.`;
@@ -75,7 +82,7 @@ export const UI_CARDS_NANO = [
   "## Cards",
   `Show what you or a teammate found as a card with \`${UI_SHOW_TOOL}\`: invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text.`,
   UI_CARDS_LAYOUT_LINE,
-  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card; change its data and anything that does not fit, then send it with \`${UI_SHOW_TOOL}\`. If it does not fit, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing; the skill is for composing with no recipe. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
+  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,
 ].join("\n");
 
@@ -86,7 +93,7 @@ export const UI_CARDS_NANO = [
 export const UI_CARDS_NANO_SANDBOXED = [
   "## Cards",
   `Show choices, confirmations and forms as a card with \`${UI_SHOW_TOOL}\`, not as text.`,
-  `Start from a recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns a finished card to adapt; then show your own.`,
+  `Start from a recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to show it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample, or adapt it and show your own.`,
 ].join("\n");
 
 /** What the list of recipes starts with. */

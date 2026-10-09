@@ -294,7 +294,11 @@ describe("the ui-cards skill", () => {
   });
 
   it("starts from a recipe, composes when none is close, tables no recipe and never says the retired word (DECISIONS 60)", () => {
-    expect(SKILL).toContain("Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card to adapt, and needs no skill. When none is close, compose");
+    expect(SKILL).toContain(
+      "Start from an a2ui recipe when one is close: `ui_show` with only `recipe` returns a finished card, and needs no skill; `ui_show` with `recipe` and `data` shaped like its sample shows it as it is. When none is close, compose",
+    );
+    // Using a recipe as it is comes first (DECISIONS 68): the agent that rewrote the flights recipe lost its layout.
+    expect(SKILL).toMatch(/\*\*Adapt a recipe, never abandon it\.\*\* First choice: use it as it is, `ui_show` with `recipe` and `data` shaped like its sample/);
     expect(SKILL).not.toMatch(/^## Recipes$/m);
     expect(SKILL).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
     for (const recipe of listRecipes()) {
