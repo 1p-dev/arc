@@ -1,6 +1,6 @@
 {
   "name": "stays",
-  "when": "Two to six stays, products or offers to choose and book, as picture cards two-up: the price, the stars and a pill. To read rather than book, accommodation; for many, results.",
+  "when": "Two to six stays, products or offers as picture cards two-up: the price, the stars and a pill, to choose and book or, with finalActions [], to look over. To read each in depth, accommodation; for more than six, results.",
   "vary": "Fill: data shaped like the sample (stays: value, title, image, alt, area, price, priceNote, rating, badge, href); the link kept per card.",
   "title": "Three nights in Munich",
   "summary": "Fri 17 to Mon 20 Oct · 1 room",

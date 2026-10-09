@@ -187,9 +187,12 @@ describe("what each recipe is for", () => {
     }
   });
 
-  it("points on in the when line that is read first: stays to read go to accommodation, many things to results", () => {
+  it("points on in the when line that is read first: stays to look over or pick, in depth to accommodation, more than six to results", () => {
     // On mai at 478cef247 the hotel asks fetched stays for unpriced hotels and the Gozo ask stays and places for ten.
-    expect(getRecipe("stays")?.when).toMatch(/Two to six .*To read rather than book, accommodation; for many, results\.$/);
+    // Lane cards-steering: asked "what have we got in Gozo?", Sol fetched stays (to book), accommodation (tabs) and
+    // results (the last choice) three rounds running and composed its own; ten hotels went to tiles or to rows
+    // without pictures, stays saying "for many, results" and results sending hotels back.
+    expect(getRecipe("stays")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, accommodation; for more than six, results\.$/);
     expect(getRecipe("accommodation")?.when).toMatch(/^A few stays .*For many, results\.$/);
     expect(getRecipe("results")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
   });
@@ -199,7 +202,7 @@ describe("what each recipe is for", () => {
     // composed a bare Column of [Image, Text, Text] blocks: no card surfaces, facts, price, rating, badge or link.
     expect(getRecipe("compare")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
     expect(getRecipe("options")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
-    expect(getRecipe("results")?.when).toMatch(/ Hotels, places and products go to stays, accommodation, places or products\.$/);
+    expect(getRecipe("results")?.when).toMatch(/ Up to six hotels, places, products: stays, accommodation, places, products\.$/);
     expect(getRecipe("detail")?.when).toMatch(/ For several products to read, products\.$/);
     const products = getRecipe("products");
     expect(products?.when).toMatch(/^Products, gadgets, appliances or anything bought from a shop, to read: /);
