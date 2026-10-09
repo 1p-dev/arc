@@ -6,14 +6,17 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   rmdirSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { removeFlowBuildArtifactDirectory } from "../flowdown/builds/artifacts.js";
@@ -26,7 +29,19 @@ import type { EntityType } from "./manifest.js";
 // Utilities
 // ---------------------------------------------------------------------------
 
-export function copyTreeInto(srcDir: string, destDir: string): void {
+/**
+ * The mode a restored file is placed with. The extraction opens every staged
+ * file `0o600`, so only the gateway reads a backup's content while it is
+ * staged, and `copyFileSync` carries that mode along. A file placed in a
+ * Workspace, a Memory Space, a skill or a flow folder is read by more than
+ * the gateway (the Fold indexer runs in its own container), so it gets the
+ * mode a file the gateway writes gets. Imported Memory Space files that kept
+ * `0o600` were listed by Fold but never read (mai, 2026-10-09).
+ */
+export const RESTORED_FILE_MODE = 0o644;
+
+/** Copy every file under `srcDir` beneath `destDir`; with `fileMode`, each copied file is set to it. */
+export function copyTreeInto(srcDir: string, destDir: string, fileMode?: number): void {
   if (!existsSync(srcDir)) {
     return;
   }
@@ -45,6 +60,9 @@ export function copyTreeInto(srcDir: string, destDir: string): void {
       } else if (st.isFile()) {
         mkdirSync(dirname(target), { recursive: true });
         copyFileSync(abs, target);
+        if (fileMode !== undefined) {
+          chmodSync(target, fileMode);
+        }
       }
     }
   }
@@ -68,7 +86,7 @@ export function assertUnder(baseDir: string, relPath: string): string {
   return abs;
 }
 
-export function mappedId(ctx: ApplyContext, type: EntityType, sourceId: unknown): string | null {
+export function mappedId(ctx: Pick<ApplyContext, "entityIdMap">, type: EntityType, sourceId: unknown): string | null {
   if (typeof sourceId !== "string" || !sourceId) {
     return null;
   }
@@ -133,10 +151,28 @@ export function ensureEmptyDirWithUndo(ctx: ApplyContext, dir: string): void {
   });
 }
 
+/**
+ * Write one file an applier owns outright (an agent's profile), recording how
+ * to put back what was there: the previous bytes, or nothing. A tree goes
+ * through `mergeDirWithUndo`.
+ */
+export function writeFileWithUndo(ctx: ApplyContext, filePath: string, content: string | Buffer): void {
+  const previous = existsSync(filePath) ? readFileSync(filePath) : null;
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content);
+  ctx.fsUndo?.push(() => {
+    if (previous) {
+      writeFileSync(filePath, previous);
+    } else {
+      rmSync(filePath, { force: true });
+    }
+  });
+}
+
 export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: string): void {
   if (!ctx.fsUndo) {
     mkdirSync(destDir, { recursive: true });
-    copyTreeInto(srcDir, destDir);
+    copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE);
     return;
   }
   if (existsSync(destDir)) {
@@ -191,5 +227,5 @@ export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: str
     });
     mkdirSync(destDir, { recursive: true });
   }
-  copyTreeInto(srcDir, destDir);
+  copyTreeInto(srcDir, destDir, RESTORED_FILE_MODE);
 }

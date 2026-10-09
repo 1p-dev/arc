@@ -53,8 +53,14 @@ import { sha256Buffer } from "./zip-stream.js";
 /** Chats belonging to these agents are never portable. */
 const NON_PORTABLE_AGENT_IDS = new Set([PASSTHROUGH_AGENT_ID, ENGRAM_AGENT_ID]);
 
-/** Bundle format version, independent of the archive schema version. */
-export const CHAT_BUNDLE_VERSION = 1;
+/**
+ * Bundle format version, independent of the archive schema version.
+ *
+ * 1: `links.parentSessionKey` held the lead whichever row field had it.
+ * 2 (2026-10-09): the row's own `spawnedBy`, `parentSessionKey` and
+ *    `rootSessionKey` travel as themselves, so a restore can write them back.
+ */
+export const CHAT_BUNDLE_VERSION = 2;
 
 export type ChatBundleAttachment = ChatAttachmentManifestRef & {
   /** Where the bytes live in the archive. Absent when the file was not found. */
@@ -81,8 +87,18 @@ export type ChatBundle = {
   catalogue: Record<string, unknown>;
   /** Portable runtime fields, allow-listed. */
   runtime: Record<string, unknown>;
+  /**
+   * Every other chat this one names, as source keys. The applier maps each
+   * through the plan and writes it back, or drops it when it points at a chat
+   * that is neither in the archive nor on the target.
+   */
   links: {
+    /** The lead that spawned this chat, as the spawn paths record it. */
+    spawnedBy: string | null;
+    /** The lead a dashboard-created child records. */
     parentSessionKey: string | null;
+    /** The top of the chat's tree, as its row caches it. */
+    rootSessionKey: string | null;
     childSessionKeys: string[];
     handoffFromSessionKey: string | null;
   };
@@ -643,7 +659,9 @@ export const chatPacker: EntityPacker = {
         catalogue: portableChatCatalogue(record),
         runtime: portableChatRuntime(runtime),
         links: {
-          parentSessionKey: runtime?.parentSessionKey ?? runtime?.spawnedBy ?? null,
+          spawnedBy: runtime?.spawnedBy ?? null,
+          parentSessionKey: runtime?.parentSessionKey ?? null,
+          rootSessionKey: runtime?.rootSessionKey ?? null,
           childSessionKeys: [...(runtime?.childSessionKeys ?? [])],
           handoffFromSessionKey: record.handoffFromSessionKey,
         },

@@ -328,16 +328,24 @@ export async function resolveExportEntities(options: {
 
 /**
  * The context one entity is packed with: the export's own, except that a home
- * Workspace nothing chosen reached is packed without its files.
+ * Workspace nothing chosen reached is packed without its files, and an agent
+ * nobody ticked that a chosen item needs (a chat, a job, a scheduled task, a
+ * flow) carries its own skills whatever the flags say: the operator was never
+ * offered the choice for it, and the item needs a working agent.
  */
 export function entityPackContext(
   ctx: PackContext,
   plan: Pick<ExportEntityPlan, "homeOnlyWorkspaceKeys">,
-  entity: { type: string; id: string },
+  entity: { type: string; id: string; addedBy?: ResolvedEntity["addedBy"] },
 ): PackContext {
-  return ctx.includeWorkspaceFiles && plan.homeOnlyWorkspaceKeys.has(`${entity.type}:${entity.id}`)
-    ? { ...ctx, includeWorkspaceFiles: false }
-    : ctx;
+  let out = ctx;
+  if (out.includeWorkspaceFiles && plan.homeOnlyWorkspaceKeys.has(`${entity.type}:${entity.id}`)) {
+    out = { ...out, includeWorkspaceFiles: false };
+  }
+  if (entity.type === "agent" && entity.addedBy === "dependency" && !out.includeAgentSkills) {
+    out = { ...out, includeAgentSkills: true };
+  }
+  return out;
 }
 
 /**

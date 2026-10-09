@@ -34,8 +34,10 @@ import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.j
 import { SizingPartWriter } from "../../runtime/src/backup/sizing-writer.js";
 import { ZipPartWriter } from "../../runtime/src/backup/zip-stream.js";
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
+import { chatApplier, targetChatKey } from "../../runtime/src/backup/apply-chats.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
-import { deleteChats, getChat } from "../../runtime/src/chat-catalog/store.js";
+import { flowArchiveSegment } from "../../runtime/src/backup/pack-flows.js";
+import { deleteChats, getChat, getChatCatalogDb } from "../../runtime/src/chat-catalog/store.js";
 import { trashChatMoveTree } from "../../runtime/src/trash/chat-trash.js";
 import { getTrashItem } from "../../runtime/src/trash/store.js";
 import { restoreChatSession } from "../../runtime/src/sessions/session-restore.js";
@@ -147,12 +149,15 @@ async function seedChat(): Promise<Awaited<ReturnType<typeof restoreChatSession>
   });
 }
 
-function runExport(includeSecrets: boolean): Promise<ExportRecord> {
+function runExport(
+  includeSecrets: boolean,
+  options: { chats?: string[]; includeDependencies?: boolean } = {},
+): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
     startExport({
-      selection: { chats: [SESSION_KEY] },
+      selection: { chats: options.chats ?? [SESSION_KEY] },
       scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
-      flags: { includeDependencies: false, includeWorkspaceFiles: false, includeSecrets },
+      flags: { includeDependencies: options.includeDependencies ?? false, includeWorkspaceFiles: false, includeSecrets },
       actor: "tester",
       platformVersion: "test",
       onComplete: (record) => {
@@ -757,6 +762,179 @@ describe("chat export and import", () => {
     expect(getChat(secondKey)).toBeNull();
     expect(SessionStore.get(sessionStorePathForAgent(AGENT_ID), secondKey)).toBeUndefined();
     expect(nodeFs.existsSync(restored.transcriptPath)).toBe(false);
+  });
+
+  /** Seed a helper chat under a lead, through the seam, the way a spawn would leave it. */
+  async function seedHelper(key: string, sessionId: string, lead: string, children: string[] = []) {
+    return await restoreChatSession({
+      agentId: AGENT_ID,
+      sessionKey: key,
+      sessionId,
+      sourceTranscriptPath: FIXTURE,
+      projectId: DEFAULT_PROJECT_ID,
+      title: `Helper ${key}`,
+      runtime: { subagentRole: "helper" },
+      lineage: { spawnedBy: lead, childSessionKeys: children },
+    });
+  }
+
+  function catalogueLineage(key: string) {
+    return getChatCatalogDb()
+      .prepare(`SELECT leadKey, rootKey, depth, chatKind FROM session_index WHERE sessionKey = ?`)
+      .get(key) as { leadKey: string | null; rootKey: string; depth: number; chatKind: string } | undefined;
+  }
+
+  function transcriptHeader(key: string): Record<string, unknown> {
+    const chat = getChat(key)!;
+    const path = resolveSessionTranscriptPath(chat.sessionId, AGENT_ID);
+    return JSON.parse(nodeFs.readFileSync(path, "utf-8").split("\n")[0]) as Record<string, unknown>;
+  }
+
+  it("the seam writes a helper's lineage and projects it: lead, root, depth, kind", async () => {
+    const helperKey = "agent:main:subagent:seam-helper";
+    await seedHelper(helperKey, "77777777-6666-5555-4444-111111111111", SESSION_KEY);
+
+    expect(SessionStore.get(sessionStorePathForAgent(AGENT_ID), helperKey)).toMatchObject({
+      spawnedBy: SESSION_KEY,
+      rootSessionKey: SESSION_KEY,
+      spawnDepth: 1,
+    });
+    expect(catalogueLineage(helperKey)).toMatchObject({ leadKey: SESSION_KEY, rootKey: SESSION_KEY, depth: 1 });
+    expect(transcriptHeader(helperKey).parentSession).toBe(SESSION_KEY);
+  });
+
+  it("brings a chat tree back connected: lead, root, depth, children and the catalogue projection", async () => {
+    const helperKey = "agent:main:subagent:tree-helper";
+    const deeperKey = "agent:main:subagent:tree-helper-child";
+    const strayKey = "agent:main:subagent:never-existed";
+    const store = sessionStorePathForAgent(AGENT_ID);
+    await seedHelper(helperKey, "77777777-6666-5555-4444-222222222222", SESSION_KEY, [deeperKey]);
+    await seedHelper(deeperKey, "77777777-6666-5555-4444-333333333333", helperKey);
+    // The lead names its helper and a child that is not a chat anywhere.
+    await SessionStore.update(store, SESSION_KEY, async () => ({ childSessionKeys: [helperKey, strayKey] }));
+    expect(SessionStore.get(store, deeperKey)).toMatchObject({ rootSessionKey: SESSION_KEY, spawnDepth: 2 });
+
+    // The lead alone is chosen; its helpers come as dependencies, so the
+    // children are applied before the parent that names them.
+    const record = await runExport(true, { includeDependencies: true });
+    const { importId } = await stageExport(record);
+    for (const key of [SESSION_KEY, helperKey, deeperKey]) {
+      const chat = getChat(key)!;
+      nodeFs.rmSync(resolveSessionTranscriptPath(chat.sessionId, AGENT_ID), { force: true });
+      await SessionStore.deleteIfSessionId(store, key, chat.sessionId);
+      deleteChats([key]);
+    }
+    expect(getChat(helperKey)).toBeNull();
+
+    await previewImport(importId);
+    const result = await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBe(3);
+
+    expect(SessionStore.get(store, helperKey)).toMatchObject({
+      spawnedBy: SESSION_KEY,
+      rootSessionKey: SESSION_KEY,
+      spawnDepth: 1,
+      childSessionKeys: [deeperKey],
+    });
+    expect(SessionStore.get(store, deeperKey)).toMatchObject({
+      spawnedBy: helperKey,
+      rootSessionKey: SESSION_KEY,
+      spawnDepth: 2,
+    });
+    // The lead keeps the child that came back and loses the one that was nowhere.
+    expect(SessionStore.get(store, SESSION_KEY)?.childSessionKeys).toEqual([helperKey]);
+    expect(SessionStore.get(store, SESSION_KEY)?.spawnedBy).toBeUndefined();
+
+    expect(catalogueLineage(helperKey)).toMatchObject({ leadKey: SESSION_KEY, rootKey: SESSION_KEY, depth: 1 });
+    expect(catalogueLineage(deeperKey)).toMatchObject({ leadKey: helperKey, rootKey: SESSION_KEY, depth: 2 });
+    expect(transcriptHeader(deeperKey).parentSession).toBe(helperKey);
+  });
+
+  it("a helper whose lead is live here is linked to it; one whose lead is nowhere becomes a root of its own", async () => {
+    const helperKey = "agent:main:subagent:orphan-helper";
+    const store = sessionStorePathForAgent(AGENT_ID);
+    const seeded = await seedHelper(helperKey, "77777777-6666-5555-4444-444444444444", SESSION_KEY);
+
+    const linked = await stageExport(await runExport(true, { chats: [helperKey] }));
+    const alone = await stageExport(await runExport(true, { chats: [helperKey] }));
+    await seeded.undo();
+
+    // First: the lead is still live here, so the helper hangs under it again.
+    await previewImport(linked.importId);
+    await applyImport(linked.importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    expect(SessionStore.get(store, helperKey)).toMatchObject({ spawnedBy: SESSION_KEY, spawnDepth: 1 });
+    expect(catalogueLineage(helperKey)?.leadKey).toBe(SESSION_KEY);
+
+    // Then: neither the helper nor its lead is here, and the archive does not
+    // hold the lead either, so the link is dropped rather than left dangling.
+    await (await seedHelper(helperKey, "77777777-6666-5555-4444-444444444444", SESSION_KEY)).undo();
+    wipeChat();
+    await previewImport(alone.importId);
+    await applyImport(alone.importId, {
+      perEntity: {},
+      missingDeps: "abort",
+      entityIdMap: { [`agent:${AGENT_ID}`]: AGENT_ID },
+    });
+    const row = SessionStore.get(store, helperKey);
+    expect(row?.spawnedBy).toBeUndefined();
+    expect(row?.rootSessionKey).toBeUndefined();
+    expect(row?.spawnDepth).toBeUndefined();
+    expect(transcriptHeader(helperKey).parentSession).toBeUndefined();
+    expect(catalogueLineage(helperKey)?.leadKey ?? null).toBeNull();
+  });
+
+  it("a version 1 bundle's lead, recorded under parentSessionKey, is written back as spawnedBy", async () => {
+    const helperKey = "agent:main:subagent:v1-helper";
+    const segment = flowArchiveSegment(helperKey);
+    const staging = nodePath.join(directory, "v1-staging");
+    nodeFs.mkdirSync(nodePath.join(staging, "chats", segment), { recursive: true });
+    nodeFs.copyFileSync(FIXTURE, nodePath.join(staging, "chats", segment, "transcript.jsonl"));
+    const bundle: ChatBundle = {
+      bundleVersion: 1,
+      sessionKey: helperKey,
+      sessionId: "77777777-6666-5555-4444-555555555555",
+      agentId: AGENT_ID,
+      projectId: DEFAULT_PROJECT_ID,
+      title: "From an older backup",
+      titleSource: "user",
+      header: {},
+      catalogue: { messageCount: 5 },
+      runtime: { spawnDepth: 1 },
+      links: { parentSessionKey: SESSION_KEY, childSessionKeys: [], handoffFromSessionKey: null } as ChatBundle["links"],
+      attachments: [],
+      transcript: { path: `chats/${segment}/transcript.jsonl`, entryLines: 5, bytes: 1, redacted: false },
+    };
+    nodeFs.writeFileSync(nodePath.join(staging, "chats", segment, "chat.json"), JSON.stringify(bundle));
+
+    const wrote = await chatApplier.apply(
+      { type: "chat", id: helperKey, name: "x", path: `chats/${segment}/chat.json`, sha256: "", bytes: 0, deps: [] },
+      { stagingDir: staging, resolution: "skip", includeSecrets: true },
+    );
+    expect(wrote).toBe(true);
+    expect(SessionStore.get(sessionStorePathForAgent(AGENT_ID), helperKey)).toMatchObject({
+      spawnedBy: SESSION_KEY,
+      rootSessionKey: SESSION_KEY,
+      spawnDepth: 1,
+    });
+    expect(catalogueLineage(helperKey)).toMatchObject({ leadKey: SESSION_KEY, depth: 1 });
+  });
+
+  it("one rule names a chat on the target: the plan's own mapping, else the key under its mapped agent", () => {
+    const agentMap = { entityIdMap: { "agent:main": "research" } };
+    expect(targetChatKey(agentMap, "agent:main:web:abc")).toBe("agent:research:web:abc");
+    // The plan naming the same key is the default and does not stop the rewrite.
+    expect(targetChatKey({ entityIdMap: { ...agentMap.entityIdMap, "chat:agent:main:web:abc": "agent:main:web:abc" } }, "agent:main:web:abc")).toBe(
+      "agent:research:web:abc",
+    );
+    // A chat the operator mapped to a live one keeps that one's name.
+    expect(targetChatKey({ entityIdMap: { "chat:agent:main:web:abc": "agent:main:web:live" } }, "agent:main:web:abc")).toBe(
+      "agent:main:web:live",
+    );
+    expect(targetChatKey(agentMap, "subagent:xyz")).toBe("subagent:xyz");
   });
 
   it("names the agent and the linked child chats as dependencies", async () => {

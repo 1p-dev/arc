@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { agentProfilePath, readAgentProfile } from "../agents/agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
@@ -16,6 +17,7 @@ import {
   mergeDirWithUndo,
   portableWorkspacePath,
   readJsonFromStaging,
+  writeFileWithUndo,
 } from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { restoreRedacted } from "./redact.js";
@@ -410,18 +412,37 @@ export const agentApplier: EntityApplier = {
     }
     registerConfigUndo();
 
-    // 2. Restore workspace dir (working files; the skills/ subdir was excluded
-    //    on pack and is restored separately below).
+    // 2. The workspace folder. The archive holds the agent's definition and,
+    //    when they were ticked, its working files (the skills/ subdir was
+    //    excluded on pack and is restored separately below). An older archive
+    //    that carried neither still gets its folder, empty: the entry must
+    //    never name a folder that is not there.
     const workspaceSrc = join(ctx.stagingDir, "agents", entity.id, "workspace");
     const workspacePath = incoming.workspace as string | undefined;
-    if (workspacePath && existsSync(workspaceSrc)) {
-      mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
+    if (workspacePath) {
+      if (existsSync(workspaceSrc)) {
+        mergeDirWithUndo(ctx, workspacePath, workspaceSrc);
+      } else {
+        ensureEmptyDirWithUndo(ctx, workspacePath);
+      }
     }
 
     // 2b. Restore per-agent skills into <workspace>/skills/.
     const skillsSrc = join(ctx.stagingDir, "agents", entity.id, "skills");
     if (workspacePath && existsSync(skillsSrc)) {
       mergeDirWithUndo(ctx, join(workspacePath, "skills"), skillsSrc);
+    }
+
+    // 2c. The capability profile, beside the registration under this
+    //     instance's own agents dir, naming the agent by its target id.
+    const profileSrc = join(ctx.stagingDir, "agents", entity.id, "profile.json");
+    if (existsSync(profileSrc)) {
+      const rawProfile = JSON.parse(readFileSync(profileSrc, "utf-8")) as Record<string, unknown>;
+      const profile = (
+        ctx.includeSecrets ? rawProfile : restoreRedacted(rawProfile, readAgentProfile(targetId))
+      ) as Record<string, unknown>;
+      profile.agentId = targetId;
+      writeFileWithUndo(ctx, agentProfilePath(targetId), `${JSON.stringify(profile, null, 2)}\n`);
     }
 
     // 3. Upsert workspaces table row.

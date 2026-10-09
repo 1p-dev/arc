@@ -5,7 +5,13 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
+import { readAgentProfile } from "../agents/agent-registry.js";
+import {
+  resolveEasyConfigPath as getConfigPath,
+  isSamePath,
+  WORKSPACE_STATE_DIRNAME,
+  WORKSPACE_STATE_FILENAME,
+} from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -14,6 +20,7 @@ import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
+import { listFolder, openFolder, walkFolder } from "./verified-walk.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
@@ -282,9 +289,78 @@ export const workspacePacker: EntityPacker = {
 };
 
 // ---------------------------------------------------------------------------
-// Agent packer: openclaw.json entry + agent workspace dir + prompt-config.json
-// + workspaces table row for the agent.
+// Agent packer: the registration entry, the capability profile, the
+// workspace's definition files (always) and working files (when ticked), the
+// per-agent skills (when ticked), and the agent's Workspace row.
 // ---------------------------------------------------------------------------
+
+/** The folders below a workspace's root that hold part of the agent's definition. */
+const AGENT_DEFINITION_FOLDERS = ["KNOWLEDGE", WORKSPACE_STATE_DIRNAME] as const;
+
+/**
+ * What defines an agent, as against what it makes.
+ *
+ * The files at the root of its workspace are its definition: ROLE.md,
+ * AGENTS.md and SENTRY.md as the bootstrap seeds them, `prompt-config.json`,
+ * `avatar.webp`, `example-prompts.md`, and whatever a pack put beside them.
+ * Two places below the root are definition too: the born-configured marker
+ * (`.openclaw/workspace-state.json`; without it the next turn seeds a
+ * BOOTSTRAP.md self-gate into the restored workspace) and the `KNOWLEDGE/`
+ * corpus a pack ships for its role to read. Everything else in the tree is
+ * the agent's working files, which can be anything and any size, and travels
+ * only when the operator ticks Workspace files. Before this split (2026-10-09)
+ * a chat's agent arrived with no role and no folder at all, because the Chats
+ * tab never ticks Workspace files.
+ */
+export function isAgentDefinitionFile(relPath: string): boolean {
+  if (!relPath.includes("/")) {
+    return true;
+  }
+  if (relPath === `${WORKSPACE_STATE_DIRNAME}/${WORKSPACE_STATE_FILENAME}`) {
+    return true;
+  }
+  return relPath.startsWith("KNOWLEDGE/");
+}
+
+/**
+ * The agent's definition files alone: the root listed once, never walked,
+ * so a workspace holding a checked-out repository costs one readdir; then
+ * the two definition folders, each opened without following a link.
+ */
+async function* walkAgentDefinitionFiles(workspace: string): AsyncGenerator<{ absPath: string; relPath: string }> {
+  const root = await openFolder(workspace, null);
+  if (!root) {
+    return;
+  }
+  try {
+    const entries = await listFolder(root, { statFiles: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory) {
+        yield { absPath: join(workspace, entry.name), relPath: entry.name };
+      }
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory || !entry.info || !AGENT_DEFINITION_FOLDERS.includes(entry.name as never)) {
+        continue;
+      }
+      const folder = await openFolder(entry.path, entry.info);
+      if (!folder) {
+        continue;
+      }
+      try {
+        for await (const file of walkFolder(folder, { openFiles: false }, entry.name)) {
+          if (isAgentDefinitionFile(file.relPath)) {
+            yield { absPath: join(workspace, ...file.relPath.split("/")), relPath: file.relPath };
+          }
+        }
+      } finally {
+        await folder.handle.close();
+      }
+    }
+  } finally {
+    await root.handle.close();
+  }
+}
 
 export interface EasyAgentEntry {
   id: string;
@@ -359,24 +435,35 @@ export const agentPacker: EntityPacker = {
     const entryPath = `${base}/config.json`;
     await ctx.writer.append(entryPath, entryBuf);
 
-    // 2. Agent workspace directory (ROLE.md, AGENTS.md, working files). Gated
-    //    behind includeWorkspaceFiles (an active workspace can be huge). The
-    //    per-agent skills subdir is packed separately (step 3) so "workspace
-    //    files" and "agent skills" stay independently selectable — exclude it
-    //    here to avoid double-packing.
-    if (agent.workspace && ctx.includeWorkspaceFiles) {
-      try {
-        for await (const f of walkFilesAsync(agent.workspace)) {
-          if (f.relPath === "skills" || f.relPath.startsWith("skills/")) {
-            continue;
-          }
-          if (leftOutAsSecret(ctx, f.relPath, `${base}/workspace/${f.relPath}`)) {
-            continue;
-          }
-          await ctx.writer.appendFile(f.absPath, `${base}/workspace/${f.relPath}`);
+    // 1b. The capability profile (`agents/<id>/profile.json`: role, domain,
+    //     strengths, search keywords), which the census has always named this
+    //     packer the owner of. An agent without one (a built-in) carries none.
+    const profile = readAgentProfile(id);
+    if (profile) {
+      const profilePayload = ctx.includeSecrets ? profile : redactSecrets(profile as Record<string, unknown>);
+      await ctx.writer.append(
+        `${base}/profile.json`,
+        Buffer.from(`${JSON.stringify(profilePayload, null, 2)}\n`, "utf-8"),
+      );
+    }
+
+    // 2. The workspace. Its definition (`isAgentDefinitionFile`) travels with
+    //    every agent; its working files only with includeWorkspaceFiles, since
+    //    an active workspace can be huge. The per-agent skills subdir is
+    //    packed separately (step 3) so "workspace files" and "agent skills"
+    //    stay independently selectable: exclude it here to avoid packing it twice.
+    if (agent.workspace) {
+      const files = ctx.includeWorkspaceFiles
+        ? walkFilesAsync(agent.workspace)
+        : walkAgentDefinitionFiles(agent.workspace);
+      for await (const f of files) {
+        if (f.relPath === "skills" || f.relPath.startsWith("skills/")) {
+          continue;
         }
-      } catch {
-        // workspace may not exist yet
+        if (leftOutAsSecret(ctx, f.relPath, `${base}/workspace/${f.relPath}`)) {
+          continue;
+        }
+        await ctx.writer.appendFile(f.absPath, `${base}/workspace/${f.relPath}`);
       }
     }
 

@@ -58,17 +58,19 @@ What stays with each instance: its paired browsers and computers, its own addres
 | Section | Route | For |
 |---|---|---|
 | Projects | `/admin/backups/projects` | One project or all, with its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists; chats are an option that starts off |
-| Agents | `/admin/backups/agents` | Chosen agents; private skills, workspace files and secrets are options |
+| Agents | `/admin/backups/agents` | Chosen agents. What defines an agent always travels (registration, profile, role and instructions, avatar, Workspace record); its own skills, its working files and secrets are options |
 | Skills | `/admin/backups/skills` | The shared skill library and the operator's notes on built-in skills; the one section without a project |
 | Flows and Jobs | `/admin/backups/flows-jobs` | Chosen flows and jobs, with the workspaces, agents and flow providers they need |
 | Workspaces | `/admin/backups/workspaces` | Workspace records, optionally with their files |
 | Memory Spaces | `/admin/backups/memory-spaces` | Memory Spaces with their settings, access rules and content; Fold credentials never travel |
 | Scheduled Tasks | `/admin/backups/scheduled-tasks` | Task definitions; one needing a delivery account arrives disabled until reconnected |
 | Contacts | `/admin/backups/contacts` | Whole contact lists with their contacts and channel addresses |
-| Chats | `/admin/backups/chats` | Whole conversations with their uploads, title, project and linked runs |
+| Chats | `/admin/backups/chats` | Whole conversations with their uploads, title, project and linked runs; the agents they need come along as themselves, with their skills, and their working files unless **Agents' working files** is unticked (on by default; may be large) |
 | Import chosen items | `/admin/backups/restore/chosen` | Bring chosen items from any backup into this instance as it is, reviewing exactly what it adds or changes first |
 
 An export from a project also brings that project's home Workspace, because a project the restore creates needs its home. Unless the home itself was ticked it travels as its record only and restores as an empty folder; its files travel only when it is ticked. The page says so under the project scope, the export's row names it ("Also holds the Testing Workspace (empty), the home of Testing."), and About this backup counts it. A full backup and a move carry every home with its files.
+
+An agent nobody ticked, that a chosen chat, job, task or flow needs, comes along as itself with its own skills; its working files come too from the Chats tab (its box is on by default) and stay behind from the others. A chat's helper runs come back linked to it (lead, root and depth), and a link to a chat that is neither in the backup nor on the target is dropped rather than left pointing at nothing.
 
 Lists page in as they scroll and search on the server; select all selects everything that matches, however many.
 
@@ -82,6 +84,7 @@ Lists page in as they scroll and search on the server; select all selects everyt
 - **Paths and credentials belong to this instance.** Imported workspaces and Memory Spaces get safe paths here. Fold tokens, provider credentials and delivery account sign-ins never travel.
 - **Fold sources are matched, not recreated.** A project's knowledge-source connection is restored only when the source has one clear match here; a missing or ambiguous one is named in the plan, and the operator reconnects it afterwards.
 - **Every part is still needed**, even to import a few items.
+- **Import hands the work to Easy and shows it running at once.** The button says "Importing…" until the review gives way to the Restoring screen with its progress, then Done; the operator never waits on a blank review for the next poll.
 - **An archive from before projects asks for one target project**, and places all its project-linked items there.
 
 ## Coverage

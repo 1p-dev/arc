@@ -32,7 +32,7 @@ import {
 import { restoreChatSession } from "../sessions/session-restore.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { assertUnder, mappedId, readJsonFromStaging } from "./apply-fs.js";
-import type { EntityApplier } from "./apply-types.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 
 /** Structural copy of the packer's bundle. Kept here so the applier does not
@@ -49,7 +49,12 @@ export type ChatBundle = {
   catalogue?: Record<string, unknown>;
   runtime?: Record<string, unknown>;
   links?: {
+    /** Bundle version 2: the row's own field. Version 1: the lead, whichever field held it. */
     parentSessionKey?: string | null;
+    /** Bundle version 2 only. */
+    spawnedBy?: string | null;
+    /** Bundle version 2 only. */
+    rootSessionKey?: string | null;
     childSessionKeys?: string[];
     handoffFromSessionKey?: string | null;
   };
@@ -78,16 +83,66 @@ export function rewriteSessionKeyAgent(sessionKey: string, agentId: string): str
   return parts.join(":");
 }
 
-/** Map a source session key onto its target, following the reviewed entity map. */
-function mappedSessionKey(
-  ctx: Parameters<EntityApplier["apply"]>[1],
-  sourceKey: string | null | undefined,
-): string | null {
-  const key = sourceKey?.trim();
+/**
+ * The key a source chat has on this instance.
+ *
+ * The plan's map wins when it names a different chat (a missing dependency
+ * the operator mapped to a live chat, a resolved collision). Otherwise it is
+ * the source key with its agent segment rewritten through the agent map, so
+ * a chat restored onto another agent and every link pointing at it agree on
+ * its name: the chat's own key and its links go through this one rule.
+ */
+export function targetChatKey(ctx: Pick<ApplyContext, "entityIdMap">, sourceKey: string): string {
+  const planned = ctx.entityIdMap?.[`chat:${sourceKey}`];
+  if (planned && planned !== sourceKey) {
+    return planned;
+  }
+  const parts = sourceKey.split(":");
+  if (parts.length < 3 || parts[0].toLowerCase() !== "agent") {
+    return sourceKey;
+  }
+  return rewriteSessionKeyAgent(sourceKey, mappedId(ctx, "agent", parts[1]) ?? parts[1]);
+}
+
+/**
+ * Where a link points on this instance, or null when it points nowhere.
+ *
+ * A linked chat is reachable when the plan names it (it is restored, or kept,
+ * by this same import: a child is written before its parent, so the parent
+ * is known only by the plan at that point) or when it is live here already.
+ * A link to a chat that is neither is dropped rather than left dangling, as
+ * the chat export design says.
+ */
+function linkedChatKey(ctx: ApplyContext, sourceKey: unknown): string | null {
+  const key = typeof sourceKey === "string" ? sourceKey.trim() : "";
   if (!key) {
     return null;
   }
-  return ctx.entityIdMap?.[`chat:${key}`] ?? key;
+  const target = targetChatKey(ctx, key);
+  return ctx.entityIdMap?.[`chat:${key}`] !== undefined || liveChatExists(target) ? target : null;
+}
+
+/**
+ * The chat's links, mapped to this instance.
+ *
+ * A version 1 bundle recorded the lead under `parentSessionKey` whichever row
+ * field held it; it is written back as `spawnedBy`, the field the spawn paths
+ * write and every reader checks first. The root travels when the archive had
+ * it and it is reachable; otherwise the seam derives one from the lead.
+ */
+function mappedLineage(bundle: ChatBundle, ctx: ApplyContext) {
+  const links = bundle.links ?? {};
+  const versionOne = (bundle.bundleVersion ?? 1) < 2;
+  const spawnedBy = linkedChatKey(ctx, versionOne ? (links.parentSessionKey ?? links.spawnedBy) : links.spawnedBy);
+  const parentSessionKey = versionOne ? null : linkedChatKey(ctx, links.parentSessionKey);
+  return {
+    spawnedBy,
+    parentSessionKey,
+    rootSessionKey: (spawnedBy ?? parentSessionKey) ? linkedChatKey(ctx, links.rootSessionKey) : null,
+    childSessionKeys: (links.childSessionKeys ?? [])
+      .map((key) => linkedChatKey(ctx, key))
+      .filter((key): key is string => key !== null),
+  };
 }
 
 /**
@@ -115,7 +170,7 @@ export const chatApplier: EntityApplier = {
     }
 
     const targetAgentId = mappedId(ctx, "agent", bundle.agentId) ?? bundle.agentId;
-    const targetKey = ctx.targetId ?? rewriteSessionKeyAgent(entity.id, targetAgentId);
+    const targetKey = targetChatKey(ctx, entity.id);
     const existing = liveChatExists(targetKey);
     if (existing) {
       if (ctx.resolution === "skip") {
@@ -139,17 +194,24 @@ export const chatApplier: EntityApplier = {
       }
     }
 
+    const lineage = mappedLineage(bundle, ctx);
+    // A handoff names the chat it came from, and is dropped when that chat is not here.
+    const catalogue: Record<string, unknown> = { ...bundle.catalogue };
+    const handoffFrom = linkedChatKey(ctx, bundle.links?.handoffFromSessionKey ?? catalogue.handoffFromSessionKey);
+    catalogue.handoffFromSessionKey = handoffFrom;
+    catalogue.handoffFromAgentId = handoffFrom ? mappedId(ctx, "agent", catalogue.handoffFromAgentId) : null;
+
     const restored = await restoreChatSession({
       agentId: targetAgentId,
       sessionKey: targetKey,
       sessionId: bundle.sessionId,
       sourceTranscriptPath: join(ctx.stagingDir, bundle.transcript.path),
       runtime: bundle.runtime ?? {},
-      catalogue: bundle.catalogue ?? {},
+      lineage,
+      catalogue,
       projectId: targetProjectId,
       title: bundle.title,
       titleSource: bundle.titleSource ?? undefined,
-      parentSession: mappedSessionKey(ctx, bundle.links?.parentSessionKey),
       transformLine:
         workspaceIdMap.size > 0 ? (line) => rewriteAttachmentWorkspaceIds(line, workspaceIdMap) : undefined,
     });

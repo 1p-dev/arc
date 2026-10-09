@@ -167,8 +167,37 @@ describe("5,000 chats", () => {
         scope: { kind: "project", projectId: "p1" },
         selection: { chats: "all" },
         exclude: { chats: ["chat-0002"] },
-        flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false, skipOnError: true },
+        // The agents the chats need come whole: their skills always, their
+        // working files unless the box is unticked (operator, 2026-10-10).
+        flags: {
+          includeDependencies: true,
+          includeWorkspaceFiles: true,
+          includeAgentSkills: true,
+          includeSecrets: false,
+          skipOnError: true,
+        },
       }),
+    );
+  });
+
+  it("leaves the agents' working files behind when the box is unticked", async () => {
+    render(
+      <MemoryRouter>
+        <ChatsPanel />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("list", { name: "Chats" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Chat 0001" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Agents' working files/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Create export" }));
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith(
+        "backup.export.start",
+        expect.objectContaining({
+          selection: { chats: ["chat-0001"] },
+          flags: expect.objectContaining({ includeWorkspaceFiles: false, includeAgentSkills: true }),
+        }),
+      ),
     );
   });
 });

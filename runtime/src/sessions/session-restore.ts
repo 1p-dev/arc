@@ -38,6 +38,7 @@ import { SessionStore } from "../config/sessions/session-store.js";
 import type { SessionTranscriptHeader } from "../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { emitSessionIndexUpdated } from "../infra/domain-events/publishers.js";
+import { projectSessionLineage, stampEntryLineage } from "./session-lineage-stamp.js";
 
 export type ChatTranscriptCopyResult = {
   /** Generation id the restored file actually carries. */
@@ -46,14 +47,34 @@ export type ChatTranscriptCopyResult = {
   entryLines: number;
 };
 
+/**
+ * The other chats a restored chat is linked to, every key already the one it
+ * has on THIS instance. The caller maps them; this function only writes them.
+ */
+export type RestoreChatLineage = {
+  /** The lead that spawned this chat. */
+  spawnedBy?: string | null;
+  /** The lead a dashboard-created child records. */
+  parentSessionKey?: string | null;
+  /** The top of the tree, when the caller knows it; derived from the lead otherwise. */
+  rootSessionKey?: string | null;
+  /** The chats this one spawned. */
+  childSessionKeys?: readonly string[];
+};
+
+/** The row fields that name another chat, written only from `lineage`. */
+const LINEAGE_ENTRY_KEYS = ["spawnedBy", "parentSessionKey", "rootSessionKey", "childSessionKeys"] as const;
+
 export type RestoreChatSessionInput = {
   agentId: string;
   sessionKey: string;
   /** Generation id from the archive. Kept when its file slot is free. */
   sessionId: string;
   sourceTranscriptPath: string;
-  /** Portable runtime fields. Paths, accounts and harness identity never appear here. */
+  /** Portable runtime fields. Paths, accounts, harness identity and other chats' keys never appear here. */
   runtime?: Partial<SessionEntry>;
+  /** Links to other chats, already mapped. Absent or empty: a root chat with no children. */
+  lineage?: RestoreChatLineage;
   /** Catalogue row, minus the identity fields this function owns. */
   catalogue?: Partial<Omit<ChatImportEntry, "sessionKey" | "sessionId" | "agentId">>;
   projectId: string;
@@ -61,7 +82,7 @@ export type RestoreChatSessionInput = {
   titleSource?: "user" | "auto" | "derived" | "system";
   /** Working directory stamped into the restored header. */
   cwd?: string;
-  /** Parent session key for the header, already mapped to a target key. */
+  /** Parent session key for the header, already mapped to a target key. Defaults to the lead in `lineage`. */
   parentSession?: string | null;
   /** Rewrite each transcript line (used to remap attachment workspace ids). */
   transformLine?: (line: string) => string;
@@ -161,6 +182,49 @@ function rewriteHeaderLine(
   return header as unknown as SessionTranscriptHeader;
 }
 
+function trimmedKey(value: string | null | undefined): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/** The lead a restored chat hangs under, as the spawn paths read it: `spawnedBy` first. */
+function leadOf(lineage: RestoreChatLineage | undefined): string | null {
+  return trimmedKey(lineage?.spawnedBy) ?? trimmedKey(lineage?.parentSessionKey) ?? null;
+}
+
+/**
+ * Write the chat's links onto its row and fill in what they imply.
+ *
+ * With a lead, `spawnDepth` and `rootSessionKey` come from the archive when
+ * it carried them (the source's own stamp, which knows better than a
+ * derivation from one row) and are derived through the ONE lineage rule
+ * otherwise; the stamp fills only what is missing. Without a lead the chat
+ * is a root of its own, so a depth or a root the archive carried for a lead
+ * that is no longer there is dropped with it.
+ */
+function applyLineage(sessionKey: string, entry: SessionEntry, lineage: RestoreChatLineage | undefined) {
+  const spawnedBy = trimmedKey(lineage?.spawnedBy);
+  const parentSessionKey = trimmedKey(lineage?.parentSessionKey);
+  const children = (lineage?.childSessionKeys ?? []).map((key) => key.trim()).filter(Boolean);
+  if (children.length > 0) {
+    entry.childSessionKeys = [...new Set(children)];
+  }
+  if (!spawnedBy && !parentSessionKey) {
+    delete entry.spawnDepth;
+    return null;
+  }
+  if (spawnedBy) {
+    entry.spawnedBy = spawnedBy;
+  }
+  if (parentSessionKey) {
+    entry.parentSessionKey = parentSessionKey;
+  }
+  const rootSessionKey = trimmedKey(lineage?.rootSessionKey);
+  if (rootSessionKey) {
+    entry.rootSessionKey = rootSessionKey;
+  }
+  return stampEntryLineage({ sessionKey, entry });
+}
+
 /**
  * Restore one chat into this instance: transcript, runtime row, title,
  * catalogue row and Project membership, in that order.
@@ -204,7 +268,7 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     targetPath: transcriptPath,
     sessionId,
     cwd: input.cwd,
-    parentSession: input.parentSession,
+    parentSession: input.parentSession !== undefined ? input.parentSession : leadOf(input.lineage),
     transformLine: input.transformLine,
   });
 
@@ -219,6 +283,13 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
   // sessionFile is the single most common drift vector, so it never survives
   // a restore even if the archive carried one.
   delete entry.sessionFile;
+  // Another chat's key is only ever written from `lineage`, where the caller
+  // has mapped it to this instance: a key copied through from the source row
+  // would point at a chat that is not here.
+  for (const key of LINEAGE_ENTRY_KEYS) {
+    delete entry[key];
+  }
+  const lineage = applyLineage(sessionKey, entry, input.lineage);
   await SessionStore.upsert(storePath, sessionKey, entry);
 
   if (input.title !== undefined) {
@@ -251,6 +322,10 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
       updatedAt: input.catalogue?.updatedAt ?? timestamp,
     },
   ]);
+
+  // The team view reads the lead, the root and the depth off the catalogue
+  // row, projected once that row exists (the stamp rule, 2026-09-15).
+  projectSessionLineage(sessionKey, lineage);
 
   // The sidebar, the search indexer and the history index all learn about a
   // chat from this event; without it a restored chat exists but is invisible.

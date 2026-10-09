@@ -4,7 +4,11 @@ import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, orchestrationDataDir as dataDir, sqlParams } from "../../runtime/src/easy-db/orchestration-store.js";
 import { configureSkillApplyRoot } from "../../runtime/src/backup/apply.js";
-import { startExport } from "../../runtime/src/backup/export.js";
+import { agentApplier } from "../../runtime/src/backup/apply-entities.js";
+import { entityPackContext, startExport } from "../../runtime/src/backup/export.js";
+import type { ExportFlags } from "../../runtime/src/backup/manifest.js";
+import { isAgentDefinitionFile } from "../../runtime/src/backup/pack-entities.js";
+import { agentProfilePath } from "../../runtime/src/agents/agent-registry.js";
 // The record type is the registry's; export.js imports it without re-exporting.
 import type { ExportRecord } from "../../runtime/src/backup/registry.js";
 import {
@@ -24,6 +28,7 @@ let configPath: string;
 let agentWs: string;
 const prevConfigEnv = process.env.EASY_CONFIG_PATH;
 const prevWorkspaceBaseEnv = process.env.WORKSPACE_BASE_PATH;
+const prevStateDirEnv = process.env.EASY_STATE_DIR;
 
 function writeConfig(agents: Record<string, unknown>[]): void {
   nodeFs.writeFileSync(configPath, JSON.stringify({ agents: { list: agents } }, null, 2), "utf-8");
@@ -45,16 +50,31 @@ beforeEach(() => {
   setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
   process.env.EASY_CONFIG_PATH = configPath;
+  // The profile lives under the state dir's agents folder; never the developer's own.
+  process.env.EASY_STATE_DIR = nodePath.join(tmpDir, "state");
   agentWs = nodePath.join(tmpDir, "agent-ws");
   process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
 
-  // Agent workspace: working files + a per-agent skill under skills/.
+  // Agent workspace: the definition at the root, the born-configured marker,
+  // a pack's knowledge corpus, a per-agent skill under skills/, and working
+  // files in a folder of their own.
   nodeFs.mkdirSync(nodePath.join(agentWs, "skills", "alice-skill"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(agentWs, ".openclaw"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(agentWs, "KNOWLEDGE"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(agentWs, "work", "repo"), { recursive: true });
   nodeFs.writeFileSync(nodePath.join(agentWs, "ROLE.md"), "# Alice\nrole body\n");
   nodeFs.writeFileSync(nodePath.join(agentWs, "notes.txt"), "scratch\n");
+  nodeFs.writeFileSync(nodePath.join(agentWs, ".openclaw", "workspace-state.json"), '{"version":1,"setupCompletedAt":"2026-01-01T00:00:00.000Z"}\n');
+  nodeFs.writeFileSync(nodePath.join(agentWs, "KNOWLEDGE", "guide.md"), "# Guide\nseed corpus\n");
+  nodeFs.writeFileSync(nodePath.join(agentWs, "work", "repo", "big.bin"), "working bytes\n");
   nodeFs.writeFileSync(
     nodePath.join(agentWs, "skills", "alice-skill", "SKILL.md"),
     "# alice-skill\nper-agent\n",
+  );
+  nodeFs.mkdirSync(nodePath.dirname(agentProfilePath("alice")), { recursive: true });
+  nodeFs.writeFileSync(
+    agentProfilePath("alice"),
+    `${JSON.stringify({ agentId: "alice", name: "Alice", domain: "research", role: "worker", strengths: "Finds things." })}\n`,
   );
 
   // Agent entry with a secret-named field (apiKey) to exercise redaction.
@@ -82,6 +102,8 @@ afterEach(() => {
   else process.env.EASY_CONFIG_PATH = prevConfigEnv;
   if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
   else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
+  if (prevStateDirEnv === undefined) delete process.env.EASY_STATE_DIR;
+  else process.env.EASY_STATE_DIR = prevStateDirEnv;
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -89,7 +111,7 @@ afterEach(() => {
   }
 });
 
-function runExport(selection: Selection): Promise<ExportRecord> {
+function runExport(selection: Selection, flags: Partial<ExportFlags> = {}): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
     try {
       startExport({
@@ -101,6 +123,7 @@ function runExport(selection: Selection): Promise<ExportRecord> {
           includeSecrets: false,
           includeAgentSkills: true,
           skipOnError: false,
+          ...flags,
         },
         actor: "tester",
         platformVersion: "test",
@@ -179,8 +202,113 @@ describe("agent export -> import round trip", () => {
     const restoredWorkspace = wsRow!.localPath;
     expect(nodeFs.readFileSync(nodePath.join(restoredWorkspace, "ROLE.md"), "utf-8")).toContain("role body");
     expect(nodeFs.readFileSync(nodePath.join(restoredWorkspace, "notes.txt"), "utf-8")).toContain("scratch");
+    expect(nodeFs.readFileSync(nodePath.join(restoredWorkspace, "work", "repo", "big.bin"), "utf-8")).toContain("working");
     expect(
       nodeFs.readFileSync(nodePath.join(restoredWorkspace, "skills", "alice-skill", "SKILL.md"), "utf-8"),
     ).toContain("per-agent");
+  });
+
+  // A chat's agent arrived with no role, no profile and no folder, because the
+  // Chats tab never ticks Workspace files (operator, 2026-10-09). What defines
+  // an agent travels with it always; what it makes travels when ticked.
+  it("without Workspace files or skills the agent still travels as itself: profile, role, marker, knowledge, and restores with a folder", async () => {
+    const rec = await runExport({ agents: ["alice"] }, { includeWorkspaceFiles: false, includeAgentSkills: false });
+    const imp = createImportRecord("tester");
+    const staging = importStagingDir(imp.id);
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", rec.id);
+    for (const f of nodeFs.readdirSync(exportDir).filter((f) => f.startsWith("export-") && f.endsWith(".zip"))) {
+      nodeFs.copyFileSync(nodePath.join(exportDir, f), nodePath.join(staging, f));
+      await onPartUploaded(imp.id, nodePath.join(staging, f), f);
+    }
+    await previewImport(imp.id);
+    await extractStagedArchive(imp.id, staging);
+
+    const archived = (rel: string) => nodeFs.existsSync(nodePath.join(staging, "agents", "alice", ...rel.split("/")));
+    expect(JSON.parse(nodeFs.readFileSync(nodePath.join(staging, "agents", "alice", "profile.json"), "utf-8"))).toMatchObject({
+      agentId: "alice",
+      role: "worker",
+      strengths: "Finds things.",
+    });
+    expect(archived("workspace/ROLE.md")).toBe(true);
+    expect(archived("workspace/notes.txt")).toBe(true);
+    expect(archived("workspace/.openclaw/workspace-state.json")).toBe(true);
+    expect(archived("workspace/KNOWLEDGE/guide.md")).toBe(true);
+    expect(archived("workspace/work/repo/big.bin")).toBe(false);
+    expect(archived("skills")).toBe(false);
+
+    writeConfig([]);
+    getDb().prepare(`DELETE FROM workspaces`).run();
+    nodeFs.rmSync(agentWs, { recursive: true, force: true });
+    nodeFs.rmSync(agentProfilePath("alice"), { force: true });
+
+    const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBeGreaterThanOrEqual(1);
+
+    const restored = JSON.parse(nodeFs.readFileSync(configPath, "utf-8")) as {
+      agents: { list: Array<{ id: string; workspace?: string }> };
+    };
+    const workspace = restored.agents.list.find((a) => a.id === "alice")?.workspace;
+    expect(workspace).toBeTruthy();
+    expect(nodeFs.statSync(workspace!).isDirectory()).toBe(true);
+    expect(nodeFs.readFileSync(nodePath.join(workspace!, "ROLE.md"), "utf-8")).toContain("role body");
+    expect(nodeFs.existsSync(nodePath.join(workspace!, ".openclaw", "workspace-state.json"))).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(workspace!, "KNOWLEDGE", "guide.md"))).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(workspace!, "work"))).toBe(false);
+    expect(nodeFs.existsSync(nodePath.join(workspace!, "skills"))).toBe(false);
+    expect(JSON.parse(nodeFs.readFileSync(agentProfilePath("alice"), "utf-8"))).toMatchObject({
+      agentId: "alice",
+      role: "worker",
+    });
+  });
+
+  it("an older archive that carried only the registration and the row still restores with a folder", async () => {
+    writeConfig([]);
+    const staging = nodePath.join(tmpDir, "old-staging");
+    nodeFs.mkdirSync(nodePath.join(staging, "agents", "bob"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(staging, "agents", "bob", "config.json"), JSON.stringify({ id: "bob", name: "Bob", skills: [] }));
+    nodeFs.writeFileSync(
+      nodePath.join(staging, "agents", "bob", "workspace-row.json"),
+      JSON.stringify({ id: "ws_bob", slug: "bob", name: "Bob", description: null, isDefault: 0, createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", agentId: "bob", kind: "agent" }),
+    );
+    const undo: Array<() => void | Promise<void>> = [];
+
+    const wrote = await agentApplier.apply(
+      { type: "agent", id: "bob", name: "Bob", path: "agents/bob/config.json", sha256: "", bytes: 0, deps: [] },
+      { stagingDir: staging, resolution: "overwrite", includeSecrets: false, fsUndo: undo },
+    );
+    expect(wrote).toBe(true);
+
+    const restored = JSON.parse(nodeFs.readFileSync(configPath, "utf-8")) as {
+      agents: { list: Array<{ id: string; workspace?: string }> };
+    };
+    const workspace = restored.agents.list.find((a) => a.id === "bob")?.workspace;
+    expect(workspace).toBeTruthy();
+    expect(nodeFs.statSync(workspace!).isDirectory()).toBe(true);
+    expect(nodeFs.existsSync(agentProfilePath("bob"))).toBe(false);
+
+    // Rolling back takes the empty folder away again.
+    for (const step of undo.toReversed()) {
+      await step();
+    }
+    expect(nodeFs.existsSync(workspace!)).toBe(false);
+  });
+
+  it("the definition is the root, the marker and the knowledge corpus; skills and anything else in a folder are not", () => {
+    for (const file of ["ROLE.md", "AGENTS.md", "prompt-config.json", "avatar.webp", "example-prompts.md", "notes.txt"]) {
+      expect(isAgentDefinitionFile(file), file).toBe(true);
+    }
+    expect(isAgentDefinitionFile(".openclaw/workspace-state.json")).toBe(true);
+    expect(isAgentDefinitionFile("KNOWLEDGE/deep/guide.md")).toBe(true);
+    for (const file of [".openclaw/cache.json", "skills/x/SKILL.md", "work/repo/big.bin", "uploads/a.png"]) {
+      expect(isAgentDefinitionFile(file), file).toBe(false);
+    }
+  });
+
+  it("an agent a chosen item depends on carries its skills whatever the flags say; a chosen agent follows them", () => {
+    const ctx = { includeWorkspaceFiles: false, includeAgentSkills: false, includeSecrets: false } as Parameters<typeof entityPackContext>[0];
+    const plan = { homeOnlyWorkspaceKeys: new Set<string>() };
+    expect(entityPackContext(ctx, plan, { type: "agent", id: "a", addedBy: "dependency" }).includeAgentSkills).toBe(true);
+    expect(entityPackContext(ctx, plan, { type: "agent", id: "a", addedBy: "selection" }).includeAgentSkills).toBe(false);
+    expect(entityPackContext(ctx, plan, { type: "workspace", id: "w", addedBy: "dependency" }).includeAgentSkills).toBe(false);
   });
 });

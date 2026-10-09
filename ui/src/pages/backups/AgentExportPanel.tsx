@@ -38,7 +38,7 @@ export default function AgentExportPanel() {
       <div className="space-y-4">
         <h2 className="mb-1 text-lg font-semibold">Export agents</h2>
         <p className="mb-4 text-xs text-muted-foreground">
-          Pick agents and choose what to include. The agent's config (profile and workspace row) is always part of the export.
+          Pick agents and choose what to include. What defines an agent always travels: its registration, its profile, its role and instructions, its avatar and its Workspace record.
         </p>
         <ProjectScopePicker scope={scope} onChange={setScope} />
         <CandidateList
@@ -51,9 +51,9 @@ export default function AgentExportPanel() {
         />
         <Separator className="my-4" />
         <div className="mb-5 space-y-2.5">
-          <Part label="Config" sub="agent profile and workspace row (always included)" checked disabled />
+          <Part label="Definition" sub="registration, profile, role, instructions, avatar and Workspace record (always included)" checked disabled />
           <Part label="Agent skills" sub="the agent's own skills (its workspace skills folder)" checked={agentSkills} onChange={setAgentSkills} />
-          <Part label="Workspace files" sub="the agent's working files (may be large)" checked={wsFiles} onChange={setWsFiles} />
+          <Part label="Workspace files" sub="the agent's working files, everything else in its workspace (may be large)" checked={wsFiles} onChange={setWsFiles} />
           <SecretsOption checked={secrets} onChange={setSecrets} passphrase={passphrase} onPassphraseChange={setPassphrase} />
         </div>
         <Button onClick={() => void create()} disabled={isEmptySelection(selected, null) || exporter.creating}>

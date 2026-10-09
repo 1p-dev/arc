@@ -489,7 +489,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       ) : null}
 
       {phase === "merge" && server?.preview && state.importId ? (
-        <ImportsPanel importId={state.importId} preview={server.preview} askReauth={askReauth} onApplied={() => undefined} />
+        <ImportsPanel importId={state.importId} preview={server.preview} askReauth={askReauth} onApplied={flow.refreshStatus} />
       ) : null}
 
       {phase === "restoring" ? (

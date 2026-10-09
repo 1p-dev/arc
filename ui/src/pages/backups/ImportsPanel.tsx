@@ -179,7 +179,12 @@ export default function ImportsPanel({
   importId: string;
   preview: ImportPreviewSummary;
   askReauth: AskReauth;
-  onApplied: () => void;
+  /**
+   * The runtime has taken the import and is applying it in the background.
+   * Awaited, so the button says "Importing…" until the tab has moved on to
+   * the running import rather than for the instant the request took.
+   */
+  onApplied: () => void | Promise<void>;
 }) {
   const api = useBackupApi();
   const { projects } = useProject();
@@ -273,7 +278,7 @@ export default function ImportsPanel({
     setWorking("apply");
     try {
       await api.applyImport({ importId, resolution, planDigest: plan.planDigest, reauth: { password } });
-      onApplied();
+      await onApplied();
     } catch (err) {
       toast.error(describeBackupError(err));
     } finally {

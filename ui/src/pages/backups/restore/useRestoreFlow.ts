@@ -53,6 +53,12 @@ export interface RestoreFlow {
   resume: () => void;
   /** Stop, forget the files and cancel the import on the runtime. */
   reset: () => Promise<void>;
+  /**
+   * Ask the runtime where the import is now, without waiting for the next
+   * poll: after a press that moves it (Import, Check again, the passphrase),
+   * so the tab changes under the operator's finger and not ten seconds later.
+   */
+  refreshStatus: () => Promise<void>;
   /** The operator confirmed a pull's summary: `backup.pull.confirm`, then the parts move. */
   confirmPull: () => Promise<void>;
   /** Run the check (the preview) again after it stopped. */
@@ -126,6 +132,15 @@ export function useRestoreFlow({
       });
   }, [api, state]);
 
+  // The runtime's word on the import, now. A refusal is left to the poll,
+  // which says what it finds and keeps asking.
+  const refreshStatus = useCallback(async () => {
+    const importId = stateRef.current.importId;
+    if (!importId) return;
+    const status = await api.importStatus(importId).catch(() => null);
+    if (status && stateRef.current.importId === importId) dispatch({ type: "server/status", status });
+  }, [api]);
+
   const unlock = useCallback(
     async (passphrase: string) => {
       const current = stateRef.current;
@@ -138,14 +153,13 @@ export function useRestoreFlow({
         // Carry on at once: an import that waited only for the passphrase (a
         // restart forgot it) is checked again without waiting for the next poll.
         previewRequested.current = null;
-        const status = await api.importStatus(current.importId).catch(() => null);
-        if (status) dispatch({ type: "server/status", status });
+        await refreshStatus();
       } catch (err) {
         if (err instanceof BackupRpcError && err.code === "wrong_passphrase") dispatch({ type: "unlock/wrong" });
         else dispatch({ type: "unlock/error", message: describeBackupError(err) });
       }
     },
-    [api],
+    [api, refreshStatus],
   );
 
   // Send the next part: the last part first, then in order; one at a time.
@@ -261,12 +275,11 @@ export function useRestoreFlow({
     try {
       await api.previewImport(current.importId);
       // The import is previewing now; say so without waiting for the next poll.
-      const status = await api.importStatus(current.importId).catch(() => null);
-      if (status) dispatch({ type: "server/status", status });
+      await refreshStatus();
     } catch (err) {
       dispatch({ type: "failed", message: describeBackupError(err) });
     }
-  }, [api]);
+  }, [api, refreshStatus]);
 
   const restoreEverything = useCallback(
     async (password: string) => {
@@ -283,15 +296,15 @@ export function useRestoreFlow({
       try {
         const plan = await api.planImport({ importId: current.importId, resolution });
         await api.applyImport({ importId: current.importId, resolution, planDigest: plan.planDigest, reauth: { password } });
-        const status = await api.importStatus(current.importId).catch(() => null);
-        if (status) dispatch({ type: "server/status", status });
+        // The apply runs on the runtime; show it running now.
+        await refreshStatus();
         return true;
       } catch (err) {
         dispatch({ type: "failed", message: describeBackupError(err) });
         return false;
       }
     },
-    [api],
+    [api, refreshStatus],
   );
 
   const confirmPull = useCallback(async () => {
@@ -356,5 +369,5 @@ export function useRestoreFlow({
     return () => window.removeEventListener("beforeunload", warn);
   }, [state.importId, uploading]);
 
-  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, checkAgain, restoreEverything, goLive };
+  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, checkAgain, refreshStatus, restoreEverything, goLive };
 }
