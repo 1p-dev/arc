@@ -14,3 +14,14 @@ export function toInputValue(value: unknown, kind: DateTimeKind): string {
   if (kind === "time") return time ?? "";
   return date && time ? `${date}T${time}` : date ? `${date}T00:00` : "";
 }
+
+/**
+ * An input-precision value (what `toInputValue` returns) written for a reader in their own locale, as an answered
+ * form reads it back: a date, a time or both; a value that cannot be read is given as it is.
+ */
+export function readableDateTime(value: string, kind: DateTimeKind): string {
+  if (!value) return "";
+  const when = new Date(kind === "time" ? `1970-01-01T${value}` : value.includes("T") ? value : `${value}T00:00`);
+  if (Number.isNaN(when.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, kind === "date" ? { dateStyle: "medium" } : kind === "time" ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" }).format(when);
+}

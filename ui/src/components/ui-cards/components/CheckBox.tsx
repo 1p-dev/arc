@@ -5,7 +5,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { CircleAlert } from "lucide-react";
-import { RequiredLine } from "./field";
+import { AnsweredField, RequiredLine } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
 import { failingChecks, weightStyle, type ComponentProps, type FieldProps } from "./types";
@@ -25,6 +25,7 @@ export default function CheckBox({ id, label, description, required, value, chec
   });
   const ids = useFieldIds(description, failing, form.held);
   const locked = readOnly || form.locked;
+  if (form.answered) return <AnsweredField view="CheckBox" label={label} answer={ticked ? "Yes" : "No"} fieldRef={form.ref} />;
   return (
     <div ref={form.ref} className="uc-field" data-view="CheckBox" data-density={density} style={weightStyle(weight)}>
       <div className="uc-check" data-disabled={locked ? "true" : undefined}>

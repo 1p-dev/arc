@@ -57,7 +57,7 @@ export default function TextField({
     "aria-label": accessibility?.label,
   };
   return (
-    <FieldShell view="TextField" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="label" className={undefined} fieldRef={form.ref}>
+    <FieldShell view="TextField" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={form.answered ? text : undefined} density={density} as="label" className={undefined} fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         {variant === "longText" ? (
           <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />

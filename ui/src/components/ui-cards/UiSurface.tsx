@@ -26,7 +26,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { CardSummaryContext } from "./components/card-summary";
-import { FormDraftContext, type FormDraftApi } from "./components/form-context-b";
+import { AnsweredSecretsContext, FormDraftContext, type FormDraftApi } from "./components/form-context-b";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { clearDraft, readDraft, updateDraft } from "./host/draft";
@@ -51,6 +51,8 @@ export type UiSurfaceProps = {
   answered?: string | true;
   /** The action on its way while a press is sent: its button shows the spinner. */
   sending?: string;
+  /** The vault fields the answer carried, by binding name, from the chat's row about it: an answered form reads them back as "secret". */
+  answeredSecrets?: readonly string[];
   /** The views to draw with: the merged registry unless a test says otherwise. */
   views?: View[];
 };
@@ -163,6 +165,7 @@ export default function UiSurface({
   live = false,
   answered,
   sending,
+  answeredSecrets,
   views = VIEWS,
 }: UiSurfaceProps) {
   // The latest handler, so a press on a long-lived engine reaches the current host.
@@ -249,7 +252,9 @@ export default function UiSurface({
         }}
       >
         <CardSummaryContext.Provider value={typeof card.summary === "string" && card.summary.trim() ? card.summary.trim() : null}>
-          <FormDraftContext.Provider value={formDraft}>{surface ? <SurfaceView surface={surface} /> : null}</FormDraftContext.Provider>
+          <FormDraftContext.Provider value={formDraft}>
+            <AnsweredSecretsContext.Provider value={answeredSecrets ?? null}>{surface ? <SurfaceView surface={surface} /> : null}</AnsweredSecretsContext.Provider>
+          </FormDraftContext.Provider>
         </CardSummaryContext.Provider>
       </HostProvider>
       {diagnostics.length > 0 ? (

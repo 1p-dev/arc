@@ -193,16 +193,17 @@ describe("FormFlow", () => {
     expect(screen.getByRole("button", { name: "Continue" }).querySelector(".uc-btn-end svg.lucide-arrow-right")).not.toBeNull();
   });
 
-  it("answered locks the form: fields disabled, Back and Skip gone, the primary Done, no submit", () => {
+  it("answered locks the form: fields read back, Back and Skip gone, the primary Done, no submit", () => {
     const h = host("f", { answered: "submit" });
     render(
       <FormFlow {...h} action={submit} allowSkip>
         <KeyValueField {...host("env")} label="Settings" keys={["HOST"]} />
-        <KeyValueField {...host("env2")} label="More" keys={["PORT"]} />
+        <KeyValueField {...host("env2")} label="More" keys={["PORT"]} value={{ PORT: "8080" }} />
       </FormFlow>,
     );
-    // Drawn answered, it opens on the step it was submitted from.
-    expect(screen.getByRole("textbox", { name: "PORT" })).toBeDisabled();
+    // Drawn answered, it opens on the step it was submitted from, its field reading back what was sent.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("PORT: 8080")).toHaveClass("uc-field-answer");
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();

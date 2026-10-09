@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { SuccessTick } from "./Button";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
-import { useFormField } from "./form-context-b";
+import { AnsweredSecretsContext, useFormField } from "./form-context-b";
 import { ChromeIcon } from "./icons";
 import { useReduce } from "./motion";
 import type { ComponentProps } from "./props-b";
@@ -80,7 +80,10 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
       });
     }
   };
-  const { inForm, locked: formLocked, held, changed, ref: fieldRef } = useFormField(id, {
+  // Answered: a secret went if this page captured it, if the chat's row about the answer names it, or if the field is
+  // required (the form cannot be sent without it). It reads "secret", as the answer bubble says it.
+  const secrets = useContext(AnsweredSecretsContext); // secret-scan-ok: vault field names, never values
+  const { inForm, locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     flush,
     blocking: () => Boolean(required) && !captured && !hasValue,
   });
@@ -89,9 +92,10 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const inputId = ids.control;
   const locked = readOnly || formLocked || !wired;
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
+  const answer = answered ? (captured || required || secrets?.includes(vaultName ?? "") ? "secret" : "") : undefined;
 
   return (
-    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} held={held} density={density} as="label" fieldRef={fieldRef}>
+    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} held={held} answer={answer} density={density} as="label" fieldRef={fieldRef}>
       <div className="uc-vault">
         <div className="uc-vault-head">
           <span className="uc-vault-badge">

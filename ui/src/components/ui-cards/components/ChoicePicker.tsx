@@ -94,6 +94,8 @@ export default function ChoicePicker({
   });
   const ids = useFieldIds(description, failing, form.held);
   const readOnly = hostReadOnly || form.locked;
+  // Answered: the chosen options' labels (an own answer as typed), the others gone.
+  const readBack = form.answered ? selected.map((item) => all.find((option) => option.value === item)?.label ?? item).join(", ") : undefined;
 
   const emit = (next: string[]) => {
     onChange?.(answer(next));
@@ -172,7 +174,7 @@ export default function ChoicePicker({
 
   if (chips) {
     return (
-      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
+      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={readBack} density={density} as="group" value={count} fieldRef={form.ref}>
         <div style={weightStyle(weight)}>
           {filterField}
           <div {...groupProps} className="uc-chips" style={filterField ? { marginTop: 6 } : undefined}>
@@ -230,7 +232,7 @@ export default function ChoicePicker({
   if (!multiple) {
     const current = customOn && !selected.some((item) => known.has(item)) ? CUSTOM : (selected.find((item) => known.has(item)) ?? "");
     return (
-      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
+      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={readBack} density={density} as="group" value={count} fieldRef={form.ref}>
         <div style={weightStyle(weight)}>
           {filterField}
           <RadioGroup
@@ -266,7 +268,7 @@ export default function ChoicePicker({
   }
 
   return (
-    <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
+    <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={readBack} density={density} as="group" value={count} fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         {filterField}
         <div {...groupProps} className="uc-options" style={filterField ? { marginTop: 6 } : undefined}>

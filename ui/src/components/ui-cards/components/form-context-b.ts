@@ -17,6 +17,8 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
  * The field the form last held a submit or a step on is named in
  * `FormHeldContext`; while it still holds, `useFormField` returns `held`, and
  * the field says so under itself ("Required", or its own failing check).
+ * Once the form is answered (`answered`), every field reads its answer back
+ * as plain text instead of drawing a locked control.
  */
 
 export type FormField = {
@@ -37,6 +39,8 @@ export type FormField = {
 export type FormFlowApi = {
   /** True while the form is answered or read-only: every field disables itself. */
   locked: boolean;
+  /** True once the form is answered: a field reads its answer back as plain text, not a locked control. */
+  answered?: boolean;
   register: (id: string, field: FormField) => () => void;
   /** A field's value changed by the user's hand: with `autoSubmit`, FormFlow may submit. */
   changed: (id: string) => void;
@@ -46,6 +50,13 @@ export const FormFlowContext = createContext<FormFlowApi | null>(null);
 
 /** The id of the field the form last held a submit or a step on, until the form moves on. */
 export const FormHeldContext = createContext<string | null>(null);
+
+/**
+ * The vault fields an answered card's answer carried, by the `<name>` of their `/__vault/<name>` binding, from the
+ * chat's row about the answer (the host's, chat/transcript.ts): an answered VaultField that this page did not see
+ * captured reads "secret" by it. Null where the host does not know.
+ */
+export const AnsweredSecretsContext = createContext<readonly string[] | null>(null);
 
 /**
  * Where a form is, kept for its card while the card is open (the host's draft, host/draft.ts), so a remount or a
@@ -77,13 +88,14 @@ export function RevealScope({ reveal, children }: { reveal: () => void; children
 
 /**
  * Register a field with the nearest FormFlow; outside one this is a no-op and
- * `locked` and `held` are false. Put `ref` on the field's root element, and
- * hand `held` to the field's chrome (FieldShell), which then says why.
+ * `locked`, `answered` and `held` are false. Put `ref` on the field's root
+ * element, and hand `held` (why it holds) and, once `answered`, its answer to
+ * the field's chrome (FieldShell).
  */
 export function useFormField(
   id: string,
   field: Pick<FormField, "getValue" | "flush" | "blocking" | "instant">,
-): { inForm: boolean; locked: boolean; held: boolean; changed: () => void; ref: (element: HTMLElement | null) => void } {
+): { inForm: boolean; locked: boolean; answered: boolean; held: boolean; changed: () => void; ref: (element: HTMLElement | null) => void } {
   const api = useContext(FormFlowContext);
   const heldId = useContext(FormHeldContext);
   const chain = useContext(RevealContext);
@@ -112,5 +124,5 @@ export function useFormField(
   }, [api, id]);
   // Held: the form stopped on this field and it still holds, read from this render's value, so filling it clears it.
   const held = Boolean(api) && heldId === id && Boolean(field.blocking?.());
-  return { inForm: Boolean(api), locked: Boolean(api?.locked), held, changed: () => api?.changed(id), ref };
+  return { inForm: Boolean(api), locked: Boolean(api?.locked), answered: Boolean(api?.answered), held, changed: () => api?.changed(id), ref };
 }

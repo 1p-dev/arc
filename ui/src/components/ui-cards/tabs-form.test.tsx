@@ -51,6 +51,8 @@ const SPEC = {
 } as unknown as CardSpec;
 
 const input = (name: RegExp) => screen.getByRole("textbox", { name }) as HTMLInputElement;
+/** What an answered field reads back, found by its question. */
+const readBack = (question: RegExp) => screen.getByText(question, { selector: ".uc-field-label" }).closest(".uc-field")?.querySelector(".uc-field-answer") as HTMLElement;
 
 describe("a FormFlow holding a Tabs, drawn through the engine", () => {
   it("resolves a tab's child as the engine's nested reference", () => {
@@ -85,21 +87,21 @@ describe("a FormFlow holding a Tabs, drawn through the engine", () => {
     expect(onAction.mock.calls[0][0]).toMatchObject({ name: "submit", values: { name: "Frank", city: "Lisbon" } });
   });
 
-  it("once answered, keeps both tabs for reading the answers while every field is locked and no press is sent", async () => {
+  it("once answered, keeps both tabs for reading the answers, read back as plain text, and no press is sent", async () => {
     const onAction = vi.fn();
     render(<UiSurface card={{ ...card(SPEC, { name: "Frank", city: "Lisbon", labels: { city: "2. Favourite city" } }), state: "answered" }} onAction={onAction} readOnly={false} answered="submit" />);
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((tab) => tab.tabIndex)).toEqual([0, -1]);
-    expect(input(/Your name/)).toBeDisabled();
-    expect(input(/Your name/)).toHaveValue("Frank");
-    // The panel's field no longer takes focus, so the panel itself is the tab stop to read from.
+    // Each field reads its answer back (the form-keys-2 port): no control is left to look locked.
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(readBack(/Your name/)).toHaveTextContent(/^Frank$/);
+    // Nothing in the panel takes focus, so the panel itself is the tab stop to read from.
     expect(screen.getByRole("tabpanel").tabIndex).toBe(0);
     fireEvent.mouseDown(tabs[1], { button: 0 });
     await waitFor(() => expect(tabs[1]).toHaveAttribute("aria-selected", "true"));
     // The panel brought forward fades in over 160 ms.
-    await waitFor(() => expect(input(/Favourite city/)).toBeVisible());
-    expect(input(/Favourite city/)).toBeDisabled();
-    expect(input(/Favourite city/)).toHaveValue("Lisbon");
+    await waitFor(() => expect(readBack(/Favourite city/)).toBeVisible());
+    expect(readBack(/Favourite city/)).toHaveTextContent(/^Lisbon$/);
     expect(onAction).not.toHaveBeenCalled();
   });
 });

@@ -37,7 +37,7 @@ import { cardHead, withHeadLine } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
-import { lastCardAction } from "./transcript";
+import { lastCardAction, lastCardSecrets } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -138,6 +138,9 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   );
   // Which action answered the card, from the chat's rows about it: its button shows Done once the card locks.
   const answeredBy = useAuiState((s) => lastCardAction(s.thread.messages as never, uiId));
+  // Which secrets that answer carried: an answered form reads them back as "secret" (components/field.tsx).
+  const secretNames = useAuiState((s) => lastCardSecrets(s.thread.messages as never, uiId));
+  const answeredSecrets = useMemo(() => (secretNames ? secretNames.split(" ") : undefined), [secretNames]);
   // Read once per page; after that the runtime's `ui.cards.changed` says when the card moved (chat/cardRecords.ts).
   useEffect(() => {
     if (uiId) ensureCardRecord(gateway, uiId, sessionKey);
@@ -333,6 +336,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 readOnly={readOnly}
                 density={density}
                 answered={answered}
+                answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
                 sending={inFlight}
                 live
               />

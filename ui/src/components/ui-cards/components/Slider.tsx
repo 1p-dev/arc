@@ -46,6 +46,7 @@ export default function Slider({ id, label, description, required, min, max, val
       density={density}
       as="group"
       value={current.toLocaleString()}
+      answer={form.answered ? current.toLocaleString() : undefined}
       fieldRef={form.ref}
     >
       <SliderPrimitive.Root

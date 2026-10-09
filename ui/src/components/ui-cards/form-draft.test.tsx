@@ -222,9 +222,10 @@ describe("a half-filled form's draft", () => {
         live
       />,
     );
-    // Opened where it was submitted, with the answers the card holds; the draft is not laid over them.
+    // Opened where it was submitted, reading back the answers the card holds; the draft is not laid over them.
     expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
-    expect([...document.querySelectorAll<HTMLInputElement>(".uc-form input")].map((input) => input.value)).toEqual(["Ada", "Lisbon", "Red"]);
+    expect(document.querySelector(".uc-form input")).toBeNull();
+    expect([...document.querySelectorAll(".uc-form .uc-field-answer")].map((answer) => answer.textContent)).toEqual(["Ada", "Lisbon", "Red"]);
   });
 
   it("takes only the card's own declared fields from storage, whatever is written there", () => {

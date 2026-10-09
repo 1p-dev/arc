@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { FieldShell } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
-import { toInputValue, type DateTimeKind } from "./iso";
+import { readableDateTime, toInputValue, type DateTimeKind } from "./iso";
 import { failingChecks, weightStyle, type ComponentProps, type FieldProps } from "./types";
 
 export interface DateTimeInputProps extends FieldProps {
@@ -48,7 +48,7 @@ export default function DateTimeInput({
   const ids = useFieldIds(description, failing, form.held);
   const locked = readOnly || form.locked;
   return (
-    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="label" fieldRef={form.ref}>
+    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} answer={form.answered ? readableDateTime(toInputValue(value, kind), kind) : undefined} density={density} as="label" fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         <Input
           id={ids.control}

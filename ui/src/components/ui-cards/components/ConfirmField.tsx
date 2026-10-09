@@ -32,7 +32,7 @@ export default function ConfirmField(props: ComponentProps<ConfirmFieldProps>) {
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<boolean | null>(null);
   const value = controlled ? (props.value ?? null) : inner;
-  const { locked: formLocked, held, changed, ref: fieldRef } = useFormField(id, {
+  const { locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     getValue: () => value,
     blocking: () => (required && value == null) || failing.length > 0,
     instant: true,
@@ -59,7 +59,7 @@ export default function ConfirmField(props: ComponentProps<ConfirmFieldProps>) {
     );
   };
   return (
-    <FieldShell view="ConfirmField" ids={ids} label={label} description={description} required={required} failing={failing} held={held} density={density} as="group" fieldRef={fieldRef}>
+    <FieldShell view="ConfirmField" ids={ids} label={label} description={description} required={required} failing={failing} held={held} answer={answered ? (value === true ? confirmLabel : value === false ? denyLabel : "") : undefined} density={density} as="group" fieldRef={fieldRef}>
       <div className="uc-chips" role="radiogroup" aria-labelledby={ids.label} aria-describedby={ids.describedBy} aria-required={required ? "true" : undefined} aria-invalid={failing.length > 0 || held ? "true" : undefined}>
         {chip("yes", confirmLabel)}
         {chip("no", denyLabel)}

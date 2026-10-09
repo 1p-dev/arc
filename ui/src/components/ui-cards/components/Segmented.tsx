@@ -120,13 +120,14 @@ export function SegmentedControl({ options, value, onChange, disabled, ariaLabel
 function SegmentedField({ id, label, description, required, options, value, checks, onChange, accessibility, weight, readOnly, density }: ComponentProps<SegmentedProps>) {
   const failing = failingChecks(checks);
   const ids = useFieldIds(description, failing);
-  const values = cleanOptions(options).map((option) => option.value);
+  const items = cleanOptions(options);
+  const values = items.map((option) => option.value);
   const current = typeof value === "string" && values.includes(value) ? value : (values[0] ?? "");
   // A segmented control always shows a chosen word, so only a failing check holds a submit; one press is an answer.
   const form = useFormField(id, { getValue: () => current, blocking: () => failing.length > 0, instant: true });
   const locked = readOnly || form.locked;
   return (
-    <FieldShell view="Segmented" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" fieldRef={form.ref}>
+    <FieldShell view="Segmented" ids={ids} label={label} description={description} required={required} failing={failing} answer={form.answered ? items.find((option) => option.value === current)?.label : undefined} density={density} as="group" fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         <SegmentedControl
           options={options}

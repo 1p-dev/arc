@@ -747,20 +747,30 @@ describe("the chat mount", () => {
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
   });
 
-  it("reload parity: an answered form opens on its last step with the values it was sent with", async () => {
+  it("reload parity: an answered form opens on its last step reading back the values it was sent with", async () => {
     const spec: CardSpec = {
       components: [
-        { id: "root", component: "FormFlow", title: "Trip", action: { event: { name: "submit" } }, submitLabel: "Book", children: ["city", "nights"] },
+        { id: "root", component: "FormFlow", title: "Trip", action: { event: { name: "submit" } }, submitLabel: "Book", children: ["city", "stay"] },
         { id: "city", component: "TextField", label: "City", value: { path: "/trip/city" } },
+        { id: "stay", component: "Column", children: ["nights", "login", "code"] },
         { id: "nights", component: "TextField", label: "Nights", value: { path: "/trip/nights" } },
+        { id: "login", component: "VaultField", label: "Hotel login", value: { path: "/__vault/hotel" } },
+        { id: "code", component: "VaultField", label: "Door code", value: { path: "/__vault/door" } },
       ],
     };
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Trip", spec, data: { trip: { city: "Lisbon", nights: "3" } }, finalActions: ["submit"], state: "answered", answeredEntryId: "entry-9" });
-    aui.set({ messages: [{ role: "user", content: `Trip: submit\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"submit","round":1,"revision":1,"values":{"trip/city":"Lisbon","trip/nights":"3"}} -->` }] });
+    // The runtime's row: the optional hotel login went to the vault (its reference, never a value), the door code did not.
+    const values = { "trip/city": "Lisbon", "trip/nights": "3", "__vault/hotel": { source: "vault", id: "trip.hotel" } };
+    aui.set({ messages: [{ role: "user", content: `Trip: submit\n\n${UI_RESPONSE_MARKER}${UI_ID} ${JSON.stringify({ action: "submit", round: 1, revision: 1, values })} -->` }] });
     mount(gateway);
     expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Nights" })).toHaveValue("3");
+    const readBack = (question: string) => screen.getByText(question, { selector: ".uc-field-label" }).closest(".uc-field")?.querySelector(".uc-field-answer");
+    expect(document.querySelector('[data-ui-cards="mount"] input')).toBeNull();
+    expect(readBack("Nights")).toHaveTextContent(/^3$/);
+    // The secret the chat's row names reads "secret", as the answer bubble says it; the one it does not, "Not given".
+    expect(readBack("Hotel login")).toHaveTextContent(/^secret$/);
+    expect(readBack("Door code")).toHaveTextContent(/^Not given$/);
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });

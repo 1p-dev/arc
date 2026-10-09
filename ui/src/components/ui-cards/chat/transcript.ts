@@ -6,7 +6,8 @@
  * is found without reading anyone's words.
  */
 import { REOPEN_ACTION } from "./reservedActions";
-import { parseUiResponseEntry } from "./uiResponseEntry";
+import { parseUiResponseEntry, type UiResponseEntry } from "./uiResponseEntry";
+import { VAULT_VALUE_PREFIX } from "./vaultCapture";
 
 export const UI_RESPONSE_MARKER = "<!-- ui_response:";
 
@@ -35,18 +36,37 @@ export function rowMentionsCard(row: ThreadRow, uiId: string): boolean {
   return textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId} `) || textOf(row).includes(`${UI_RESPONSE_MARKER}${uiId}\n`);
 }
 
-/**
- * The action of the latest row that answered this card (a reopen is not an
- * answer), or null when no row in the thread says: the button that answered
- * shows Done while the card is locked.
- */
-export function lastCardAction(rows: readonly ThreadRow[] | undefined, uiId: string | null): string | null {
+/** The latest row that answered this card (a reopen is not an answer), or null when no row in the thread says. */
+function lastCardAnswer(rows: readonly ThreadRow[] | undefined, uiId: string | null): UiResponseEntry | null {
   if (!uiId || !rows) return null;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (!rowMentionsCard(row, uiId)) continue;
     const entry = parseUiResponseEntry(textOf(row), row.metadata?.custom as Record<string, unknown> | undefined);
-    if (entry && entry.uiId === uiId && entry.action !== REOPEN_ACTION) return entry.action;
+    if (entry && entry.uiId === uiId && entry.action !== REOPEN_ACTION) return entry;
   }
   return null;
+}
+
+/**
+ * The action of the latest row that answered this card, or null when no row
+ * in the thread says: the button that answered shows Done while the card is
+ * locked.
+ */
+export function lastCardAction(rows: readonly ThreadRow[] | undefined, uiId: string | null): string | null {
+  return lastCardAnswer(rows, uiId)?.action ?? null;
+}
+
+/**
+ * The vault fields that answer carried, by the `<name>` of their binding
+ * (`__vault/<name>`, a ticket or a vault reference, never a value), joined by
+ * spaces so a store selector can return it as it is: an answered form reads
+ * each back as "secret".
+ */
+export function lastCardSecrets(rows: readonly ThreadRow[] | undefined, uiId: string | null): string {
+  const values = lastCardAnswer(rows, uiId)?.values ?? {};
+  return Object.keys(values)
+    .filter((key) => key.startsWith(VAULT_VALUE_PREFIX) && values[key])
+    .map((key) => key.slice(VAULT_VALUE_PREFIX.length))
+    .join(" ");
 }

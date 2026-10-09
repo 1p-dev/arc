@@ -6,7 +6,11 @@
  * checks sit in a live region that is always there, so a check that starts
  * failing is announced. When the form held a submit or a step on the field
  * (`held`) and no check of its own says why, the same block says "Required"
- * until the field is filled: the form's own way of saying it. A single control
+ * until the field is filled: the form's own way of saying it. Once its form is
+ * answered, a field reads its answer back instead (`answer`): the question in
+ * the muted tone and the answer as plain text beside it, as the demo reads an
+ * answered form back (its review's facts), with no control, help line or
+ * checks; an empty answer says "Not given". A single control
  * uses a real `<label for>`; a group (chips, radios, a segmented track, a
  * key-value list) names itself through `aria-labelledby`, so the label is a
  * span.
@@ -30,6 +34,8 @@ interface FieldShellProps {
   failing: CheckResult[] | null;
   /** The form held a submit or a step on this field and it still holds (useFormField's `held`). */
   held?: boolean;
+  /** Once the field's form is answered (useFormField's `answered`), the answer to read back in place of the control. */
+  answer?: ReactNode;
   density: Density;
   /** `label` renders a `<label for>` for one control; `group` renders a span the group points at. */
   as: "label" | "group";
@@ -51,7 +57,18 @@ export function RequiredLine() {
   );
 }
 
-export function FieldShell({ view, ids, label, description, required, failing, held, density, as, value, className, fieldRef, children }: FieldShellProps) {
+/** A field of an answered form: its question and its answer, read back as plain text; an empty answer says so. */
+export function AnsweredField({ view, label, answer, fieldRef }: { view: string; label?: string; answer: ReactNode; fieldRef?: (element: HTMLElement | null) => void }) {
+  return (
+    <div ref={fieldRef} className="uc-field" data-view={view} data-answered="">
+      <span className="uc-field-label">{label}</span>
+      <span className="uc-field-answer">{answer === "" || answer == null ? <span className="uc-field-none">Not given</span> : answer}</span>
+    </div>
+  );
+}
+
+export function FieldShell({ view, ids, label, description, required, failing, held, answer, density, as, value, className, fieldRef, children }: FieldShellProps) {
+  if (answer !== undefined) return <AnsweredField view={view} label={label} answer={answer} fieldRef={fieldRef} />;
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
   return (
     <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density}>

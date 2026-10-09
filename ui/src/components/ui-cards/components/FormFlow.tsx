@@ -184,7 +184,9 @@ function FormStep({
  * so a remount or a reload opens the form where it was.
  * Once the host says the
  * card is answered, Back and Skip leave and the primary turns into Done when
- * the form's own action answered it; the answered tag is the frame's
+ * the form's own action answered it, and every field reads its answer back
+ * as plain text (field.tsx), as the demo reads an answered form back; the
+ * answered tag is the frame's
  * (chat/UiCardEntry.tsx). A form drawn answered (a reload, a second tab)
  * opens on its last step, where it was submitted; its values are the card's
  * data, which the host seeds.
@@ -218,6 +220,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const api = useMemo<FormFlowApi>(
     () => ({
       locked,
+      answered: answered !== undefined,
       register: (fieldId, field) => {
         fields.current.set(fieldId, field);
         return () => {
@@ -232,7 +235,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         }
       },
     }),
-    [locked, autoSubmit, n],
+    [locked, answered, autoSubmit, n],
   );
 
   // The step goes into the card's draft as it changes, while the form can still be answered.

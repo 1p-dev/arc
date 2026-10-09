@@ -71,12 +71,14 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
     if (JSON.stringify(toRecord(next)) !== JSON.stringify(toRecord(rows))) setRows(next);
   }
   const record = toRecord(rows);
-  const { locked: formLocked, held, changed, ref: fieldRef } = useFormField(id, {
+  const { locked: formLocked, answered, held, changed, ref: fieldRef } = useFormField(id, {
     getValue: () => record,
     blocking: () => (required && !Object.values(record).some((v) => v.trim())) || failing.length > 0,
   });
   const ids = useFieldIds(description, failing, held);
   const locked = readOnly || formLocked;
+  // Answered: the pairs given, a line each.
+  const answer = answered ? Object.entries(record).filter(([, v]) => v.trim()).map(([k, v]) => `${k}: ${v}`).join("\n") : undefined;
 
   const update = (next: Row[]) => {
     setRows(next);
@@ -89,7 +91,7 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const add = () => update([...rows, { rid: nextId(), key: "", value: "", fixed: false }]);
 
   return (
-    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} held={held} density={density} as="group" fieldRef={fieldRef}>
+    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} held={held} answer={answer} density={density} as="group" fieldRef={fieldRef}>
       <div className="uc-kv-rows" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy} aria-invalid={failing.length > 0 || held ? true : undefined}>
         {rows.map((r) => (
           <div key={r.rid} className="uc-kv-row" data-fixed={r.fixed || locked || !allowCustomKeys ? "true" : undefined}>

@@ -841,6 +841,41 @@
 .ui-card .uc-field-checks:empty {
   position: absolute;
 }
+/* An answered form's field (field.tsx, AnsweredField), read back as the demo reads an answered form back (its review's
+   facts): the question muted and the answer in the body tone beside it, 13 px on the 1.5 line, no box. The fields of a
+   step share one pair of columns, the question's as wide as its longest, rows 8 px apart and 16 px between the two; a
+   help line under a field goes with the controls, as every affordance does once a card locks */
+.ui-card .uc-field[data-answered],
+.ui-card .uc-form-step > .uc-column:has(> .uc-field[data-answered]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 16px;
+}
+.ui-card .uc-form-step > .uc-column:has(> .uc-field[data-answered]) > * {
+  grid-column: 1 / -1;
+}
+.ui-card .uc-form-step > .uc-column > .uc-field[data-answered] {
+  display: contents;
+}
+.ui-card .uc-form-step > .uc-column > .uc-field[data-answered] + .uc-text[data-variant="caption"] {
+  display: none;
+}
+.ui-card .uc-field[data-answered] :is(.uc-field-label, .uc-field-answer) {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.ui-card .uc-field[data-answered] .uc-field-label,
+.ui-card .uc-field-none {
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-field-answer {
+  color: var(--uc-fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
 
 /* Inputs: the shadcn Input and the native ones, restyled to the inset hairline */
 .ui-card .uc-input {
