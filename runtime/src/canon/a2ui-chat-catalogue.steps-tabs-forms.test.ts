@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMPONENTS, readStepProgress, validateCardStructure } from "./a2ui-chat-catalogue.mjs";
+import { COMPONENTS, RECORD_FIELDS, TONES, readStepProgress, validateCardStructure } from "./a2ui-chat-catalogue.mjs";
 
 /**
  * The props DECISIONS 67 adds to components the catalogue already had (lane
@@ -102,5 +102,72 @@ describe("Stepper down the card, with a bar", () => {
     for (const odd of ["0.5", "75%", null, undefined, Number.NaN, Number.POSITIVE_INFINITY, { path: "/progress" }, [0.5], true]) {
       expect(readStepProgress(odd), JSON.stringify(odd) ?? "undefined").toBeNull();
     }
+  });
+});
+
+describe("a badge per tab", () => {
+  const tabs = (badge: unknown, more: Record<string, unknown> = {}) => ({
+    components: [
+      { id: "root", component: "Tabs", tabs: [{ title: "Next week · Sep 28 to Oct 4", child: "a", badge, ...more }] },
+      { id: "a", component: "Text", text: "Ideas" },
+    ],
+  });
+  const badgeOf = (input: unknown) => (stored(input).tabs as Array<Record<string, unknown>>)[0].badge;
+
+  it("is a record of its own on a tab: a label and a tone, held as the canon's record fields", () => {
+    expect(RECORD_FIELDS["Tabs.tabs"].badge).toEqual({ kind: "object", fields: { label: { kind: "string", required: true, max: 80 }, tone: { kind: "enum", enum: TONES } } });
+    expect(Object.keys(RECORD_FIELDS["Tabs.tabs"])).toEqual(["title", "child", "badge"]);
+  });
+
+  it("stores the demo's week pills, a tone or none, and a tab with no badge as before", () => {
+    expect(badgeOf(tabs({ label: "Ready for you", tone: "info" }))).toEqual({ label: "Ready for you", tone: "info" });
+    expect(badgeOf(tabs({ label: "Planning" }))).toEqual({ label: "Planning" });
+    const plain = stored({ components: [{ id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a" }] }, { id: "a", component: "Text", text: "x" }] });
+    expect(plain.tabs).toEqual([{ title: "Week one", child: "a" }]);
+  });
+
+  it("reads a bare string as the badge's label, a small slip fixed", () => {
+    expect(badgeOf(tabs("Scheduled"))).toEqual({ label: "Scheduled" });
+  });
+
+  it("binds the whole badge, so ui_update moves a week's pill", () => {
+    expect(badgeOf(tabs({ path: "/weeks/1/badge" }))).toEqual({ path: "/weeks/1/badge" });
+  });
+
+  it("refuses a field bound on its own, with the hint to bind the whole badge", () => {
+    expect(refusal(tabs({ label: { path: "/weeks/1/label" }, tone: "info" }))).toEqual({
+      path: "/components/0/tabs/0/badge/label",
+      message: "label takes a literal here",
+      hint: 'bind the whole badge instead: "badge": { "path": "/..." }, with { "label": "Scheduled", "tone": "success" } in the data',
+    });
+    expect(refusal(tabs({ label: "Live", tone: { call: "formatString", args: { value: "info" } } })).path).toBe("/components/0/tabs/0/badge/tone");
+  });
+
+  it("refuses a badge with no label, a field it does not have, a tone it does not have, and a shape that is not one", () => {
+    expect(refusal(tabs({ tone: "info" }))).toEqual({ path: "/components/0/tabs/0/badge/label", message: "a tab's badge needs label" });
+    expect(refusal(tabs({ label: "Live", colour: "green" }))).toEqual({ path: "/components/0/tabs/0/badge/colour", message: "a tab's badge has no colour", hint: "one of label, tone" });
+    expect(refusal(tabs({ label: "Live", tone: "sucess" }))).toEqual({
+      path: "/components/0/tabs/0/badge/tone",
+      message: `tone must be one of ${TONES.join(", ")}`,
+      hint: "did you mean success?",
+    });
+    for (const odd of [7, true, ["Scheduled"], null]) {
+      expect(refusal(tabs(odd)), JSON.stringify(odd)).toEqual({
+        path: "/components/0/tabs/0/badge",
+        message: "a tab's badge is { label, tone? }",
+        hint: '{ "label": "Scheduled", "tone": "success" }',
+      });
+    }
+    expect(refusal(tabs({ label: "Live" }, { pill: "x" }))).toMatchObject({ path: "/components/0/tabs/0/pill", message: "a tab has no pill" });
+  });
+
+  it("refuses hostile badges: a prototype key, control characters, a label past the cap, a binding into the vault", () => {
+    expect(refusal(tabs(JSON.parse('{"label":"Live","__proto__":{"polluted":true}}'))).message).toBe("a tab's badge has no __proto__");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(refusal(tabs({ label: "Live\u0007" })).message).toBe("control characters are not allowed");
+    expect(refusal(tabs({ label: "x".repeat(81) })).message).toBe("at most 80 characters (got 81)");
+    expect(refusal(tabs("x".repeat(81))).message).toBe("at most 80 characters (got 81)");
+    expect(refusal(tabs({ path: "/__vault/key" })).message).toBe("only a VaultField may bind under /__vault");
+    expect(refusal(tabs({ path: "/weeks/constructor/badge" })).message).toBe("a path may not pass through constructor");
   });
 });

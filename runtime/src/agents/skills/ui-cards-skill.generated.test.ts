@@ -180,6 +180,14 @@ describe("the generated ui-cards skill", () => {
         "zzField?}]",
       ],
       [
+        "a field of a record held in a record",
+        (copy) => {
+          const tabs = copy.canon.RECORD_FIELDS["Tabs.tabs"] as Record<string, { fields?: Record<string, unknown> }>;
+          tabs.badge!.fields!.zzIcon = { kind: "string" };
+        },
+        "badge {label, tone?, zzIcon?}",
+      ],
+      [
         "a bindable enum",
         (copy) => {
           components(copy).Text!.props.zzMode = { kind: "enum", enum: ["zz-a", "zz-b"], bindable: true };

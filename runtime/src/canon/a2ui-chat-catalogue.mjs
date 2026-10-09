@@ -1515,6 +1515,8 @@ function checkRecord(value, at, ctx, fields, what) {
       }
     } else if (field.kind === "child") {
       checked = checkChild(value[key], fieldAt, ctx);
+    } else if (field.kind === "object" && field.fields) {
+      checked = checkInlineRecord(value[key], fieldAt, ctx, field.fields, `${what}'s ${key}`, key);
     } else {
       checked = checkDynamic(value[key], field.kind, fieldAt, ctx, 0, { max: field.max ?? LIMITS.maxLabelChars });
     }
@@ -1524,6 +1526,39 @@ function checkRecord(value, at, ctx, fields, what) {
     out[key] = checked;
   }
   return out;
+}
+
+/** What to write for a record held inside a record, by the field that holds it. */
+const INLINE_RECORD_EXAMPLES = Object.freeze({
+  badge: '{ "label": "Scheduled", "tone": "success" }',
+});
+
+/**
+ * A record held inside another (a tab's badge): its own fields as literals, a
+ * bare string read as its label, or the whole of it bound. A field inside it
+ * may not bind on its own: the engine resolves a bound value, never a field
+ * inside a literal one, so the whole record binds (`{ "path": "/weeks/0/badge" }`
+ * over data holding `{ label, tone }`), as a Route's end does.
+ */
+function checkInlineRecord(value, at, ctx, fields, what, key) {
+  const example = INLINE_RECORD_EXAMPLES[key];
+  if (isBinding(value)) {
+    return checkPath(value.path, at + pointer("path"), ctx, false) ? { path: value.path } : undefined;
+  }
+  if (typeof value === "string" && fields.label) {
+    return checkString(value, at, fields.label.max ?? LIMITS.maxLabelChars, ctx) ? { label: value } : undefined;
+  }
+  if (!isPlainObject(value)) {
+    ctx.fail(at, `${what} is { ${Object.entries(fields).map(([name, spec]) => (spec.required ? name : `${name}?`)).join(", ")} }`, example);
+    return undefined;
+  }
+  for (const field of Object.keys(value)) {
+    if (isBinding(value[field]) || isCall(value[field])) {
+      ctx.fail(at + pointer(field), `${field} takes a literal here`, `bind the whole ${key} instead: "${key}": { "path": "/..." }, with ${example} in the data`);
+      return undefined;
+    }
+  }
+  return checkRecord(value, at, ctx, fields, what);
 }
 
 /** A bounded list of records. */
@@ -1573,9 +1608,17 @@ const FACT_FIELDS = Object.freeze({
   tone: p("enum", { enum: TONES }),
 });
 
+/** A tab's pill (DECISIONS 67): a status beside its title, as the demo's week tiles carry ("Scheduled", "Ready for you"). */
+const TAB_BADGE_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  tone: p("enum", { enum: TONES }),
+});
+
 const TAB_FIELDS = Object.freeze({
   title: p("string", { required: true, max: LIMITS.maxLabelChars }),
   child: p("child", { required: true }),
+  // A record of its own: literal fields, or the whole badge bound (`checkInlineRecord`).
+  badge: p("object", { fields: TAB_BADGE_FIELDS }),
 });
 
 /**

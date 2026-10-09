@@ -1,7 +1,8 @@
 /**
  * Shots and measurements of the canon-4a gallery (gallery-canon-4a.tsx) beside the demo it is measured against
  * (planning/ui-cards/demo/easy-cards-v2.html): the status card's bar and checklist (`.progress`, `.status-list`
- * against Stepper down the card), finished and part way, at 1280 and 390 wide, light and dark. Run vite from `ui/`
+ * against Stepper down the card), finished and part way; the plan's week tiles (`.tabs .tab` against Tabs with a
+ * badge per tab); at 1280 and 390 wide, light and dark. Run vite from `ui/`
  * on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3421 --strictPort --host 127.0.0.1`), then:
  *
  *   node ui/dev-cards/gallery-canon-4a.shoot.mjs http://127.0.0.1:3421 .local/cards-shots/canon-4a [widths] [themes]
@@ -108,6 +109,45 @@ const PROBE = () => {
   };
 };
 
+/** Runs in the page: week tiles, each a tile with its title over its pill, and the row that holds them. */
+const TILES = () => {
+  const round = (n) => Math.round(n * 100) / 100;
+  window.__tiles = (scope, sel) => {
+    if (!scope) return null;
+    const row = scope.querySelector(sel.row);
+    const tiles = row ? [...row.querySelectorAll(sel.tile)] : [];
+    return {
+      row: window.__probe(row),
+      track: sel.track ? window.__probe(scope.querySelector(sel.track)) : null,
+      thumb: sel.thumb ? window.__probe(scope.querySelector(sel.thumb)) : null,
+      tiles: tiles.map((tile) => {
+        const title = tile.querySelector(sel.title);
+        const pill = tile.querySelector(sel.pill);
+        const t = window.__probe(tile);
+        const words = title ? window.__text(title, title.textContent.slice(0, 9)) : null;
+        const p = window.__probe(pill);
+        const pillWords = pill ? window.__text(pill, pill.textContent.trim().slice(0, 5)) : null;
+        return {
+          selected: tile.getAttribute("aria-selected"),
+          tile: t,
+          title: window.__probe(title),
+          words,
+          pill: p,
+          pillWords,
+          padTop: t && words ? round(words.y - t.box.y) : null,
+          padLeft: t && words ? round(words.x - t.box.x) : null,
+          titleToPill: words && p ? round(p.box.y - words.bottom) : null,
+          titleBoxToPill: title && p ? round(p.box.y - window.__box(title).bottom) : null,
+          pillToBottom: t && p ? round(t.box.bottom - p.box.bottom) : null,
+        };
+      }),
+    };
+  };
+};
+
+const DEMO_TILES = { row: ".tabs", tile: ".tab", title: ".overline", pill: ".badge" };
+const GALLERY_TILES = { row: ".uc-track-row", tile: ".uc-track-item", title: ".uc-track-label", pill: ".uc-badge", track: ".uc-track", thumb: ".uc-track-thumb" };
+
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"] });
 const result = { startedAt: new Date().toISOString(), base: BASE, demo: DEMO, runs: {} };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -136,6 +176,12 @@ for (const theme of THEMES) {
     await sleep(150);
     run.demo.running = await demo.evaluate((sel) => window.__status(document.querySelector("section.turn#status"), sel), DEMO_STATUS);
     await status.screenshot({ path: path.join(OUT, `demo-status-running-${key}.png`) });
+    await demo.evaluate(TILES);
+    const plan = demo.locator("section.turn#plan");
+    await plan.scrollIntoViewIfNeeded();
+    await sleep(400);
+    run.demo.plan = await demo.evaluate((sel) => window.__tiles(document.querySelector("section.turn#plan"), sel), DEMO_TILES);
+    await plan.screenshot({ path: path.join(OUT, `demo-plan-${key}.png`) });
     await demo.close();
 
     // The gallery.
@@ -151,6 +197,10 @@ for (const theme of THEMES) {
     await sleep(600);
     run.gallery.status = await page.evaluate((sel) => window.__status(document.querySelector('[data-section="status"] [data-ui-cards="mount"]'), sel), GALLERY_STATUS);
     run.gallery.running = await page.evaluate((sel) => window.__status(document.querySelector('[data-section="status-running"] [data-ui-cards="mount"]'), sel), GALLERY_STATUS);
+    await page.evaluate(TILES);
+    for (const section of ["schedule", "plan-review", "tabs"]) {
+      run.gallery[section] = await page.evaluate(({ section, sel }) => window.__tiles(document.querySelector(`[data-section="${section}"] [data-ui-cards="mount"]`), sel), { section, sel: GALLERY_TILES });
+    }
     run.gallery.diagnostics = await page.locator('[data-ui-cards="diagnostics"], [role="alert"]').count();
     run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     for (const section of await page.locator("[data-section]").evaluateAll((all) => all.map((el) => el.getAttribute("data-section")))) {
@@ -168,6 +218,8 @@ for (const theme of THEMES) {
 const PAIRS = [
   ["status", "status"],
   ["status-running", "status-running"],
+  ["plan", "schedule"],
+  ["plan", "plan-review"],
 ];
 const pairPage = await browser.newPage({ viewport: { width: 3000, height: 2400 }, deviceScaleFactor: 1 });
 const uri = (file) => `data:image/png;base64,${readFileSync(file).toString("base64")}`;

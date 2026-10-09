@@ -36,7 +36,8 @@ export { CARD_MARKS };
  * room kept for the mark a settled message gains.
  *
  * Tabs read as one block per tab, a blank line between, every tab's content
- * (a channel has no tabs to switch); a fact list reads as one `Label: value`
+ * (a channel has no tabs to switch), a tab's pill after its title on the
+ * block's first line ("**Next week** · Ready for you"); a fact list reads as one `Label: value`
  * line per fact; a pill drawn over a heading reads after it on the heading's
  * line, as a row's pill does; a choice that draws each option from a row
  * template child reads each option as that row's words (the recipes' places,
@@ -273,6 +274,13 @@ function ratingLine(component: A2UIComponent, data: Record<string, unknown>, sco
     .join(" ");
 }
 
+/** A tab's pill as words: its label, literal, bound whole, or written as a bare string. */
+function tabBadgeText(value: unknown, data: Record<string, unknown>, scope: Scope): string | undefined {
+  const badge = resolveValue(value, data, scope);
+  const label = typeof badge === "string" ? badge : isPlainObject(badge) && typeof badge.label === "string" ? badge.label : undefined;
+  return label?.trim() ? oneLine(label) : undefined;
+}
+
 /** A checklist step's mark, as the card draws it: a tick for done, the current step, one to come, one that needs attention. */
 const STEP_MARKS = { done: "✓", current: "▸", todo: "○", error: "⚠" } as const;
 
@@ -425,7 +433,8 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   if (kind === "Tabs") {
     // Every tab's content, in order: a channel has no tabs to switch. A tab's title leads its block unless the
-    // block already says it (a stay's tab named for the stay whose heading names it again).
+    // block already says it (a stay's tab named for the stay whose heading names it again); a tab with a pill
+    // always leads with its title and the pill after it, as the tile draws them.
     const lines: string[] = [];
     for (const tab of Array.isArray(component.tabs) ? component.tabs.slice(0, MAX_LIST_ITEMS) : []) {
       if (!isPlainObject(tab) || typeof tab.child !== "string") {
@@ -434,8 +443,10 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       const body = renderComponent(walk, walk.byId.get(tab.child), scope, depth + 1);
       const title = resolveText(tab.title, data, scope);
       const named = title ? oneLine(title) : "";
+      const pill = tabBadgeText(tab.badge, data, scope);
       const said = !named || body.some((line) => line.toLowerCase().includes(named.toLowerCase()));
-      const block = said ? body : [`**${named}**`, ...body];
+      const lead = named ? `**${named}**${pill ? ` · ${pill}` : ""}` : pill;
+      const block = said && !pill ? body : lead ? [lead, ...body] : body;
       if (block.length > 0) {
         // A blank line before each tab and after the last sets every tab apart as its own paragraph.
         lines.push("", ...block);

@@ -55,6 +55,8 @@ type PropLike = {
   readonly enum?: readonly string[];
   readonly max?: number;
   readonly bindable?: boolean;
+  /** A record field that is a record of its own (a tab's badge). */
+  readonly fields?: Readonly<Record<string, PropLike>>;
 };
 
 /** The canon's facts the skill states: the catalogue module's own exports, or a test's altered copy of them. */
@@ -211,14 +213,25 @@ export function readUiCardsSkillProse(prose: string): { skeleton: string; notes:
   return { skeleton, notes };
 }
 
-/** `[{a, b?}]` from a record list's field table, then the values of any enum field the skill does not list elsewhere. */
+/** `{a, b?}` from a field table. */
+function fieldsShape(fields: Readonly<Record<string, PropLike>>): string {
+  return `{${Object.entries(fields)
+    .map(([field, spec]) => (spec.required ? field : `${field}?`))
+    .join(", ")}}`;
+}
+
+/**
+ * `[{a, b?}]` from a record list's field table, then the values of any enum field the skill does not list elsewhere,
+ * then the shape of any field that is a record of its own (`badge {label, tone?}`).
+ */
 function recordShape(fields: Readonly<Record<string, PropLike>>, shared: ReadonlyArray<readonly string[]>): string {
   const entries = Object.entries(fields);
-  const shape = `[{${entries.map(([field, spec]) => (spec.required ? field : `${field}?`)).join(", ")}}]`;
+  const shape = `[${fieldsShape(fields)}]`;
   const values = entries
     .filter(([, spec]) => spec.kind === "enum" && !shared.some((list) => sameList(spec.enum, list)))
     .map(([field, spec]) => `${field} ${listPhrase(spec.enum ?? [], "or")}`);
-  return [shape, ...values].join(", ");
+  const records = entries.flatMap(([field, spec]) => (spec.fields ? [`${field} ${fieldsShape(spec.fields)}`] : []));
+  return [shape, ...values, ...records].join(", ");
 }
 
 function renderComponents(canon: UiCardsCanon, notes: Map<string, string>): { common: string; list: string } {

@@ -82,7 +82,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Disclosure` summary*, child*, open
 - `SortableList` children*, value ≤100, readOnly, label
 - `CardStack` children*, choose, value, action, label
-- `Tabs` tabs* ≤8 ([{title, child}])
+- `Tabs` tabs* ≤8 ([{title, child, badge?}], badge {label, tone?})
 - `Image` url*, description, fit contain|cover|fill|none|scaleDown, variant icon|avatar|smallFeature|mediumFeature|largeFeature|header
 - `AudioPlayer` url*, description
 - `Segmented` options* ≤8 ([{label, value}], two or more), value*, label, checks

@@ -471,3 +471,43 @@ describe("a Stepper down the card (DECISIONS 67)", () => {
     expect(text).toContain("\n▰▰▰▰▰▰▰▰▰▰ 100%\n✓ Read the old site\n✓ Copy 1,240 product photos\n✓ Rebuild the menu pages\n✓ Check every link\n");
   });
 });
+
+describe("a badge per tab (DECISIONS 67)", () => {
+  it("reads a tab's pill after its title, even when the tab's content says the title again; literal, bare or bound", () => {
+    const card = composed(
+      "Autopilot",
+      [
+        {
+          id: "root",
+          component: "Tabs",
+          tabs: [
+            { title: "This week", child: "a", badge: { label: "Scheduled", tone: "success" } },
+            { title: "Next week", child: "b", badge: { path: "/weeks/1/badge" } },
+            { title: "Week after", child: "c", badge: "Planning" },
+            { title: "Later", child: "d" },
+          ],
+        },
+        { id: "a", component: "Text", text: "Bakes" },
+        { id: "b", component: "Text", text: "Next week: autumn" },
+        { id: "c", component: "Text", text: "Not planned yet" },
+        { id: "d", component: "Text", text: "Nothing yet" },
+      ],
+      { weeks: [{}, { badge: { label: "Ready for you", tone: "info" } }] },
+    );
+    expect(projectCard(card).text).toBe(
+      "**Autopilot**\n\n**This week** · Scheduled\nBakes\n\n**Next week** · Ready for you\nNext week: autumn\n\n**Week after** · Planning\nNot planned yet\n\n**Later**\nNothing yet",
+    );
+  });
+
+  it("reads a bound pill with nothing in the data as no pill, and the tab as before", () => {
+    const card = composed("Plan", [{ id: "root", component: "Tabs", tabs: [{ title: "Week one", child: "a", badge: { path: "/missing" } }] }, { id: "a", component: "Text", text: "Week one: bakes" }]);
+    expect(projectCard(card).text).toBe("**Plan**\n\nWeek one: bakes");
+  });
+
+  it("reads the schedule recipe's weeks with their pills", () => {
+    const text = projectCard(fromRecipe("schedule")).text;
+    for (const line of ["**This week · Sep 21 to 27** · Scheduled", "**Next week · Sep 28 to Oct 4** · Ready for you", "**Week after · Oct 5 to 11** · Planning"]) {
+      expect(text).toContain(`\n${line}\n`);
+    }
+  });
+});

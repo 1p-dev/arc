@@ -1,12 +1,12 @@
 {
   "name": "plan-review",
   "when": "A plan to review week by week: progress steps, a status pill, the headline, ideas to keep, then approve or ask for changes.",
-  "vary": "The weeks (tab title, steps and current, status pill, headline, ideas with a badge and meta), the buttons.",
+  "vary": "The weeks (tab title and its pill from /weeks/N/badge, steps and current, status pill, headline, ideas with a badge and meta), the buttons; patch a week's badge as it moves.",
   "title": "Autopilot",
   "summary": "Next week's ideas are ready for you",
   "components": [
     {"id":"root","component":"Column","children":["weeks","actions"]},
-    {"id":"weeks","component":"Tabs","tabs":[{"title":"This week · Sep 21 to 27","child":"week1"},{"title":"Next week · Sep 28 to Oct 4","child":"week2"}]},
+    {"id":"weeks","component":"Tabs","tabs":[{"title":"This week · Sep 21 to 27","child":"week1","badge":{"path":"/weeks/0/badge"}},{"title":"Next week · Sep 28 to Oct 4","child":"week2","badge":{"path":"/weeks/1/badge"}}]},
     {"id":"week1","component":"Column","children":["week1-progress","week1-head","week1-ideas"]},
     {"id":"week1-progress","component":"Stepper","steps":[{"label":"Theme"},{"label":"Ideas"},{"label":"Review posts"}],"current":3},
     {"id":"week1-head","component":"Column","children":["week1-status","week1-headline"]},
@@ -24,6 +24,20 @@
     {"id":"approve","component":"Button","label":"Approve & Generate","action":{"event":{"name":"approve"}},"variant":"primary"}
   ],
   "data": {
+    "weeks": [
+      {
+        "badge": {
+          "label": "Scheduled",
+          "tone": "success"
+        }
+      },
+      {
+        "badge": {
+          "label": "Ready for you",
+          "tone": "info"
+        }
+      }
+    ],
     "keep": {
       "w39": [
         "flapjacks",

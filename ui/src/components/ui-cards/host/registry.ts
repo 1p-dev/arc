@@ -70,8 +70,9 @@ function schemaFor(spec: PropSpec): z.ZodTypeAny {
  * `child`), as the engine's nested reference kind: an array of objects whose
  * `child` fields carry the component-id marker, so the resolver turns each
  * id into a node, and whose other fields resolve like any dynamic value (a
- * tab's title may be bound). The canon's validator has already checked the
- * literal shape; this only tells the engine how to bind it.
+ * tab's title may be bound; a tab's badge, a record of its own, binds whole).
+ * The canon's validator has already checked the literal shape; this only
+ * tells the engine how to bind it.
  */
 function recordListSchema(fields: Readonly<Record<string, RecordFieldSpec>>): z.ZodTypeAny {
   const shape: Record<string, z.ZodTypeAny> = {};
@@ -85,7 +86,9 @@ function recordListSchema(fields: Readonly<Record<string, RecordFieldSpec>>): z.
             ? prop.number()
             : field.kind === "boolean"
               ? prop.boolean()
-              : z.unknown();
+              : field.kind === "object"
+                ? prop.value()
+                : z.unknown();
     shape[name] = schema.optional();
   }
   return z.array(z.object(shape).passthrough());

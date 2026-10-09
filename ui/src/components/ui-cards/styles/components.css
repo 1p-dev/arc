@@ -2616,3 +2616,54 @@
   line-height: 18px;
   color: var(--uc-muted-fg);
 }
+
+/* Tabs with a badge per tab: the demo's week tiles (`.tab`) inside the segmented track. The track spans the card and
+   takes the tiles' 14 px radius plus its 3 px gutter; each item is a tile of equal share and at least the demo's
+   150 px, padded 10 by 12, its title the demo's overline on a 16 px line over its pill 7 px under it (the demo's pill
+   sits 7.6 px under a 15.75 px line); the thumb is a 14 px tile. The
+   labels still only change colour and the thumb still slides (surfaces.css); a row the tiles do not fit scrolls
+   sideways with its pills, inside the track's clip. A tile is at least as wide as its title, up to 22em of it; a
+   longer title is cut short at its end and carries its whole text as the tooltip (track.tsx). */
+.ui-card .uc-tabs[data-badges] > .uc-track {
+  width: 100%;
+  border-radius: 17px;
+}
+.ui-card .uc-tabs[data-badges] .uc-track-row {
+  flex: 1;
+  align-items: stretch;
+}
+.ui-card .uc-tabs[data-badges] .uc-track-item {
+  flex: 1 0 150px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: none;
+  height: auto;
+  padding: 10px 12px;
+  border-radius: 14px;
+  text-align: start;
+}
+.ui-card .uc-tabs[data-badges] .uc-track-label {
+  max-width: 22em;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.ui-card .uc-tabs[data-badges] .uc-track-thumb {
+  border-radius: 14px;
+}
+.ui-card .uc-tabs[data-badges] > .uc-track::before {
+  border-radius: 17px 0 0 17px;
+}
+.ui-card .uc-tabs[data-badges] > .uc-track::after {
+  border-radius: 0 17px 17px 0;
+}
+/* A neutral pill is the demo's outline pill ("Planning"): no fill, a hairline, muted words, so it shows on the track's
+   muted fill and on the thumb alike */
+.ui-card .uc-tabs[data-badges] .uc-badge[data-tone="neutral"] {
+  --uc-backing: transparent;
+  box-shadow: inset 0 0 0 1px var(--uc-hair-strong);
+  color: var(--uc-muted-fg);
+}

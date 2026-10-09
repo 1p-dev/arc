@@ -9,6 +9,10 @@
  * - `status`: the status recipe as it ships, finished, against the demo's status section at rest.
  * - `status-running`: the same card part way, the third phase current and the bar at five eighths.
  * - `steps`: a Stepper's states down the card (a step's description, an error) and the bar across it.
+ * - `schedule`, `plan-review`: the two recipes whose weeks are tabs, a pill under each week's title, against the
+ *   demo's plan section.
+ * - `tabs`: a badge's states on a tab: every tone, a bare label, a tab with none, a long title cut short, and more
+ *   weeks than a phone's width holds, so the row scrolls with its pills.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-canon-4a.html`;
  * `gallery-canon-4a.shoot.mjs` shoots it beside the demo and measures both. Nothing here ships.
@@ -25,6 +29,8 @@ import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
+import PLAN_REVIEW from "../../runtime/assets/ui-cards/recipes/plan-review.json";
+import SCHEDULE from "../../runtime/assets/ui-cards/recipes/schedule.json";
 import STATUS from "../../runtime/assets/ui-cards/recipes/status.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
@@ -76,6 +82,7 @@ const RUNNING = {
 };
 
 const stepper = (id: string, props: Record<string, unknown>) => ({ id, component: "Stepper", ...props });
+const text = (id: string, words: string) => ({ id, component: "Text", text: words });
 const caption = (id: string, text: string) => ({ id, component: "Text", text, variant: "caption" });
 
 const CASES: Case[] = [
@@ -106,6 +113,36 @@ const CASES: Case[] = [
       stepper("s3", { steps: [{ label: "Theme" }, { label: "Ideas" }, { label: "Review posts" }], current: 1, progress: 0.5 }),
       caption("c4", "A long step wraps under its mark at a phone's width"),
       stepper("s4", { direction: "vertical", current: 1, steps: [{ label: "Copy the photos from the old shop's media library into the new storage bucket" }, { label: "Rebuild the menu pages" }] }),
+    ],
+  },
+  fromRecipe("schedule", SCHEDULE as Recipe, "the schedule recipe as it ships: a pill under each week", "Next week's ideas are ready.", "Approve and I'll write the posts."),
+  fromRecipe("plan-review", PLAN_REVIEW as Recipe, "the plan-review recipe as it ships: a pill under each week", "Next week's ideas are ready. The week cards switch instantly; all three weeks came with the card.", "Approve and I'll write the posts."),
+  {
+    id: "tabs",
+    note: "every tone, a bare label, a tab with none, a long title, more weeks than a phone holds",
+    title: "Rota",
+    summary: "Six weeks · the kitchen",
+    before: "Every way a week's pill can read.",
+    after: "The pills ride the row when it scrolls.",
+    components: [
+      {
+        id: "root",
+        component: "Tabs",
+        tabs: [
+          { title: "Week 1 · Sep 21", child: "w1", badge: { label: "Done", tone: "success" } },
+          { title: "Week 2 · Sep 28", child: "w2", badge: { label: "Needs you", tone: "warning" } },
+          { title: "Week 3 · Oct 5", child: "w3", badge: { label: "Short-staffed", tone: "danger" } },
+          { title: "Week 4 · Oct 12", child: "w4", badge: "Draft" },
+          { title: "Week 5 · Oct 19 to 25, half term and the bank holiday", child: "w5", badge: { label: "Brand new", tone: "brand" } },
+          { title: "Week 6 · Oct 26", child: "w6" },
+        ],
+      },
+      text("w1", "Seven shifts, all covered."),
+      text("w2", "Two shifts to confirm."),
+      text("w3", "Three shifts with nobody on them."),
+      text("w4", "A first draft, not sent."),
+      text("w5", "Planned around the holiday."),
+      text("w6", "Not planned yet."),
     ],
   },
 ];

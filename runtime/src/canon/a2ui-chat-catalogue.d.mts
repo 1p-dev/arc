@@ -168,9 +168,14 @@ export interface RecordFieldSpec {
   readonly required?: boolean;
   readonly enum?: readonly string[];
   readonly max?: number;
+  /**
+   * An `object` field that is a record of its own (a tab's `badge`: `{ label, tone? }`): these are its fields, each a
+   * literal; the field binds only as a whole.
+   */
+  readonly fields?: Readonly<Record<string, RecordFieldSpec>>;
 }
 
-/** The record-list props, `"Component.prop"` to the fields each record may hold (`Tabs.tabs`: a title and a child). */
+/** The record-list props, `"Component.prop"` to the fields each record may hold (`Tabs.tabs`: a title, a child and a badge). */
 export const RECORD_FIELDS: Readonly<Record<string, Readonly<Record<string, RecordFieldSpec>>>>;
 export const COMPONENT_NAMES: readonly ComponentName[];
 export const CHOICE_COMPONENT_NAMES: readonly ComponentName[];

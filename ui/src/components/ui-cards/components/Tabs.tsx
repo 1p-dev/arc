@@ -36,31 +36,58 @@
  * The host renders each tab's `child` and puts the result there (the engine
  * resolves the reference, host/binding.tsx); a gallery or a test may instead
  * hand the panels over as `children`, in order.
+ *
+ * A tab may carry a badge (DECISIONS 67): a status pill under its title, as the
+ * demo's week tiles carry "Scheduled" or "Ready for you". When any tab has one
+ * the items become two-line tiles inside the same track, the title in the
+ * demo's overline over its pill, the thumb a rounded tile under the chosen one;
+ * the thumb's slide and the labels' colour change are the track's own, and the
+ * pills sit inside the track's clip, so a row that scrolls carries them along.
  */
 import { Children, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepInPlace } from "@/lib/keep-in-place";
 import { animate } from "framer-motion";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
+import Badge from "./Badge";
 import { RevealScope } from "./form-context-b";
 import { EASE, useReduce } from "./motion";
 import { useTrack } from "./track";
-import { weightStyle, type ComponentProps } from "./types";
+import { weightStyle, type ComponentProps, type Tone } from "./types";
 
 /** What takes focus inside a panel: an enabled control, a link, or a roving group's current item. */
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+/** A tab's pill: the canon's TAB_BADGE_FIELDS, resolved when bound. */
+export interface TabBadge {
+  label: string;
+  tone?: string;
+}
+
 export interface TabSpec {
   title: string;
   child?: ReactNode;
+  badge?: TabBadge | string | null;
 }
+
+/** A tab's pill as it is drawn: a label with words in it, or nothing. */
+function badgeOf(badge: TabSpec["badge"]): TabBadge | null {
+  if (typeof badge === "string") return badge.trim() ? { label: badge } : null;
+  if (!badge || typeof badge !== "object" || typeof badge.label !== "string" || !badge.label.trim()) return null;
+  return { label: badge.label, tone: typeof badge.tone === "string" ? badge.tone : undefined };
+}
+
+/** Badge's host props, for a pill the track draws itself: display only, nothing to press. */
+const NO_ACTION = () => {};
 
 export interface TabsProps {
   tabs: TabSpec[];
 }
 
-export default function Tabs({ tabs, children, accessibility, weight, density }: ComponentProps<TabsProps>) {
+export default function Tabs({ id, tabs, children, accessibility, weight, density }: ComponentProps<TabsProps>) {
   const reduce = useReduce();
   const specs = Array.isArray(tabs) ? tabs.filter((tab) => tab && typeof tab === "object" && typeof tab.title === "string") : [];
+  const badges = specs.map((tab) => badgeOf(tab.badge));
+  const badged = badges.some(Boolean);
   const panels = Children.toArray(children);
   const [active, setActive] = useState("0");
   const direction = useRef(1);
@@ -112,16 +139,29 @@ export default function Tabs({ tabs, children, accessibility, weight, density }:
     return () => controls.stop();
   }, [index]);
   return (
-    <TabsPrimitive.Root ref={root} value={String(index)} onValueChange={choose} className="uc-tabs" data-view="Tabs" style={weightStyle(weight)} data-density={density}>
+    <TabsPrimitive.Root
+      ref={root}
+      value={String(index)}
+      onValueChange={choose}
+      className="uc-tabs"
+      data-view="Tabs"
+      data-badges={badged ? "true" : undefined}
+      style={weightStyle(weight)}
+      data-density={density}
+    >
       <div ref={track.frame} className="uc-track">
         {/* The row is not a tab stop: the chosen tab is (Radix would otherwise give the list tabindex 0 and forward focus). */}
         <TabsPrimitive.List ref={track.row} className="uc-track-row" aria-label={accessibility?.label} tabIndex={-1}>
           {track.thumb}
-          {specs.map((tab, i) => (
-            <TabsPrimitive.Trigger key={i} ref={track.item(String(i))} value={String(i)} className="uc-track-item" tabIndex={i === index ? 0 : -1}>
-              <span className="uc-track-label">{tab.title}</span>
-            </TabsPrimitive.Trigger>
-          ))}
+          {specs.map((tab, i) => {
+            const badge = badges[i];
+            return (
+              <TabsPrimitive.Trigger key={i} ref={track.item(String(i))} value={String(i)} className="uc-track-item" tabIndex={i === index ? 0 : -1}>
+                <span className="uc-track-label">{tab.title}</span>
+                {badge ? <Badge id={`${id}-badge-${i}`} label={badge.label} tone={badge.tone as Tone | undefined} onAction={NO_ACTION} readOnly density={density} live={false} /> : null}
+              </TabsPrimitive.Trigger>
+            );
+          })}
         </TabsPrimitive.List>
       </div>
       {specs.map((tab, i) => {
