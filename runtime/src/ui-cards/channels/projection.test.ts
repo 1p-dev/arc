@@ -511,3 +511,32 @@ describe("a badge per tab (DECISIONS 67)", () => {
     }
   });
 });
+
+describe("a title per form step (DECISIONS 67)", () => {
+  const form = (steps?: unknown) =>
+    composed(
+      "Connect Stripe",
+      [
+        { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["account-step", "keys-step"], ...(steps ? { steps } : {}) },
+        { id: "account-step", component: "Column", children: ["account"] },
+        { id: "account", component: "TextField", label: "Account name", value: { path: "/answers/account" } },
+        { id: "keys-step", component: "Column", children: ["api-key"] },
+        { id: "api-key", component: "VaultField", label: "Secret API key", value: { path: "/__vault/api_key" } },
+      ],
+      { answers: { account: "Crumb & Kettle" } },
+    );
+
+  it("reads step by step, each step's title leading its block, a step whose fields show nothing still named", () => {
+    const projection = projectCard(form([{ title: "Account" }, { title: "Keys" }]));
+    expect(projection.kind).toBe("link");
+    expect(projection.text.startsWith("**Connect Stripe**\n\n**Account**\nAccount name:\nCrumb & Kettle\n\n**Keys**")).toBe(true);
+  });
+
+  it("reads a form with no titles as before", () => {
+    expect(projectCard(form()).text.startsWith("**Connect Stripe**\n\nAccount name:\nCrumb & Kettle")).toBe(true);
+  });
+
+  it("reads the form recipe with its steps named", () => {
+    expect(projectCard(fromRecipe("form")).text).toContain("**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**");
+  });
+});

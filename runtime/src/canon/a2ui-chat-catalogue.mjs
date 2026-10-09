@@ -601,6 +601,9 @@ export const COMPONENTS = Object.freeze({
       skipLabel: label,
       allowSkip: p("boolean"),
       autoSubmit: p("boolean"),
+      // DECISIONS 67: a title per step, in the order of `children`, drawn in the
+      // head's line ("Step 1 of 3 · Account"); literal, a step's name.
+      steps: p("object", { max: MAX_STEPS }),
     }),
     children: "list",
   }),
@@ -1621,18 +1624,47 @@ const TAB_FIELDS = Object.freeze({
   badge: p("object", { fields: TAB_BADGE_FIELDS }),
 });
 
+/** A form step's name (DECISIONS 67), drawn in the form's head after its count: "Step 1 of 3 · Account". */
+const FORM_STEP_FIELDS = Object.freeze({
+  title: p("string", { required: true, max: LIMITS.maxLabelChars }),
+});
+
+/**
+ * `FormFlow.steps`: one `{ title }` per step, in the order of the form's
+ * children; a bare string is a step's title, a small slip fixed. A title is
+ * the step's name, written out: the prop is not a dynamic value the engine
+ * resolves, so a binding inside it would draw as it is.
+ */
+function checkFormSteps(value, at, ctx) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "steps is a list of { title }, one per step", '[{ "title": "Account" }, { "title": "Keys" }]');
+    return undefined;
+  }
+  const records = value.map((step) => (typeof step === "string" ? { title: step } : step));
+  for (const [i, step] of records.entries()) {
+    if (isPlainObject(step) && (isBinding(step.title) || isCall(step.title))) {
+      ctx.fail(at + pointer(i, "title"), "a step's title takes a literal here", 'write the step\'s name, such as "Account"');
+      return undefined;
+    }
+  }
+  return checkRecordList(records, at, ctx, FORM_STEP_FIELDS, "a step", MAX_STEPS, 1);
+}
+
 /**
  * The record-list props, field by field: what each record of `Tabs.tabs`,
- * `ChoiceCards.options`, `Stepper.steps` and `FactList.facts` may hold. A
- * `child` field names another component of the card, which the renderer
- * resolves and draws in place (a tab's panel); the other fields take a
- * literal or a `{ path }` binding like any dynamic value.
+ * `ChoiceCards.options`, `Stepper.steps`, `FactList.facts` and
+ * `FormFlow.steps` may hold. A `child` field names another component of the
+ * card, which the renderer resolves and draws in place (a tab's panel); a
+ * field with `fields` is a record of its own (a tab's badge); the other
+ * fields take a literal or a `{ path }` binding like any dynamic value, but a
+ * form step's title, which is written out.
  */
 export const RECORD_FIELDS = Object.freeze({
   "ChoiceCards.options": CHOICE_CARD_FIELDS,
   "Stepper.steps": STEP_FIELDS,
   "FactList.facts": FACT_FIELDS,
   "Tabs.tabs": TAB_FIELDS,
+  "FormFlow.steps": FORM_STEP_FIELDS,
 });
 
 /** A Route's start or end: what it is called (a time, a place) and what goes under it. */
@@ -1681,6 +1713,7 @@ const OBJECT_SHAPES = Object.freeze({
   "Stepper.steps": (value, at, ctx) => checkRecordList(value, at, ctx, STEP_FIELDS, "a step", MAX_STEPS, 1),
   "FactList.facts": (value, at, ctx) => checkRecordList(value, at, ctx, FACT_FIELDS, "a fact", LIMITS.maxListItems, 1),
   "Tabs.tabs": (value, at, ctx) => checkRecordList(value, at, ctx, TAB_FIELDS, "a tab", MAX_TABS, 1),
+  "FormFlow.steps": checkFormSteps,
   "KeyValueField.value": (value, at, ctx) => {
     if (!isPlainObject(value)) {
       ctx.fail(at, "a key-value value is an object of strings", '{ "host": "example.com" }');
@@ -1952,6 +1985,16 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // A Stepper's literal progress, a share from 0 to 1 (DECISIONS 67).
   if (!failed && name === "Stepper" && !checkStepperLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+
+  // A form's step titles, one per step in the order of its children (DECISIONS 67).
+  if (!failed && name === "FormFlow" && Array.isArray(out.steps) && Array.isArray(out.children) && out.steps.length !== out.children.length) {
+    ctx.fail(
+      propAt("steps"),
+      `one title per step: ${out.children.length} ${out.children.length === 1 ? "step" : "steps"}, ${out.steps.length} ${out.steps.length === 1 ? "title" : "titles"}`,
+      "steps[i] names children[i]; give each step its { \"title\": ... }, in order",
+    );
     failed = true;
   }
 

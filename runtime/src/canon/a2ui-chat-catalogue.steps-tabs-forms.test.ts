@@ -171,3 +171,75 @@ describe("a badge per tab", () => {
     expect(refusal(tabs({ path: "/weeks/constructor/badge" })).message).toBe("a path may not pass through constructor");
   });
 });
+
+describe("a title per form step", () => {
+  const form = (steps: unknown, children: unknown = ["account", "keys"]) => ({
+    components: [
+      { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children, steps },
+      { id: "account", component: "TextField", label: "Account name", value: { path: "/answers/account" } },
+      { id: "keys", component: "TextField", label: "Key name", value: { path: "/answers/key" } },
+    ],
+  });
+
+  it("is a list of literal titles, one per step, held as the canon's record fields", () => {
+    expect(COMPONENTS.FormFlow.props.steps).toEqual({ kind: "object", max: 20 });
+    expect(RECORD_FIELDS["FormFlow.steps"]).toEqual({ title: { kind: "string", required: true, max: 80 } });
+  });
+
+  it("stores the demo's step names, and a form with none as before", () => {
+    expect(stored(form([{ title: "Account" }, { title: "Keys" }])).steps).toEqual([{ title: "Account" }, { title: "Keys" }]);
+    const plain = stored({ components: [{ id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["a"] }, { id: "a", component: "Text", text: "x" }] });
+    expect(plain).not.toHaveProperty("steps");
+  });
+
+  it("reads bare strings as the steps' titles, a small slip fixed", () => {
+    expect(stored(form(["Account", "Keys"])).steps).toEqual([{ title: "Account" }, { title: "Keys" }]);
+    expect(stored(form(["Account", { title: "Keys" }])).steps).toEqual([{ title: "Account" }, { title: "Keys" }]);
+  });
+
+  it("refuses a title per step that does not match the steps, saying both counts", () => {
+    expect(refusal(form([{ title: "Account" }]))).toEqual({
+      path: "/components/0/steps",
+      message: "one title per step: 2 steps, 1 title",
+      hint: 'steps[i] names children[i]; give each step its { "title": ... }, in order',
+    });
+    expect(refusal(form(["A", "B", "C"])).message).toBe("one title per step: 2 steps, 3 titles");
+    expect(refusal(form(["A", "B"], ["account"])).message).toBe("one title per step: 1 step, 2 titles");
+  });
+
+  it("refuses a bound title, the whole list bound, a field it does not have, and a shape that is not a list", () => {
+    expect(refusal(form([{ title: { path: "/titles/0" } }, { title: "Keys" }]))).toEqual({
+      path: "/components/0/steps/0/title",
+      message: "a step's title takes a literal here",
+      hint: 'write the step\'s name, such as "Account"',
+    });
+    expect(refusal(form({ path: "/steps" }))).toEqual({ path: "/components/0/steps", message: "steps takes a literal value, not a binding" });
+    expect(refusal(form([{ title: "Account", icon: "user" }, { title: "Keys" }]))).toMatchObject({ path: "/components/0/steps/0/icon", message: "a step has no icon" });
+    expect(refusal(form([{}, { title: "Keys" }]))).toEqual({ path: "/components/0/steps/0/title", message: "a step needs title" });
+    expect(refusal(form("Account"))).toEqual({
+      path: "/components/0/steps",
+      message: "steps is a list of { title }, one per step",
+      hint: '[{ "title": "Account" }, { "title": "Keys" }]',
+    });
+    expect(refusal(form([])).message).toBe("between 1 and 20 items (got 0)");
+  });
+
+  it("refuses hostile titles: control characters, past the cap, a prototype key, a number, more than the steps cap", () => {
+    expect(refusal(form(["Account\u0000", "Keys"])).message).toBe("control characters are not allowed");
+    expect(refusal(form(["x".repeat(81), "Keys"])).message).toBe("at most 80 characters (got 81)");
+    expect(refusal(form([JSON.parse('{"title":"Account","__proto__":{"polluted":true}}'), "Keys"])).message).toBe("a step has no __proto__");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(refusal(form([7, "Keys"])).message).toBe("a step is an object");
+    expect(refusal(form(Array.from({ length: 21 }, (_, i) => `Step ${i}`))).message).toBe("between 1 and 20 items (got 21)");
+  });
+
+  it("takes titles for a form whose steps come from a template, which it cannot count", () => {
+    const templated = {
+      components: [
+        { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: { componentId: "step", path: "/steps" }, steps: ["One", "Two"] },
+        { id: "step", component: "Text", text: { path: "name" } },
+      ],
+    };
+    expect(stored(templated).steps).toEqual([{ title: "One" }, { title: "Two" }]);
+  });
+});

@@ -20,7 +20,15 @@ export type FormFlowProps = {
   autoSubmit?: boolean;
   /** Bound values the host already holds; the registered fields' values are merged over them on submit. */
   values?: Record<string, unknown>;
+  /** A title per step, in the order of the children (DECISIONS 67): the head's line says it after the count. */
+  steps?: Array<{ title?: string }>;
 } & CardState;
+
+/** Step `i`'s title, when the card gave it one with words in it. */
+function stepTitle(steps: FormFlowProps["steps"], i: number): string | undefined {
+  const title = Array.isArray(steps) ? steps[i]?.title : undefined;
+  return typeof title === "string" && title.trim() ? title : undefined;
+}
 
 const INTERACTIVE = new Set(["BUTTON", "A", "TEXTAREA", "SELECT"]);
 
@@ -68,6 +76,7 @@ function FormStep({
   reveal,
   steps,
   index,
+  title,
   children,
 }: {
   active: boolean;
@@ -78,6 +87,8 @@ function FormStep({
   /** The form's step elements by index: which step a field sits on, and where a keyboard move puts focus. */
   steps: MutableRefObject<(HTMLDivElement | null)[]>;
   index: number;
+  /** The step's name, when the card gave one: the step is then a group named by it. */
+  title?: string;
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement | null>(null);
@@ -131,7 +142,15 @@ function FormStep({
   }, [active]);
   const out = !active;
   return (
-    <div ref={setBox} className="uc-form-step" hidden={out && !leaving} aria-hidden={out ? true : undefined} {...(out ? { inert: "" } : {})}>
+    <div
+      ref={setBox}
+      className="uc-form-step"
+      role={title ? "group" : undefined}
+      aria-label={title}
+      hidden={out && !leaving}
+      aria-hidden={out ? true : undefined}
+      {...(out ? { inert: "" } : {})}
+    >
       <RevealScope reveal={reveal}>{children}</RevealScope>
     </div>
   );
@@ -149,6 +168,10 @@ function FormStep({
  * same way: Continue, Enter and the right arrow move on only when no field on
  * the step holds, and focus goes to the first one that does (DECISIONS 43).
  *
+ * The head's line counts the steps and names the one showing when the card
+ * gave its steps titles (`steps`, DECISIONS 67): "Step 1 of 3 · Account", as
+ * the demo's form head; a titled step is a group named by its title.
+ *
  * Keys: Enter moves to the next step or submits, Escape skips when skipping
  * is allowed, Left and Right page outside a text input. A keyboard move does
  * not animate (DECISIONS 51): the step changes at once, the body takes its
@@ -165,7 +188,7 @@ function FormStep({
  * data, which the host seeds.
  */
 export default function FormFlow(props: ComponentProps<FormFlowProps>) {
-  const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, sending, readOnly, children } = props;
+  const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, sending, readOnly, steps, children } = props;
   // In flight: the gallery's flag, or the host sending the form's own action.
   const busy = props.busy === true || (sending !== undefined && sending === action.event.name);
   const reduce = useReduce();
@@ -341,7 +364,9 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     }
   };
 
-  const sub = n > 1 ? `Step ${current + 1} of ${n}` : undefined;
+  // "Step 1 of 3 · Account": the count, then the step's name when the card gave one, as the demo's form head.
+  const named = stepTitle(steps, current);
+  const sub = n > 1 ? `Step ${current + 1} of ${n}${named ? ` · ${named}` : ""}` : undefined;
   const titleId = `${id}-title`;
 
   return (
@@ -378,7 +403,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         <Measured dep={`${current}:${locked}`} className="uc-form-body" still={instant}>
           <div className="uc-form-stage">
             {pages.map((step, i) => (
-              <FormStep key={i} index={i} steps={stepEls} active={i === current} dir={dir} reduce={reduce} instant={instant} reveal={() => go(i)}>
+              <FormStep key={i} index={i} steps={stepEls} title={stepTitle(steps, i)} active={i === current} dir={dir} reduce={reduce} instant={instant} reveal={() => go(i)}>
                 {step}
               </FormStep>
             ))}

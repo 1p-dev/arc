@@ -45,6 +45,8 @@ export { CARD_MARKS };
  * card shows and not the titles alone. A Stepper down the card reads as its
  * checklist, a mark and a step a line, under its bar as cells and a share
  * (DECISIONS 67); one across the card is a card's chrome and stays silent.
+ * A form whose steps have titles reads step by step, each title leading its
+ * step's block, as the web card's head names the step showing.
  */
 
 export type CardButtonStyle = "primary" | "danger" | "success";
@@ -452,6 +454,21 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
         lines.push("", ...block);
       }
     }
+    return lines.length > 0 ? [...lines, ""] : [];
+  }
+  if (kind === "FormFlow" && Array.isArray(component.steps) && Array.isArray(component.children)) {
+    // Step by step, a blank line between: each titled step's name leads what its fields show, so a person on a
+    // channel sees what the form asks for even where a step shows nothing (a secret, an empty field).
+    const lines: string[] = [];
+    component.children.forEach((id, index) => {
+      const body = typeof id === "string" ? renderComponent(walk, walk.byId.get(id), scope, depth + 1) : [];
+      const step = (component.steps as unknown[])[index];
+      const title = isPlainObject(step) && typeof step.title === "string" ? oneLine(step.title) : "";
+      const block = title ? [`**${title}**`, ...body] : body;
+      if (block.length > 0) {
+        lines.push("", ...block);
+      }
+    });
     return lines.length > 0 ? [...lines, ""] : [];
   }
   if (kind === "TextField") {

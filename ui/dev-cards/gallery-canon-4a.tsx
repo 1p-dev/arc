@@ -13,6 +13,9 @@
  *   demo's plan section.
  * - `tabs`: a badge's states on a tab: every tone, a bare label, a tab with none, a long title cut short, and more
  *   weeks than a phone's width holds, so the row scrolls with its pills.
+ * - `form`: the form recipe as it ships, its two steps named ("Step 1 of 2 · Account").
+ * - `form-demo`: the demo's three steps (Account, Keys, Review), the form recipe with a review step added, for the
+ *   head's line against the demo's "Step 1 of 3 · Account".
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-canon-4a.html`;
  * `gallery-canon-4a.shoot.mjs` shoots it beside the demo and measures both. Nothing here ships.
@@ -29,6 +32,7 @@ import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
+import FORM from "../../runtime/assets/ui-cards/recipes/form.json";
 import PLAN_REVIEW from "../../runtime/assets/ui-cards/recipes/plan-review.json";
 import SCHEDULE from "../../runtime/assets/ui-cards/recipes/schedule.json";
 import STATUS from "../../runtime/assets/ui-cards/recipes/status.json";
@@ -143,6 +147,18 @@ const CASES: Case[] = [
       text("w4", "A first draft, not sent."),
       text("w5", "Planned around the holiday."),
       text("w6", "Not planned yet."),
+    ],
+  },
+  fromRecipe("form", FORM as Recipe, "the form recipe as it ships, its steps named", "I need the account details and two keys. The keys go straight into Easy Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
+  {
+    ...fromRecipe("form-demo", FORM as Recipe, "the demo's three steps: the recipe with a review step", "I need the account details and two keys. The keys go straight into Easy Vault.", "Each key goes to the vault as you leave its field; nothing is kept in the chat."),
+    components: [
+      ...(FORM as Recipe).components.map((component) =>
+        (component as { id: string }).id === "root" ? { ...(component as object), children: ["account-step", "keys-step", "review-step"], steps: [{ title: "Account" }, { title: "Keys" }, { title: "Review" }] } : component,
+      ),
+      { id: "review-step", component: "Column", children: ["review-account", "review-note"] },
+      { id: "review-account", component: "Text", text: { path: "/answers/account" }, variant: "h4" },
+      { id: "review-note", component: "Text", text: "The agent receives the account, the mode and two vault references.", variant: "caption" },
     ],
   },
 ];

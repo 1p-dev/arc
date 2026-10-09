@@ -2,7 +2,8 @@
  * Shots and measurements of the canon-4a gallery (gallery-canon-4a.tsx) beside the demo it is measured against
  * (planning/ui-cards/demo/easy-cards-v2.html): the status card's bar and checklist (`.progress`, `.status-list`
  * against Stepper down the card), finished and part way; the plan's week tiles (`.tabs .tab` against Tabs with a
- * badge per tab); at 1280 and 390 wide, light and dark. Run vite from `ui/`
+ * badge per tab); the form head's line (`.card-sub` against FormFlow's `.uc-form-sub`, "Step 1 of 3 · Account");
+ * at 1280 and 390 wide, light and dark. Run vite from `ui/`
  * on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3421 --strictPort --host 127.0.0.1`), then:
  *
  *   node ui/dev-cards/gallery-canon-4a.shoot.mjs http://127.0.0.1:3421 .local/cards-shots/canon-4a [widths] [themes]
@@ -182,6 +183,18 @@ for (const theme of THEMES) {
     await sleep(400);
     run.demo.plan = await demo.evaluate((sel) => window.__tiles(document.querySelector("section.turn#plan"), sel), DEMO_TILES);
     await plan.screenshot({ path: path.join(OUT, `demo-plan-${key}.png`) });
+    const form = demo.locator("section.turn#form");
+    await form.scrollIntoViewIfNeeded();
+    await sleep(400);
+    run.demo.form = await demo.evaluate(() => {
+      const scope = document.querySelector("section.turn#form");
+      const title = scope?.querySelector(".card-title");
+      const sub = scope?.querySelector(".card-sub");
+      const t = window.__probe(title);
+      const s = window.__probe(sub);
+      return { text: sub?.textContent ?? null, title: t, sub: s, titleToSub: t && s ? Math.round((s.box.y - t.box.bottom) * 100) / 100 : null };
+    });
+    await form.screenshot({ path: path.join(OUT, `demo-form-${key}.png`) });
     await demo.close();
 
     // The gallery.
@@ -200,6 +213,16 @@ for (const theme of THEMES) {
     await page.evaluate(TILES);
     for (const section of ["schedule", "plan-review", "tabs"]) {
       run.gallery[section] = await page.evaluate(({ section, sel }) => window.__tiles(document.querySelector(`[data-section="${section}"] [data-ui-cards="mount"]`), sel), { section, sel: GALLERY_TILES });
+    }
+    for (const section of ["form", "form-demo"]) {
+      run.gallery[section] = await page.evaluate((section) => {
+        const scope = document.querySelector(`[data-section="${section}"] [data-ui-cards="mount"]`);
+        const title = scope?.querySelector(".uc-form-title");
+        const sub = scope?.querySelector(".uc-form-sub");
+        const t = window.__probe(title);
+        const s = window.__probe(sub);
+        return { text: sub?.textContent ?? null, title: t, sub: s, titleToSub: t && s ? Math.round((s.box.y - t.box.bottom) * 100) / 100 : null };
+      }, section);
     }
     run.gallery.diagnostics = await page.locator('[data-ui-cards="diagnostics"], [role="alert"]').count();
     run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -220,6 +243,8 @@ const PAIRS = [
   ["status-running", "status-running"],
   ["plan", "schedule"],
   ["plan", "plan-review"],
+  ["form", "form"],
+  ["form", "form-demo"],
 ];
 const pairPage = await browser.newPage({ viewport: { width: 3000, height: 2400 }, deviceScaleFactor: 1 });
 const uri = (file) => `data:image/png;base64,${readFileSync(file).toString("base64")}`;
