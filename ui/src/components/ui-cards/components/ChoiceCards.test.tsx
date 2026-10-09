@@ -301,4 +301,67 @@ describe("ChoiceCards", () => {
       expect(h.onAction).not.toHaveBeenCalled();
     });
   });
+
+  describe('layout "columns": a button under each column of a table (DECISIONS 67)', () => {
+    const CARS = [
+      { value: "kestrel", title: "Kestrel EV" },
+      { value: "arden", title: "Arden Hybrid" },
+      { value: "vela", title: "Vela Sport" },
+    ];
+
+    it("draws a labelled button per option in the last of the table's columns, the first left for its labels", () => {
+      const h = host("pick");
+      const { container } = render(<ChoiceCards {...h} label="Pick a car" options={CARS} layout="columns" columns={4} action={action} chooseLabel="Choose" />);
+      const group = screen.getByRole("group", { name: "Pick a car" });
+      expect(group).toHaveAttribute("data-layout", "columns");
+      expect(group.style.getPropertyValue("--uc-cols")).toBe("4");
+      expect([...group.children].map((cell) => (cell.matches(".uc-choice-cell") ? "button" : cell.getAttribute("aria-hidden")))).toEqual(["true", "button", "button", "button"]);
+      expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Choose Kestrel EV", "Choose Arden Hybrid", "Choose Vela Sport"]);
+      expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Choose", "Choose", "Choose"]);
+      // No radios, no footer: each button is the answer.
+      expect(screen.queryByRole("radio")).toBeNull();
+      expect(container.querySelector(".uc-foot")).toBeNull();
+    });
+
+    it("answers on a press with the action and that option, after writing the value", () => {
+      const h = host("pick");
+      const onChange = vi.fn();
+      render(<ChoiceCards {...h} label="Pick a car" options={CARS} layout="columns" columns={4} action={action} onChange={onChange} />);
+      fireEvent.click(screen.getByRole("button", { name: "Choose Arden Hybrid" }));
+      expect(onChange).toHaveBeenCalledWith("arden");
+      expect(h.onAction).toHaveBeenCalledTimes(1);
+      expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { card: "plans", value: "arden" } });
+    });
+
+    it("draws as many columns as options when the table's count is not given or too small", () => {
+      render(<ChoiceCards {...host("pick")} label="Pick a car" options={CARS} layout="columns" action={action} />);
+      expect(screen.getByRole("group").style.getPropertyValue("--uc-cols")).toBe("3");
+      expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Choose", "Choose", "Choose"]);
+    });
+
+    it("while the answer is on its way: the chosen one busy, the others not pressable; once answered, the chosen one Done and the others gone", () => {
+      const h = host("pick", { sending: "choose" });
+      const { rerender } = render(<ChoiceCards {...h} label="Pick a car" options={CARS} value="arden" layout="columns" columns={4} action={action} />);
+      const arden = screen.getByRole("button", { name: "Choose Arden Hybrid" });
+      expect(arden).toHaveAttribute("aria-busy", "true");
+      expect(screen.getByRole("button", { name: "Choose Kestrel EV" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Choose Kestrel EV" })).not.toHaveAttribute("aria-busy");
+      fireEvent.click(screen.getByRole("button", { name: "Choose Vela Sport" }));
+      expect(h.onAction).not.toHaveBeenCalled();
+      rerender(<ChoiceCards {...h} sending={undefined} answered="choose" label="Pick a car" options={CARS} value="arden" layout="columns" columns={4} action={action} />);
+      const done = screen.getByRole("button", { name: "Done" });
+      expect(done).toBeDisabled();
+      expect(done).toHaveAttribute("data-done", "true");
+      // The other two leave: out of the tree and the tab order at once, faded out by the Button's own presence.
+      expect(screen.queryAllByRole("button")).toEqual([done]);
+    });
+
+    it("picks without answering when it has no action of its own", () => {
+      const h = host("pick");
+      render(<ChoiceCards {...h} label="Pick a car" options={CARS} layout="columns" />);
+      fireEvent.click(screen.getByRole("button", { name: "Choose Vela Sport" }));
+      expect(h.onAction).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Choose Vela Sport" })).toHaveAttribute("data-variant", "primary");
+    });
+  });
 });

@@ -137,6 +137,15 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ ...oneTap, columns: 1 }]), finalActions: ["choose"] })).toBe("bare");
   });
 
+  it("leaves the compare in the reply with its buttons under the table's columns (DECISIONS 67)", () => {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/compare.json"), "utf8")) as {
+      components: Array<Record<string, unknown>>;
+      finalActions: string[];
+    };
+    expect(recipe.components.find((component) => component.component === "ChoiceCards")).toMatchObject({ layout: "columns" });
+    expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: recipe.finalActions })).toBe("bare");
+  });
+
   it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
     expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
     expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());

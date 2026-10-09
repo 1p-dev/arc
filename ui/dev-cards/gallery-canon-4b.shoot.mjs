@@ -39,6 +39,7 @@ const PAIRS = [
   ["choice", "question", "question"],
   ["choice", "question-answered", "question-answered"],
   ["compare", "compare", "compare"],
+  ["compare", "compare-answered", "compare-answered"],
   ["places", "places-open", "places-open"],
 ];
 
@@ -125,6 +126,72 @@ const galleryFlights = () =>
     };
   });
 
+/** The demo's question: its cards, and what lies under the last one before the card's edge (no footer). */
+const demoQuestion = () => {
+  const shell = document.querySelector("section.turn#choice .card");
+  const cards = [...shell.querySelectorAll(".choice")].map((card) => window.__probe(card));
+  const shellBox = window.__box(shell);
+  return {
+    shell: shellBox,
+    cards,
+    gapCards: cards.length > 1 ? Math.round((cards[1].box.x - cards[0].box.right) * 100) / 100 : null,
+    lastCardToEdge: Math.round((shellBox.bottom - cards[cards.length - 1].box.bottom) * 100) / 100,
+    headToCards: Math.round((cards[0].box.y - window.__box(shell.querySelector(".card-head")).bottom) * 100) / 100,
+    footer: Boolean(shell.querySelector(".form-foot")),
+  };
+};
+
+/** The gallery's question: the same, in the frame. */
+const galleryQuestion = (section) => {
+  const frame = document.querySelector(`[data-section="${section}"] [data-ui-cards="mount"]`);
+  const cards = [...frame.querySelectorAll(".uc-choice")].map((card) => window.__probe(card));
+  const frameBox = window.__box(frame);
+  return {
+    shell: frameBox,
+    cards,
+    gapCards: cards.length > 1 ? Math.round((cards[1].box.x - cards[0].box.right) * 100) / 100 : null,
+    lastCardToEdge: Math.round((frameBox.bottom - cards[cards.length - 1].box.bottom) * 100) / 100,
+    headToCards: Math.round((cards[0].box.y - window.__box(frame.querySelector('[data-ui-cards="head"]')).bottom) * 100) / 100,
+    footer: Boolean(frame.querySelector(".uc-foot")),
+  };
+};
+
+/** The demo's compare: each column's last value cell and its Choose, and the row of buttons under the hairline. */
+const demoCompare = () => {
+  const table = document.querySelector("section.turn#compare .cmp");
+  const rows = [...table.querySelectorAll("tbody tr")];
+  const last = rows[rows.length - 1];
+  const before = rows[rows.length - 2];
+  const values = [...before.querySelectorAll("td")].slice(1).map((td) => window.__text(td, td.textContent.trim()));
+  const buttons = [...last.querySelectorAll(".btn")].map((button) => window.__probe(button));
+  const hairline = window.__box(last.querySelector("td")).y;
+  return {
+    buttons,
+    valueX: values.map((value) => value?.x ?? null),
+    buttonMinusValueX: buttons.map((button, index) => (values[index] ? Math.round((button.box.x - values[index].x) * 100) / 100 : null)),
+    hairlineToButton: Math.round((buttons[0].box.y - hairline) * 100) / 100,
+    label: buttons.map((button, index) => last.querySelectorAll(".btn")[index].textContent),
+  };
+};
+
+/** The gallery's compare: the same, the buttons under the table's columns. */
+const galleryCompare = (section) => {
+  const scope = document.querySelector(`[data-section="${section}"]`);
+  const list = scope.querySelector(".uc-list");
+  const items = [...list.children];
+  const last = items[items.length - 1];
+  const before = items[items.length - 2];
+  const values = [...before.querySelectorAll(".uc-row > .uc-text")].slice(1).map((cell) => window.__text(cell, cell.textContent.trim()));
+  const buttons = [...last.querySelectorAll(".uc-btn")].map((button) => window.__probe(button));
+  return {
+    buttons,
+    valueX: values.map((value) => value?.x ?? null),
+    buttonMinusValueX: buttons.map((button, index) => (values[index] ? Math.round((button.box.x - values[index].x) * 100) / 100 : null)),
+    hairlineToButton: buttons[0] ? Math.round((buttons[0].box.y - window.__box(last).y) * 100) / 100 : null,
+    label: [...last.querySelectorAll(".uc-btn")].map((button) => `${button.textContent} (${button.getAttribute("aria-label")})`),
+  };
+};
+
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"] });
 const result = { startedAt: new Date().toISOString(), base: BASE, demo: DEMO, runs: {} };
 
@@ -142,6 +209,8 @@ for (const theme of THEMES) {
     await demo.evaluate(PROBE);
     await sleep(800);
     run.demo.flights = await demo.evaluate(demoFlights);
+    run.demo.question = await demo.evaluate(demoQuestion);
+    run.demo.compare = await demo.evaluate(demoCompare);
     for (const id of [...new Set(PAIRS.map(([demoId]) => demoId))]) {
       const section = demo.locator(`section.turn#${id}`);
       await section.scrollIntoViewIfNeeded();
@@ -163,6 +232,10 @@ for (const theme of THEMES) {
     await page.evaluate(PROBE);
     await sleep(600);
     run.gallery.flights = await page.evaluate(galleryFlights);
+    run.gallery.question = await page.evaluate(galleryQuestion, "question");
+    run.gallery.questionAnswered = await page.evaluate(galleryQuestion, "question-answered");
+    run.gallery.compare = await page.evaluate(galleryCompare, "compare");
+    run.gallery.compareAnswered = await page.evaluate(galleryCompare, "compare-answered");
     run.gallery.scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     for (const section of await page.locator("[data-section]").evaluateAll((all) => all.map((el) => el.getAttribute("data-section")))) {
       const locator = page.locator(`[data-section="${section}"]`);

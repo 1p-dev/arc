@@ -505,6 +505,11 @@ export const COMPONENTS = Object.freeze({
       // answers with `action`, and there is no footer. Only for one pick, on a
       // card that holds no other input; `checkChoiceAnswers` refuses the rest.
       autoSubmit: p("boolean"),
+      // A button under each column of the table above (DECISIONS 67, the
+      // demo's compare): one labelled button per option, in the last of
+      // `columns` equal columns (the table's own count, its label column
+      // among them), each press answering with `action` and that option.
+      layout: p("enum", { enum: ["columns"] }),
       chooseLabel: label,
       prompt: label,
       // Fewest and most picks, with multipleSelection.
@@ -2372,36 +2377,58 @@ function answersThrough(component) {
 }
 
 /**
- * The answers a ChoiceCards gives on a tap (DECISIONS 67, amending ruling 28):
- * `autoSubmit` answers on the tap with no footer, which only one pick on a card
- * with no other input can do. A multi-pick, a choice beside another input and
- * a choice inside a form keep the footer, or the form's own submit, and are
- * refused at the prop with the way to write them.
+ * The answers a ChoiceCards gives on a press (DECISIONS 67, amending ruling
+ * 28): `autoSubmit` answers on the tap with no footer, and `layout: "columns"`
+ * draws a button under each column of a table, each press an answer. Only one
+ * pick on a card with no other input can answer that way: a multi-pick, a
+ * choice beside another input and a choice inside a form keep the footer, or
+ * the form's own submit, and are refused at the prop with the way to write
+ * them. A choice under a table's columns draws no rows, and needs as many
+ * columns as it has options.
  */
 function checkChoiceAnswers(all, byId, parents, ctx) {
   for (const component of all) {
-    if (component.component !== "ChoiceCards" || component.autoSubmit !== true) {
+    if (component.component !== "ChoiceCards") {
       continue;
     }
-    const at = pointer("components", component.index, "autoSubmit");
+    const columns = component.layout === "columns";
+    const at = (prop) => pointer("components", component.index, prop);
+    if (columns && component.children !== undefined) {
+      ctx.fail(at("children"), 'layout "columns" draws a button under each column, not rows', "leave children out; the table above draws each option");
+      continue;
+    }
+    const literal = Array.isArray(component.options) ? component.options.length : 0;
+    if (columns && typeof component.columns === "number" && component.columns < literal) {
+      ctx.fail(at("columns"), `columns counts the table's columns, its label column among them: at least the ${literal} options`, `"columns": ${literal + 1} for a table with a label column`);
+      continue;
+    }
+    const prop = columns ? "layout" : component.autoSubmit === true ? "autoSubmit" : null;
+    if (prop === null) {
+      continue;
+    }
+    const what = columns ? 'layout "columns"' : "autoSubmit";
     if (component.action === undefined) {
-      ctx.fail(at, "autoSubmit answers with the choice's own action, and it has none", 'add "action": { "event": { "name": "choose" } }');
+      ctx.fail(at(prop), `${what} answers with the choice's own action, and it has none`, 'add "action": { "event": { "name": "choose" } }');
       continue;
     }
     if (component.variant === "multipleSelection") {
-      ctx.fail(at, "a multi-pick keeps its footer: the person picks several, then presses the action", "leave autoSubmit out; chooseLabel names the footer's button");
+      ctx.fail(
+        at(prop),
+        columns ? "a button under each column answers one pick; a multi-pick keeps its footer" : "a multi-pick keeps its footer: the person picks several, then presses the action",
+        columns ? "leave layout out for several picks; chooseLabel names the footer's button" : "leave autoSubmit out; chooseLabel names the footer's button",
+      );
       continue;
     }
     if (hasAncestor(component.id, "FormFlow", byId, parents)) {
-      ctx.fail(at, "inside a FormFlow the form owns the submit", "leave autoSubmit out here and set the FormFlow's own autoSubmit");
+      ctx.fail(at(prop), "inside a FormFlow the form owns the submit", `leave ${columns ? "layout" : "autoSubmit"} out here and set the FormFlow's own autoSubmit`);
       continue;
     }
     const other = all.find((candidate) => candidate.id !== component.id && answersThrough(candidate));
     if (other) {
       ctx.fail(
-        at,
-        `a card with another input keeps the footer: a tap would answer before "${other.id}" is set`,
-        "leave autoSubmit out, or ask for the other input in a card of its own",
+        at(prop),
+        `a card with another input keeps the footer: a ${columns ? "press" : "tap"} would answer before "${other.id}" is set`,
+        `leave ${columns ? "layout" : "autoSubmit"} out, or ask for the other input in a card of its own`,
       );
     }
   }

@@ -48,6 +48,12 @@ export type ChoiceCardsProps = {
    * footer, as the demo's question does. The canon allows it only for one pick on a card with no other input.
    */
   autoSubmit?: boolean;
+  /**
+   * `"columns"`: a button under each column of the table above it (DECISIONS 67, the demo's compare), one per option in
+   * the last of `columns` equal columns (the table's own count, its label column among them), each press answering with
+   * `action` and that option. The canon allows it only for one pick on a card with no other input.
+   */
+  layout?: "columns";
   /** Fewest and most picks, with multipleSelection. */
   min?: number;
   max?: number;
@@ -75,7 +81,9 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * cards declare themselves as a selector (DECISIONS 28): a footer names the
  * selection in words and carries the primary action, and the answered state
  * locks the group. With `autoSubmit` a single pick is a one-tap question
- * (DECISIONS 67): the tap answers, and there is no footer. With `columns: 1` the options are rows: the thumbnail, the
+ * (DECISIONS 67): the tap answers, and there is no footer. With `layout:
+ * "columns"` each option is a button under its column of the table above, and
+ * a press answers. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
  * end; every row keeps the thumbnail's box when any option has a picture, so
  * the rows line up; when several may be picked, each row starts with a tick
@@ -111,10 +119,12 @@ function Price({ text }: { text: string }) {
 }
 
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
-  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, autoSubmit, answered, sending, busy, readOnly, density, weight } = props;
+  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, autoSubmit, layout, answered, sending, busy, readOnly, density, weight } = props;
   const multiple = variant === "multipleSelection";
-  // A one-tap question answers on the pick and draws no footer; a multi-pick, or a choice with no action, keeps it.
-  const oneTap = autoSubmit === true && action !== undefined && !multiple;
+  const underColumns = layout === "columns";
+  // A one-tap question, or a button under each column, answers on the pick and draws no footer; a multi-pick, or a
+  // choice with no action, keeps it.
+  const oneTap = (autoSubmit === true || underColumns) && action !== undefined && !multiple;
   const options = (Array.isArray(props.options) ? props.options : []).slice(0, MAX_OPTIONS);
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string[]>(() => asList(props.value));
@@ -173,8 +183,51 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
     words = "Choose one or more";
   }
 
-  const role = multiple ? "checkbox" : "radio";
   const cols = columns ? Math.max(1, Math.floor(columns)) : undefined;
+  if (underColumns) {
+    // A button under each column of the table above: the options fill the last of the table's columns, the first ones
+    // (its row labels) left empty, each button saying what it picks to a screen reader ("Choose Kestrel EV"). The
+    // chosen one turns into Done once the card is answered and the others leave, as a card's buttons do when it locks.
+    const count = Math.max(options.length, cols ?? options.length);
+    const word = typeof chooseLabel === "string" && chooseLabel.trim() ? chooseLabel.trim() : "Choose";
+    return (
+      <div ref={fieldRef} className="uc-choices-wrap" data-layout="columns" style={weightStyle(weight)}>
+        <div
+          className="uc-choices"
+          role="group"
+          aria-label={label}
+          data-layout="columns"
+          data-density={density === "compact" ? "compact" : undefined}
+          style={{ "--uc-cols": count } as React.CSSProperties}
+        >
+          {Array.from({ length: count - options.length }, (_, index) => (
+            <span key={`lead-${index}`} aria-hidden="true" />
+          ))}
+          {options.map((o) => {
+            const chosen = sel[0] === o.value;
+            return (
+              <span key={o.value} className="uc-choice-cell">
+                <Button
+                  {...childHost(props, `${o.value}-choose`)}
+                  answered={answered === undefined ? undefined : chosen ? answered : true}
+                  done={chosen && answered !== undefined ? true : undefined}
+                  sending={chosen ? sending : undefined}
+                  readOnly={locked}
+                  action={action ?? { event: { name: "choose" } }}
+                  variant={chosen ? "primary" : "default"}
+                  label={word}
+                  accessibility={{ label: `${word} ${o.title}` }}
+                  onAction={() => pick(o.value)}
+                />
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  const role = multiple ? "checkbox" : "radio";
   const rows = cols === 1;
   const pictured = options.some((o) => Boolean(o.image));
   const style = cols ? ({ "--uc-cols": cols } as React.CSSProperties) : undefined;

@@ -1,12 +1,12 @@
 {
   "name": "compare",
   "when": "Two to four things side by side (cars, plans, phones): pictures and names over rows of figures, the best in each row in green, then the pick. For products to read with pictures and facts, products.",
-  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, five rows, a cell { value } or, the best of its row, { best }; the link kept per column.",
+  "vary": "Fill: data shaped like the sample (columns: value, title, picture, alt, href; rows: label, cells; verdict); three columns, five rows, a cell { value } or, the best of its row, { best }; the link kept per column, a Choose under it.",
   "title": "Your shortlist",
   "summary": "Prices are on-the-road, from the makers' sites today",
   "components": [
-    {"id":"root","component":"Column","children":["table","pick-row","verdict"]},
-    {"id":"table","component":"List","children":["table-head","price","range","pace","boot","warranty"]},
+    {"id":"root","component":"Column","children":["table","verdict"]},
+    {"id":"table","component":"List","children":["table-head","price","range","pace","boot","warranty","pick"]},
     {"id":"table-head","component":"Row","children":["head-corner","kestrel","arden","vela"],"align":"end"},
     {"id":"head-corner","component":"Column","children":[],"weight":1},
     {"id":"kestrel","component":"Column","children":["kestrel-image","kestrel-name","kestrel-link"],"weight":1},
@@ -61,9 +61,7 @@
     {"id":"warranty-arden-best","component":"Text","text":{"path":"/rows/4/cells/1/best"},"variant":"h5","tone":"success","weight":1},
     {"id":"warranty-vela","component":"Text","text":{"path":"/rows/4/cells/2/value"},"weight":1},
     {"id":"warranty-vela-best","component":"Text","text":{"path":"/rows/4/cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pick-row","component":"Row","children":["pick-corner","pick"],"align":"start"},
-    {"id":"pick-corner","component":"Column","children":[],"weight":1},
-    {"id":"pick","component":"ChoiceCards","options":{"path":"/columns"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":3,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose","weight":3},
+    {"id":"pick","component":"ChoiceCards","options":{"path":"/columns"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","layout":"columns","columns":4,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose"},
     {"id":"verdict","component":"Text","text":{"path":"/verdict"}}
   ],
   "data": {

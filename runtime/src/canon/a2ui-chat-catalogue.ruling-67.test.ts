@@ -222,3 +222,83 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
     });
   });
 });
+
+describe('ChoiceCards layout "columns": a button under each column of a table', () => {
+  const CARS = [
+    { value: "kestrel", title: "Kestrel EV" },
+    { value: "arden", title: "Arden Hybrid" },
+    { value: "vela", title: "Vela Sport" },
+  ];
+  const choose = { event: { name: "choose" } };
+  const table = (props: Record<string, unknown>, more: Record<string, unknown>[] = []) =>
+    JSON.parse(
+      JSON.stringify({
+        components: [
+          { id: "root", component: "List", children: ["head", "pick", ...more.map((component) => component.id)] },
+          { id: "head", component: "Row", children: [] },
+          { id: "pick", component: "ChoiceCards", options: CARS, value: { path: "/selection" }, layout: "columns", columns: 4, action: choose, chooseLabel: "Choose", ...props },
+          ...more,
+        ],
+      }),
+    ) as { components: Component[] };
+  const pickOf = (input: unknown) => storedCard(input).components.find((component) => component.id === "pick");
+
+  it("is an enum of one value, its nearest offered for a slip", () => {
+    expect(COMPONENTS.ChoiceCards.props.layout).toEqual({ kind: "enum", enum: ["columns"] });
+    expect(refusal(table({ layout: "column" }))).toMatchObject({ path: "/components/2/layout", hint: "did you mean columns?" });
+    expect(refusal(table({ layout: { path: "/layout" } }))).toMatchObject({ path: "/components/2/layout" });
+  });
+
+  it("stores the demo's compare: three options under a four-column table, or under as many columns as options", () => {
+    expect(pickOf(table({}))).toMatchObject({ layout: "columns", columns: 4, chooseLabel: "Choose" });
+    expect(pickOf(table({ columns: 3 }))).toMatchObject({ layout: "columns", columns: 3 });
+    expect(pickOf(table({ columns: undefined }))).toMatchObject({ layout: "columns" });
+    // Bound options are counted where they are drawn.
+    expect(pickOf(table({ options: { path: "/cars" } }))).toMatchObject({ options: { path: "/cars" } });
+  });
+
+  it("refuses fewer columns than options, with the count that fits a table with a label column", () => {
+    expect(refusal(table({ columns: 2 }))).toEqual({
+      path: "/components/2/columns",
+      message: "columns counts the table's columns, its label column among them: at least the 3 options",
+      hint: '"columns": 4 for a table with a label column',
+    });
+  });
+
+  it("refuses a row template: the table above draws each option", () => {
+    expect(refusal(table({ children: { componentId: "row", path: "/cars" } }, [{ id: "row", component: "Text", text: { path: "title" } }]))).toEqual({
+      path: "/components/2/children",
+      message: 'layout "columns" draws a button under each column, not rows',
+      hint: "leave children out; the table above draws each option",
+    });
+  });
+
+  it("refuses what cannot answer on a press: no action, a multi-pick, a form's choice, another input on the card", () => {
+    expect(refusal(table({ action: undefined }))).toEqual({
+      path: "/components/2/layout",
+      message: 'layout "columns" answers with the choice\'s own action, and it has none',
+      hint: 'add "action": { "event": { "name": "choose" } }',
+    });
+    expect(refusal(table({ variant: "multipleSelection" }))).toEqual({
+      path: "/components/2/layout",
+      message: "a button under each column answers one pick; a multi-pick keeps its footer",
+      hint: "leave layout out for several picks; chooseLabel names the footer's button",
+    });
+    expect(refusal(table({}, [{ id: "note", component: "TextField", label: "Anything else?", value: { path: "/note" } }]))).toEqual({
+      path: "/components/2/layout",
+      message: 'a card with another input keeps the footer: a press would answer before "note" is set',
+      hint: "leave layout out, or ask for the other input in a card of its own",
+    });
+    const form = {
+      components: [
+        { id: "root", component: "FormFlow", children: ["pick"], action: { event: { name: "submit" } } },
+        { id: "pick", component: "ChoiceCards", options: CARS, layout: "columns", action: choose },
+      ],
+    };
+    expect(refusal(form)).toEqual({
+      path: "/components/1/layout",
+      message: "inside a FormFlow the form owns the submit",
+      hint: "leave layout out here and set the FormFlow's own autoSubmit",
+    });
+  });
+});

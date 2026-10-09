@@ -7,6 +7,7 @@
  *
  * - `flights`: the flights recipe, each row led by its carrier's Mark (the demo's `.airline`).
  * - `question`, `question-answered`: the question recipe, a one-tap question with no footer, open and answered.
+ * - `compare`, `compare-answered`: the compare recipe, a Choose under each column of the table, open and answered.
  * - `marks`: a Mark's states: every tone, initials, a code cut to three, a logo that loads, one that fails.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-canon-4b.html`;
@@ -28,6 +29,7 @@ import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import FLIGHTS from "../../runtime/assets/ui-cards/recipes/flights.json";
 import QUESTION from "../../runtime/assets/ui-cards/recipes/question.json";
+import COMPARE from "../../runtime/assets/ui-cards/recipes/compare.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
@@ -94,6 +96,21 @@ const CASES: Case[] = [
     "Which plan should I put it on?",
     "Pro has staging, which you'll want for the redesign.",
     { answered: "choose", data: { selection: "pro" } },
+  ),
+  fromRecipe(
+    "compare",
+    COMPARE as Recipe,
+    "the compare recipe: a Choose under each column of the table",
+    "Side by side. Best in each row is in green.",
+    "The Arden is the all-rounder; the Vela if you want speed.",
+  ),
+  fromRecipe(
+    "compare-answered",
+    COMPARE as Recipe,
+    "the same compare answered with the Arden: its button Done, the others gone",
+    "Side by side. Best in each row is in green.",
+    "The Arden is the all-rounder; the Vela if you want speed.",
+    { answered: "choose", data: { selection: "arden" } },
   ),
   {
     id: "marks",

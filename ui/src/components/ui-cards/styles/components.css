@@ -2749,3 +2749,31 @@
     margin-inline-end: 2px;
   }
 }
+
+/* ChoiceCards under a table's columns (`layout: "columns"`, the demo's compare): a button per option, the options in the
+   last of the table's equal columns at a Row's own gap (8 px, 6 px compact), so each button starts where its column's
+   words do, the table being Rows of weighted cells (the Layout block); the demo's 30 px pill at 13 px and 550. Closing
+   a table, it is the table's last row: the hairline, and the cells' 9 px over it, as the demo's row of Choose. */
+.ui-card .uc-choices[data-layout="columns"] {
+  grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));
+  gap: 8px;
+}
+.ui-card .uc-choices[data-layout="columns"][data-density="compact"] {
+  gap: 6px;
+}
+.ui-card .uc-choice-cell {
+  display: flex;
+  min-width: 0;
+}
+.ui-card .uc-choices[data-layout="columns"] .uc-btn {
+  height: 30px;
+}
+.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-choices-wrap[data-layout="columns"]) {
+  padding-top: 9px;
+  margin-top: 9px;
+}
+@container (max-width: 440px) {
+  .ui-card .uc-choices[data-layout="columns"] {
+    grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));
+  }
+}

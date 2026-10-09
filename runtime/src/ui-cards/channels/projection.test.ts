@@ -493,6 +493,19 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     expect(cardPressAt(card, 1)).toEqual({ action: "choose", values: { selection: ["pro"] }, label: "Pro" });
   });
 
+  it("keeps the compare's buttons under its columns as one button per car, the table read row by row (DECISIONS 67)", () => {
+    const card = fromRecipe("compare");
+    expect(card.spec.components.find((component) => component.id === "pick")).toMatchObject({ layout: "columns", columns: 4 });
+    const projection = projectCard(card);
+    if (projection.kind !== "buttons") {
+      throw new Error(`not buttons: ${projection.kind}`);
+    }
+    expect(projection.buttons.map((button) => button.label)).toEqual(["Kestrel EV", "Arden Hybrid", "Vela Sport"]);
+    expect(projection.text).toContain("\nPrice · £31,400 · £28,950 · £36,200\nRange · 312 mi · 640 mi · 280 mi\n");
+    expect(projection.text).toMatch(/Battery warranty · 8 yrs · 5 yrs · 4 yrs\n\*\*Verdict:\*\* the Arden Hybrid/);
+    expect(cardPressAt(card, 2)).toEqual({ action: "choose", values: { selection: ["vela"] }, label: "Vela Sport" });
+  });
+
   it("reads a row child's choice as bullets when it gives no buttons, and an option's title when its row says nothing", () => {
     const card = composed(
       "Rooms",
