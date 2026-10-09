@@ -194,6 +194,9 @@ describe("what each recipe is for", () => {
     // without pictures, stays saying "for many, results" and results sending hotels back.
     expect(getRecipe("stays")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, accommodation; for more than six, results\.$/);
     expect(getRecipe("accommodation")?.when).toMatch(/^A few stays .*For many, results\.$/);
+    // The operator, after round 9: the deck may be chosen on its own, for many similar things with pictures to browse.
+    expect(getRecipe("deck")?.when).toMatch(/^Eight to twenty similar things with a picture each, to browse one at a time rather than compare: /);
+    expect(getRecipe("deck")?.when).not.toMatch(/only when|asks for a deck/i);
     expect(getRecipe("results")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
   });
 
