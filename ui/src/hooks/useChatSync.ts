@@ -2088,10 +2088,17 @@ export function buildOptimisticUserMessage(
   pendingId: string,
   text: string,
   attachments?: RpcAttachment[],
+  uiResponse?: UiResponseEnvelope,
 ): RawChatMessage {
   const message = buildOptimisticUserContent(text, attachments);
   message.messageId = `client:${pendingId}`;
   message.clientId = pendingId;
+  // A card press: the row says which press it is, so the thread draws it as the answer chip from its first frame
+  // rather than as the operator's bubble the runtime's row then replaces at a third of the height (lane cards-answer-jump).
+  if (uiResponse) {
+    const { uiId, action, round, revision, values } = uiResponse;
+    message.uiResponse = { uiId, action, round, revision, ...(values ? { values } : {}) };
+  }
   return message;
 }
 
@@ -2376,7 +2383,7 @@ function deserializePendingQueueItem(
   }
   const preview = stored.suppressPreview
     ? undefined
-    : buildOptimisticUserMessage(stored.id, stored.displayText ?? stored.text, stored.attachments);
+    : buildOptimisticUserMessage(stored.id, stored.displayText ?? stored.text, stored.attachments, stored.uiResponse);
   return {
     kind: "message",
     id: stored.id,
@@ -6713,7 +6720,7 @@ export function useChatSync(
     const pendingId = crypto.randomUUID();
     const preview = options?.suppressPreview
       ? undefined
-      : buildOptimisticUserMessage(pendingId, displayText ?? text, attachments);
+      : buildOptimisticUserMessage(pendingId, displayText ?? text, attachments, options?.uiResponse);
     const showInTimeline =
       gateway.status === "connected" &&
       !isRunningRef.current &&
@@ -6897,7 +6904,7 @@ export function useChatSync(
     syncPendingSends(
       pendingSendsRef.current.map((pending) => {
         if (pending.id !== id || !isPendingSend(pending)) return pending;
-        const preview = buildOptimisticUserMessage(pending.id, displayText ?? text, pending.attachments);
+        const preview = buildOptimisticUserMessage(pending.id, displayText ?? text, pending.attachments, pending.uiResponse);
         return { ...pending, text, displayText, preview };
       }),
     );

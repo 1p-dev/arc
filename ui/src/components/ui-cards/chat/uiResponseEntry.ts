@@ -4,9 +4,11 @@
  * `key: value`), a blank line, then the marker
  * `<!-- ui_response:<uiId> {"action","round","revision","values"} -->`.
  * The doors wiring stamps the same facts as `__openclaw.uiResponse` on the
- * entry; when the converter carries that into the message's metadata it is
- * read first, and the marker is the fallback. The chat draws this entry as a
- * compact answer (UiResponseCard.tsx) and never shows the marker.
+ * entry. Metadata is read first and the marker is the fallback: the browser's
+ * own preview of a press (useChatSync's optimistic row, before the runtime's
+ * row lands) has no marker and carries the press as `uiResponse` metadata, so
+ * it draws as the same answer from its first frame. The chat draws this entry
+ * as a compact answer (UiResponseCard.tsx) and never shows the marker.
  */
 import { REOPEN_ACTION } from "./reservedActions";
 

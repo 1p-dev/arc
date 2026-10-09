@@ -10,8 +10,9 @@
  * the runtime wrote. A later reopen or revision of the same card dims the
  * answer and marks it "changed", as the demo does; a dismiss and a reopen
  * carry their own glyph, and the reopen row is never itself "changed". A field
- * left empty is left out of the line. The card's title is read to a screen reader before
- * the line. The marker is never shown.
+ * left empty is left out of the line, and a vault field reads only "secret". The card's title is read to a screen
+ * reader before the line. The marker is never shown. The browser's own preview of a press (useChatSync's optimistic
+ * row, which carries the press as metadata) draws this same chip, so the row has its final size from its first frame.
  */
 import { useCallback, useSyncExternalStore } from "react";
 import { Check, RotateCcw, X } from "lucide-react";
@@ -20,6 +21,7 @@ import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
+import { VAULT_VALUE_PREFIX } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
 import "../styles/chat.css";
@@ -125,7 +127,11 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
     // A field left empty says nothing: "Your name:" with no name is noise on a one-line answer.
     if (value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0)) continue;
     const field = record ? fieldFor(record, key) : null;
-    if (field?.titles) {
+    // A vault field says only that a secret went: the browser's preview of the press holds its ticket id there, the
+    // runtime's row the vault reference, and the line must read the same for both.
+    if (key.startsWith(VAULT_VALUE_PREFIX)) {
+      parts.push(`${field?.label ?? keyLabel(key)}: secret`);
+    } else if (field?.titles) {
       parts.push((Array.isArray(value) ? value : [value]).map((item) => field.titles!.get(String(item)) ?? String(item)).join(", "));
     } else {
       parts.push(`${field?.label ?? keyLabel(key)}: ${plain(value)}`);

@@ -113,6 +113,14 @@ export type RawChatMessage = {
   timestamp?: string | number;
   /** Optimistic-only state for voice recordings awaiting runtime transcription. */
   voiceTranscriptionPending?: boolean;
+  /**
+   * Optimistic-only: the card press this row is the browser's preview of
+   * (planning/ui-cards/BUILD.md S5), carried to the message's metadata as
+   * `uiResponse` so the row draws as the answer chip from its first frame, the
+   * chip the runtime's durable row draws by its marker once it lands
+   * (components/ui-cards/chat/UiResponseCard.tsx).
+   */
+  uiResponse?: { uiId: string; action: string; round: number; revision: number; values?: Record<string, unknown> };
   /** Stable message identity used for merge-by-ID in useChatSync.
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */
@@ -1835,6 +1843,7 @@ function convertMessage(
     if (msg.localSource) userCustom.localSource = msg.localSource;
     if (msg.replyToMessage) userCustom.replyToMessage = true;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
+    if (msg.uiResponse) userCustom.uiResponse = msg.uiResponse;
     const convertedTimelineBefore = convertSystemTimeline(timelineBefore);
     if (convertedTimelineBefore?.length) userCustom.timelineBefore = convertedTimelineBefore;
     if (convertedTimeline?.length) userCustom.timelineAfter = convertedTimeline;
