@@ -122,6 +122,21 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }, { id: "b", component: "Button" }]), finalActions: ["send"], recipe: { name: "places" } })).toBe("frame");
   });
 
+  it("frames a one-tap question as the question it is, its footer gone (DECISIONS 67): the recipe and a composed one", () => {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/question.json"), "utf8")) as {
+      components: Array<Record<string, unknown>>;
+      finalActions: string[];
+    };
+    expect(recipe.components.find((component) => component.component === "ChoiceCards")).toMatchObject({ autoSubmit: true });
+    expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: recipe.finalActions })).toBe("frame");
+    const spec = (components: Array<Record<string, unknown>>) => ({ components: [{ id: "root", component: "Column", children: components.map((c) => c.id) }, ...components] }) as never;
+    const plans = [{ value: "a", title: "A" }, { value: "b", title: "B" }];
+    const oneTap = { id: "c", component: "ChoiceCards", options: plans, action: { event: { name: "choose" } }, autoSubmit: true };
+    expect(cardFrame({ spec: spec([oneTap]), finalActions: ["choose"] })).toBe("frame");
+    // Its rows or its pictures still put it in the reply, as they do with a footer.
+    expect(cardFrame({ spec: spec([{ ...oneTap, columns: 1 }]), finalActions: ["choose"] })).toBe("bare");
+  });
+
   it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
     expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
     expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());

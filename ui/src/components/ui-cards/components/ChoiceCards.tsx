@@ -43,6 +43,11 @@ export type ChoiceCardsProps = {
   chooseLabel?: string;
   /** The footer's words until something is picked ("Select a stay to book"), in place of "Choose one". */
   prompt?: string;
+  /**
+   * A one-tap question (DECISIONS 67, amending 28): the tap on an option answers with `action` at once, and there is no
+   * footer, as the demo's question does. The canon allows it only for one pick on a card with no other input.
+   */
+  autoSubmit?: boolean;
   /** Fewest and most picks, with multipleSelection. */
   min?: number;
   max?: number;
@@ -69,7 +74,8 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * one tab stop with roving focus, Enter or Space picks. With an `action` the
  * cards declare themselves as a selector (DECISIONS 28): a footer names the
  * selection in words and carries the primary action, and the answered state
- * locks the group. With `columns: 1` the options are rows: the thumbnail, the
+ * locks the group. With `autoSubmit` a single pick is a one-tap question
+ * (DECISIONS 67): the tap answers, and there is no footer. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
  * end; every row keeps the thumbnail's box when any option has a picture, so
  * the rows line up; when several may be picked, each row starts with a tick
@@ -105,8 +111,10 @@ function Price({ text }: { text: string }) {
 }
 
 export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
-  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, answered, busy, readOnly, density, weight } = props;
+  const { id, label, variant, columns, action, chooseLabel, prompt, min, max, autoSubmit, answered, sending, busy, readOnly, density, weight } = props;
   const multiple = variant === "multipleSelection";
+  // A one-tap question answers on the pick and draws no footer; a multi-pick, or a choice with no action, keeps it.
+  const oneTap = autoSubmit === true && action !== undefined && !multiple;
   const options = (Array.isArray(props.options) ? props.options : []).slice(0, MAX_OPTIONS);
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string[]>(() => asList(props.value));
@@ -118,7 +126,9 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
     blocking: () => (multiple ? sel.length > 0 && !valid : false),
     instant: !multiple,
   });
-  const locked = Boolean(readOnly) || answered !== undefined || formLocked;
+  // While its answer is on its way a one-tap question takes no second pick; the pick's ring is the feedback, no spinner.
+  const answering = oneTap && sending !== undefined && sending === action.event.name;
+  const locked = Boolean(readOnly) || answered !== undefined || formLocked || answering;
 
   const emit = (next: string[]) => {
     if (!controlled) setInner(next);
@@ -129,6 +139,8 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
     if (locked) return;
     if (!multiple) {
       emit([v]);
+      // The tap is the answer: the same event and value the footer's action would send.
+      if (oneTap) props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: v } });
       return;
     }
     if (sel.includes(v)) {
@@ -268,7 +280,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
         })}
       </div>
       </PicturesOpen>
-      {action ? (
+      {action && !oneTap ? (
         <div className="uc-foot">
           <span className="uc-foot-text">
             <span>{words}</span>

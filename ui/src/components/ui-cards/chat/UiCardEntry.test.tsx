@@ -306,6 +306,39 @@ describe("the chat mount", () => {
     expect(String(sent.message).split("\n")[0]).toBe("Which hotel?: choose");
   });
 
+  it("answers the question recipe on the tap, with no footer: the envelope the footer sent, which the door accepts (DECISIONS 67)", async () => {
+    // The recipe as an agent sends it unchanged; it holds nothing the canon normalises, so its components are the stored
+    // spec (the runtime's recipes test pins it through ui_show's build). The runtime's acceptor takes exactly this
+    // envelope for the same card built by ui_show's own build (runtime/src/ui-cards/accept.test.ts, "a one-tap question").
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/question.json"), "utf8")) as {
+      title: string;
+      summary: string;
+      components: CardSpec["components"];
+      data?: Record<string, unknown>;
+      finalActions: string[];
+    };
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: recipe.title, summary: recipe.summary, spec: { components: recipe.components }, data: recipe.data ?? {}, finalActions: recipe.finalActions });
+    mount(gateway);
+    const pro = await screen.findByRole("radio", { name: /Pro/ });
+    // No footer: no words of a selection, no Choose, no Continue.
+    expect(screen.queryByRole("button", { name: /Choose|Continue/ })).toBeNull();
+    expect(screen.queryByText("Choose one")).toBeNull();
+    await act(async () => {
+      pro.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    const sent = gateway.calls("agent")[0];
+    expect(sent.uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "choose", values: { selection: "pro" }, idempotencyKey: expect.any(String) });
+    expect(String(sent.message).split("\n")[0]).toBe("Pick a hosting plan: choose");
+    // While it is on its way the question takes no second tap.
+    await act(async () => {
+      screen.getByRole("radio", { name: /Business/ }).click();
+    });
+    expect(gateway.calls("agent")).toHaveLength(1);
+    expect(screen.getByRole("radio", { name: /Pro/ })).toHaveAttribute("aria-checked", "true");
+  });
+
   it("answers an option list's one choice with a string, the shape it is seeded with", async () => {
     // The options card seeds a single choice as "" (the form does the same), and ChoicePicker answers in that shape.
     const list = fixture("options.minimal.json");

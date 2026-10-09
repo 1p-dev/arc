@@ -476,6 +476,23 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
     expect(projectCard(rows).text).toBe("**Sites**\n\n• Studio\n• Legion");
   });
 
+  it("keeps a one-tap question's buttons, one per option, each answering as the tap does (DECISIONS 67)", () => {
+    const card = fromRecipe("question");
+    expect(card.spec.components.find((component) => component.id === "plans")).toMatchObject({ autoSubmit: true });
+    const projection = projectCard(card);
+    if (projection.kind !== "buttons") {
+      throw new Error(`not buttons: ${projection.kind}`);
+    }
+    expect(projection.buttons.map((button) => button.label)).toEqual(["Starter", "Pro", "Business"]);
+    expect(projection.text).toBe(
+      "**Pick a hosting plan**\nMonthly, cancel any time.\n\n" +
+        "1. Starter · 1 website, daily backups, email support. · £5 a month · For one site\n" +
+        "2. Pro · Up to 10 websites, staging, priority support. · £15 a month · Most picked\n" +
+        "3. Business · Unlimited websites, SSO, 99.9% uptime. · £40 a month · For teams",
+    );
+    expect(cardPressAt(card, 1)).toEqual({ action: "choose", values: { selection: ["pro"] }, label: "Pro" });
+  });
+
   it("reads a row child's choice as bullets when it gives no buttons, and an option's title when its row says nothing", () => {
     const card = composed(
       "Rooms",

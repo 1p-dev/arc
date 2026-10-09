@@ -136,3 +136,89 @@ describe("Mark: a carrier's, a brand's or a person's mark", () => {
     expect(countRenderedNodes(card, { flights: [{ carrier: "LH" }, { carrier: "KL" }, { carrier: "BA" }] })).toBe(7);
   });
 });
+
+describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () => {
+  const PLANS = [
+    { value: "starter", title: "Starter", price: "£5 a month" },
+    { value: "pro", title: "Pro", price: "£15 a month", badge: "Recommended", tone: "info" },
+  ];
+  const choose = { event: { name: "choose" } };
+  // A prop given as undefined is left out, as JSON leaves it out.
+  const question = (props: Record<string, unknown>, more: Record<string, unknown>[] = []) =>
+    JSON.parse(
+      JSON.stringify({
+        components: [
+          { id: "root", component: "Column", children: ["plans", ...more.map((component) => component.id)] },
+          { id: "plans", component: "ChoiceCards", options: PLANS, value: { path: "/selection" }, action: choose, autoSubmit: true, ...props },
+          ...more,
+        ],
+      }),
+    ) as { components: Component[] };
+  const plansOf = (input: unknown) => storedCard(input).components.find((component) => component.id === "plans");
+
+  it("is a literal boolean on ChoiceCards", () => {
+    expect(COMPONENTS.ChoiceCards.props.autoSubmit).toEqual({ kind: "boolean" });
+    expect(refusal(question({ autoSubmit: "yes" }))).toMatchObject({ path: "/components/1/autoSubmit", message: "expected true or false" });
+    expect(refusal(question({ autoSubmit: { path: "/tap" } }))).toMatchObject({ path: "/components/1/autoSubmit", message: "autoSubmit takes a literal boolean, not a binding" });
+  });
+
+  it("stores the demo's question: one pick, its action, no other input; buttons and display components beside it are fine", () => {
+    expect(plansOf(question({}))).toMatchObject({ autoSubmit: true, action: choose });
+    expect(plansOf(question({ variant: "mutuallyExclusive" }))).toMatchObject({ autoSubmit: true });
+    const beside = [
+      { id: "note", component: "Text", text: "Monthly, cancel any time." },
+      { id: "stars", component: "Rating", value: { path: "/rating" } },
+      { id: "skip", component: "Button", label: "Not now", action: { event: { name: "skip" } } },
+      { id: "deck", component: "CardStack", children: [] },
+    ];
+    expect(plansOf(question({}, beside))).toMatchObject({ autoSubmit: true });
+    // Left false or out, a footer answers as before.
+    expect(plansOf(question({ autoSubmit: false }, [{ id: "name", component: "TextField", label: "Name", value: { path: "/name" } }]))).toMatchObject({ autoSubmit: false });
+  });
+
+  it("refuses a one-tap choice with no action of its own, with the action to add", () => {
+    expect(refusal(question({ action: undefined }))).toEqual({
+      path: "/components/1/autoSubmit",
+      message: "autoSubmit answers with the choice's own action, and it has none",
+      hint: 'add "action": { "event": { "name": "choose" } }',
+    });
+  });
+
+  it("refuses a one-tap multi-pick: it keeps its footer", () => {
+    expect(refusal(question({ variant: "multipleSelection", min: 1 }))).toEqual({
+      path: "/components/1/autoSubmit",
+      message: "a multi-pick keeps its footer: the person picks several, then presses the action",
+      hint: "leave autoSubmit out; chooseLabel names the footer's button",
+    });
+  });
+
+  it("refuses a one-tap choice on a card with another input, naming it: a field, a segmented control, a second choice, a deck that picks", () => {
+    for (const other of [
+      { id: "name", component: "TextField", label: "Name", value: { path: "/name" } },
+      { id: "billing", component: "Segmented", value: { path: "/billing" }, options: [{ label: "Monthly", value: "m" }, { label: "Yearly", value: "y" }] },
+      { id: "extras", component: "ChoiceCards", options: PLANS, value: { path: "/extras" } },
+      { id: "cars", component: "CardStack", children: [], choose: true },
+      { id: "agree", component: "CheckBox", label: "I agree", value: false },
+    ]) {
+      expect(refusal(question({}, [other])), other.component).toEqual({
+        path: "/components/1/autoSubmit",
+        message: `a card with another input keeps the footer: a tap would answer before "${other.id}" is set`,
+        hint: "leave autoSubmit out, or ask for the other input in a card of its own",
+      });
+    }
+  });
+
+  it("refuses a one-tap choice inside a form, where the form owns the submit", () => {
+    const input = {
+      components: [
+        { id: "root", component: "FormFlow", children: ["plans"], action: { event: { name: "submit" } } },
+        { id: "plans", component: "ChoiceCards", options: PLANS, value: { path: "/selection" }, action: choose, autoSubmit: true },
+      ],
+    };
+    expect(refusal(input)).toEqual({
+      path: "/components/1/autoSubmit",
+      message: "inside a FormFlow the form owns the submit",
+      hint: "leave autoSubmit out here and set the FormFlow's own autoSubmit",
+    });
+  });
+});

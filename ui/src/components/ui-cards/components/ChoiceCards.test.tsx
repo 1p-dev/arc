@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import ChoiceCards from "./ChoiceCards";
 import { host } from "./test-host-b";
@@ -239,5 +239,66 @@ describe("ChoiceCards", () => {
     expect(screen.getByText("Selected: 09:40 LGW → MUC · £98")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Book" }));
     expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { value: "f2" } });
+  });
+
+  describe("autoSubmit: a one-tap question (DECISIONS 67)", () => {
+    it("answers on the tap with the action and the pick, and draws no footer", () => {
+      const h = host("plans");
+      const onChange = vi.fn();
+      render(<ChoiceCards {...h} label="Hosting plan" options={PLANS} action={action} autoSubmit onChange={onChange} />);
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(screen.queryByText("Choose one")).toBeNull();
+      expect(document.querySelector(".uc-foot")).toBeNull();
+      fireEvent.click(screen.getAllByRole("radio")[1]);
+      // The value is written first, so the press reads it from the data model, then the same event the footer sends.
+      expect(onChange).toHaveBeenCalledWith("pro");
+      expect(h.onAction).toHaveBeenCalledTimes(1);
+      expect(h.onAction).toHaveBeenCalledWith({ name: "choose", context: { card: "plans", value: "pro" } });
+      expect(onChange.mock.invocationCallOrder[0]).toBeLessThan(h.onAction.mock.invocationCallOrder[0]);
+    });
+
+    it("answers on Enter or Space, never on an arrow: arrows move the focus only", () => {
+      const h = host("plans");
+      render(<ChoiceCards {...h} label="Hosting plan" options={PLANS} action={action} autoSubmit />);
+      const radios = screen.getAllByRole("radio");
+      radios[0].focus();
+      fireEvent.keyDown(radios[0], { key: "ArrowRight" });
+      fireEvent.keyDown(radios[1], { key: "End" });
+      expect(h.onAction).not.toHaveBeenCalled();
+      fireEvent.keyDown(radios[2], { key: "Enter" });
+      expect(h.onAction).toHaveBeenLastCalledWith({ name: "choose", context: { card: "plans", value: "business" } });
+    });
+
+    it("takes no second pick while its answer is on its way, with no spinner, and none once answered", () => {
+      const h = host("plans", { sending: "choose" });
+      const { rerender } = render(<ChoiceCards {...h} label="Hosting plan" options={PLANS} value="pro" action={action} autoSubmit />);
+      const radios = screen.getAllByRole("radio");
+      expect(radios.every((radio) => radio.getAttribute("aria-disabled") === "true")).toBe(true);
+      expect(radios[1]).toHaveAttribute("aria-checked", "true");
+      fireEvent.click(radios[0]);
+      expect(h.onAction).not.toHaveBeenCalled();
+      expect(document.querySelector(".uc-spin")).toBeNull();
+      // Another action on its way (a dismiss) does not lock the question.
+      rerender(<ChoiceCards {...h} sending="dismiss" label="Hosting plan" options={PLANS} value="pro" action={action} autoSubmit />);
+      expect(screen.getAllByRole("radio")[0]).toHaveAttribute("aria-disabled", "false");
+      rerender(<ChoiceCards {...h} sending={undefined} answered="choose" label="Hosting plan" options={PLANS} value="pro" action={action} autoSubmit />);
+      fireEvent.click(screen.getAllByRole("radio")[0]);
+      expect(h.onAction).not.toHaveBeenCalled();
+      expect(screen.getAllByRole("radio").map((radio) => radio.tabIndex)).toEqual([-1, -1, -1]);
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("keeps the footer for a multi-pick and answers nothing without an action, whatever autoSubmit says", () => {
+      const h = host("plans");
+      const { unmount } = render(<ChoiceCards {...h} label="Extras" variant="multipleSelection" options={PLANS} action={action} autoSubmit />);
+      fireEvent.click(screen.getAllByRole("checkbox")[0]);
+      expect(h.onAction).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+      unmount();
+      render(<ChoiceCards {...h} label="Plan" options={PLANS} autoSubmit />);
+      fireEvent.click(screen.getAllByRole("radio")[0]);
+      expect(screen.getAllByRole("radio")[0]).toHaveAttribute("aria-checked", "true");
+      expect(h.onAction).not.toHaveBeenCalled();
+    });
   });
 });

@@ -6,6 +6,7 @@
  * the canon's own `validateCardStructure` (`@canon`), so a refused card shows its errors here instead of drawing.
  *
  * - `flights`: the flights recipe, each row led by its carrier's Mark (the demo's `.airline`).
+ * - `question`, `question-answered`: the question recipe, a one-tap question with no footer, open and answered.
  * - `marks`: a Mark's states: every tone, initials, a code cut to three, a logo that loads, one that fails.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-canon-4b.html`;
@@ -26,6 +27,7 @@ import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import FLIGHTS from "../../runtime/assets/ui-cards/recipes/flights.json";
+import QUESTION from "../../runtime/assets/ui-cards/recipes/question.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
@@ -77,6 +79,21 @@ const CASES: Case[] = [
     "the flights recipe, each row led by its carrier's mark",
     "Cheapest is the one-stop; the direct morning flight is the quickest.",
     "All three have seats today; prices move daily, so I'd book this week.",
+  ),
+  fromRecipe(
+    "question",
+    QUESTION as Recipe,
+    "the question recipe: one tap answers, no footer",
+    "Which plan should I put it on?",
+    "Pro has staging, which you'll want for the redesign.",
+  ),
+  fromRecipe(
+    "question-answered",
+    QUESTION as Recipe,
+    "the same question answered with Pro: the tag in the head, the pick ringed, the rest dimmed",
+    "Which plan should I put it on?",
+    "Pro has staging, which you'll want for the redesign.",
+    { answered: "choose", data: { selection: "pro" } },
   ),
   {
     id: "marks",

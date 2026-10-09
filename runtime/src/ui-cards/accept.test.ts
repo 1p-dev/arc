@@ -16,7 +16,10 @@ import {
   settleStalePendingPresses,
   type UiResponseAcceptor,
 } from "./accept.js";
+import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS as CANON_LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import { createCardBuilder } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
+import { getRecipe } from "./recipes/index.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 
@@ -311,6 +314,63 @@ describe("acceptUiResponse", () => {
     const before = store.get(UI_ID);
     expect(before?.state).toBe("open");
     expect(store.lockInfo(UI_ID)?.pressKey).toBeNull();
+  });
+});
+
+describe("a one-tap question (DECISIONS 67): the tap's answer through the door", () => {
+  // The question recipe as an agent sends it unchanged, built by ui_show's own build. The envelope is the one the chat
+  // mount sends for a tap on "Pro" (ui/src/components/ui-cards/chat/UiCardEntry.test.tsx, "answers the question recipe
+  // on the tap"), the same the footer sent before the card answered on a tap.
+  const ONE_TAP_UI_ID = "ui_onetapquestionabcdef";
+  const builder = createCardBuilder({
+    validate: validateCardStructure,
+    validateDataModel,
+    limits: CANON_LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  });
+
+  function questionCard(): CardRecord {
+    const recipe = getRecipe("question")!;
+    const built = builder.build(
+      { title: recipe.title, summary: recipe.summary, components: recipe.components, data: recipe.data, finalActions: recipe.finalActions },
+      { sessionKey: SESSION },
+      { uiId: ONE_TAP_UI_ID, at: new Date(T0).toISOString() },
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.errors));
+    }
+    return built.record;
+  }
+
+  it("builds the recipe into a waiting card whose choice answers on the tap", () => {
+    const card = questionCard();
+    expect(card.wait).toBe(true);
+    expect(card.finalActions).toEqual(["choose"]);
+    expect(card.spec.components.find((component) => component.id === "plans")).toMatchObject({ autoSubmit: true, value: { path: "/selection" } });
+  });
+
+  it("accepts the tap's envelope: the action, the pick as the card's value, locked and composed as any answer", () => {
+    store.create(questionCard());
+    const tap = { uiId: ONE_TAP_UI_ID, round: 1, revision: 1, action: "choose", values: { selection: "pro" }, idempotencyKey: "tap-1" };
+    const result = accept(input(tap));
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    expect(result.final).toBe(true);
+    expect(result.card.state).toBe("pending");
+    expect(result.message).toBe(
+      `Pick a hosting plan: choose\nselection: pro\n\n<!-- ui_response:${ONE_TAP_UI_ID} {"action":"choose","round":1,"revision":1,"values":{"selection":"pro"}} -->`,
+    );
+    expect(parseUiResponseMarkers(result.message)).toEqual([{ uiId: ONE_TAP_UI_ID, body: { action: "choose", round: 1, revision: 1, values: { selection: "pro" } } }]);
+    // A second tap, on the way or after, is refused as any second press is.
+    expect(accept(input({ ...tap, values: { selection: "business" }, idempotencyKey: "tap-2" }))).toMatchObject({ ok: false, reason: "not_open" });
+  });
+
+  it("refuses a tap on an option the question does not offer", () => {
+    store.create(questionCard());
+    const tap = { uiId: ONE_TAP_UI_ID, round: 1, revision: 1, action: "choose", values: { selection: "enterprise" }, idempotencyKey: "tap-1" };
+    expect(accept(input(tap))).toMatchObject({ ok: false, reason: "invalid_values" });
   });
 });
 

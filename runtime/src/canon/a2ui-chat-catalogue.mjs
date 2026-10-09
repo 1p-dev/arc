@@ -501,6 +501,10 @@ export const COMPONENTS = Object.freeze({
       // When present the selection footer carries this as its primary action
       // and the event context carries the selection (DECISIONS 28).
       action: p("action"),
+      // A one-tap question (DECISIONS 67, amending 28): the tap on an option
+      // answers with `action`, and there is no footer. Only for one pick, on a
+      // card that holds no other input; `checkChoiceAnswers` refuses the rest.
+      autoSubmit: p("boolean"),
       chooseLabel: label,
       prompt: label,
       // Fewest and most picks, with multipleSelection.
@@ -2336,6 +2340,7 @@ function validate(input, ctx) {
       ctx.fail(pointer("components", field.index), `VaultField "${field.id}" must sit inside a FormFlow`, "a FormFlow owns the submit that stages the secret");
     }
   }
+  checkChoiceAnswers(all, byId, parents, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }
@@ -2349,6 +2354,57 @@ function validate(input, ctx) {
       return copy;
     }),
   };
+}
+
+/**
+ * What a person answers through, besides a one-tap choice itself: an input, a
+ * choice, a segmented control, a deck that picks. A card holding one keeps the
+ * footer (DECISIONS 67): a tap on the choice would answer before it is set.
+ */
+function answersThrough(component) {
+  const name = component.component;
+  return (
+    INPUT_COMPONENT_NAMES.includes(name) ||
+    CHOICE_COMPONENT_NAMES.includes(name) ||
+    name === "Segmented" ||
+    (name === "CardStack" && component.choose !== undefined && component.choose !== false)
+  );
+}
+
+/**
+ * The answers a ChoiceCards gives on a tap (DECISIONS 67, amending ruling 28):
+ * `autoSubmit` answers on the tap with no footer, which only one pick on a card
+ * with no other input can do. A multi-pick, a choice beside another input and
+ * a choice inside a form keep the footer, or the form's own submit, and are
+ * refused at the prop with the way to write them.
+ */
+function checkChoiceAnswers(all, byId, parents, ctx) {
+  for (const component of all) {
+    if (component.component !== "ChoiceCards" || component.autoSubmit !== true) {
+      continue;
+    }
+    const at = pointer("components", component.index, "autoSubmit");
+    if (component.action === undefined) {
+      ctx.fail(at, "autoSubmit answers with the choice's own action, and it has none", 'add "action": { "event": { "name": "choose" } }');
+      continue;
+    }
+    if (component.variant === "multipleSelection") {
+      ctx.fail(at, "a multi-pick keeps its footer: the person picks several, then presses the action", "leave autoSubmit out; chooseLabel names the footer's button");
+      continue;
+    }
+    if (hasAncestor(component.id, "FormFlow", byId, parents)) {
+      ctx.fail(at, "inside a FormFlow the form owns the submit", "leave autoSubmit out here and set the FormFlow's own autoSubmit");
+      continue;
+    }
+    const other = all.find((candidate) => candidate.id !== component.id && answersThrough(candidate));
+    if (other) {
+      ctx.fail(
+        at,
+        `a card with another input keeps the footer: a tap would answer before "${other.id}" is set`,
+        "leave autoSubmit out, or ask for the other input in a card of its own",
+      );
+    }
+  }
 }
 
 function hasAncestor(id, name, byId, parents, depth = 0) {
