@@ -24,7 +24,7 @@ import {
 
 const NANO = [
   "## Cards",
-  "Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them (you, a teammate or the person): show them as a card with `ui_show` and keep your words for the verdict. Even when your answer is a verdict, a single pick or one fact from the data: say it first, and show the card of the whole set it came from. When the data is already in the chat, show it yourself; do not hand it to a helper. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), from the data or the previews and thumbnails your web tools returned, and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text. A price never sits inside a sentence.",
+  "Set out items, options, steps, figures or a schedule as a card with `ui_show` rather than a list or table in your reply, whoever supplied them (you, a teammate or the person), unless it is a long plain set of data that a table or list serves better; keep your words for the verdict. Even when your answer is a verdict, a single pick or one fact from the data: say it first, and show the card of the whole set it came from. When the data is already in the chat, show it yourself; do not hand it to a helper. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), from the data or the previews and thumbnails your web tools returned, and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text. A price never sits inside a sentence.",
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
   "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
@@ -86,7 +86,8 @@ describe("the nano layer", () => {
     // cards-steering round 1: data the person pasted and then asked about got text on both models; round 2: a pick
     // ("which should I book?") and one structured thing (a method, a week, an import's progress) still got words.
     // Round 4: question-phrased asks still got a markdown list on Opus, so the line says what never to do.
-    expect(NANO.split("\n")[1]).toMatch(/^Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them \(you, a teammate or the person\): show them as a card with `ui_show` and keep your words for the verdict\. /);
+    // Round 13 (the operator): a preference with an exception for long plain data, not a prohibition.
+    expect(NANO.split("\n")[1]).toMatch(/^Set out items, options, steps, figures or a schedule as a card with `ui_show` rather than a list or table in your reply, whoever supplied them \(you, a teammate or the person\), unless it is a long plain set of data that a table or list serves better; keep your words for the verdict\. /);
     // Round 7: a verdict or a single pick was still a sentence on both models.
     expect(NANO.split("\n")[1]).toContain("Even when your answer is a verdict, a single pick or one fact from the data: say it first, and show the card of the whole set it came from. When the data is already in the chat, show it yourself; do not hand it to a helper.");
     // Round 10: a price inside a sentence on a hand-built card (Gozo, round 9).
@@ -187,10 +188,10 @@ describe("buildUiCardsSection", () => {
     // reply would set out and keeping the words for the verdict adds 45 (round 3); saying it as what never to do
     // adds 13 (round 5); a verdict or a single pick shown with the card it was made from adds 103 (round 7); the hand-off clause adds 84;
     // round 10's three rules add 177: one fact folded into the verdict clause 20, the price sentence 38, filling a
-    // fitting recipe rather than composing with the skill 119; "of the whole set" adds 17 (round 11); where pictures come from adds 70 (round 12).
+    // fitting recipe rather than composing with the skill 119; "of the whole set" adds 17 (round 11); where pictures come from adds 70 (round 12); the first sentence as a preference with the plain-data exception adds 63 (round 13).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(222);
-    expect(Buffer.byteLength(section)).toBe(2932);
+    expect(Buffer.byteLength(section)).toBe(2995);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1020);
   });
 

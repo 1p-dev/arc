@@ -85,7 +85,9 @@ export const UI_CARDS_LAYOUT_LINE = [
  * clause). Round 11: Sol read "the card it came from" as a card of the one thing and filled `detail`
  * with a single fact (empty picture box, empty pros and cons, a Choose footer); the card is of the whole set.
  * Round 12: in the research half most items reached the card without the picture their fetched page or search
- * result offered, on both models; the pictures clause names where pictures come from.
+ * result offered, on both models; the pictures clause names where pictures come from. Round 13 (the
+ * operator): a card is not always needed; for a long plain set of data a table or list in the reply serves better,
+ * so the first sentence is a preference with that exception rather than a prohibition.
  *
  * Lane cards-recipe-fill (DECISIONS 68): on gpt-6-sol the agent fetched the
  * flights recipe and rewrote its components, so none of the designed layout
@@ -98,7 +100,7 @@ export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort
 
 export const UI_CARDS_NANO = [
   "## Cards",
-  `Never set out items, options, steps, figures or a schedule as a list or table in your reply, whoever supplied them (you, a teammate or the person): show them as a card with \`${UI_SHOW_TOOL}\` and keep your words for the verdict. Even when your answer is a verdict, a single pick or one fact from the data: say it first, and show the card of the whole set it came from. When the data is already in the chat, show it yourself; do not hand it to a helper. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), from the data or the previews and thumbnails your web tools returned, and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text. A price never sits inside a sentence.`,
+  `Set out items, options, steps, figures or a schedule as a card with \`${UI_SHOW_TOOL}\` rather than a list or table in your reply, whoever supplied them (you, a teammate or the person), unless it is a long plain set of data that a table or list serves better; keep your words for the verdict. Even when your answer is a verdict, a single pick or one fact from the data: say it first, and show the card of the whole set it came from. When the data is already in the chat, show it yourself; do not hand it to a helper. Invent a nice UI for the person to see it, with every field you have, pictures per item where they help (products, places, stays, food, venues, travel), from the data or the previews and thumbnails your web tools returned, and a link to the original website whenever there is one. Lay facts out as facts: a price on its own line with its label, specs in a fact list, never appended to free text. A price never sits inside a sentence.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,
