@@ -1,9 +1,21 @@
 /**
  * Lightbox: any picture in a card, viewed full screen (DECISIONS 56). A click
  * or tap on a picture opens it fitted to the screen over a scrim; the picture
- * grows from its thumbnail's measured rect in the fan's move (270 ms, bounce
- * 0, transform and a clip only, nothing left on it at rest) and goes back the
- * same way. Pinch, the scroll wheel and a double click or double tap zoom, a
+ * grows from its thumbnail in the fan's move (270 ms, bounce 0, transform and
+ * a clip only, nothing left on it at rest) and goes back the same way.
+ *
+ * The move starts and ends on the thumbnail's own drawing (lane viewer-fit):
+ * the pose at the thumbnail end is read from how the thumbnail draws its
+ * picture (its box, object-fit, object-position and the rounded well that
+ * clips it), so a `contain` product picture lands as the whole picture inside
+ * its well and a `cover` one on its crop. The thumbnail's own picture is
+ * hidden from the first frame the moving picture draws until the frame it
+ * lands, and the two swap inside that one frame, so nothing changes at either
+ * handoff. The move's clock starts on the frame that first draws it, after the
+ * picture is decoded, so a slow first frame never skips the start; the scrim
+ * and the viewer's chrome follow the move (`--uc-lightbox-in`).
+ *
+ * Pinch, the scroll wheel and a double click or double tap zoom, a
  * drag pans the zoomed picture (react-zoom-pan-pinch, the workspace viewer's
  * library, loaded with the first lightbox); the arrow buttons, the arrow keys
  * and a swipe move between the item's pictures, with a counter and the
@@ -29,10 +41,10 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useHoldModal } from "@/lib/modal-open";
 import { createPortal } from "react-dom";
-import { animate } from "framer-motion";
+import { animate, cancelFrame, frame as nextFrame } from "framer-motion";
 import { ChromeIcon } from "./icons";
 import { SPRING_DECK, useReduce } from "./motion";
-import { fitRect, fromThumbnail, poseAt, type Pose } from "./lightbox-geometry";
+import { fitRect, fromThumbnail, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
 import { lockScroll } from "./scroll-lock";
 
 export type { LightboxPicture } from "./lightbox-geometry";
@@ -52,33 +64,24 @@ export type ZoomApi = { zoomIn: () => void; zoomOut: () => void; reset: () => vo
 
 const Zoom = lazyWithRetry(() => import("./lightbox-zoom"));
 
-/**
- * Moves the figure between its thumbnail and its fitted rect on the main thread
- * (no WAAPI, nothing promoted), the fan's move: a 270 ms spring, bounce 0. At
- * the fitted end it leaves no transform and no clip on the picture.
- */
-function grow(el: HTMLElement, start: Pose, from: number, to: number, scrim: HTMLElement | null): Promise<void> {
-  const apply = (progress: number) => {
-    const styles = poseAt(start, progress);
-    el.style.transform = styles.transform;
-    el.style.clipPath = styles.clipPath;
-    if (scrim) scrim.style.opacity = String(Math.min(Math.max(progress, 0), 1));
-  };
-  apply(from);
-  return new Promise((done) => {
-    animate(from, to, {
-      ...SPRING_DECK,
-      onUpdate: apply,
-      onComplete: () => {
-        if (to === 1) {
-          el.style.transform = "";
-          el.style.clipPath = "";
-          if (scrim) scrim.style.opacity = "";
-        }
-        done();
-      },
-    });
-  });
+/** How far the viewer is in (0 over the thumbnail, 1 fitted): the scrim and the chrome read it as their opacity. */
+const IN = "--uc-lightbox-in";
+
+/** One frame of the move: the figure's pose (the clip carries its corners while it moves) and how far the viewer is in. */
+function pose(el: HTMLElement, dialog: HTMLElement | null, start: Pose, progress: number) {
+  const styles = poseAt(start, progress);
+  el.style.transform = styles.transform;
+  el.style.clipPath = styles.clipPath;
+  el.style.borderRadius = "0px";
+  dialog?.style.setProperty(IN, String(Math.min(Math.max(progress, 0), 1)));
+}
+
+/** Fitted and at rest: no transform, no clip, the viewer fully in; nothing left on the figure. */
+function settle(el: HTMLElement, dialog: HTMLElement | null) {
+  el.style.transform = "";
+  el.style.clipPath = "";
+  el.style.borderRadius = "";
+  dialog?.style.removeProperty(IN);
 }
 
 export default function Lightbox({ pictures: given, index: first, opener, onClose }: LightboxProps) {
@@ -93,7 +96,6 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const dialog = useRef<HTMLDivElement>(null);
   const figure = useRef<HTMLDivElement>(null);
-  const scrim = useRef<HTMLDivElement>(null);
   const zoom = useRef<ZoomApi | null>(null);
   const closing = useRef(false);
   const swipe = useRef<{ x: number; y: number } | null>(null);
@@ -147,32 +149,150 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
     };
   }, [opener]);
 
-  // The first picture grows from its thumbnail once its size is known; a later one simply appears.
+  // The thumbnail's own picture is hidden while the moving picture stands in for it, and shown again in the frame
+  // the moving picture lands on it. Its inline visibility is put back exactly, and always on unmount.
+  const held = useRef<{ img: HTMLImageElement; before: string } | null>(null);
+  const hideThumbnail = useCallback((img: HTMLImageElement | null | undefined) => {
+    if (!img || held.current) return;
+    held.current = { img, before: img.style.visibility };
+    img.style.visibility = "hidden";
+  }, []);
+  const showThumbnail = useCallback(() => {
+    const hold = held.current;
+    held.current = null;
+    if (hold) hold.img.style.visibility = hold.before;
+  }, []);
+  useEffect(() => showThumbnail, [showThumbnail]);
+
+  // The thumbnail now (the page may have moved under the viewer) and the pose that puts the fitted picture on its
+  // own frame.
+  const toThumbnail = useCallback(() => {
+    const now = fit ? readThumbnail(opener, natural) : null;
+    return now && fit ? { img: now.img, pose: fromThumbnail(now.frame, fit) } : null;
+  }, [opener, natural, fit]);
+
+  // The move, retargetable: a close during the open runs back from where the open had got to.
+  const progress = useRef(0);
+  const moving = useRef<{ stop: () => void } | null>(null);
+  const started = useRef(false);
+  const run = useCallback(
+    (to: 0 | 1, startPose: () => Pose | null, onStart: () => void, onDone: () => void) => {
+      moving.current?.stop();
+      const el = figure.current;
+      const box = dialog.current;
+      let controls: { stop: () => void } | null = null;
+      // Begins inside a frame, so the clock starts with the first frame the move draws: whatever the browser does
+      // before that frame (a decode, a long task) does not eat into the move and the first frame is the start pose.
+      const begin = () => {
+        const start = startPose();
+        if (!el || !start) return onDone();
+        const from = progress.current;
+        pose(el, box, start, from);
+        onStart();
+        controls = animate(from, to, {
+          ...SPRING_DECK,
+          onUpdate: (value) => {
+            progress.current = value;
+            pose(el, box, start, value);
+          },
+          onComplete: () => {
+            progress.current = to;
+            pose(el, box, start, to);
+            onDone();
+          },
+        });
+      };
+      nextFrame.read(begin);
+      moving.current = {
+        stop: () => {
+          cancelFrame(begin);
+          controls?.stop();
+        },
+      };
+    },
+    [],
+  );
+  useEffect(() => () => moving.current?.stop(), []);
+
+  // Until the picture moves, the scrim and the chrome stay out and the thumbnail stays as it is (no dark frame
+  // before the picture appears). Reduced motion is in at once.
+  useLayoutEffect(() => {
+    if (!reduce) dialog.current?.style.setProperty(IN, "0");
+  }, [reduce]);
+
+  // The first picture grows from its thumbnail once its size is known and it is decoded; a later one simply appears.
   const grown = useRef(false);
   useLayoutEffect(() => {
     const el = figure.current;
     if (!el || !fit || grown.current) return;
     grown.current = true;
-    const thumb = opener?.getBoundingClientRect();
-    if (reduce || !thumb || thumb.width === 0) {
+    const thumb = toThumbnail();
+    if (reduce || !thumb) {
+      started.current = true;
+      hideThumbnail(thumb?.img);
+      progress.current = 1;
+      settle(el, dialog.current);
       setShown(true);
       return;
     }
-    void grow(el, fromThumbnail(thumb, fit), 0, 1, scrim.current).then(() => setShown(true));
-  }, [fit, opener, reduce]);
+    // Kept out of sight until its first frame: the thumbnail is what shows until then.
+    el.style.visibility = "hidden";
+    const img = el.querySelector("img");
+    void Promise.resolve(img?.decode?.())
+      .catch(() => undefined)
+      .then(() => {
+        if (closing.current || !figure.current) return;
+        let img: HTMLImageElement | null = null;
+        run(
+          1,
+          () => {
+            const now = toThumbnail();
+            img = now?.img ?? null;
+            return now?.pose ?? null;
+          },
+          () => {
+            // The swap at the open, inside the first frame: the moving picture shows on the thumbnail's frame and the
+            // thumbnail's own picture goes.
+            started.current = true;
+            el.style.visibility = "";
+            hideThumbnail(img);
+          },
+          () => {
+            el.style.visibility = "";
+            settle(el, dialog.current);
+            setShown(true);
+          },
+        );
+      });
+  }, [fit, reduce, run, toThumbnail, hideThumbnail]);
+
+  // Another picture of the item on screen: the opener's thumbnail is itself again; back to it, hidden again.
+  useEffect(() => {
+    if (!started.current) return;
+    if (index === first) hideThumbnail(readThumbnail(opener, null)?.img);
+    else showThumbnail();
+  }, [index, first, opener, hideThumbnail, showThumbnail]);
 
   const close = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
     const el = figure.current;
-    const thumb = opener?.getBoundingClientRect();
-    if (reduce || !el || !fit || !thumb || thumb.width === 0 || index !== first) {
+    // The swap at the close, inside the frame the moving picture lands on the thumbnail's frame: the thumbnail's own
+    // picture shows and the moving one goes, then the viewer unmounts.
+    const finish = () => {
+      showThumbnail();
+      if (el) el.style.visibility = "hidden";
+      onClose();
+    };
+    if (reduce || !el || !started.current || index !== first || !toThumbnail()) {
+      moving.current?.stop();
+      showThumbnail();
       onClose();
       return;
     }
     zoom.current?.reset();
-    void grow(el, fromThumbnail(thumb, fit), 1, 0, scrim.current).then(onClose);
-  }, [opener, reduce, fit, index, first, onClose]);
+    run(0, () => toThumbnail()?.pose ?? null, () => undefined, finish);
+  }, [reduce, index, first, onClose, run, toThumbnail, showThumbnail]);
 
   // Esc is the viewer's: caught on the window in the capture phase, before the composer's Esc-to-stop (a document
   // capture listener) or anything else on the page can see it, and stopped there. The fan under an opened picture
@@ -267,7 +387,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
         lastInside.current = event.target as HTMLElement;
       }}
     >
-      <div ref={scrim} className="uc-lightbox-scrim" onClick={close} />
+      <div className="uc-lightbox-scrim" onClick={close} />
       <div className="uc-lightbox-bar">
         <span className="uc-lightbox-count uc-tnum" aria-hidden={count < 2 ? "true" : undefined}>
           {count > 1 ? `${at + 1} / ${count}` : ""}

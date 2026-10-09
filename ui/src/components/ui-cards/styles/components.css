@@ -2042,6 +2042,11 @@
   color: var(--uc-scrim-fg-muted);
   background: var(--uc-scrim-fill);
 }
+/* The scrim and the chrome follow the picture's move in and out (Lightbox.tsx sets --uc-lightbox-in while it moves,
+   from 0 over the thumbnail to 1 fitted); at rest the property is gone and they are fully in */
+.ui-card.uc-lightbox :is(.uc-lightbox-scrim, .uc-lightbox-bar, .uc-lightbox-prev, .uc-lightbox-next, .uc-lightbox-caption) {
+  opacity: var(--uc-lightbox-in, 1);
+}
 .ui-card .uc-lightbox-figure {
   position: absolute;
   z-index: 1;

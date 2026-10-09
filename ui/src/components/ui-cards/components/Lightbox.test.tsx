@@ -12,7 +12,7 @@ import ChoiceCards from "./ChoiceCards";
 import Image from "./Image";
 import List from "./List";
 import Row from "./Row";
-import { collectPictures, fitRect, fromThumbnail, poseAt } from "./lightbox-geometry";
+import { collectPictures, drawnRect, fitRect, fromThumbnail, poseAt, thumbnailFrame, type Pose, type Rect } from "./lightbox-geometry";
 import { host } from "./test-host";
 import { host as hostB } from "./test-host-b";
 
@@ -26,6 +26,11 @@ function itemWithThree() {
       <Image {...host()} url={pic("bath")} description="The bathroom" variant="smallFeature" />
     </Card>,
   );
+}
+
+/** Two rects equal to six decimals. */
+function near(a: Rect, b: Rect) {
+  for (const key of ["left", "top", "width", "height"] as const) expect(a[key]).toBeCloseTo(b[key], 6);
 }
 
 describe("the lightbox", () => {
@@ -140,14 +145,80 @@ describe("the lightbox", () => {
     expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 346, width: 300, height: 200 });
   });
 
-  it("grows from the thumbnail: a transform back to its box and a clip to its square crop", () => {
-    const start = fromThumbnail({ left: 100, top: 200, width: 72, height: 72 }, { left: 16, top: 64, width: 1248, height: 702 });
-    const scale = 72 / 702;
-    expect(start).toMatchObject({ x: 136 - 640, y: 236 - 415, scale, cropY: 0 });
-    expect(start.cropX).toBeCloseTo((1248 * scale - 72) / 2 / scale, 6);
-    // From the thumbnail's box at 0 to no move, no scale and no crop at 1.
-    expect(poseAt(start, 0).transform).toBe(`translate(${136 - 640}px, ${236 - 415}px) scale(${scale})`);
-    expect(poseAt(start, 1)).toEqual({ transform: "translate(0px, 0px) scale(1)", clipPath: "inset(0px 0px round 12px)" });
+  it("draws a picture in its box as object-fit and object-position do", () => {
+    const box = { left: 0, top: 0, width: 320, height: 180 };
+    const natural = { width: 1200, height: 800 };
+    // cover: the box's width, the picture taller than the box and centred on it.
+    near(drawnRect(box, natural, "cover"), { left: 0, top: -50 / 3, width: 320, height: 640 / 3 });
+    // contain: the box's height, inside it, centred across.
+    near(drawnRect(box, natural, "contain"), { left: 25, top: 0, width: 270, height: 180 });
+    near(drawnRect(box, natural, "fill"), box);
+    near(drawnRect(box, natural, "none"), { left: -440, top: -310, width: 1200, height: 800 });
+    near(drawnRect(box, { width: 100, height: 50 }, "scale-down"), { left: 110, top: 65, width: 100, height: 50 });
+    // object-position moves the picture inside the room left over.
+    near(drawnRect(box, natural, "cover", "0% 100%"), { left: 0, top: 180 - 640 / 3, width: 320, height: 640 / 3 });
+    near(drawnRect(box, natural, "contain", "10px 0px"), { left: 10, top: 0, width: 270, height: 180 });
+  });
+
+  it("reads a thumbnail's frame: a cover picture's window is its well with the well's corners, a contain one sits inside it with square corners", () => {
+    const box = { left: 100, top: 200, width: 320, height: 180 };
+    const round = { h: 12, v: 12 };
+    const radii = [round, round, round, round] as [typeof round, typeof round, typeof round, typeof round];
+    const cover = thumbnailFrame({ box, radii, natural: { width: 1200, height: 800 }, fit: "cover" });
+    near(cover.window, box);
+    expect(cover.picture.height).toBeCloseTo(213.333, 3);
+    expect(cover.radii).toEqual(radii);
+    const contain = thumbnailFrame({ box, radii, natural: { width: 900, height: 900 }, fit: "contain" });
+    near(contain.window, { left: 170, top: 200, width: 180, height: 180 });
+    near(contain.window, contain.picture);
+    // Its corners are not the well's corners, so they are square, as the page draws them.
+    expect(contain.radii.every((r) => r.h === 0 && r.v === 0)).toBe(true);
+  });
+
+  /** Where a pose puts the fitted picture and its clip window on the screen, from the strings the figure takes. */
+  function landed(styles: { transform: string; clipPath: string }, fit: Rect) {
+    const t = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\((-?[\d.e-]+), (-?[\d.e-]+)\)/.exec(styles.transform);
+    const c = /inset\((-?[\d.e-]+)px (-?[\d.e-]+)px (-?[\d.e-]+)px (-?[\d.e-]+)px round ([^/]+) \/ ([^)]+)\)/.exec(styles.clipPath);
+    if (!t || !c) throw new Error(`unreadable pose: ${styles.transform} ${styles.clipPath}`);
+    const [x, y, sx, sy] = t.slice(1, 5).map(Number);
+    const [top, right, bottom, left] = c.slice(1, 5).map(Number);
+    const picture = { left: fit.left + fit.width / 2 + x - (fit.width * sx) / 2, top: fit.top + fit.height / 2 + y - (fit.height * sy) / 2, width: fit.width * sx, height: fit.height * sy };
+    const window = { left: picture.left + left * sx, top: picture.top + top * sy, width: picture.width - (left + right) * sx, height: picture.height - (top + bottom) * sy };
+    const across = c[5].trim().split(/\s+/).map((v) => parseFloat(v) * sx);
+    const down = c[6].trim().split(/\s+/).map((v) => parseFloat(v) * sy);
+    return { picture, window, across, down };
+  }
+
+  it("lands the fitted picture on a 3:2 picture's cover crop in a 16:9 well, and is the fitted picture at the other end", () => {
+    const natural = { width: 1200, height: 800 };
+    const fit = fitRect(natural, { width: 1280, height: 900 });
+    const round = { h: 12, v: 12 };
+    const frame = thumbnailFrame({ box: { left: 278, top: 118.89, width: 684, height: 384.75 }, radii: [round, round, round, round], natural, fit: "cover" });
+    const start: Pose = fromThumbnail(frame, fit);
+    // At the thumbnail: the whole picture where the thumbnail draws it, cut to the well, with the well's corners.
+    const at0 = landed(poseAt(start, 0), fit);
+    near(at0.picture, frame.picture);
+    near(at0.window, frame.window);
+    for (const r of [...at0.across, ...at0.down]) expect(r).toBeCloseTo(12, 6);
+    expect(start.scaleX).toBeCloseTo(start.scaleY, 9);
+    // Fitted: no move, no scale, no cut, the viewer's own 12 px corners.
+    expect(poseAt(start, 1)).toEqual({ transform: "translate(0px, 0px) scale(1, 1)", clipPath: "inset(0px 0px 0px 0px round 12px 12px 12px 12px / 12px 12px 12px 12px)" });
+    // Half way, the window is between the two and still inside the moving picture.
+    const half = landed(poseAt(start, 0.5), fit);
+    expect(half.window.width).toBeGreaterThan(frame.window.width);
+    expect(half.window.width).toBeLessThan(fit.width);
+    expect(half.window.top).toBeGreaterThanOrEqual(half.picture.top);
+  });
+
+  it("lands a contain picture whole inside its well with square corners, not on a cover crop", () => {
+    const natural = { width: 900, height: 900 };
+    const fit = fitRect(natural, { width: 1280, height: 900 });
+    const round = { h: 12, v: 12 };
+    const frame = thumbnailFrame({ box: { left: 300, top: 120, width: 692, height: 389 }, radii: [round, round, round, round], natural, fit: "contain" });
+    const at0 = landed(poseAt(fromThumbnail(frame, fit), 0), fit);
+    near(at0.picture, { left: 300 + (692 - 389) / 2, top: 120, width: 389, height: 389 });
+    near(at0.window, at0.picture);
+    for (const r of [...at0.across, ...at0.down]) expect(r).toBeCloseTo(0, 9);
   });
 
   it("reads an item's pictures from the nearest card, in reading order", () => {
