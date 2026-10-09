@@ -5,33 +5,265 @@
   "title": "Your laptop shortlist",
   "summary": "UK prices from the makers' sites today, including VAT",
   "components": [
-    {"id":"root","component":"Column","children":["table","verdict"]},
-    {"id":"table","component":"List","children":["table-head","specs","pick"]},
-    {"id":"table-head","component":"Row","children":["head-corner","product-a","product-b","product-c"],"align":"end"},
-    {"id":"head-corner","component":"Column","children":[],"weight":1},
-    {"id":"product-a","component":"Column","children":["product-a-image","product-a-name","product-a-link"],"weight":1},
-    {"id":"product-a-image","component":"Image","url":{"path":"/products/0/picture"},"description":{"path":"/products/0/alt"},"variant":"mediumFeature"},
-    {"id":"product-a-name","component":"Text","text":{"path":"/products/0/title"},"variant":"h5"},
-    {"id":"product-a-link","component":"Link","href":{"path":"/products/0/href"},"label":"See it","icon":"external-link"},
-    {"id":"product-b","component":"Column","children":["product-b-image","product-b-name","product-b-link"],"weight":1},
-    {"id":"product-b-image","component":"Image","url":{"path":"/products/1/picture"},"description":{"path":"/products/1/alt"},"variant":"mediumFeature"},
-    {"id":"product-b-name","component":"Text","text":{"path":"/products/1/title"},"variant":"h5"},
-    {"id":"product-b-link","component":"Link","href":{"path":"/products/1/href"},"label":"See it","icon":"external-link"},
-    {"id":"product-c","component":"Column","children":["product-c-image","product-c-name","product-c-link"],"weight":1},
-    {"id":"product-c-image","component":"Image","url":{"path":"/products/2/picture"},"description":{"path":"/products/2/alt"},"variant":"mediumFeature"},
-    {"id":"product-c-name","component":"Text","text":{"path":"/products/2/title"},"variant":"h5"},
-    {"id":"product-c-link","component":"Link","href":{"path":"/products/2/href"},"label":"See it","icon":"external-link"},
-    {"id":"specs","component":"List","children":{"componentId":"spec","path":"/rows"}},
-    {"id":"spec","component":"Row","children":["spec-label","spec-a","spec-a-best","spec-b","spec-b-best","spec-c","spec-c-best"],"align":"start"},
-    {"id":"spec-label","component":"Text","text":{"path":"label"},"variant":"caption","weight":1},
-    {"id":"spec-a","component":"Text","text":{"path":"cells/0/value"},"weight":1},
-    {"id":"spec-a-best","component":"Text","text":{"path":"cells/0/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"spec-b","component":"Text","text":{"path":"cells/1/value"},"weight":1},
-    {"id":"spec-b-best","component":"Text","text":{"path":"cells/1/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"spec-c","component":"Text","text":{"path":"cells/2/value"},"weight":1},
-    {"id":"spec-c-best","component":"Text","text":{"path":"cells/2/best"},"variant":"h5","tone":"success","weight":1},
-    {"id":"pick","component":"ChoiceCards","options":{"path":"/products"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","layout":"columns","columns":4,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose"},
-    {"id":"verdict","component":"Text","text":{"path":"/verdict"}}
+    {
+      "id": "root",
+      "component": "Column",
+      "children": [
+        "table",
+        "verdict"
+      ]
+    },
+    {
+      "id": "table",
+      "component": "List",
+      "children": [
+        "table-head",
+        "specs",
+        "pick"
+      ]
+    },
+    {
+      "id": "table-head",
+      "component": "Row",
+      "children": [
+        "head-corner",
+        "product-a",
+        "product-b",
+        "product-c"
+      ],
+      "align": "start"
+    },
+    {
+      "id": "head-corner",
+      "component": "Column",
+      "children": [],
+      "weight": 1
+    },
+    {
+      "id": "product-a",
+      "component": "Column",
+      "children": [
+        "product-a-image",
+        "product-a-name",
+        "product-a-link"
+      ],
+      "weight": 1
+    },
+    {
+      "id": "product-a-image",
+      "component": "Image",
+      "url": {
+        "path": "/products/0/picture"
+      },
+      "description": {
+        "path": "/products/0/alt"
+      },
+      "variant": "mediumFeature"
+    },
+    {
+      "id": "product-a-name",
+      "component": "Text",
+      "text": {
+        "path": "/products/0/title"
+      },
+      "variant": "h5"
+    },
+    {
+      "id": "product-a-link",
+      "component": "Link",
+      "href": {
+        "path": "/products/0/href"
+      },
+      "label": "See it",
+      "icon": "external-link"
+    },
+    {
+      "id": "product-b",
+      "component": "Column",
+      "children": [
+        "product-b-image",
+        "product-b-name",
+        "product-b-link"
+      ],
+      "weight": 1
+    },
+    {
+      "id": "product-b-image",
+      "component": "Image",
+      "url": {
+        "path": "/products/1/picture"
+      },
+      "description": {
+        "path": "/products/1/alt"
+      },
+      "variant": "mediumFeature"
+    },
+    {
+      "id": "product-b-name",
+      "component": "Text",
+      "text": {
+        "path": "/products/1/title"
+      },
+      "variant": "h5"
+    },
+    {
+      "id": "product-b-link",
+      "component": "Link",
+      "href": {
+        "path": "/products/1/href"
+      },
+      "label": "See it",
+      "icon": "external-link"
+    },
+    {
+      "id": "product-c",
+      "component": "Column",
+      "children": [
+        "product-c-image",
+        "product-c-name",
+        "product-c-link"
+      ],
+      "weight": 1
+    },
+    {
+      "id": "product-c-image",
+      "component": "Image",
+      "url": {
+        "path": "/products/2/picture"
+      },
+      "description": {
+        "path": "/products/2/alt"
+      },
+      "variant": "mediumFeature"
+    },
+    {
+      "id": "product-c-name",
+      "component": "Text",
+      "text": {
+        "path": "/products/2/title"
+      },
+      "variant": "h5"
+    },
+    {
+      "id": "product-c-link",
+      "component": "Link",
+      "href": {
+        "path": "/products/2/href"
+      },
+      "label": "See it",
+      "icon": "external-link"
+    },
+    {
+      "id": "specs",
+      "component": "List",
+      "children": {
+        "componentId": "spec",
+        "path": "/rows"
+      }
+    },
+    {
+      "id": "spec",
+      "component": "Row",
+      "children": [
+        "spec-label",
+        "spec-a",
+        "spec-a-best",
+        "spec-b",
+        "spec-b-best",
+        "spec-c",
+        "spec-c-best"
+      ],
+      "align": "start"
+    },
+    {
+      "id": "spec-label",
+      "component": "Text",
+      "text": {
+        "path": "label"
+      },
+      "variant": "caption",
+      "weight": 1
+    },
+    {
+      "id": "spec-a",
+      "component": "Text",
+      "text": {
+        "path": "cells/0/value"
+      },
+      "weight": 1
+    },
+    {
+      "id": "spec-a-best",
+      "component": "Text",
+      "text": {
+        "path": "cells/0/best"
+      },
+      "variant": "h5",
+      "tone": "success",
+      "weight": 1
+    },
+    {
+      "id": "spec-b",
+      "component": "Text",
+      "text": {
+        "path": "cells/1/value"
+      },
+      "weight": 1
+    },
+    {
+      "id": "spec-b-best",
+      "component": "Text",
+      "text": {
+        "path": "cells/1/best"
+      },
+      "variant": "h5",
+      "tone": "success",
+      "weight": 1
+    },
+    {
+      "id": "spec-c",
+      "component": "Text",
+      "text": {
+        "path": "cells/2/value"
+      },
+      "weight": 1
+    },
+    {
+      "id": "spec-c-best",
+      "component": "Text",
+      "text": {
+        "path": "cells/2/best"
+      },
+      "variant": "h5",
+      "tone": "success",
+      "weight": 1
+    },
+    {
+      "id": "pick",
+      "component": "ChoiceCards",
+      "options": {
+        "path": "/products"
+      },
+      "value": {
+        "path": "/selection"
+      },
+      "variant": "mutuallyExclusive",
+      "layout": "columns",
+      "columns": 4,
+      "action": {
+        "event": {
+          "name": "choose"
+        }
+      },
+      "chooseLabel": "Choose"
+    },
+    {
+      "id": "verdict",
+      "component": "Text",
+      "text": {
+        "path": "/verdict"
+      }
+    }
   ],
   "data": {
     "products": [
@@ -173,5 +405,7 @@
     ],
     "verdict": "**Verdict:** the Corvo Book 14 is the lightest and has the most memory, storage and ports. Pick the Fenwick Air 13 if you want the longest battery for the least money."
   },
-  "finalActions": ["choose"]
+  "finalActions": [
+    "choose"
+  ]
 }

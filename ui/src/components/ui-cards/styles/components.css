@@ -2246,6 +2246,11 @@
   height: 74px;
   border-radius: 10px;
 }
+/* The name under a column head's picture keeps two lines of room, so a long name neither lifts its picture (the row
+   aligns at the top) nor pushes its link below the others' */
+.ui-card .uc-list > li > .uc-row > .uc-column > .uc-figure[data-variant="mediumFeature"]:first-child + .uc-text {
+  min-height: 2lh;
+}
 .ui-card .uc-figure[data-variant="mediumFeature"] {
   max-width: 320px;
 }
