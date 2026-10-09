@@ -73,7 +73,7 @@ These are what cards fail on.
 - **Ids**: a letter, then letters, digits, `_` or `-`, at most {{id.max_chars}} characters.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most {{action_name.max_chars}} characters. {{reserved_actions}} are reserved.
 - **Reserved icons**: the {{reserved_icons.families}} families are Easy's security marks; a card never draws them.
-- **Links**: only `Link`, with an {{link.protocols}} href.
+- **Links**: only `Link`, with an {{link.protocols}} href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them.
 - **Pictures and sounds**: {{media.protocols}} only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
 - **Limits**: {{limits}}.
