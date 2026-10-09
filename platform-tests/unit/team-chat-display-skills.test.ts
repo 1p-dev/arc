@@ -46,6 +46,8 @@ describe("the loaded skills", () => {
     const delegate = read("runtime/assets/skills/delegate/SKILL.md");
     expect(delegate).toContain("drawn as their display setting says (`team_chat_display`: show, compact or hide)");
     expect(delegate).toContain("even when their display setting folds or hides it");
+    // Lane cards-steering: GPT-6 Sol handed "which of these should I book?" to Wanda with the hotels already in the chat.
+    expect(delegate).toContain("When the data is already in the chat, show it yourself; do not hand it to a helper.");
   });
 
   it("easy-ui describes the three modes and where the operator sets them", () => {
