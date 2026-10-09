@@ -318,10 +318,11 @@ describe("the products recipe", () => {
     expect(JSON.stringify(recipe.data)).not.toMatch(/example\.(com|org|net)/);
   });
 
-  it("opens each product with its picture whole in a fixed box and closes on the maker's link", () => {
+  it("opens each product with its picture filling a square box and closes on the maker's link", () => {
     const [image, name, priceLine] = parts;
-    // A header always covers its box (Image.tsx), which would crop a product shot on white; a feature picture keeps its fit.
-    expect(image).toMatchObject({ component: "Image", variant: "largeFeature", fit: "contain", url: { path: "image" }, description: { path: "alt" } });
+    // DECISIONS 70: a large feature asked to cover its box, which the UI draws square at the tile's width and fills
+    // (styles/components.css), never contained in the stay tile's short band.
+    expect(image).toMatchObject({ component: "Image", variant: "largeFeature", fit: "cover", url: { path: "image" }, description: { path: "alt" } });
     expect(name).toMatchObject({ component: "Text", variant: "h2", text: { path: "name" } });
     // The demo's price line: the amount, then its note, on one Row.
     expect(priceLine.component).toBe("Row");

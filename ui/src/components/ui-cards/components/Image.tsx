@@ -46,16 +46,19 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
  * picture opens the lightbox on a click or a tap (DECISIONS 56, Lightbox.tsx),
  * with the pictures of the item it belongs to.
  */
-export default function Image({ url, description, fit = "cover", variant = "largeFeature" }: ComponentProps<ImageProps>) {
+export default function Image({ url, description, fit, variant = "largeFeature" }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
   const open = useContext(PictureOpenContext);
   const [viewing, setViewing] = useState<{ pictures: LightboxPicture[]; index: number; opener: HTMLElement } | null>(null);
   const safe = isSafeMediaUrl(url);
   const text = typeof description === "string" ? description : "";
   const v: ImageVariant = typeof variant === "string" && VARIANTS.has(variant) ? variant : "largeFeature";
+  // The fit the card asked for, named only when it asked (styles/components.css: a tile's large feature asked to cover
+  // its box is a product's square picture, DECISIONS 70); a picture left at the default covers its box all the same.
+  const asked = typeof fit === "string" && Object.hasOwn(FIT, fit) ? fit : undefined;
   if (typeof url !== "string" || url.trim() === "") {
     return (
-      <figure className="uc-figure" data-variant={v} data-empty="true" aria-hidden="true">
+      <figure className="uc-figure" data-variant={v} data-fit={asked} data-empty="true" aria-hidden="true">
         <div className="uc-img-box" />
       </figure>
     );
@@ -65,11 +68,11 @@ export default function Image({ url, description, fit = "cover", variant = "larg
   if (!safe || failed) return null;
   // A header picture is a banner: it always covers its box, so a picture asked to fit or fill is never letterboxed
   // on the muted well or stretched (ruling 59); the whole picture is a click away in the lightbox.
-  const objectFit = v === "header" ? "cover" : (FIT[fit] ?? "cover");
+  const objectFit = v === "header" ? "cover" : FIT[asked ?? "cover"];
   const picture = <img className="uc-img" style={{ objectFit: objectFit as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
   const openable = open !== "off" && v !== "icon";
   return (
-    <figure className="uc-figure" data-variant={v}>
+    <figure className="uc-figure" data-variant={v} data-fit={asked}>
       <div className="uc-img-box">
         {openable ? (
           <button
