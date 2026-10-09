@@ -221,6 +221,11 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   }
 
   const cols = columns ? Math.max(1, Math.floor(columns)) : undefined;
+  if (underColumns && !action) {
+    // Nothing to answer (a recipe used for a card to read drops its pick's action, DECISIONS 68): no buttons, and the
+    // table's row that held them folds away (components.css).
+    return <div ref={fieldRef} className="uc-choices-wrap" data-layout="columns" hidden />;
+  }
   if (underColumns) {
     // A button under each column of the table above: the options fill the last of the table's columns, the first ones
     // (its row labels) left empty, each button saying what it picks to a screen reader ("Choose Kestrel EV"). The
@@ -250,7 +255,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                   done={chosen && answered !== undefined ? true : undefined}
                   sending={chosen ? sending : undefined}
                   readOnly={locked}
-                  action={action ?? { event: { name: "choose" } }}
+                  action={action}
                   variant={chosen ? "primary" : "default"}
                   label={word}
                   accessibility={{ label: `${word} ${o.title}` }}

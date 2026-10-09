@@ -98,7 +98,7 @@ const CASES: Case[] = [
     "the same question answered with Pro: the tag in the head, the pick ringed, the rest dimmed",
     "Which plan should I put it on?",
     "Pro has staging, which you'll want for the redesign.",
-    { answered: "choose", data: { selection: "pro" } },
+    { answered: "choose", data: { ...(QUESTION as Recipe).data, selection: "pro" } },
   ),
   fromRecipe(
     "compare",
@@ -113,7 +113,7 @@ const CASES: Case[] = [
     "the same compare answered with the Arden: its button Done, the others gone",
     "Side by side. Best in each row is in green.",
     "The Arden is the all-rounder; the Vela if you want speed.",
-    { answered: "choose", data: { selection: "arden" } },
+    { answered: "choose", data: { ...(COMPARE as Recipe).data, selection: "arden" } },
   ),
   fromRecipe(
     "places",

@@ -186,6 +186,26 @@ describe("the final actions of a fill", () => {
     expect(flights.components.find((component) => component.component === "ChoiceCards")).toHaveProperty("action");
   });
 
+  it("drop the one-tap question's, the compare's and the places' picks for a card to read, each building with nothing to answer (DECISIONS 67)", () => {
+    for (const name of ["question", "compare", "places"]) {
+      const source = recipe(name);
+      const { outcome, built } = filled(source, { recipe: name, data: source.data, finalActions: [] });
+      expect(built.ok, `${name}: ${JSON.stringify(built.ok ? null : built.errors)}`).toBe(true);
+      expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
+      const pick = outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
+      expect(pick, name).not.toHaveProperty("action");
+    }
+    // What made each pick answer on a press is still there, and asks nothing of a choice with no action.
+    const kept = (name: string) => filled(recipe(name), { recipe: name, data: recipe(name).data, finalActions: [] }).outcome;
+    const pickOf = (name: string) => {
+      const outcome = kept(name);
+      return outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
+    };
+    expect(pickOf("question")).toMatchObject({ autoSubmit: true });
+    expect(pickOf("compare")).toMatchObject({ layout: "columns" });
+    expect(pickOf("places")).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+  });
+
   it("keep a Button's action, which the canon requires: the button stays and its press is no longer final", () => {
     const confirm = recipe("confirm");
     const { outcome, built } = filled(confirm, { recipe: "confirm", data: confirm.data, finalActions: [] });

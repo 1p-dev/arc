@@ -2772,6 +2772,10 @@
   padding-top: 9px;
   margin-top: 9px;
 }
+/* With no action there is nothing to choose (a card to read): the row folds away, hairline and all */
+.ui-card .uc-list > li:has(> .uc-choices-wrap[data-layout="columns"][hidden]) {
+  display: none;
+}
 @container (max-width: 440px) {
   .ui-card .uc-choices[data-layout="columns"] {
     grid-template-columns: repeat(var(--uc-cols), minmax(0, 1fr));

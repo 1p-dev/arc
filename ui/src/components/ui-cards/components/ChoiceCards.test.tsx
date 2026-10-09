@@ -356,12 +356,10 @@ describe("ChoiceCards", () => {
       expect(screen.queryAllByRole("button")).toEqual([done]);
     });
 
-    it("picks without answering when it has no action of its own", () => {
-      const h = host("pick");
-      render(<ChoiceCards {...h} label="Pick a car" options={CARS} layout="columns" />);
-      fireEvent.click(screen.getByRole("button", { name: "Choose Vela Sport" }));
-      expect(h.onAction).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: "Choose Vela Sport" })).toHaveAttribute("data-variant", "primary");
+    it("draws no buttons when it has no action of its own: a compare to read (a recipe used with no pick, DECISIONS 68)", () => {
+      const { container } = render(<ChoiceCards {...host("pick")} label="Pick a car" options={CARS} layout="columns" columns={4} />);
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(container.querySelector('.uc-choices-wrap[data-layout="columns"]')).toHaveAttribute("hidden");
     });
   });
 

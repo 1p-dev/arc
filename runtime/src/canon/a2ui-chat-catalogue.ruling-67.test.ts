@@ -178,12 +178,9 @@ describe("ChoiceCards.autoSubmit: a one-tap question (ruling 28 amended)", () =>
     expect(plansOf(question({ autoSubmit: false }, [{ id: "name", component: "TextField", label: "Name", value: { path: "/name" } }]))).toMatchObject({ autoSubmit: false });
   });
 
-  it("refuses a one-tap choice with no action of its own, with the action to add", () => {
-    expect(refusal(question({ action: undefined }))).toEqual({
-      path: "/components/1/autoSubmit",
-      message: "autoSubmit answers with the choice's own action, and it has none",
-      hint: 'add "action": { "event": { "name": "choose" } }',
-    });
+  it("stores a one-tap choice whose action a fill dropped: with nothing to answer it is a plain input (DECISIONS 68)", () => {
+    expect(plansOf(question({ action: undefined }))).toMatchObject({ autoSubmit: true });
+    expect(plansOf(question({ action: undefined }))?.action).toBeUndefined();
   });
 
   it("refuses a one-tap multi-pick: it keeps its footer", () => {
@@ -275,12 +272,11 @@ describe('ChoiceCards layout "columns": a button under each column of a table', 
     });
   });
 
-  it("refuses what cannot answer on a press: no action, a multi-pick, a form's choice, another input on the card", () => {
-    expect(refusal(table({ action: undefined }))).toEqual({
-      path: "/components/2/layout",
-      message: 'layout "columns" answers with the choice\'s own action, and it has none',
-      hint: 'add "action": { "event": { "name": "choose" } }',
-    });
+  it("stores buttons under columns whose action a fill dropped: a compare to read draws none (DECISIONS 68)", () => {
+    expect(pickOf(table({ action: undefined }))).toMatchObject({ layout: "columns", columns: 4 });
+  });
+
+  it("refuses what cannot answer on a press: a multi-pick, a form's choice, another input on the card", () => {
     expect(refusal(table({ variant: "multipleSelection" }))).toEqual({
       path: "/components/2/layout",
       message: "a button under each column answers one pick; a multi-pick keeps its footer",

@@ -2435,7 +2435,8 @@ function checkChoiceDetail(component, at, ctx) {
  * choice beside another input and a choice inside a form keep the footer, or
  * the form's own submit, and are refused at the prop with the way to write
  * them. A choice under a table's columns draws no rows, and needs as many
- * columns as it has options.
+ * columns as it has options. A choice with no action answers nothing, so
+ * neither prop asks anything of it.
  */
 function checkChoiceAnswers(all, byId, parents, ctx) {
   for (const component of all) {
@@ -2461,9 +2462,10 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     if (prop === null) {
       continue;
     }
-    const what = columns ? 'layout "columns"' : "autoSubmit";
+    // With no action of its own there is nothing to answer, and nothing is refused: a one-tap choice is then a plain
+    // input and the buttons under columns are not drawn (a recipe used as it is for a card to read drops its pick's
+    // action, DECISIONS 68).
     if (component.action === undefined) {
-      ctx.fail(at(prop), `${what} answers with the choice's own action, and it has none`, 'add "action": { "event": { "name": "choose" } }');
       continue;
     }
     if (component.variant === "multipleSelection") {
