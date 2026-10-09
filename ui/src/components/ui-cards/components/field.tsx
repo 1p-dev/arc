@@ -1,9 +1,12 @@
 /**
  * The chrome every input shares, the one field design of the catalogue: the
- * label (the question it asks) with a brand asterisk when it must be filled,
- * the control, the help line under it, and the failing checks, each in the
- * danger tone with the circle alert. The checks sit in a live region that is
- * always there, so a check that starts failing is announced. A single control
+ * label (the question it asks; a required field draws no mark, as the demo,
+ * its control carrying `aria-required`), the control, the help line under it,
+ * and the failing checks, each in the danger tone with the circle alert. The
+ * checks sit in a live region that is always there, so a check that starts
+ * failing is announced. When the form held a submit or a step on the field
+ * (`held`) and no check of its own says why, the same block says "Required"
+ * until the field is filled: the form's own way of saying it. A single control
  * uses a real `<label for>`; a group (chips, radios, a segmented track, a
  * key-value list) names itself through `aria-labelledby`, so the label is a
  * span.
@@ -23,8 +26,10 @@ interface FieldShellProps {
   label: string | undefined;
   description?: string;
   required?: boolean;
-  /** The failing checks; `null` for a field the catalogue gives no checks, which then has no checks region. */
+  /** The failing checks; `null` for a field the catalogue gives no checks, which then has a checks region only when required. */
   failing: CheckResult[] | null;
+  /** The form held a submit or a step on this field and it still holds (useFormField's `held`). */
+  held?: boolean;
   density: Density;
   /** `label` renders a `<label for>` for one control; `group` renders a span the group points at. */
   as: "label" | "group";
@@ -36,7 +41,17 @@ interface FieldShellProps {
   children: ReactNode;
 }
 
-export function FieldShell({ view, ids, label, description, required, failing, density, as, value, className, fieldRef, children }: FieldShellProps) {
+/** The line under a field the form held for being empty: the danger tone and the circle alert, as a failing check. */
+export function RequiredLine() {
+  return (
+    <p className="uc-field-check" data-required-line="">
+      <CircleAlert className="uc-icon" data-size="sm" aria-hidden="true" />
+      Required
+    </p>
+  );
+}
+
+export function FieldShell({ view, ids, label, description, required, failing, held, density, as, value, className, fieldRef, children }: FieldShellProps) {
   const labelText = typeof label === "string" && label.length > 0 ? label : undefined;
   return (
     <div ref={fieldRef} className={cn("uc-field", className)} data-view={view} data-density={density}>
@@ -64,14 +79,15 @@ export function FieldShell({ view, ids, label, description, required, failing, d
           <InlineMarkdown source={description} />
         </p>
       ) : null}
-      {failing ? (
+      {failing || required ? (
         <div id={ids.checks} role="status" className="uc-field-checks">
-          {failing.map((check, index) => (
+          {failing?.map((check, index) => (
             <p className="uc-field-check" key={`${index}:${check.message}`}>
               <CircleAlert className="uc-icon" data-size="sm" aria-hidden="true" />
               {check.message}
             </p>
           ))}
+          {held && !failing?.length ? <RequiredLine /> : null}
         </div>
       ) : null}
     </div>

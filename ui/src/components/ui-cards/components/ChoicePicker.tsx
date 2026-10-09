@@ -69,7 +69,6 @@ export default function ChoicePicker({
   const multiple = variant === "multipleSelection";
   const chips = displayStyle === "chips";
   const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
   const customId = useId();
   const all = useMemo(() => cleanOptions(options), [options]);
   const selected = useMemo(
@@ -93,6 +92,7 @@ export default function ChoicePicker({
     blocking: () => selected.length < need || failing.length > 0,
     instant: !multiple,
   });
+  const ids = useFieldIds(description, failing, form.held);
   const readOnly = hostReadOnly || form.locked;
 
   const emit = (next: string[]) => {
@@ -142,7 +142,7 @@ export default function ChoicePicker({
     "aria-label": accessibility?.label,
     "aria-describedby": ids.describedBy,
     "aria-required": required || (typeof min === "number" && min >= 1) ? true : undefined,
-    "aria-invalid": failing.length > 0 ? true : undefined,
+    "aria-invalid": failing.length > 0 || form.held ? true : undefined,
   };
 
   const customField = customOn ? (
@@ -172,7 +172,7 @@ export default function ChoicePicker({
 
   if (chips) {
     return (
-      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" value={count} fieldRef={form.ref}>
+      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
         <div style={weightStyle(weight)}>
           {filterField}
           <div {...groupProps} className="uc-chips" style={filterField ? { marginTop: 6 } : undefined}>
@@ -230,7 +230,7 @@ export default function ChoicePicker({
   if (!multiple) {
     const current = customOn && !selected.some((item) => known.has(item)) ? CUSTOM : (selected.find((item) => known.has(item)) ?? "");
     return (
-      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" value={count} fieldRef={form.ref}>
+      <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
         <div style={weightStyle(weight)}>
           {filterField}
           <RadioGroup
@@ -266,7 +266,7 @@ export default function ChoicePicker({
   }
 
   return (
-    <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" value={count} fieldRef={form.ref}>
+    <FieldShell view="ChoicePicker" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="group" value={count} fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         {filterField}
         <div {...groupProps} className="uc-options" style={filterField ? { marginTop: 6 } : undefined}>

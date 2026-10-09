@@ -5,6 +5,7 @@
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { CircleAlert } from "lucide-react";
+import { RequiredLine } from "./field";
 import { useFieldIds } from "./field-ids";
 import { useFormField } from "./form-context-b";
 import { failingChecks, weightStyle, type ComponentProps, type FieldProps } from "./types";
@@ -17,12 +18,12 @@ export interface CheckBoxProps extends FieldProps {
 
 export default function CheckBox({ id, label, description, required, value, checks, onChange, accessibility, weight, readOnly, density }: ComponentProps<CheckBoxProps>) {
   const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
   const ticked = value === true;
   const form = useFormField(id, {
     getValue: () => ticked,
     blocking: () => (required === true && !ticked) || failing.length > 0,
   });
+  const ids = useFieldIds(description, failing, form.held);
   const locked = readOnly || form.locked;
   return (
     <div ref={form.ref} className="uc-field" data-view="CheckBox" data-density={density} style={weightStyle(weight)}>
@@ -37,7 +38,7 @@ export default function CheckBox({ id, label, description, required, value, chec
             form.changed();
           }}
           aria-required={required ? true : undefined}
-          aria-invalid={failing.length > 0 ? true : undefined}
+          aria-invalid={failing.length > 0 || form.held ? true : undefined}
           aria-describedby={ids.describedBy}
           aria-label={accessibility?.label}
         />
@@ -50,14 +51,15 @@ export default function CheckBox({ id, label, description, required, value, chec
           ) : null}
         </Label>
       </div>
-      {failing.length > 0 && ids.checks ? (
-        <div id={ids.checks} role="status">
+      {failing.length > 0 || required ? (
+        <div id={ids.checks} role="status" className="uc-field-checks">
           {failing.map((check, index) => (
             <p className="uc-field-check" key={index}>
               <CircleAlert className="uc-icon" data-size="sm" aria-hidden="true" />
               {check.message}
             </p>
           ))}
+          {form.held && failing.length === 0 ? <RequiredLine /> : null}
         </div>
       ) : null}
     </div>

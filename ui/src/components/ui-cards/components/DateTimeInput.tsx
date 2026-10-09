@@ -39,16 +39,16 @@ export default function DateTimeInput({
   density,
 }: ComponentProps<DateTimeInputProps>) {
   const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
   const kind: DateTimeKind = enableDate && enableTime ? "datetime-local" : enableTime && !enableDate ? "time" : "date";
   const text = typeof value === "string" ? value : "";
   const form = useFormField(id, {
     getValue: () => text,
     blocking: () => (required === true && text.trim() === "") || failing.length > 0,
   });
+  const ids = useFieldIds(description, failing, form.held);
   const locked = readOnly || form.locked;
   return (
-    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="label" fieldRef={form.ref}>
+    <FieldShell view="DateTimeInput" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="label" fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         <Input
           id={ids.control}
@@ -63,7 +63,7 @@ export default function DateTimeInput({
             form.changed();
           }}
           aria-required={required ? true : undefined}
-          aria-invalid={failing.length > 0 ? true : undefined}
+          aria-invalid={failing.length > 0 || form.held ? true : undefined}
           aria-describedby={ids.describedBy}
           aria-label={accessibility?.label ?? (label ? undefined : kind === "time" ? "Time" : "Date")}
         />

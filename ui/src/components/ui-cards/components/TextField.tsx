@@ -34,12 +34,12 @@ export default function TextField({
   density,
 }: ComponentProps<TextFieldProps>) {
   const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
   const text = typeof value === "string" ? value : value == null ? "" : String(value);
   const form = useFormField(id, {
     getValue: () => text,
     blocking: () => (required === true && text.trim() === "") || failing.length > 0,
   });
+  const ids = useFieldIds(description, failing, form.held);
   const locked = readOnly || form.locked;
   const change = (next: string) => {
     onChange?.(next);
@@ -52,12 +52,12 @@ export default function TextField({
     placeholder: typeof placeholder === "string" ? placeholder : undefined,
     disabled: locked,
     "aria-required": required ? true : undefined,
-    "aria-invalid": failing.length > 0 ? true : undefined,
+    "aria-invalid": failing.length > 0 || form.held ? true : undefined,
     "aria-describedby": ids.describedBy,
     "aria-label": accessibility?.label,
   };
   return (
-    <FieldShell view="TextField" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="label" className={undefined} fieldRef={form.ref}>
+    <FieldShell view="TextField" ids={ids} label={label} description={description} required={required} failing={failing} held={form.held} density={density} as="label" className={undefined} fieldRef={form.ref}>
       <div style={weightStyle(weight)}>
         {variant === "longText" ? (
           <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />

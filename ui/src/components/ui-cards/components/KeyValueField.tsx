@@ -60,7 +60,6 @@ function toRecord(rows: Row[]): Record<string, string> {
 export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>) {
   const { id, label, description, required, placeholder = "Value", keys, allowCustomKeys = true, checks, readOnly, density } = props;
   const failing = failingChecks(checks);
-  const ids = useFieldIds(description, failing);
   const counter = useRef(0);
   const nextId = () => ++counter.current;
   const [rows, setRows] = useState<Row[]>(() => seedRows(keys, props.value, nextId));
@@ -72,10 +71,11 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
     if (JSON.stringify(toRecord(next)) !== JSON.stringify(toRecord(rows))) setRows(next);
   }
   const record = toRecord(rows);
-  const { locked: formLocked, changed, ref: fieldRef } = useFormField(id, {
+  const { locked: formLocked, held, changed, ref: fieldRef } = useFormField(id, {
     getValue: () => record,
     blocking: () => (required && !Object.values(record).some((v) => v.trim())) || failing.length > 0,
   });
+  const ids = useFieldIds(description, failing, held);
   const locked = readOnly || formLocked;
 
   const update = (next: Row[]) => {
@@ -89,8 +89,8 @@ export default function KeyValueField(props: ComponentProps<KeyValueFieldProps>)
   const add = () => update([...rows, { rid: nextId(), key: "", value: "", fixed: false }]);
 
   return (
-    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="group" fieldRef={fieldRef}>
-      <div className="uc-kv-rows" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy}>
+    <FieldShell view="KeyValueField" ids={ids} label={label} description={description} required={required} failing={failing} held={held} density={density} as="group" fieldRef={fieldRef}>
+      <div className="uc-kv-rows" role="group" aria-labelledby={ids.label} aria-describedby={ids.describedBy} aria-invalid={failing.length > 0 || held ? true : undefined}>
         {rows.map((r) => (
           <div key={r.rid} className="uc-kv-row" data-fixed={r.fixed || locked || !allowCustomKeys ? "true" : undefined}>
             {r.fixed ? (

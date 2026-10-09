@@ -124,15 +124,21 @@ describe.each(WIDTHS)("Enter through the live three-step form at $name width ($w
     fireEvent.keyDown(name, { key: "Enter" });
     expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
     expect(focusedField()).toBe(name);
+    // ... and says so: "Required" under the field, the one line on the card (the form-keys-2 port).
+    expect(name.closest(".uc-field")?.querySelector("[data-required-line]")?.textContent).toBe("Required");
+    expect(document.querySelectorAll("[data-required-line]")).toHaveLength(1);
 
     // Filled, the same Enter goes on; the next step's empty field holds it the same way.
     type(name, "Ada");
+    expect(document.querySelectorAll("[data-required-line]")).toHaveLength(0);
     fireEvent.keyDown(name, { key: "Enter" });
     const city = screen.getByRole("textbox", { name: "Your city" });
     expect(focusedField()).toBe(city);
+    expect(document.querySelectorAll("[data-required-line]")).toHaveLength(0);
     fireEvent.keyDown(city, { key: "Enter" });
     expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
     expect(focusedField()).toBe(city);
+    expect(city.closest(".uc-field")?.querySelector("[data-required-line]")?.textContent).toBe("Required");
     expect(onAction).not.toHaveBeenCalled();
   });
 });

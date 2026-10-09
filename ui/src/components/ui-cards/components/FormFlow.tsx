@@ -2,7 +2,7 @@ import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, us
 import { animate } from "framer-motion";
 
 import Button from "./Button";
-import { FormDraftContext, type FormField, FormFlowContext, type FormFlowApi, RevealScope } from "./form-context-b";
+import { FormDraftContext, type FormField, FormFlowContext, type FormFlowApi, FormHeldContext, RevealScope } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { SPRING_STEP, useReduce } from "./motion";
 import { Measured } from "./shared-b";
@@ -166,7 +166,9 @@ function FormStep({
  * nothing, brings the first such field forward and focuses it, so Submit is
  * never disabled for a missing answer. A step holds its own way forward the
  * same way: Continue, Enter and the right arrow move on only when no field on
- * the step holds, and focus goes to the first one that does (DECISIONS 43).
+ * the step holds, and focus goes to the first one that does (DECISIONS 43),
+ * which says why under itself ("Required", or its own failing check) until it
+ * is filled or the form moves on: a required field draws no mark of its own.
  *
  * The head's line counts the steps and names the one showing when the card
  * gave its steps titles (`steps`, DECISIONS 67): "Step 1 of 3 · Account", as
@@ -200,6 +202,8 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const [page, setPage] = useState(() => (answered !== undefined ? n - 1 : Math.min(draft?.step(id) ?? 0, n - 1)));
   const [dir, setDir] = useState(1);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  // The field the form last stopped on: it says so under itself until it is filled or the form moves on.
+  const [heldId, setHeldId] = useState<string | null>(null);
   const current = Math.min(page, n - 1);
   const last = current === n - 1;
   // The last step, and so a one-step form, is the submit: its button says what sending does, the card's own label or
@@ -281,16 +285,18 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     setInstant(byKey.current);
     setDir(next > current ? 1 : -1);
     setPage(next);
+    setHeldId(null);
     if (follow) requestFocus({ step: next });
   };
   /** The first field in reading order that holds, on step `step` or anywhere in the form. */
-  const firstHeld = (step?: number): FormField | undefined => {
+  const firstHeld = (step?: number): [string, FormField] | undefined => {
     const scope = step === undefined ? undefined : stepEls.current[step];
-    return [...fields.current.values()].filter((f) => f.blocking?.() && (step === undefined || within(scope, f))).sort(byDocumentOrder)[0];
+    return [...fields.current.entries()].filter(([, f]) => f.blocking?.() && (step === undefined || within(scope, f))).sort(([, a], [, b]) => byDocumentOrder(a, b))[0];
   };
-  /** Stop on a field that holds: bring it forward (its step, tab, disclosure) and focus it once drawn. */
-  const hold = (field: FormField) => {
+  /** Stop on a field that holds: bring it forward (its step, tab, disclosure), have it say why, and focus it once drawn. */
+  const hold = ([fieldId, field]: [string, FormField]) => {
     field.reveal?.();
+    setHeldId(fieldId);
     requestFocus({ field });
   };
   const doSubmit = () => {
@@ -300,6 +306,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
       hold(held);
       return;
     }
+    setHeldId(null);
     const values: Record<string, unknown> = { ...(props.values ?? {}) };
     for (const [fieldId, field] of fields.current) {
       field.flush?.();
@@ -371,6 +378,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
 
   return (
     <FormFlowContext.Provider value={api}>
+      <FormHeldContext.Provider value={heldId}>
       <div ref={formEl} className="uc-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
         <div className="uc-form-head-row">
           {title || sub || description ? (
@@ -431,6 +439,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
           </div>
         </div>
       </div>
+      </FormHeldContext.Provider>
     </FormFlowContext.Provider>
   );
 }

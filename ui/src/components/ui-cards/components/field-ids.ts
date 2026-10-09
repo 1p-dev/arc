@@ -19,10 +19,11 @@ export interface FieldIds {
   describedBy: string | undefined;
 }
 
-export function useFieldIds(description: string | undefined, failing: CheckResult[]): FieldIds {
+/** `held`: the form stopped on this field (useFormField), so its checks block carries the "Required" line. */
+export function useFieldIds(description: string | undefined, failing: CheckResult[], held = false): FieldIds {
   const base = useId();
   const descriptionId = description ? `${base}-desc` : undefined;
-  const checksId = failing.length > 0 ? `${base}-checks` : undefined;
+  const checksId = failing.length > 0 || held ? `${base}-checks` : undefined;
   const parts = [descriptionId, checksId].filter((part): part is string => Boolean(part));
   return {
     control: `${base}-control`,

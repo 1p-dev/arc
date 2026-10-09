@@ -13,6 +13,10 @@ import { createContext, createElement, useCallback, useContext, useEffect, useMe
  * `RevealScope`, so a field knows the chain of panels between it and the
  * form, and a submit held back by a field on another step, in another tab or
  * in a closed disclosure brings that field forward and focuses it.
+ *
+ * The field the form last held a submit or a step on is named in
+ * `FormHeldContext`; while it still holds, `useFormField` returns `held`, and
+ * the field says so under itself ("Required", or its own failing check).
  */
 
 export type FormField = {
@@ -39,6 +43,9 @@ export type FormFlowApi = {
 };
 
 export const FormFlowContext = createContext<FormFlowApi | null>(null);
+
+/** The id of the field the form last held a submit or a step on, until the form moves on. */
+export const FormHeldContext = createContext<string | null>(null);
 
 /**
  * Where a form is, kept for its card while the card is open (the host's draft, host/draft.ts), so a remount or a
@@ -70,13 +77,15 @@ export function RevealScope({ reveal, children }: { reveal: () => void; children
 
 /**
  * Register a field with the nearest FormFlow; outside one this is a no-op and
- * `locked` is false. Put `ref` on the field's root element.
+ * `locked` and `held` are false. Put `ref` on the field's root element, and
+ * hand `held` to the field's chrome (FieldShell), which then says why.
  */
 export function useFormField(
   id: string,
   field: Pick<FormField, "getValue" | "flush" | "blocking" | "instant">,
-): { inForm: boolean; locked: boolean; changed: () => void; ref: (element: HTMLElement | null) => void } {
+): { inForm: boolean; locked: boolean; held: boolean; changed: () => void; ref: (element: HTMLElement | null) => void } {
   const api = useContext(FormFlowContext);
+  const heldId = useContext(FormHeldContext);
   const chain = useContext(RevealContext);
   const latest = useRef(field);
   latest.current = field;
@@ -101,5 +110,7 @@ export function useFormField(
     // `instant` is a static property of the field kind.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, id]);
-  return { inForm: Boolean(api), locked: Boolean(api?.locked), changed: () => api?.changed(id), ref };
+  // Held: the form stopped on this field and it still holds, read from this render's value, so filling it clears it.
+  const held = Boolean(api) && heldId === id && Boolean(field.blocking?.());
+  return { inForm: Boolean(api), locked: Boolean(api?.locked), held, changed: () => api?.changed(id), ref };
 }

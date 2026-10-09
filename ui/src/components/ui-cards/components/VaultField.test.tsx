@@ -69,7 +69,9 @@ describe("VaultField", () => {
         <VaultField {...host("k")} vaultName="k" label="Key" required value={{ captured: true }} />
       </FormFlow>,
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault");
+    // Found by its words: a required field's checks block is a second live region now (it says "Required" when held).
+    expect((await screen.findByText(/Stored in the vault/)).closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText("Required")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).toHaveBeenCalledTimes(1);
     expect(h.onAction.mock.calls[0][0]).toMatchObject({ name: "connect" });

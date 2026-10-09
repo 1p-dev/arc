@@ -56,9 +56,6 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
   const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly, density } = props;
   const reduce = useReduce();
   const wired = typeof vaultName === "string" && vaultName.length > 0;
-  // The vault's own line says what the field is for, so the shell carries no help line and no checks.
-  const ids = useFieldIds(undefined, []);
-  const inputId = ids.control;
   const input = useRef<HTMLInputElement>(null);
   const [hasValue, setHasValue] = useState(false);
   const [tick, setTick] = useState(Boolean(persist?.default));
@@ -83,15 +80,18 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
       });
     }
   };
-  const { inForm, locked: formLocked, changed, ref: fieldRef } = useFormField(id, {
+  const { inForm, locked: formLocked, held, changed, ref: fieldRef } = useFormField(id, {
     flush,
     blocking: () => Boolean(required) && !captured && !hasValue,
   });
+  // The vault's own line says what the field is for, so the shell carries no help line and no checks: only "Required" when held.
+  const ids = useFieldIds(undefined, [], held);
+  const inputId = ids.control;
   const locked = readOnly || formLocked || !wired;
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
-    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} density={density} as="label" fieldRef={fieldRef}>
+    <FieldShell view="VaultField" ids={ids} label={label} required={required} failing={null} held={held} density={density} as="label" fieldRef={fieldRef}>
       <div className="uc-vault">
         <div className="uc-vault-head">
           <span className="uc-vault-badge">
@@ -121,8 +121,9 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
                 data-bwignore={disablePasswordManager ? "true" : undefined}
                 placeholder={placeholder ?? "••••••••••••"}
                 disabled={locked}
-                aria-describedby={`${id}-desc`}
+                aria-describedby={held ? `${id}-desc ${ids.checks}` : `${id}-desc`}
                 aria-required={required ? "true" : undefined}
+                aria-invalid={held ? "true" : undefined}
                 onInput={(e) => {
                   setHasValue(Boolean((e.target as HTMLInputElement).value));
                   changed();
