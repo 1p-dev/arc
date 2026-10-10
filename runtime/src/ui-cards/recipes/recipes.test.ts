@@ -212,7 +212,9 @@ describe("what each recipe is for", () => {
     expect(getRecipe("detail")?.when).toMatch(/ For several products to read, products\.$/);
     const products = getRecipe("products");
     expect(products?.when).toMatch(/^Products, gadgets, appliances or anything bought from a shop, to read: /);
-    expect(products?.when).toMatch(/ Specs side by side, compare\.$/);
+    // Lane cards-steering, rounds 11, 13 and 14: asked to "compare the three best mid-range laptops", Sol fetched compare
+    // and filled products, quoting this line's old ending, "Specs side by side, compare.", as products' own job.
+    expect(products?.when).toMatch(/ Asked to compare two to four, fill compare instead\.$/);
     // What to drop when a value is unknown, and never a stand-in for it.
     expect(products?.vary).toMatch(/Leave out what you do not know \(a rating, a pill, a fact, a note\), never a placeholder\.$/);
   });
