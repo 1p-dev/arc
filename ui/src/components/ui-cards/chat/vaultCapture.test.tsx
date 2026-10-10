@@ -59,7 +59,7 @@ const TOKEN = "vault-field-ui-token"; // secret-scan-ok: test fixture
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[] };
-const SECRET_CARD = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "form.secret-persist.json"), "utf8")) as { expected: Fixture }).expected;
+const SECRET_CARD = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "fields.secret-persist.json"), "utf8")) as { expected: Fixture }).expected;
 
 function record(extra: Partial<CardRecord> & { vaultTickets?: unknown } = {}): CardRecord {
   return {

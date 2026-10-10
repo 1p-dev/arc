@@ -21,7 +21,7 @@ describe("cardHead", () => {
 
   it("draws nothing over a card shown before recipes, which heads itself, by the recipe the wire sends", () => {
     const components: Spec = [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: [] }];
-    expect(cardHead({ ...card(components), recipe: { name: "status" } })).toBeNull();
+    expect(cardHead({ ...card(components), recipe: { name: "progress" } })).toBeNull();
   });
 
   it("draws nothing over a card whose root column opens with a heading", () => {

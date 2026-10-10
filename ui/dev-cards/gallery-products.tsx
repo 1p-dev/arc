@@ -1,6 +1,6 @@
 /**
  * The products gallery (lane cards-products): the products recipe
- * (runtime/assets/ui-cards/recipes/products.json) drawn as the chat draws a
+ * (runtime/assets/ui-cards/recipes/product-tiles.json) drawn as the chat draws a
  * card an agent sent as components, between two lines of a mock reply, so it
  * can be set beside the demo's stays and its opened stack card
  * (planning/ui-cards/demo/easy-cards-v2.html has no products section). The

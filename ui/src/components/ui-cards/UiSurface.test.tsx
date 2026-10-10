@@ -59,8 +59,8 @@ function card(spec: CardSpec, data: Record<string, unknown>, extra: Partial<Card
 }
 
 const fixtures = loadFixtures();
-const confirmMinimal = fixtures.find((f) => f.file === "confirm.minimal.json")!;
-const confirmMaximal = fixtures.find((f) => f.file === "confirm.maximal.json")!;
+const confirmMinimal = fixtures.find((f) => f.file === "yes-or-no.minimal.json")!;
+const confirmMaximal = fixtures.find((f) => f.file === "yes-or-no.maximal.json")!;
 
 describe("UiSurface over the stored cards' fixtures", () => {
   it("reads real fixtures, accepted and flat", () => {
@@ -124,7 +124,7 @@ describe("UiSurface over the stored cards' fixtures", () => {
 
   it("carries a FormFlow skip as the form's own action with skipped: true and no answers", async () => {
     const onAction = vi.fn();
-    const text = fixtures.find((f) => f.file === "form.text.json")!;
+    const text = fixtures.find((f) => f.file === "fields.text.json")!;
     const { container } = render(<UiSurface card={card(text.expected.spec, text.expected.data, { finalActions: ["submit"] })} onAction={onAction} readOnly={false} />);
     const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
     act(() => {

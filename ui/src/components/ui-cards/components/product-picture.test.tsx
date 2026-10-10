@@ -20,7 +20,7 @@ import Image from "./Image";
 import { host } from "./test-host-b";
 
 type Recipe = { title: string; components: Array<Record<string, unknown>>; data: Record<string, unknown> };
-const PRODUCTS = JSON.parse(readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/products.json"), "utf8")) as Recipe;
+const PRODUCTS = JSON.parse(readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/product-tiles.json"), "utf8")) as Recipe;
 
 /** Every top-level rule of components.css (at-rules left out), its selector split into its parts. */
 const RULES = (() => {

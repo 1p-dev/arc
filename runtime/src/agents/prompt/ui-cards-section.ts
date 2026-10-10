@@ -99,7 +99,7 @@ export const UI_CARDS_LAYOUT_LINE = [
  * adapting the components is for changing the layout.
  */
 /** The canon's component names, sorted, so the agent knows its options without the skill (the one owner is the canon). */
-export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort().join(", ")}.`;
+export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].toSorted().join(", ")}.`;
 
 export const UI_CARDS_NANO = [
   "## Cards",

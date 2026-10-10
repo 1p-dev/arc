@@ -3,7 +3,7 @@
  * today's FormFlow and Button, drawn as the chat draws a card (the mount, the frame, the chat's own head, then the
  * real `UiSurface`, engine, binding and registry) between two lines of a mock reply. Every card is first stored as
  * `ui_show` would store it, through the canon's `validateCardStructure`. The form is the runtime's own recipe
- * (`runtime/assets/ui-cards/recipes/form.json`), filled as `ui_show { recipe: "form", data }` fills it.
+ * (`runtime/assets/ui-cards/recipes/fields.json`), filled as `ui_show { recipe: "fields", data }` fills it.
  *
  * - `required`: the form recipe with the account name left empty. Enter in it is held, focus stays, and the field says
  *   "Required" under itself (ruling 43); filled, Enter moves on at once with no slide (ruling 51).
@@ -29,7 +29,7 @@ import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
-import FORM from "../../runtime/assets/ui-cards/recipes/form.json";
+import FORM from "../../runtime/assets/ui-cards/recipes/fields.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =

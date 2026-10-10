@@ -4,7 +4,7 @@
  *
  * A card is part of the agent's reply. A frame, the card's own surface
  * around it, is kept for the question, the confirm, the form
- * (a FormFlow root, `form`) and an input with a submit (the
+ * (a FormFlow root, `fields`) and an input with a submit (the
  * reorder, a checklist, an option list). Everything else sits directly in
  * the reply with no outer surface, its rows or faces carrying their own: a
  * list of items or results, a deck, a compare, a plan, a status, and a list
@@ -25,10 +25,11 @@ export type CardFrame = "frame" | "bare";
 
 /**
  * Cards shown before recipes that are one object with a footer or a submit, by the recipe name the migration kept
- * (DECISIONS 60; only such a card carries one): the question (under its old name, `choice-cards`), the confirm and
- * the form.
+ * (DECISIONS 60; only such a card carries one): the question (under its template's name, `choice-cards`), the
+ * confirm and the form, under the names those recipes have now (`yes-or-no` and `fields`, DECISIONS 75, migration
+ * `2026-10-10-ui-cards-recipe-shapes`). `frame.test.ts` pins the two to the runtime's rename table.
  */
-const FRAMED_RECIPES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form"]);
+const FRAMED_RECIPES: ReadonlySet<string> = new Set(["choice-cards", "yes-or-no", "fields"]);
 /**
  * The canon owns these two lists (`INPUT_COMPONENT_NAMES`, `COLLECTION_COMPONENT_NAMES`). This module is in the
  * chat page's eager graph, which carries no catalogue (`host/eager-graph.test.ts`), so it restates them and

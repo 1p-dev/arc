@@ -26,19 +26,19 @@ const dir = path.join(root, "runtime/assets/ui-cards/recipes");
 
 /** The demo's agent lines before and after the card, by recipe. */
 const REPLY: Record<string, [string, string]> = {
-  accommodation: ["Five different ways to stay in Gozo, each with room for three.", "Dar ta’ Betta is my pick for three; The Duke is easiest without a car."],
-  places: ["Three good options with a table tonight. Tap one for details.", "All three can take four at 19:30; Ember & Rye is the shortest walk."],
-  question: ["Which plan should I put it on?", "Pro has staging, which you'll want for the redesign."],
-  form: ["I need the account details and two keys. The keys go straight into Easy Vault.", "Once it's connected I'll check the webhook with a test event."],
-  results: ["Google's top hits are below.", "Want me to compare prices across them?"],
-  deck: ["Google's top hits are below. Tap the stack to see them all.", "Want me to compare prices across them?"],
-  menu: ["Tonight's menu, with the vegetarian and gluten-free dishes marked.", "The lamb shoulder is the one people come back for."],
-  compare: ["Side by side. Best in each row is in green.", "The Arden is the all-rounder; the Vela if you want speed."],
-  flights: ["Cheapest is the one-stop; the direct morning flight is the quickest.", "Prices change quickly; I'll hold off booking until you pick."],
-  stays: ["Two well-rated options near the old town. The total is for all three nights.", "Both are a short walk from the station; the Lindenhof is on the quieter street."],
-  schedule: ["Next week's ideas are ready.", "Approve and I'll write the posts."],
-  "plan-review": ["Next week's ideas are ready. The week cards switch instantly; all three weeks came with the card.", "Approve and I'll write the posts."],
-  status: ["On it. This card updates as I go; you can keep chatting.", "I'll tell you when the links are checked."],
+  "tabbed-detail": ["Five different ways to stay in Gozo, each with room for three.", "Dar ta’ Betta is my pick for three; The Duke is easiest without a car."],
+  "rows-that-open": ["Three good options with a table tonight. Tap one for details.", "All three can take four at 19:30; Ember & Rye is the shortest walk."],
+  "one-tap": ["Which plan should I put it on?", "Pro has staging, which you'll want for the redesign."],
+  fields: ["I need the account details and two keys. The keys go straight into Easy Vault.", "Once it's connected I'll check the webhook with a test event."],
+  "linked-rows": ["Google's top hits are below.", "Want me to compare prices across them?"],
+  "fanned-cards": ["Google's top hits are below. Tap the stack to see them all.", "Want me to compare prices across them?"],
+  sections: ["Tonight's menu, with the vegetarian and gluten-free dishes marked.", "The lamb shoulder is the one people come back for."],
+  "spec-table": ["Side by side. Best in each row is in green.", "The Arden is the all-rounder; the Vela if you want speed."],
+  "route-rows": ["Cheapest is the one-stop; the direct morning flight is the quickest.", "Prices change quickly; I'll hold off booking until you pick."],
+  "picture-tiles": ["Two well-rated options near the old town. The total is for all three nights.", "Both are a short walk from the station; the Lindenhof is on the quieter street."],
+  "time-slots": ["Next week's ideas are ready.", "Approve and I'll write the posts."],
+  "plan-to-approve": ["Next week's ideas are ready. The week cards switch instantly; all three weeks came with the card.", "Approve and I'll write the posts."],
+  progress: ["On it. This card updates as I go; you can keep chatting.", "I'll tell you when the links are checked."],
 };
 
 const builder = createCardBuilder({

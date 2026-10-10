@@ -321,7 +321,7 @@ describe("the chat mount", () => {
 
   it("carries the selection made through the real ChoiceCards view in the envelope's values, keyed as the acceptor keys them", async () => {
     // The question as it was shown before recipes (choice-cards): ChoiceCards with value bound to /selection and the footer action choose.
-    const cards = fixture("question.maximal.json");
+    const cards = fixture("one-tap.maximal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: cards.title ?? "Which hotel?", spec: cards.spec, data: cards.data, finalActions: cards.finalActions });
     mount(gateway);
@@ -343,11 +343,11 @@ describe("the chat mount", () => {
     expect(String(sent.message).split("\n")[0]).toBe("Which hotel?: choose");
   });
 
-  it("answers the question recipe on the tap, with no footer: the envelope the footer sent, which the door accepts (DECISIONS 67)", async () => {
+  it("answers the one-tap recipe on the tap, with no footer: the envelope the footer sent, which the door accepts (DECISIONS 67)", async () => {
     // The recipe as an agent sends it unchanged; it holds nothing the canon normalises, so its components are the stored
     // spec (the runtime's recipes test pins it through ui_show's build). The runtime's acceptor takes exactly this
     // envelope for the same card built by ui_show's own build (runtime/src/ui-cards/accept.test.ts, "a one-tap question").
-    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/question.json"), "utf8")) as {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/one-tap.json"), "utf8")) as {
       title: string;
       summary: string;
       components: CardSpec["components"];
@@ -378,7 +378,7 @@ describe("the chat mount", () => {
 
   it("answers an option list's one choice with a string, the shape it is seeded with", async () => {
     // The options card seeds a single choice as "" (the form does the same), and ChoicePicker answers in that shape.
-    const list = fixture("options.minimal.json");
+    const list = fixture("pick-one.minimal.json");
     expect(list.data.selection).toBe("");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick a size", spec: list.spec, data: list.data, finalActions: list.finalActions });
@@ -396,8 +396,8 @@ describe("the chat mount", () => {
 
   it("carries a FormFlow submit's fields, chosen and typed through the real ChoicePicker and TextField views", async () => {
     // Composed from the form fixtures: the choice fixture's ChoicePicker and the text fixture's TextField under one FormFlow.
-    const choice = fixture("form.choice.json");
-    const text = fixture("form.text.json");
+    const choice = fixture("fields.choice.json");
+    const text = fixture("fields.text.json");
     const picker = choice.spec.components.find((c) => c.component === "ChoicePicker")!;
     const field = { ...text.spec.components.find((c) => c.component === "TextField")!, id: "field-1" };
     const spec: CardSpec = {
@@ -605,7 +605,7 @@ describe("the chat mount", () => {
   });
 
   it("reopens through the cross at the answer's numbers with no values, and on acceptance unlocks the card in place with the answer still chosen", async () => {
-    const cards = fixture("question.minimal.json");
+    const cards = fixture("one-tap.minimal.json");
     // The runtime writes the answer into the data model at its bound path (runtime-fixes, live fault 3).
     const answered = { ...cards.data, selection: "opt-1" };
     const gateway = new FakeGateway();
@@ -658,7 +658,7 @@ describe("the chat mount", () => {
   });
 
   it("leaves focus where it is when the person has moved on before the reopen lands", async () => {
-    const cards = fixture("question.minimal.json");
+    const cards = fixture("one-tap.minimal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
     const { container } = mount(gateway);
@@ -733,7 +733,7 @@ describe("the chat mount", () => {
   });
 
   it("reload parity: an answered choice shows the option chosen, read from the card's data", async () => {
-    const cards = fixture("question.minimal.json");
+    const cards = fixture("one-tap.minimal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
     // The chat's own row names the answer, as it does after a reload.
@@ -894,7 +894,7 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
   });
 
   it("brings an agent's patch to an open page: only the revision moves, and the new data draws in the same mount", async () => {
-    const queued = fixture("status.minimal.json");
+    const queued = fixture("progress.minimal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Site audit", spec: queued.spec, data: queued.data, finalActions: [], wait: false });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -919,8 +919,8 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     // The operator's report (2026-10-08): an items card shown without pictures, then patched with them, when the
     // runtime still filled such a card again on a patch (before recipes), so the revision brought a new spec as well
     // as new data. The mount draws whatever spec a revision brings.
-    const rows = fixture("results.items-minimal.json");
-    const pictured = fixture("deck.cars.json");
+    const rows = fixture("linked-rows.items-minimal.json");
+    const pictured = fixture("fanned-cards.cars.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Cars", spec: rows.spec, data: rows.data, finalActions: [], wait: false });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -1133,8 +1133,8 @@ describe("the head of a card built from components", () => {
 
   it("draws no second head on a card shown before recipes, which heads itself", async () => {
     const gateway = new FakeGateway();
-    const confirm = fixture("confirm.maximal.json");
-    gateway.card = record({ title: confirm.title ?? "Confirm", summary: SUMMARY, spec: confirm.spec, data: confirm.data, finalActions: confirm.finalActions, recipe: { name: "confirm" } });
+    const confirm = fixture("yes-or-no.maximal.json");
+    gateway.card = record({ title: confirm.title ?? "Confirm", summary: SUMMARY, spec: confirm.spec, data: confirm.data, finalActions: confirm.finalActions, recipe: { name: "yes-or-no" } });
     mount(gateway);
     await waitFor(() => expect(document.querySelector('[data-ui-cards="surface"]')).not.toBeNull());
     expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
@@ -1195,11 +1195,11 @@ describe("the head of a card shown before recipes", () => {
   // The live check on mai at e09c68255 (planning/ui-cards/lanes/live-check-2.md, item 8): such a card drew its
   // data's description under its title where a composed card draws the record's summary. One rule for both now: the
   // record's summary under the title when the record has one, else the card's own line, never both.
-  const status = fixture("status.demo.json");
+  const status = fixture("progress.demo.json");
   const SUMMARY = "Status based on your figures";
   const LINE = status.data.description as string;
   const statusCard = (extra: Partial<CardRecord> = {}) =>
-    record({ title: "Site move", spec: status.spec, data: status.data, finalActions: [], wait: false, recipe: { name: "status" }, ...extra });
+    record({ title: "Site move", spec: status.spec, data: status.data, finalActions: [], wait: false, recipe: { name: "progress" }, ...extra });
   /** The status card with no line of its own, as it was stored: the title alone in the head beside the pill. */
   const bare = {
     spec: {

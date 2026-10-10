@@ -128,9 +128,9 @@ describe("a Grid of tiles", () => {
 
   it("keeps the stat tiles of the stats, status and cooking cards four to a row", () => {
     for (const [file, name, label] of [
-      ["stats.demo.json", "stats", "Orders"],
-      ["status.demo.json", "status", "Photos"],
-      ["cooking.demo.json", "recipe", "Prep"],
+      ["figures.demo.json", "figures", "Orders"],
+      ["progress.demo.json", "progress", "Photos"],
+      ["method-card.demo.json", "recipe", "Prep"],
     ] as const) {
       const { spec, data } = fixture(file);
       const view = draw(card(spec, data, name));

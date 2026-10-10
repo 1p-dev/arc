@@ -89,7 +89,7 @@ describe("FormFlow with a title per step", () => {
 });
 
 describe("FormFlow with a title per step through the real surface", () => {
-  it("draws the stored steps' titles in the head, as the form recipe sends them", async () => {
+  it("draws the stored steps' titles in the head, as the fields recipe sends them", async () => {
     const spec = {
       version: A2UI_VERSION,
       root: "root",

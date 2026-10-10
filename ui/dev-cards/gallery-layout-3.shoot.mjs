@@ -36,7 +36,7 @@ mkdirSync(out, { recursive: true });
 const live = JSON.parse(readFileSync(path.join(repo, ".local/cards-shots/live-check-2/2026-10-08T10-56-48Z/card-records-deck.json"), "utf8"));
 const byId = (id) => live[id].card;
 const reset = (card) => ({ ...card, state: "open", revision: 1, round: 1, answeredEntryId: null });
-const stats = JSON.parse(readFileSync(path.join(repo, "runtime/src/ui-cards/recipes/fixtures/stats.demo.json"), "utf8")).expected;
+const stats = JSON.parse(readFileSync(path.join(repo, "runtime/src/ui-cards/recipes/fixtures/figures.demo.json"), "utf8")).expected;
 const turn1 = byId("ui_gnojzcyj2rjxidkfvclj");
 const cases = {
   turn1: reset(turn1),
@@ -50,7 +50,7 @@ const cases = {
     summary: undefined,
     spec: stats.spec,
     data: stats.data,
-    recipe: { name: "stats" },
+    recipe: { name: "figures" },
     finalActions: [],
     wait: false,
   },

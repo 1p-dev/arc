@@ -1,6 +1,6 @@
 /**
- * The parity cases: every `<recipe>.demo.json` fixture (and `stats.inbox`,
- * `stays.strip`) under runtime/src/ui-cards/recipes/fixtures, the cards shown
+ * The parity cases: every `<recipe>.demo.json` fixture (and `figures.inbox`,
+ * `picture-tiles.strip`) under runtime/src/ui-cards/recipes/fixtures, the cards shown
  * before recipes as the store keeps them (each fixture's `expected`, frozen by
  * DECISIONS 60, under the name the migration kept as its recipe), into card
  * records that `gallery-lists.html` draws between two lines of a mock reply. The fixtures
@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const dir = path.join(root, "runtime/src/ui-cards/recipes/fixtures");
-const extra = new Set(["stats.inbox.json", "stays.strip.json"]);
+const extra = new Set(["figures.inbox.json", "picture-tiles.strip.json"]);
 const files = fs
   .readdirSync(dir)
   .filter((file) => file.endsWith(".demo.json") || extra.has(file))

@@ -1,5 +1,5 @@
 /**
- * A choice row's detail through the real surface (DECISIONS 67): the places recipe as an agent sends it, its `detail`
+ * A choice row's detail through the real surface (DECISIONS 67): the rows-that-open recipe as an agent sends it, its `detail`
  * template expanded by the engine once per row and bound to that row's item as the row template is, opened under the
  * picked row and pressed through to the footer's answer.
  */
@@ -11,7 +11,7 @@ import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 
-const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/places.json"), "utf8")) as {
+const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/rows-that-open.json"), "utf8")) as {
   title: string;
   components: CardSpec["components"];
   data: Record<string, unknown>;

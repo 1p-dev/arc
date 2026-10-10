@@ -89,7 +89,7 @@ describe("Stepper down the card, with its bar (DECISIONS 67)", () => {
     }
   });
 
-  it("draws the status recipe's phases from the data through the real surface, and moves the bar and the ticks when the data does", async () => {
+  it("draws the progress recipe's phases from the data through the real surface, and moves the bar and the ticks when the data does", async () => {
     const spec = {
       version: A2UI_VERSION,
       root: "root",
@@ -134,14 +134,14 @@ describe("Stepper down the card, with its bar (DECISIONS 67)", () => {
  * The status card's current phase spins as the demo's does (DECISIONS 69). The demo draws its `.status-list` current
  * mark as its spinner (`Spinner className="xs"`: the SVG arc in a 10 px static wrapper inside the 20 px info ring); the
  * cards already carry that spinner for a busy button (`.uc-spin`, Button.tsx), so the step's mark is that spinner at
- * the demo's small size, not a second copy. It turns only while the card's state is busy (the status recipe binds
+ * the demo's small size, not a second copy. It turns only while the card's state is busy (the progress recipe binds
  * `/state/busy` to its pill, the one thing a card carries that says the work is running) and the steps are live on
  * screen in a visible tab; otherwise the same arc stands still, so a settled card never animates. The gate is the
  * stylesheet's own stop rule, read from motion.css and matched here against the real DOM.
  */
 const MOTION_CSS = readFileSync(path.resolve(__dirname, "../styles/motion.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const COMPONENTS_CSS = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-const STATUS = JSON.parse(readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/status.json"), "utf8")) as {
+const STATUS = JSON.parse(readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/progress.json"), "utf8")) as {
   components: CardSpec["components"];
   data: Record<string, unknown>;
 };

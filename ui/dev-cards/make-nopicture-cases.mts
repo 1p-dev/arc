@@ -33,17 +33,17 @@ const bare = (item: Data) => {
 
 /** Which items lose their picture, per recipe: the path to the list and the indexes. */
 const CASES: Array<{ id: string; name: string; strip: (data: Data) => Data }> = [
-  { id: "places-nopic", name: "places", strip: (d) => ({ ...d, rows: d.rows.map((r: Data, i: number) => (i === 0 ? r : bare(r))) }) },
-  { id: "places-none", name: "places", strip: (d) => ({ ...d, rows: d.rows.map(bare) }) },
+  { id: "places-nopic", name: "rows-that-open", strip: (d) => ({ ...d, rows: d.rows.map((r: Data, i: number) => (i === 0 ? r : bare(r))) }) },
+  { id: "places-none", name: "rows-that-open", strip: (d) => ({ ...d, rows: d.rows.map(bare) }) },
   {
     id: "menu-nopic",
-    name: "menu",
+    name: "sections",
     strip: (d) => ({ ...d, sections: d.sections.map((s: Data, si: number) => (si === 0 ? { ...s, items: s.items.map((it: Data, i: number) => (i === 1 ? bare(it) : it)) } : s)) }),
   },
-  { id: "stays-nopic", name: "stays", strip: (d) => ({ ...d, stays: d.stays.map((s: Data, i: number) => (i === 1 ? bare(s) : s)) }) },
-  { id: "accommodation-nopic", name: "accommodation", strip: (d) => ({ ...d, stays: d.stays.map((s: Data, i: number) => (i === 0 ? bare(s) : s)) }) },
-  { id: "results-nopic", name: "results", strip: (d) => ({ ...d, results: d.results.map((r: Data, i: number) => (i === 1 ? bare(r) : r)) }) },
-  { id: "products-nopic", name: "products", strip: (d) => ({ ...d, products: d.products.map((p: Data, i: number) => (i === 1 ? bare(p) : p)) }) },
+  { id: "stays-nopic", name: "picture-tiles", strip: (d) => ({ ...d, stays: d.stays.map((s: Data, i: number) => (i === 1 ? bare(s) : s)) }) },
+  { id: "accommodation-nopic", name: "tabbed-detail", strip: (d) => ({ ...d, stays: d.stays.map((s: Data, i: number) => (i === 0 ? bare(s) : s)) }) },
+  { id: "results-nopic", name: "linked-rows", strip: (d) => ({ ...d, results: d.results.map((r: Data, i: number) => (i === 1 ? bare(r) : r)) }) },
+  { id: "products-nopic", name: "product-tiles", strip: (d) => ({ ...d, products: d.products.map((p: Data, i: number) => (i === 1 ? bare(p) : p)) }) },
 ];
 
 const cases: Array<{ id: string; record?: unknown; errors?: unknown }> = CASES.map(({ id, name, strip }) => {
@@ -57,7 +57,7 @@ const cases: Array<{ id: string; record?: unknown; errors?: unknown }> = CASES.m
 });
 
 // ChoiceCards' own rows (no row template): a picture on the first option only.
-const pictured = recipe("places").data.rows[0];
+const pictured = recipe("rows-that-open").data.rows[0];
 const choice = builder.build(
   {
     title: "Where to stay",

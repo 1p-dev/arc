@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// The deck as the items card drew it before recipes (runtime/src/ui-cards/recipes/fixtures/deck.cars.json),
+// The deck as the items card drew it before recipes (runtime/src/ui-cards/recipes/fixtures/fanned-cards.cars.json),
 // through the real engine and registry: the stage hugs the turned cards, a face carries the item's
 // details, and a pick from the fan answers with the item's own value, never the card's list position.
 import fs from "node:fs";
@@ -12,7 +12,7 @@ import type { CardRecord, CardSpec } from "./host/cardRecord";
 
 const FIXTURES = path.resolve(__dirname, "../../../../runtime/src/ui-cards/recipes/fixtures");
 type Expected = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean };
-const deck = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "deck.cars.json"), "utf8")) as { expected: Expected }).expected;
+const deck = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "fanned-cards.cars.json"), "utf8")) as { expected: Expected }).expected;
 
 function record(data: Record<string, unknown> = deck.data): CardRecord {
   return {

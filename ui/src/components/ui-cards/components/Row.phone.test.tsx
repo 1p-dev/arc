@@ -188,7 +188,7 @@ describe("a feature picture beside other things in a Row", () => {
 
   it("leaves a list row's thumbnail and its strip beside the text on a phone (the lists lane's rows)", () => {
     use("phone");
-    const { spec, data } = fixture("stays.strip.json");
+    const { spec, data } = fixture("picture-tiles.strip.json");
     const { container } = draw(card(spec, data, "hotels"));
     const thumbs = container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-figure[data-variant="smallFeature"]');
     expect(thumbs.length).toBeGreaterThan(0);
@@ -296,9 +296,9 @@ describe("a Row of two text columns", () => {
 
   it("leaves the list rows' end column, the compare table and the flights grid side by side on a phone", () => {
     for (const [file, name] of [
-      ["stays.strip.json", "hotels"],
-      ["compare.demo.json", "compare"],
-      ["flights.to-read.json", "flights"],
+      ["picture-tiles.strip.json", "hotels"],
+      ["spec-table.demo.json", "spec-table"],
+      ["route-rows.to-read.json", "route-rows"],
     ] as const) {
       const { spec, data } = fixture(file);
       // Drawn before the rules go in: the flights' Fare rules measure themselves on mount, under React's colon ids.
@@ -331,7 +331,7 @@ describe("a Grid of tiles on a phone", () => {
     const small = draw(card(SMALL_TILES, TILE_DATA));
     expect(css(small.container.querySelector(".uc-grid")).gridTemplateColumns).toMatch(OWN_COLUMNS);
     small.unmount();
-    const { spec, data } = fixture("stats.demo.json");
+    const { spec, data } = fixture("figures.demo.json");
     const stats = draw(card(spec, data, "stats"));
     expect(css(stats.container.querySelector(".uc-grid")).gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
   });
@@ -347,7 +347,7 @@ describe("a heading and its badge in a Row", () => {
 
   it("leaves a numbered step's row alone: its number badge leads, it is not a heading's badge", () => {
     use("wide");
-    const { spec, data } = fixture("steps.numbered.json");
+    const { spec, data } = fixture("checklist.numbered.json");
     const { container } = draw(card(spec, data, "steps"));
     const rows = [...container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row')].filter((row) => row.firstElementChild?.matches(".uc-badge"));
     expect(rows.length).toBeGreaterThan(0);

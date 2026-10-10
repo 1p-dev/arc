@@ -46,7 +46,7 @@ import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 const ID = "ui_abcdefghijklmnopqrst";
 const SESSION = "agent:main:aa:test";
 
-// The question recipe as Mai drew it on mai, plus a secret field for the vault case.
+// The one-tap recipe as Mai drew it on mai, plus a secret field for the vault case.
 const record: CardRecord = {
   version: A2UI_VERSION,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,

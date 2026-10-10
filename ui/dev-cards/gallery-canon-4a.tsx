@@ -32,10 +32,10 @@ import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
-import FORM from "../../runtime/assets/ui-cards/recipes/form.json";
-import PLAN_REVIEW from "../../runtime/assets/ui-cards/recipes/plan-review.json";
-import SCHEDULE from "../../runtime/assets/ui-cards/recipes/schedule.json";
-import STATUS from "../../runtime/assets/ui-cards/recipes/status.json";
+import FORM from "../../runtime/assets/ui-cards/recipes/fields.json";
+import PLAN_REVIEW from "../../runtime/assets/ui-cards/recipes/plan-to-approve.json";
+import SCHEDULE from "../../runtime/assets/ui-cards/recipes/time-slots.json";
+import STATUS from "../../runtime/assets/ui-cards/recipes/progress.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =

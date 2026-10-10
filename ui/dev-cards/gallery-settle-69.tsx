@@ -31,9 +31,9 @@ import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import { registerScrollerHold } from "../src/lib/keep-in-place";
 import { createBottomSpacer } from "../src/components/assistant-ui/thread/reply-start-hold";
-import STATUS from "../../runtime/assets/ui-cards/recipes/status.json";
-import PLACES from "../../runtime/assets/ui-cards/recipes/places.json";
-import PRODUCTS from "../../runtime/assets/ui-cards/recipes/products.json";
+import STATUS from "../../runtime/assets/ui-cards/recipes/progress.json";
+import PLACES from "../../runtime/assets/ui-cards/recipes/rows-that-open.json";
+import PRODUCTS from "../../runtime/assets/ui-cards/recipes/product-tiles.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =

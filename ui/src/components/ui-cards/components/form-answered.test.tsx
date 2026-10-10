@@ -24,8 +24,8 @@ import TextField from "./TextField";
 import VaultField from "./VaultField";
 import { host } from "./test-host";
 
-/** The form recipe as it ships (runtime/assets/ui-cards/recipes/form.json). */
-const FORM = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/form.json"), "utf8")) as {
+/** The fields recipe as it ships (runtime/assets/ui-cards/recipes/fields.json). */
+const FORM = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/fields.json"), "utf8")) as {
   title: string;
   components: unknown[];
   finalActions: string[];
@@ -136,7 +136,7 @@ describe("an answered form reads as its answers", () => {
   });
 });
 
-/** The form recipe as it ships, stored as `ui_show { recipe: "form", data }` stores it. */
+/** The fields recipe as it ships, stored as `ui_show { recipe: "fields", data }` stores it. */
 function formCard(state: CardRecord["state"]): CardRecord {
   return {
     version: A2UI_VERSION,
@@ -162,7 +162,7 @@ function formCard(state: CardRecord["state"]): CardRecord {
   };
 }
 
-describe("the form recipe, answered, through the real surface", () => {
+describe("the fields recipe, answered, through the real surface", () => {
   it("reads its step back as the answer was sent, the secrets the chat's row names reading secret", () => {
     render(<UiSurface card={formCard("answered")} onAction={vi.fn()} readOnly answered="submit" answeredSecrets={["webhook_secret"]} density="comfortable" live />);
     // Drawn answered, it opens on the step it was sent from, the keys; Done stands alone in the footer.

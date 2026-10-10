@@ -61,8 +61,8 @@ function draw(r: Recipe, data: Data, uiId: string) {
 const emptyBoxes = (root: Element) => [...root.querySelectorAll(".uc-img-box")].filter((box) => !box.querySelector("img"));
 
 describe("a row with no picture", () => {
-  it("draws no box in the places card, and its text takes the row", () => {
-    const places = recipe("places");
+  it("draws no box in the rows-that-open card, and its text takes the row", () => {
+    const places = recipe("rows-that-open");
     const rows = (places.data.rows as Data[]).map((row, index) => (index === 0 ? row : (withoutPictures(row) as Data)));
     const container = draw(places, { ...places.data, rows }, "ui_placesnopicture0001");
 
@@ -82,8 +82,8 @@ describe("a row with no picture", () => {
     expect(emptyBoxes(container)).toEqual([]);
   });
 
-  it("draws no box beside a dish with no picture on the menu", () => {
-    const menu = recipe("menu");
+  it("draws no box beside a dish with no picture in the sections", () => {
+    const menu = recipe("sections");
     const sections = (menu.data.sections as Data[]).map((section, index) =>
       index === 0 ? { ...section, items: (section.items as Data[]).map((item, i) => (i === 1 ? withoutPictures(item) : item)) } : section,
     );
@@ -95,13 +95,13 @@ describe("a row with no picture", () => {
 
   // The recipes whose items carry a picture: with their own sample data every box holds a picture (the deck's sample
   // has an item with no site mark, which drew an empty 24 px box), and with every picture taken out none is drawn.
-  it.each(["places", "menu", "stays", "accommodation", "results", "products", "deck"])("draws only pictures, never a box, in %s", (name) => {
+  it.each(["rows-that-open", "sections", "picture-tiles", "tabbed-detail", "linked-rows", "product-tiles", "fanned-cards"])("draws only pictures, never a box, in %s", (name) => {
     const r = recipe(name);
-    const sample = draw(r, r.data, `ui_${name}sample`);
+    const sample = draw(r, r.data, `ui_${name.replace(/-/g, "")}sample`);
     expect(sample.querySelectorAll(".uc-figure img").length).toBeGreaterThan(0);
     expect(emptyBoxes(sample)).toEqual([]);
 
-    const bare = draw(r, withoutPictures(r.data) as Data, `ui_${name}bare`);
+    const bare = draw(r, withoutPictures(r.data) as Data, `ui_${name.replace(/-/g, "")}bare`);
     expect(bare.querySelectorAll(".uc-figure, .uc-img-box")).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The compare's rows from the data through the real surface (lane cards-compare-rows): the compare recipe as an agent
+ * The compare's rows from the data through the real surface (lane cards-compare-rows): the spec-table recipe as an agent
  * fills it, its `specs` List repeating one Row per item of `/rows`, each Row bound to its own item (the label, then a
  * value and a best cell per product), as many rows as the data has, between the pictured head and the Choose buttons.
  * The DOM is the one the table's rules in components.css read: the rows' List sits in the table's own item after the
@@ -14,7 +14,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 
 type Row = { label: string; cells: Array<{ value?: string; best?: string }> };
-const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/compare.json"), "utf8")) as {
+const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/spec-table.json"), "utf8")) as {
   title: string;
   components: CardSpec["components"];
   data: { products: Array<{ value: string; title: string }>; rows: Row[]; verdict: string };

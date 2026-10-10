@@ -13,52 +13,57 @@ import type { CardRecord } from "../host/cardRecord";
 import { cardFrame, FRAME_COMPONENT_LISTS } from "./frame";
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
+/** The runtime's one table of the recipes' old names (DECISIONS 75), which the store and the migration read the stored names by. */
+const RENAMES = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/renames.json"), "utf8")) as { renames: Record<string, string> }).renames;
 type Migrated = Pick<CardRecord, "spec" | "finalActions" | "recipe">;
-/** The stored card a fixture is: its frozen components, under the name it was shown by, which the migration kept as its recipe. */
+/**
+ * The stored card a fixture is: its frozen components, under the name it was shown by, which the migration kept as its
+ * recipe and the store sends as the name that recipe has now.
+ */
 const migrated = (file: string): Migrated => {
   const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURES, `${file}.json`), "utf8")) as { input: { name: string }; expected: Migrated };
-  return { ...fixture.expected, recipe: { name: fixture.input.name } };
+  return { ...fixture.expected, recipe: { name: Object.hasOwn(RENAMES, fixture.input.name) ? RENAMES[fixture.input.name] : fixture.input.name } };
 };
 
 describe("which cards the chat frames", () => {
   it.each([
-    ["a form (a FormFlow root)", "form.maximal"],
-    ["the question (choice-cards)", "question.minimal"],
-    ["a confirm", "confirm.minimal"],
-    ["an option list, an input with a submit", "options.maximal"],
-    ["a checklist to submit", "steps.maximal"],
+    ["a form (a FormFlow root)", "fields.maximal"],
+    ["the question (choice-cards)", "one-tap.minimal"],
+    ["a confirm", "yes-or-no.minimal"],
+    ["an option list, an input with a submit", "pick-one.maximal"],
+    ["a checklist to submit", "checklist.maximal"],
   ])("frames %s", (_what, file) => {
     expect(cardFrame(migrated(file))).toBe("frame");
   });
 
   it.each([
-    ["a list of items", "results.items-minimal"],
-    ["a list of items that waits for a pick", "results.items-rows-choose-multiple"],
-    ["a list of restaurants", "places.restaurants-to-read"],
-    ["restaurants to book", "places.restaurants-maximal"],
-    ["a list of places", "places.maximal"],
-    ["places to pick from", "places.choose"],
-    ["stays to book", "stays.maximal"],
-    ["stays to read", "stays.to-read"],
-    ["a list of people", "results.people-to-read"],
-    ["results", "results.maximal"],
-    ["findings", "results.findings"],
-    ["flights to book", "flights.maximal"],
-    ["flights to read", "flights.to-read"],
-    ["a deck", "deck.cars"],
-    ["a compare with its pick", "compare.maximal"],
-    ["a plan to approve", "schedule.maximal"],
-    ["a plan review", "plan-review.maximal"],
-    ["a status", "status.maximal"],
-    ["a menu", "menu.maximal"],
-    ["stats", "stats.maximal"],
-    ["a gallery", "gallery.maximal"],
+    ["a list of items", "linked-rows.items-minimal"],
+    ["a list of items that waits for a pick", "linked-rows.items-rows-choose-multiple"],
+    ["a list of restaurants", "rows-that-open.restaurants-to-read"],
+    ["restaurants to book", "rows-that-open.restaurants-maximal"],
+    ["a list of places", "rows-that-open.maximal"],
+    ["places to pick from", "rows-that-open.choose"],
+    ["stays to book", "picture-tiles.maximal"],
+    ["stays to read", "picture-tiles.to-read"],
+    ["a list of people", "linked-rows.people-to-read"],
+    ["results", "linked-rows.maximal"],
+    ["findings", "linked-rows.findings"],
+    ["flights to book", "route-rows.maximal"],
+    ["flights to read", "route-rows.to-read"],
+    ["a deck", "fanned-cards.cars"],
+    ["a compare with its pick", "spec-table.maximal"],
+    ["a plan to approve", "time-slots.maximal"],
+    ["a plan review", "plan-to-approve.maximal"],
+    ["a status", "progress.maximal"],
+    ["a menu", "sections.maximal"],
+    ["stats", "figures.maximal"],
+    ["a gallery", "pictures.maximal"],
   ])("leaves %s in the reply with no frame", (_what, file) => {
     expect(cardFrame(migrated(file))).toBe("bare");
   });
 
   it("leaves a deck that picks unframed: the stack is the card's surface", () => {
-    const deck = migrated("deck.cars");
+    const deck = migrated("fanned-cards.cars");
     expect(cardFrame({ ...deck, finalActions: ["choose"] })).toBe("bare");
   });
 
@@ -71,7 +76,7 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1, action: { event: { name: "choose" } } }]), finalActions: ["choose"] })).toBe("bare");
     // Rows with no action of their own are a checklist, an input of the card's own submit: framed, with a recipe or without.
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"] })).toBe("frame");
-    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"], recipe: { name: "steps" } })).toBe("frame");
+    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"], recipe: { name: "checklist" } })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "l", component: "List" }, { id: "b", component: "Button" }]), finalActions: ["refresh"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }]), finalActions: [] })).toBe("bare");
   });
@@ -114,16 +119,20 @@ describe("which cards the chat frames", () => {
     // Picture cards to pick: bare by their shape, framed as the question they were shown as (its old name kept).
     const pictured = spec([{ id: "c", component: "ChoiceCards", columns: 2, options: [{ value: "a", title: "A", image: "https://images.example.com/a.png" }], action: { event: { name: "choose" } } }]);
     expect(cardFrame({ spec: pictured, finalActions: ["choose"] })).toBe("bare");
-    for (const name of ["choice-cards", "confirm", "form"]) expect(cardFrame({ spec: pictured, finalActions: ["choose"], recipe: { name } }), name).toBe("frame");
+    // The confirm and the form by the names the runtime's rename table gives them (DECISIONS 75): a copy pinned here.
+    expect([RENAMES.confirm, RENAMES.form]).toEqual(["yes-or-no", "fields"]);
+    for (const name of ["choice-cards", RENAMES.confirm, RENAMES.form]) expect(cardFrame({ spec: pictured, finalActions: ["choose"], recipe: { name } }), name).toBe("frame");
+    // An old name is never sent: the store reads it as the new one, so it frames only by its shape.
+    for (const name of ["confirm", "form"]) expect(cardFrame({ spec: pictured, finalActions: ["choose"], recipe: { name } }), name).toBe("bare");
     // A question by its shape: framed when composed, part of the reply when it was a list shown before recipes.
     const question = spec([{ id: "c", component: "ChoiceCards", columns: 3, options: [{ value: "a", title: "A" }], action: { event: { name: "choose" } } }]);
     expect(cardFrame({ spec: question, finalActions: ["choose"] })).toBe("frame");
-    expect(cardFrame({ spec: question, finalActions: ["choose"], recipe: { name: "places" } })).toBe("bare");
-    expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }, { id: "b", component: "Button" }]), finalActions: ["send"], recipe: { name: "places" } })).toBe("frame");
+    expect(cardFrame({ spec: question, finalActions: ["choose"], recipe: { name: "rows-that-open" } })).toBe("bare");
+    expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }, { id: "b", component: "Button" }]), finalActions: ["send"], recipe: { name: "rows-that-open" } })).toBe("frame");
   });
 
   it("frames a one-tap question as the question it is, its footer gone (DECISIONS 67): the recipe and a composed one", () => {
-    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/question.json"), "utf8")) as {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/one-tap.json"), "utf8")) as {
       components: Array<Record<string, unknown>>;
       finalActions: string[];
     };
@@ -138,7 +147,7 @@ describe("which cards the chat frames", () => {
   });
 
   it("leaves the compare in the reply with its buttons under the table's columns (DECISIONS 67)", () => {
-    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/compare.json"), "utf8")) as {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/spec-table.json"), "utf8")) as {
       components: Array<Record<string, unknown>>;
       finalActions: string[];
     };

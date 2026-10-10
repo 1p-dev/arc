@@ -6,7 +6,7 @@
  *
  *   node ui/dev-cards/gallery-compare-rows.shoot.mjs http://127.0.0.1:3481 <out dir> <main's compare.json> [widths] [themes]
  *
- * `main's compare.json` is `git show main:runtime/assets/ui-cards/recipes/compare.json` saved to a file; it is handed
+ * `main's compare.json` is `git show main:runtime/assets/ui-cards/recipes/spec-table.json` saved to a file; it is handed
  * to the gallery as `window.__COMPARE_MAIN` and drawn as the `before` case. Writes `measure.json` (the table read from
  * the boxes and computed styles: the head's pictures and names, every row's hairline, label and cells, the pitch from
  * row to row, the Choose buttons; demo, before and after side by side, and the pixels of before against after), the

@@ -29,7 +29,7 @@ import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
-import COMPARE from "../../runtime/assets/ui-cards/recipes/compare.json";
+import COMPARE from "../../runtime/assets/ui-cards/recipes/spec-table.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =

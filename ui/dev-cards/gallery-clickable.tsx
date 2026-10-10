@@ -29,10 +29,10 @@ import UiSurface, { type UiPress } from "../src/components/ui-cards/UiSurface";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
-import accommodation from "../../runtime/assets/ui-cards/recipes/accommodation.json";
-import deck from "../../runtime/assets/ui-cards/recipes/deck.json";
-import places from "../../runtime/assets/ui-cards/recipes/places.json";
-import products from "../../runtime/assets/ui-cards/recipes/products.json";
+import accommodation from "../../runtime/assets/ui-cards/recipes/tabbed-detail.json";
+import deck from "../../runtime/assets/ui-cards/recipes/fanned-cards.json";
+import places from "../../runtime/assets/ui-cards/recipes/rows-that-open.json";
+import products from "../../runtime/assets/ui-cards/recipes/product-tiles.json";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
