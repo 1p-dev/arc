@@ -73,14 +73,15 @@ describe("serving a kept picture", () => {
     expect(resolveWebPicturesDir()).toBe(dir);
   });
 
-  it("serves the bytes as their sniffed type, with nosniff, a sandbox and a long cache", async () => {
+  it("serves the bytes as their sniffed type, with nosniff, a sandbox and a day's cache", async () => {
     const answer = await request(`${WEB_PICTURE_URL_PREFIX}/${KEY}/sony-headphones.jpg`);
     expect(answer.status).toBe(200);
     expect(answer.body).toEqual(PHOTO);
     expect(answer.headers["content-type"]).toBe("image/jpeg");
     expect(answer.headers["x-content-type-options"]).toBe("nosniff");
     expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
-    expect(answer.headers["cache-control"]).toBe("public, max-age=604800, immutable");
+    expect(answer.headers["cache-control"]).toBe("public, max-age=86400");
+    expect(answer.headers["cross-origin-resource-policy"]).toBe("cross-origin");
     expect(answer.headers["content-length"]).toBe(String(PHOTO.length));
     // Any readable name finds the same picture: the name is decoration.
     expect((await request(`${WEB_PICTURE_URL_PREFIX}/${KEY}/picture.jpg`)).body).toEqual(PHOTO);

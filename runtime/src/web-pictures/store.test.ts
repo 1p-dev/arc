@@ -103,17 +103,22 @@ describe("keeping a picture", () => {
     expect(upstream.hits).toHaveLength(1);
   });
 
-  it("sends the page it came from as the referrer when there is one", async () => {
+  it("sends the origin of the page it came from as the referrer, never its path or query", async () => {
     const pictures = createWebPictures({ deps: storeDeps(upstream) });
     await pictures.keep("https://cdn.example.net/photo.jpg", {
       role: "preview",
-      referer: "https://news.example.net/story",
+      referer: "https://news.example.net/story?token=s3cret#top",
     });
-    expect(upstream.hits[0]?.headers.referer).toBe("https://news.example.net/story");
+    expect(upstream.hits[0]?.headers.referer).toBe("https://news.example.net/");
+    await pictures.keep("https://cdn.example.net/square.png", { role: "preview", referer: "javascript:alert(1)" });
+    expect(upstream.hits[1]?.headers.referer).toBeUndefined();
   });
 
-  it("makes one fetch for two asks at once", async () => {
-    const pictures = createWebPictures({ deps: storeDeps(upstream) });
+  it("makes one fetch, paid once, for two asks at once", async () => {
+    const pictures = createWebPictures({
+      deps: storeDeps(upstream),
+      budget: createWebPictureBudget({ pictures: 1, logos: 0 }),
+    });
     const [a, b] = await Promise.all([
       pictures.keep("https://cdn.example.net/photo.jpg", { role: "thumbnail" }),
       pictures.keep("https://cdn.example.net/photo.jpg", { role: "thumbnail" }),
@@ -121,6 +126,30 @@ describe("keeping a picture", () => {
     expect(a).toEqual(b);
     expect(a).not.toBeNull();
     expect(upstream.hits).toHaveLength(1);
+  });
+
+  it("fetches at most twelve pictures at once in the whole process", async () => {
+    const slow = await startUpstream(
+      Object.fromEntries(
+        Array.from({ length: 30 }, (_, i) => [
+          `/slow-${i}.jpg`,
+          { headers: { "Content-Type": "image/jpeg" }, body: PHOTO, delayMs: 60 },
+        ]),
+      ),
+    );
+    try {
+      const stores = Array.from({ length: 3 }, () => createWebPictures({ deps: storeDeps(slow) }));
+      const kept = await Promise.all(
+        Array.from({ length: 30 }, (_, i) =>
+          stores[i % 3]?.keep(`https://cdn.example.net/slow-${i}.jpg`, { role: "thumbnail" }),
+        ),
+      );
+      expect(kept.every(Boolean)).toBe(true);
+      expect(slow.peak()).toBeLessThanOrEqual(WEB_PICTURE_LIMITS.processConcurrency);
+      expect(slow.peak()).toBeGreaterThan(1);
+    } finally {
+      await slow.close();
+    }
   });
 
   it("follows a redirect to a public host, through the guard", async () => {
@@ -247,6 +276,21 @@ describe("the key", () => {
     expect(keyFile.mode & 0o077).toBe(0);
   });
 
+  it("is one key when several processes make it at once", async () => {
+    const { dirPath } = storeDeps(upstream);
+    const keys = await Promise.all(Array.from({ length: 8 }, () => __testing.readFolderKey(dirPath)));
+    expect(new Set(keys.map((key) => key.toString("hex"))).size).toBe(1);
+    expect(fs.readdirSync(dirPath)).toEqual([".key"]);
+  });
+
+  it("replaces a damaged key whole", async () => {
+    const { dirPath } = storeDeps(upstream);
+    fs.writeFileSync(path.join(dirPath, ".key"), "");
+    const key = await __testing.readFolderKey(dirPath);
+    expect(fs.readFileSync(path.join(dirPath, ".key"), "utf8")).toBe(key.toString("hex"));
+    expect(fs.readdirSync(dirPath)).toEqual([".key"]);
+  });
+
   it("survives a restart: a new process reads the same secret", async () => {
     const deps = storeDeps(upstream);
     const key = await webPictureKey(deps.dirPath, "https://cdn.example.net/photo.jpg");
@@ -354,6 +398,20 @@ describe("the lifetime", () => {
     expect(upstream.hits).toHaveLength(2);
   });
 
+  it("finds a live picture beside an expired one under the same key, and removes the expired one", async () => {
+    const deps = storeDeps(upstream);
+    const pictures = createWebPictures({ deps });
+    const first = await pictures.keep("https://cdn.example.net/square.png", { role: "preview" });
+    const { key } = kept(first?.src);
+    const stale = path.join(deps.dirPath, `${key}.jpg`);
+    fs.writeFileSync(stale, PHOTO);
+    const longAgo = (Date.now() - WEB_PICTURE_LIFETIME_MS - 60_000) / 1000;
+    fs.utimesSync(stale, longAgo, longAgo);
+    expect(await pictures.keep("https://cdn.example.net/square.png", { role: "preview" })).toEqual(first);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(upstream.hits).toHaveLength(1);
+  });
+
   it("renews a picture asked for again after a day, so one in use stays", async () => {
     const deps = storeDeps(upstream);
     const pictures = createWebPictures({ deps });
@@ -403,6 +461,28 @@ describe("the sweep", () => {
     expect(fs.existsSync(oldest)).toBe(false);
     expect(fs.existsSync(middle) && fs.existsSync(newest)).toBe(true);
     expect(WEB_PICTURE_LIMITS.maxFolderBytes).toBe(256 * 1024 * 1024);
+  });
+
+  it("never evicts a picture kept in the last few minutes, and the store keeps no more while the folder is full of them", async () => {
+    const deps = storeDeps(upstream);
+    const minute = 60_000;
+    const recent = plant(deps.dirPath, `${"4".repeat(32)}.jpg`, 900, minute);
+    const pictures = createWebPictures({ deps, maxFolderBytes: 800 });
+    expect(await pictures.keep("https://cdn.example.net/many-0.jpg", { role: "thumbnail" })).toBeNull();
+    expect(fs.existsSync(recent)).toBe(true);
+    expect(upstream.hits).toEqual([]);
+  });
+
+  it("makes room at once when the folder passes its ceiling, from the pictures used longest ago", async () => {
+    const deps = storeDeps(upstream);
+    const minute = 60_000;
+    const old = plant(deps.dirPath, `${"5".repeat(32)}.jpg`, 900, 30 * minute);
+    const pictures = createWebPictures({ deps, maxFolderBytes: 920 });
+    // The first keep counts the folder (900 bytes, under the ceiling) and keeps a picture.
+    expect(await pictures.keep("https://cdn.example.net/many-0.jpg", { role: "thumbnail" })).not.toBeNull();
+    // That write takes it past the ceiling; the next keep sweeps before it fetches.
+    expect(await pictures.keep("https://cdn.example.net/many-1.jpg", { role: "thumbnail" })).not.toBeNull();
+    expect(fs.existsSync(old)).toBe(false);
   });
 
   it("runs when a turn keeps a picture, and not again within the hour", async () => {

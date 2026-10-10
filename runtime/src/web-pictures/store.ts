@@ -66,6 +66,10 @@ export const WEB_PICTURE_LIMITS = Object.freeze({
   sweepEveryMs: 60 * 60 * 1000,
   /** A half-written file older than this is a crash's leftover. */
   leftoverAfterMs: 60 * 60 * 1000,
+  /** The ceiling never evicts a picture kept more recently than this. */
+  evictAfterMs: 10 * 60 * 1000,
+  /** Pictures fetched at once in the whole process, across every turn. */
+  processConcurrency: 12,
 });
 
 /** What one turn may still fetch. */
@@ -224,17 +228,24 @@ async function readFolderKey(dir: string): Promise<Buffer> {
   }
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   const fresh = randomBytes(32).toString("hex");
+  // Written whole beside it, then linked into place, which fails when a key
+  // is already there: no reader ever sees a half-written key, and two
+  // processes making one at once agree on whichever landed first.
+  const temporary = `${file}.${randomBytes(6).toString("hex")}.new`;
+  await fs.writeFile(temporary, fresh, { mode: 0o600, flag: "wx" });
   try {
-    await fs.writeFile(file, fresh, { mode: 0o600, flag: "wx" });
+    await fs.link(temporary, file);
     return Buffer.from(fresh, "hex");
   } catch {
-    // Another caller made it first, or a damaged one stands: read what is there, else replace it.
     const text = (await fs.readFile(file, "utf8").catch(() => "")).trim();
     if (/^[0-9a-f]{64}$/.test(text)) {
       return Buffer.from(text, "hex");
     }
-    await fs.writeFile(file, fresh, { mode: 0o600 });
+    // A damaged key: replace it whole.
+    await fs.rename(temporary, file);
     return Buffer.from(fresh, "hex");
+  } finally {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
   }
 }
 
@@ -270,7 +281,8 @@ async function findStored(dir: string, key: string, now: number): Promise<Stored
       continue;
     }
     if (now - stat.mtimeMs > WEB_PICTURE_LIFETIME_MS) {
-      return null;
+      await fs.rm(file, { force: true }).catch(() => undefined);
+      continue;
     }
     if (now - stat.mtimeMs > WEB_PICTURE_RENEW_AFTER_MS) {
       await fs.utimes(file, now / 1000, now / 1000).catch(() => undefined);
@@ -293,6 +305,7 @@ export async function sweepWebPictures(
 ): Promise<{ removed: number; keptBytes: number }> {
   const lifetimeMs = limits.lifetimeMs ?? WEB_PICTURE_LIFETIME_MS;
   const maxFolderBytes = limits.maxFolderBytes ?? WEB_PICTURE_LIMITS.maxFolderBytes;
+  const youngest = now - WEB_PICTURE_LIMITS.evictAfterMs;
   const names = await fs.readdir(dir).catch(() => [] as string[]);
   const kept: Array<{ file: string; mtimeMs: number; size: number }> = [];
   let removed = 0;
@@ -325,28 +338,78 @@ export async function sweepWebPictures(
   }
   let total = kept.reduce((sum, entry) => sum + entry.size, 0);
   if (total > maxFolderBytes) {
-    kept.sort((a, b) => a.mtimeMs - b.mtimeMs);
-    while (total > maxFolderBytes && kept.length > 0) {
-      const oldest = kept.shift();
-      if (oldest) {
-        await remove(oldest.file);
-        total -= oldest.size;
+    // Oldest first, and never one kept in the last few minutes: its address
+    // may be on its way into a card.
+    const evictable = kept.filter((entry) => entry.mtimeMs <= youngest).toSorted((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const oldest of evictable) {
+      if (total <= maxFolderBytes) {
+        break;
       }
+      await remove(oldest.file);
+      total -= oldest.size;
     }
   }
   return { removed, keptBytes: total };
 }
 
 const lastSweep = new Map<string, number>();
+/** The bytes each folder holds, as the last sweep counted them and every write since added. */
+const folderBytes = new Map<string, number>();
+
+async function sweepAndCount(dir: string, now: number, maxFolderBytes: number): Promise<number> {
+  lastSweep.set(dir, now);
+  const { keptBytes } = await sweepWebPictures(dir, now, { maxFolderBytes });
+  folderBytes.set(dir, keptBytes);
+  return keptBytes;
+}
 
 /** Sweep the folder now and then: the first time a turn keeps a picture in it, and then at most hourly. */
-function sweepNowAndThen(dir: string, now: number): void {
+function sweepNowAndThen(dir: string, now: number, maxFolderBytes: number): void {
   const last = lastSweep.get(dir);
   if (last !== undefined && now - last < WEB_PICTURE_LIMITS.sweepEveryMs) {
     return;
   }
-  lastSweep.set(dir, now);
-  void sweepWebPictures(dir, now).catch(() => undefined);
+  void sweepAndCount(dir, now, maxFolderBytes).catch(() => undefined);
+}
+
+/**
+ * Whether the folder has room for another picture: under its ceiling as
+ * counted, else after sweeping it at once. A folder full of pictures kept in
+ * the last few minutes has none, and a new picture is left out until it has.
+ */
+async function hasRoom(dir: string, now: number, maxFolderBytes: number): Promise<boolean> {
+  const known = folderBytes.get(dir);
+  if (known !== undefined && known < maxFolderBytes) {
+    return true;
+  }
+  try {
+    return (await sweepAndCount(dir, now, maxFolderBytes)) < maxFolderBytes;
+  } catch {
+    return false;
+  }
+}
+
+// One process-wide limit on fetches at once, whatever the turns and tools asking.
+let fetching = 0;
+const queued: Array<() => void> = [];
+
+async function withFetchSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (fetching >= WEB_PICTURE_LIMITS.processConcurrency) {
+    // The slot is handed over by the caller that frees it.
+    await new Promise<void>((resolve) => queued.push(resolve));
+  } else {
+    fetching += 1;
+  }
+  try {
+    return await work();
+  } finally {
+    const next = queued.shift();
+    if (next) {
+      next();
+    } else {
+      fetching -= 1;
+    }
+  }
 }
 
 async function readStoredInfo(file: string): Promise<PictureInfo | null> {
@@ -383,6 +446,19 @@ function failedRecently(id: string, now: number): boolean {
   }
   failures.delete(id);
   return false;
+}
+
+/** The origin of the page a picture was found on, as the referrer a browser sends another site, or nothing. */
+function refererOrigin(page: string | undefined): string | undefined {
+  if (!page) {
+    return undefined;
+  }
+  try {
+    const url = new URL(page);
+    return url.protocol === "https:" || url.protocol === "http:" ? `${url.origin}/` : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Where the address a redacted log line names goes: origin and path, never the query. */
@@ -483,10 +559,11 @@ export function webPictureName(source: string, role: WebPictureRole): string {
  * same picture at once make one fetch.
  */
 export function createWebPictures(
-  options: { deps?: Partial<WebPicturesDeps>; budget?: WebPictureBudget } = {},
+  options: { deps?: Partial<WebPicturesDeps>; budget?: WebPictureBudget; maxFolderBytes?: number } = {},
 ): WebPictures {
   const deps: WebPicturesDeps = { ...defaultDeps, ...options.deps };
   const budget = options.budget ?? createWebPictureBudget();
+  const maxFolderBytes = options.maxFolderBytes ?? WEB_PICTURE_LIMITS.maxFolderBytes;
 
   const origin = (): string | null => {
     const raw = deps.origin();
@@ -513,15 +590,20 @@ export function createWebPictures(
         "Accept-Language": "en-US,en;q=0.9",
         "User-Agent": opts.userAgent || WEB_TOOLS_BROWSER_USER_AGENT,
       };
-      if (opts.referer && /^https?:\/\//i.test(opts.referer)) {
-        headers.Referer = opts.referer;
+      // The page's origin, as a browser sends it to another site: never its
+      // path or query, which may carry a token the picture's host must not see.
+      const referer = refererOrigin(opts.referer);
+      if (referer) {
+        headers.Referer = referer;
       }
-      const fetched = await deps.fetchPicture(source, {
-        headers,
-        timeoutMs: WEB_PICTURE_LIMITS.timeoutMs,
-        maxBytes: WEB_PICTURE_LIMITS.maxBytes,
-        maxRedirects: WEB_PICTURE_LIMITS.maxRedirects,
-      });
+      const fetched = await withFetchSlot(() =>
+        deps.fetchPicture(source, {
+          headers,
+          timeoutMs: WEB_PICTURE_LIMITS.timeoutMs,
+          maxBytes: WEB_PICTURE_LIMITS.maxBytes,
+          maxRedirects: WEB_PICTURE_LIMITS.maxRedirects,
+        }),
+      );
       const info = readPictureInfo(fetched.bytes);
       if (!info) {
         throw new WebPictureFetchError("type", "is not a JPEG, PNG, GIF or WebP");
@@ -531,7 +613,8 @@ export function createWebPictures(
       const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
       await fs.writeFile(temporary, fetched.bytes, { mode: 0o600, flag: "wx" });
       await fs.rename(temporary, file);
-      sweepNowAndThen(dir, deps.now());
+      folderBytes.set(dir, (folderBytes.get(dir) ?? 0) + fetched.bytes.length);
+      sweepNowAndThen(dir, deps.now(), maxFolderBytes);
       return { ext: info.ext, file, info } satisfies Stored;
     } catch (error) {
       rememberFailure(id, deps.now() + WEB_PICTURE_LIMITS.failureMemoryMs);
@@ -571,14 +654,23 @@ export function createWebPictures(
         }
         let pending = inFlight.get(id);
         if (!pending) {
-          // A new fetch, and the only thing the turn's budget pays for.
-          if (!budget.take(opts.role)) {
-            logDebug(`[web-pictures] the turn's ${opts.role === "logo" ? "logos" : "pictures"} are spent`);
+          // A new fetch: only with room in the folder, and the only thing
+          // the turn's budget pays for.
+          if (!(await hasRoom(dir, deps.now(), maxFolderBytes))) {
+            logDebug("[web-pictures] the folder is full of pictures kept in the last few minutes");
             return null;
           }
-          pending = fetchAndKeep(dir, key, id, url, opts);
-          inFlight.set(id, pending);
-          void pending.finally(() => inFlight.delete(id));
+          // Another ask may have started it while the room was counted.
+          pending = inFlight.get(id);
+          if (!pending) {
+            if (!budget.take(opts.role)) {
+              logDebug(`[web-pictures] the turn's ${opts.role === "logo" ? "logos" : "pictures"} are spent`);
+              return null;
+            }
+            pending = fetchAndKeep(dir, key, id, url, opts);
+            inFlight.set(id, pending);
+            void pending.finally(() => inFlight.delete(id));
+          }
         }
         stored = await pending;
       }
@@ -619,11 +711,13 @@ export async function mapLimited<T, R>(
 }
 
 export const __testing = {
+  readFolderKey,
   /** Forget the process's hashing keys, fetches and failures, between tests. */
   reset(): void {
     folderKeys.clear();
     inFlight.clear();
     failures.clear();
     lastSweep.clear();
+    folderBytes.clear();
   },
 };

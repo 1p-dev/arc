@@ -25,12 +25,16 @@ export type UpstreamReply = {
   body?: Buffer | string;
   /** Stream this many bytes with no content-length. */
   streamBytes?: number;
+  /** Answer after this long. */
+  delayMs?: number;
 };
 
 export type Upstream = {
   port: number;
   /** Every request as the server saw it: path with query, and the headers. */
   hits: Array<{ host: string; path: string; headers: http.IncomingHttpHeaders }>;
+  /** The most requests the server was answering at once. */
+  peak: () => number;
   close: () => Promise<void>;
 };
 
@@ -51,10 +55,20 @@ export const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>
 /** Serve `routes` (by path, query ignored) on loopback; anything else answers 404. */
 export async function startUpstream(routes: Record<string, UpstreamReply>): Promise<Upstream> {
   const hits: Upstream["hits"] = [];
-  const server = http.createServer((req, res) => {
+  let active = 0;
+  let peak = 0;
+  const server = http.createServer(async (req, res) => {
     const url = req.url ?? "/";
     hits.push({ host: String(req.headers["x-original-host"] ?? ""), path: url, headers: req.headers });
+    active += 1;
+    peak = Math.max(peak, active);
+    res.on("close", () => {
+      active -= 1;
+    });
     const reply = routes[url.split("?")[0] ?? "/"];
+    if (reply?.delayMs) {
+      await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
+    }
     if (!reply) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("missing");
@@ -87,6 +101,7 @@ export async function startUpstream(routes: Record<string, UpstreamReply>): Prom
   return {
     port,
     hits,
+    peak: () => peak,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();

@@ -369,11 +369,12 @@ describe("web_fetch preview picture: through the picture store", () => {
     // Where the page's own address sat.
     const keys = Object.keys(parsed);
     expect(keys.indexOf("preview")).toBe(keys.indexOf("finalUrl") + 1);
-    // Fetched as a browser on that page would: with the page as the referrer.
+    // Fetched as a browser on that page would ask another site: with the
+    // page's origin as the referrer, never its path.
     expect(upstream.hits).toHaveLength(1);
     expect(upstream.hits[0]?.host).toBe("cdn.example.org");
     expect(upstream.hits[0]?.path).toBe("/images/2026/10/ferry-lead.jpg?w=1200&h=630&fit=crop");
-    expect(upstream.hits[0]?.headers.referer).toBe(PAGE_URL);
+    expect(upstream.hits[0]?.headers.referer).toBe("https://news.example.org/");
   });
 
   it("tries the next of the page's pictures when the first will not fetch", async () => {

@@ -126,7 +126,11 @@ export async function handleWebPictureRequest(
       "X-Content-Type-Options": "nosniff",
       // A picture opened on its own runs nothing and loads nothing.
       "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cache-Control": "public, max-age=604800, immutable",
+      // A day, then a revalidation the ETag answers: a picture a card still
+      // shows is asked for again, which renews its lifetime.
+      "Cache-Control": "public, max-age=86400",
+      // Loadable from another origin: the UI in development, a channel's preview.
+      "Cross-Origin-Resource-Policy": "cross-origin",
       ETag: etag,
     };
     if (req.headers["if-none-match"] === etag) {
