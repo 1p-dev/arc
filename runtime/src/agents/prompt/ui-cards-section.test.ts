@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listRecipes, recipeNames, recipeUse, recipeUses, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { listRecipes, RECIPE_SHAPE_GROUPS, recipeNames, recipeShapes, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
@@ -25,8 +25,8 @@ import {
 
 const NANO = [
   "## Cards",
-  "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a status, what changed), whoever supplied them, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. Words alone are for a yes or no, a long plain list of names, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.",
-  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
+  "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. A later question about a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no, a long plain list of names or links, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.",
+  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
   "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
 ].join("\n");
@@ -40,15 +40,11 @@ const NANO_SANDBOXED = [
 
 /** The names spelled out, grouped: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, products, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
-const SANDBOX_LINE = "Recipes, to pick one: options, question; to ask: confirm, form.";
+  "Recipes: stays (to pick, two-up), accommodation (a tab each), places (rows, stars), products (to buy), results (any with a page); flights (fares, a route); compare (a row per spec); stats (figures by kind); status (phases, progress); steps (to tick), cooking (dish, method), menu (priced list); schedule (days, timed slots); gallery (pictures), deck (8-20, one by one), detail (one in depth); confirm (yes or no), form (answers, secrets), options (a plain pick), plan-review (approve a plan), question (a rich pick).";
+const SANDBOX_LINE = "Recipes: confirm (yes or no), form (answers, secrets), options (a plain pick), question (a rich pick).";
 
 /** The names in a list line, whatever group they sit in. */
-const namesIn = (line: string) =>
-  line
-    .slice("Recipes, ".length, -1)
-    .split("; ")
-    .flatMap((group) => group.slice(group.indexOf(": ") + 2).split(", "));
+const namesIn = (line: string) => [...line.matchAll(/([a-z][a-z-]*) \(([^)]*)\)/g)].map((match) => match[1]);
 
 const NO_TOOLS = { forceLoaded: [], hinted: [], discoverable: [] };
 const HOLDS = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
@@ -90,8 +86,8 @@ describe("the nano layer", () => {
     // Round 13 (the operator): a preference with an exception for long plain data, not a prohibition.
     // Rounds 14 to 16 (the operator): the agents did not know the intent, so the line opens with it: show things the
     // way the best websites show that kind of thing; the card is for seeing, comparing and acting; words for the verdict.
-    expect(NANO.split("\n")[1]).toMatch(/^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, show it with `ui_show` the way the best websites show that kind of thing: /);
-    expect(NANO.split("\n")[1]).toContain("a verdict, a pick or one fact still shows the card of the whole set it came from, said first. Words alone are for a yes or no, a long plain list of names, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.");
+    expect(NANO.split("\n")[1]).toMatch(/^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /);
+    expect(NANO.split("\n")[1]).toContain("a verdict, a pick or one fact still shows the card of the whole set it came from, said first. A later question about a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no, a long plain list of names or links, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.");
     // Round 10: a price inside a sentence on a hand-built card (Gozo, round 9).
     expect(NANO.split("\n")[1]).toContain("a price on its own line with its label, never inside a sentence;");
     // Round 12: research cards came without the pictures the fetched pages offered.
@@ -129,38 +125,37 @@ describe("the nano layer", () => {
 });
 
 describe("the recipe list", () => {
-  it("names the recipes grouped by what the card is for, in name order within a group, and nothing when there are none", () => {
-    expect(renderRecipeList(recipeUses())).toBe(RECIPES_LINE);
+  it("names each recipe with the shape of its data, grouped by that shape, and nothing when there are none", () => {
+    expect(renderRecipeList(recipeShapes())).toBe(RECIPES_LINE);
     expect(renderRecipeList([])).toBe("");
   });
 
-  it("leaves out an empty group and keeps the groups' order whatever order the recipes come in", () => {
-    expect(renderRecipeList([{ name: "form", use: "ask" }, { name: "results", use: "read" }])).toBe("Recipes, to read: results; to ask: form.");
-    expect(renderRecipeList([{ name: "stays", use: "pick" }])).toBe("Recipes, to pick one: stays.");
+  it("keeps the groups' order whatever order the recipes come in, and leaves out an empty group", () => {
+    expect(renderRecipeList([{ name: "form", shape: "answers" }, { name: "results", shape: "a page" }])).toBe("Recipes: results (a page); form (answers).");
+    expect(renderRecipeList([{ name: "stays", shape: "to pick" }])).toBe("Recipes: stays (to pick).");
+  });
+
+  it("puts a recipe the groups do not name in the last group, so a new recipe still reaches the line", () => {
+    expect(renderRecipeList([{ name: "zebra", shape: "new" }, { name: "flights", shape: "fares" }])).toBe("Recipes: flights (fares); zebra (new).");
   });
 
   it("is every recipe the set has, once: a recipe added to the set reaches the line", () => {
     expect(namesIn(RECIPES_LINE).toSorted()).toEqual(recipeNames());
+    expect(RECIPE_SHAPE_GROUPS.flat().toSorted()).toEqual(recipeNames());
   });
 
-  it("groups each recipe by its own final actions: choose is a pick, any other answer asks, none is read", () => {
+  it("says each recipe's shape from its own file: the recipe is the one owner of the words", () => {
     for (const recipe of listRecipes()) {
-      const actions = recipe.finalActions ?? [];
-      const group = actions.length === 0 ? "to read" : actions.includes("choose") ? "to pick one" : "to ask";
-      expect(RECIPES_LINE, recipe.name).toMatch(new RegExp(`${group}: [a-z, -]*\\b${recipe.name}\\b`));
+      expect(RECIPES_LINE, recipe.name).toContain(`${recipe.name} (${recipe.shape})`);
     }
-    expect(recipeUse({})).toBe("read");
-    expect(recipeUse({ finalActions: ["choose"] })).toBe("pick");
-    expect(recipeUse({ finalActions: ["approve", "revise"] })).toBe("ask");
   });
 
-  it("tells the stays to pick from the accommodation to read, and the places to pick from the results to read", () => {
-    // The names alone did not: every hotel ask fetched stays, the Gozo ask stays and places.
-    const group = (name: string) => RECIPES_LINE.split("; ").find((g) => g.includes(` ${name}`))?.split(":")[0];
-    expect(group("stays")).toBe("Recipes, to pick one");
-    expect(group("accommodation")).toBe("to read");
-    expect(group("places")).toBe("Recipes, to pick one");
-    expect(group("results")).toBe("to read");
+  it("puts the things with a picture, facts and a page first and the recipes that ask last", () => {
+    // Grouped by pick, read and ask, the names did not say what data a recipe draws: the agents fetched recipes and
+    // composed beside them (lane cards-steering, rounds 14 to 21).
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    expect(groups[0]).toEqual(["stays", "accommodation", "places", "products", "results"]);
+    expect(groups.at(-1)).toEqual(["confirm", "form", "options", "plan-review", "question"]);
   });
 });
 
@@ -193,9 +188,9 @@ describe("buildUiCardsSection", () => {
     // fitting recipe rather than composing with the skill 119; "of the whole set" adds 17 (round 11); where pictures come from adds 70 (round 12); the first sentence as a preference with the plain-data exception adds 63 (round 13); the one-fact clause standing on
     // its own adds 32 (after round 13).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(222);
-    expect(Buffer.byteLength(section)).toBe(3017);
-    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1020);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(516);
+    expect(Buffer.byteLength(section)).toBe(3597);
+    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });
 
   it("gives a sandboxed agent its own two lines and the recipes that ask", async () => {

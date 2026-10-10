@@ -43,12 +43,17 @@ export const SANDBOX_RECIPES: readonly string[] = Object.freeze(["confirm", "for
 /** The most characters of `when` or `vary`: one line an agent reads before it picks. */
 export const RECIPE_LINE_MAX_CHARS = 240;
 
+/** The most a recipe's `shape` may hold: a few words beside its name in the nano's list. */
+export const RECIPE_SHAPE_MAX_CHARS = 40;
+
 export type RecipeComponent = { id: string; component: string; [prop: string]: unknown };
 
 export type Recipe = {
   name: string;
   when: string;
   vary: string;
+  /** A few words of the data the card shows (under 40 characters), what the nano's recipe list says beside the name. */
+  shape: string;
   title: string;
   summary?: string;
   components: RecipeComponent[];
@@ -56,7 +61,7 @@ export type Recipe = {
   finalActions?: string[];
 };
 
-const KEYS = new Set(["name", "when", "vary", "title", "summary", "components", "data", "finalActions"]);
+const KEYS = new Set(["name", "when", "vary", "shape", "title", "summary", "components", "data", "finalActions"]);
 
 export class RecipeLoadError extends Error {
   readonly file: string;
@@ -100,6 +105,9 @@ export function recipeProblems(value: unknown, expectedName: string): string[] {
     if (!oneLine(value[key])) {
       problems.push(`/${key}: must be one line of at most ${RECIPE_LINE_MAX_CHARS} characters`);
     }
+  }
+  if (typeof value.shape !== "string" || !value.shape.trim() || value.shape.length > RECIPE_SHAPE_MAX_CHARS || /[\r\n]/.test(value.shape)) {
+    problems.push(`/shape: must be a few words on one line, at most ${RECIPE_SHAPE_MAX_CHARS} characters`);
   }
   if (typeof value.title !== "string" || !value.title.trim()) {
     problems.push("/title: must be a string");
@@ -218,9 +226,33 @@ export function recipeUse(recipe: Pick<Recipe, "finalActions">): RecipeUse {
   return actions.includes(PICK_ACTION) ? "pick" : "ask";
 }
 
-/** Every recipe's name and use, in name order: what the nano lists. */
+/** Every recipe's name and use, in name order. */
 export function recipeUses(): Array<{ name: string; use: RecipeUse }> {
   return listRecipes().map((recipe) => ({ name: recipe.name, use: recipeUse(recipe) }));
+}
+
+/**
+ * The order the nano lists the recipes in, grouped by the shape of the data they show (the operator, lane
+ * cards-steering round 23): things with a picture, facts and a page (results for anything with a page); fares with a
+ * route; two to four things, a row per spec; figures by category; phases with progress; an ordered method; days with
+ * timed slots; then the gallery, the deck and one thing in depth; the recipes that ask last. A recipe not named here
+ * joins the last group, so a new one still reaches the list.
+ */
+export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze([
+  ["stays", "accommodation", "places", "products", "results"],
+  ["flights"],
+  ["compare"],
+  ["stats"],
+  ["status"],
+  ["steps", "cooking", "menu"],
+  ["schedule"],
+  ["gallery", "deck", "detail"],
+  ["confirm", "form", "options", "plan-review", "question"],
+]);
+
+/** Every recipe's name and shape, in name order: what the nano lists. */
+export function recipeShapes(): Array<{ name: string; shape: string }> {
+  return listRecipes().map((recipe) => ({ name: recipe.name, shape: recipe.shape }));
 }
 
 /** A recipe by name, a copy the caller may change, or undefined for a name that is not one. */

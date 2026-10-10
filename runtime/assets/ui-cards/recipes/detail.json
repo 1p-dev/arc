@@ -2,6 +2,7 @@
   "name": "detail",
   "when": "One product or thing in depth: a picture, the description, key figures as tiles, a verdict, pros and cons, offers to choose, sources. For several products to read, products.",
   "vary": "Fill: data shaped like the sample (image, alt, description; facts: label, value; verdict; pros: text; cons: text; rows: value, title, meta, price, links; sources: label, href).",
+  "shape": "one in depth",
   "title": "Arden Hybrid",
   "summary": "4.6 ★ (1,264) · £28,950",
   "components": [

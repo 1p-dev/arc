@@ -22,6 +22,7 @@ import { checkFillData, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
   PICK_ACTION,
   RECIPE_LINE_MAX_CHARS,
+  RECIPE_SHAPE_MAX_CHARS,
   type RecipeComponent,
   RecipeLoadError,
   getRecipe,
@@ -102,6 +103,12 @@ describe("the recipe set", () => {
           expect(line).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
         }
         expect(recipe.title.length).toBeLessThanOrEqual(LIMITS.maxLabelChars);
+      });
+
+      it("says the shape of its data in a few words, what the nano's list puts beside its name", () => {
+        expect(recipe.shape).not.toMatch(/[\r\n]/);
+        expect(recipe.shape.trim()).not.toBe("");
+        expect(recipe.shape.length).toBeLessThanOrEqual(RECIPE_SHAPE_MAX_CHARS);
       });
 
       it("passes the canon validator with its data and stays under the node cap", () => {
@@ -787,6 +794,7 @@ describe("loading a recipe directory", () => {
     name: "hello",
     when: "A greeting.",
     vary: "The words.",
+    shape: "a greeting",
     title: "Hello",
     components: [{ id: "root", component: "Text", text: "Hi" }],
   };
@@ -814,6 +822,8 @@ describe("loading a recipe directory", () => {
       [{ ...good, when: "two\nlines" }, /\/when: must be one line/],
       [{ ...good, vary: "x".repeat(RECIPE_LINE_MAX_CHARS + 1) }, /\/vary: must be one line/],
       [{ ...good, spec: { components: [] } }, /\/spec: not a recipe field/],
+      [{ ...good, shape: undefined }, /\/shape: must be a few words/],
+      [{ ...good, shape: "x".repeat(RECIPE_SHAPE_MAX_CHARS + 1) }, /\/shape: must be a few words/],
       [{ ...good, components: [{ id: "a", component: "Text", text: "Hi" }] }, /exactly one component has id root/],
       [{ ...good, data: [] }, /\/data: must be an object/],
       [{ ...good, finalActions: [] }, /\/finalActions: must be a list/],

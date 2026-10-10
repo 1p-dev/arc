@@ -70,6 +70,7 @@ const SCRATCH: Recipe = {
   name: "scratch",
   when: "A scratch card.",
   vary: "Fill: data shaped like the sample (picks: value, title; go; weeks: name).",
+  shape: "a pick by week",
   title: "Pick one",
   summary: "Sample line",
   components: [

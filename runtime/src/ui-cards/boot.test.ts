@@ -84,7 +84,7 @@ describe("installUiCardsAtBoot", () => {
     const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
     const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
     const before = await build();
-    expect(before).toContain("Recipes, to pick one: compare,");
+    expect(before).toContain("Recipes: stays (");
     expect(before).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
     runtime = installUiCardsAtBoot();
     expect(await build()).toBe(before);

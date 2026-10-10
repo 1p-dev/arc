@@ -27,7 +27,7 @@
  */
 
 import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
-import { RECIPE_USES, type RecipeUse, recipeUses, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { RECIPE_SHAPE_GROUPS, recipeShapes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 
 /** The tool whose holders see this section. */
 export const UI_SHOW_TOOL = "ui_show";
@@ -50,7 +50,7 @@ export const UI_CARDS_SKILL = "ui-cards";
 export const UI_CARDS_LAYOUT_LINE = [
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.",
   "Let the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.",
-  "Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
+  "Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
 ].join("\n\n");
 
 /**
@@ -102,7 +102,7 @@ export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].sort
 
 export const UI_CARDS_NANO = [
   "## Cards",
-  `You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a status, what changed), whoever supplied them, show it with \`${UI_SHOW_TOOL}\` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. Words alone are for a yes or no, a long plain list of names, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.`,
+  `You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with \`${UI_SHOW_TOOL}\` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. A later question about a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no, a long plain list of names or links, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (\`finalActions: []\`) or what you lack; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
   UI_CARDS_COMPONENTS_LINE,
@@ -119,27 +119,25 @@ export const UI_CARDS_NANO_SANDBOXED = [
 ].join("\n");
 
 /** What the list of recipes starts with. */
-export const RECIPES_LEAD = "Recipes, ";
-
-/** Each group's words in the list: what the person does with the card. */
-export const RECIPE_USE_LABELS: Readonly<Record<RecipeUse, string>> = Object.freeze({
-  pick: "to pick one",
-  read: "to read",
-  ask: "to ask",
-});
+export const RECIPES_LEAD = "Recipes: ";
 
 /**
- * The list line: the names grouped by use, in the groups' order and each
- * group's names in the order given (the set's, which is name order), an empty
- * group left out; the empty string when there is nothing to name. The names
- * alone did not let an agent tell stays (to pick) from accommodation (to read)
- * or places from results, so it fetched one and composed something else.
+ * The list line: each name with the few words of data it shows (its recipe's `shape`), grouped by that shape in
+ * `RECIPE_SHAPE_GROUPS`' order, groups split by "; " and an empty group left out; a name the groups do not know joins
+ * the last group; the empty string when there is nothing to name. Grouping by pick, read and ask (lane cards-teach-4)
+ * told an agent what the card was for but not what data it draws, so it fetched recipes and composed beside them
+ * (lane cards-steering, rounds 14 to 21).
  */
-export function renderRecipeList(recipes: ReadonlyArray<{ name: string; use: RecipeUse }>): string {
-  const groups = RECIPE_USES.map((use) => ({ use, names: recipes.filter((recipe) => recipe.use === use).map((recipe) => recipe.name) })).filter(
-    (group) => group.names.length > 0,
-  );
-  return groups.length > 0 ? `${RECIPES_LEAD}${groups.map((group) => `${RECIPE_USE_LABELS[group.use]}: ${group.names.join(", ")}`).join("; ")}.` : "";
+export function renderRecipeList(recipes: ReadonlyArray<{ name: string; shape: string }>): string {
+  const byName = new Map(recipes.map((recipe) => [recipe.name, recipe]));
+  const known = new Set(RECIPE_SHAPE_GROUPS.flat());
+  const groups = RECIPE_SHAPE_GROUPS.map((names, index) => [
+    ...names.flatMap((name) => (byName.has(name) ? [byName.get(name)!] : [])),
+    ...(index === RECIPE_SHAPE_GROUPS.length - 1 ? recipes.filter((recipe) => !known.has(recipe.name)) : []),
+  ]).filter((group) => group.length > 0);
+  return groups.length > 0
+    ? `${RECIPES_LEAD}${groups.map((group) => group.map((recipe) => `${recipe.name} (${recipe.shape})`).join(", ")).join("; ")}.`
+    : "";
 }
 
 /** The tiers of one turn's tool visibility, by name: any tier the agent may call or load counts. */
@@ -169,9 +167,9 @@ export async function buildUiCardsSection(params: {
   if (!holdsUiShow(params.tools)) {
     return "";
   }
-  let recipes: Array<{ name: string; use: RecipeUse }> = [];
+  let recipes: Array<{ name: string; shape: string }> = [];
   try {
-    recipes = recipeUses();
+    recipes = recipeShapes();
   } catch (error) {
     // Fail open: a broken recipe file costs this turn its list, never the turn.
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);

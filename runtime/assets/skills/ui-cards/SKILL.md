@@ -39,7 +39,7 @@ Design the card around the decision the person is making. Identify what they nee
 
 Let the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.
 
-Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.
+Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.
 
 `components` is a flat list of `{ "id": "title", "component": "Text", "text": "Hello" }`: the type is the string value of `component`, the props sit beside it, and exactly one component has the id `root`. A component nested under its name, `surfaceUpdate`, `beginRendering` and `explicitList` are v0.8 and refused.
 

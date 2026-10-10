@@ -2,6 +2,7 @@
   "name": "form",
   "when": "Ask for several answers or a secret (connect an account, set something up): a form in steps, secrets straight into the vault.",
   "vary": "Fill: data shaped like the sample (answers), the answers prefilled. Adapt the fields: a FormFlow child per step, titled in steps; TextField, Segmented, ChoicePicker, CheckBox, DateTimeInput, VaultField; a secret under /__vault/<name>.",
+  "shape": "answers, secrets",
   "title": "Connect Stripe",
   "components": [
     {

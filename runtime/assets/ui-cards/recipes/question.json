@@ -2,6 +2,7 @@
   "name": "question",
   "when": "Ask the person to pick one of a few rich options (plans, sizes, routes): a card per option with its title, a line, the price and a description.",
   "vary": "Fill: data shaped like the sample (options: value, title, meta, price, description, badge, tone); a badge with its tone on the one to recommend; one tap answers. To pick several: variant multipleSelection, min and max, no autoSubmit.",
+  "shape": "a rich pick",
   "title": "Pick a hosting plan",
   "summary": "Monthly, cancel any time.",
   "components": [

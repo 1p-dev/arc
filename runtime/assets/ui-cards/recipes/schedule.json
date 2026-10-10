@@ -2,6 +2,7 @@
   "name": "schedule",
   "when": "A plan by day and week to approve (posts, shifts, a trip): one tab per week, each day's entries as rows.",
   "vary": "Fill: data shaped like the sample (weeks: name, badge, days); three weeks as it is, each day { name, items: [{ name, meta, description }] }; patch a week's badge as it moves.",
+  "shape": "days, timed slots",
   "title": "Autopilot",
   "summary": "Next week's ideas are ready for you",
   "components": [

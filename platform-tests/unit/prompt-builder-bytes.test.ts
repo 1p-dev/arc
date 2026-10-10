@@ -2282,7 +2282,7 @@ describe("the Easy Rider standing line", () => {
 
 // ---------------------------------------------------------------------------
 // Cards (planning/ui-cards DECISIONS 60, lane cards-teach-4): the nano layer
-// and the names of the a2ui recipes grouped by what the card is for, for an
+// and the names of the a2ui recipes with the shape of their data, for an
 // agent that holds `ui_show`. The recipes are the bundled set, the same bytes
 // on every turn: nothing is read from a store or pinned.
 // ---------------------------------------------------------------------------
@@ -2291,20 +2291,20 @@ describe("cards: the nano layer and the recipe names", () => {
   // Spelled out: the expectation must not be able to move with the renderer.
   const CARDS_NANO = [
     "## Cards",
-    "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a status, what changed), whoever supplied them, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. Words alone are for a yes or no, a long plain list of names, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.",
-    "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information.",
+    "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact still shows the card of the whole set it came from, said first. A later question about a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no, a long plain list of names or links, or a fact with no set behind it. Data already in the chat you show yourself, even when a teammate owns that work.",
+    "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
     "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
     "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
   ].join("\n");
   const RECIPES =
-    "Recipes, to pick one: compare, detail, flights, options, places, question, stays; to read: accommodation, cooking, deck, gallery, menu, products, results, stats, status; to ask: confirm, form, plan-review, schedule, steps.";
+    "Recipes: stays (to pick, two-up), accommodation (a tab each), places (rows, stars), products (to buy), results (any with a page); flights (fares, a route); compare (a row per spec); stats (figures by kind); status (phases, progress); steps (to tick), cooking (dish, method), menu (priced list); schedule (days, timed slots); gallery (pictures), deck (8-20, one by one), detail (one in depth); confirm (yes or no), form (answers, secrets), options (a plain pick), plan-review (approve a plan), question (a rich pick).";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
     "## Cards",
     "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
     "Start from a recipe: `ui_show` with only `recipe` returns it; to show it as it is, call `ui_show` with `recipe` and `data` shaped like its sample, or adapt it and show your own.",
-    "Recipes, to pick one: options, question; to ask: confirm, form.",
+    "Recipes: confirm (yes or no), form (answers, secrets), options (a plain pick), question (a rich pick).",
   ].join("\n");
 
   const COORD = "agent:coordinator:aa:cards";
@@ -2376,8 +2376,8 @@ describe("cards: the nano layer and the recipe names", () => {
     // trigger naming whatever the answer holds, from any source, adds 102, and naming what the reply would set
     // out with the words kept for the verdict 45 more, said as what never to do 13 more, a verdict or a single pick shown with its card 103
     // more (lane cards-steering).
-    expect(Buffer.byteLength(CARDS)).toBe(3017);
-    expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(327);
+    expect(Buffer.byteLength(CARDS)).toBe(3597);
+    expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(366);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );

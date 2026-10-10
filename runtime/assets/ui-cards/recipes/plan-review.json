@@ -2,6 +2,7 @@
   "name": "plan-review",
   "when": "A plan to review week by week: progress steps, a status pill, the headline, ideas to keep, then approve or ask for changes.",
   "vary": "Fill: data shaped like the sample (weeks: name, badge, steps, current, status, tone, headline, ideas; keep); two weeks as it is, adapt the tabs for another count; patch a week's badge as it moves.",
+  "shape": "approve a plan",
   "title": "Autopilot",
   "summary": "Next week's ideas are ready for you",
   "components": [

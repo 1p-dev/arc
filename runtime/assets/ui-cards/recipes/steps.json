@@ -2,6 +2,7 @@
   "name": "steps",
   "when": "A checklist the person ticks off and confirms, or a list of steps to follow.",
   "vary": "Fill: data shaped like the sample (steps: value, title, meta, description; done).",
+  "shape": "to tick",
   "title": "Site move",
   "summary": "Tick each phase off as it lands",
   "components": [

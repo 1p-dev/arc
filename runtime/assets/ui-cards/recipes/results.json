@@ -2,6 +2,7 @@
   "name": "results",
   "when": "The last choice, for things whose picture does not matter (web results, sources, articles): rows with a picture, the site or meta line, a line or two and the link. Up to six hotels, places, products: stays, accommodation, places, products.",
   "vary": "Fill: data shaped like the sample (results: value, title, description, meta, image, alt, links); several pictures per row as an images strip.",
+  "shape": "any with a page",
   "title": "5 car sites in Germany",
   "components": [
     {
