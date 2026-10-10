@@ -43,11 +43,17 @@ const browser = await chromium.launch({
   args: ["--password-store=basic", "--no-first-run", "--disable-gpu", "--use-mock-keychain"],
 });
 
-/** Every picture in the page loaded (or failed), so two shots of the same card compare. */
+/** Every picture in the page loaded, retried twice when a maker's CDN drops one, so two shots of the same card compare. */
 async function pictures(page) {
   await page.evaluate(async () => {
+    const settle = (img) => (img.complete && img.naturalWidth > 0 ? null : new Promise((res) => { img.onload = img.onerror = res; setTimeout(res, 15000); }));
     for (const img of document.querySelectorAll("img")) img.loading = "eager";
-    await Promise.all([...document.querySelectorAll("img")].map((img) => (img.complete ? null : new Promise((res) => { img.onload = img.onerror = res; setTimeout(res, 15000); }))));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const missing = [...document.querySelectorAll("img")].filter((img) => !(img.complete && img.naturalWidth > 0));
+      if (!missing.length) break;
+      if (attempt > 0) for (const img of missing) img.src = `${img.src.split("#")[0]}#retry${attempt}`;
+      await Promise.all(missing.map(settle));
+    }
   });
   await sleep(300);
 }

@@ -826,3 +826,65 @@ describe("loading a recipe directory", () => {
     }
   });
 });
+
+describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-clickable)", () => {
+  const components = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
+  const isHttps = (value: unknown) => typeof value === "string" && /^https:\/\/[^/]+\.[a-z]+\//.test(value);
+
+  it("products: each product's card opens the product's page, its link to the shop kept", () => {
+    const parts = components("products");
+    expect(parts.get("product")).toMatchObject({ component: "Card", href: { path: "href" } });
+    expect(parts.get("product-link")).toMatchObject({ component: "Link", href: { path: "href" } });
+    const products = getRecipe("products")?.data?.products as Array<{ href?: unknown }>;
+    expect(products.length).toBeGreaterThan(1);
+    for (const product of products) expect(isHttps(product.href), String(product.href)).toBe(true);
+  });
+
+  it("accommodation: each stay's card opens the stay's page, its link kept", () => {
+    const parts = components("accommodation");
+    const stays = getRecipe("accommodation")?.data?.stays as Array<{ href?: unknown }>;
+    stays.forEach((stay, index) => {
+      expect(parts.get(`stay${index + 1}-card`)).toMatchObject({ component: "Card", href: { path: `/stays/${index}/href` } });
+      expect(parts.get(`stay${index + 1}-link`)).toMatchObject({ component: "Link", href: { path: `/stays/${index}/href` } });
+      expect(isHttps(stay.href)).toBe(true);
+    });
+  });
+
+  it("deck: each face is a card that opens the item's page, its links kept", () => {
+    const parts = components("deck");
+    const stack = parts.get("deck");
+    expect(stack?.choose).toBeUndefined();
+    expect(stack?.children).toEqual({ componentId: "item", path: "/items" });
+    expect(parts.get("item")).toMatchObject({ component: "Card", child: "item-body", href: { path: "href" } });
+    expect((parts.get("item-body")?.children as string[]).at(-1)).toBe("item-links");
+    const items = getRecipe("deck")?.data?.items as Array<{ href?: unknown; links: Array<{ href: string }> }>;
+    for (const item of items) expect(item.href).toBe(item.links[0]?.href);
+    expect(getRecipe("deck")?.vary).toMatch(/ links, href, site, /);
+  });
+
+  it("is never on a choice's option: places, stays and the other pickers keep their rows as options, each with its link", () => {
+    for (const recipe of listRecipes()) {
+      const parts = new Map(recipe.components.map((component) => [component.id, component]));
+      const within = (id: string, seen = new Set<string>()): RecipeComponent[] => {
+        const component = parts.get(id);
+        if (!component || seen.has(id)) return [];
+        seen.add(id);
+        const ids = [
+          ...(Array.isArray(component.children) ? (component.children as string[]) : []),
+          ...(component.children && !Array.isArray(component.children) ? [(component.children as { componentId: string }).componentId] : []),
+          ...(component.detail ? [(component.detail as { componentId: string }).componentId] : []),
+          ...(typeof component.child === "string" ? [component.child] : []),
+        ];
+        return [component, ...ids.flatMap((child) => within(child, seen))];
+      };
+      for (const pick of recipe.components.filter((component) => component.component === "ChoiceCards")) {
+        const linked = within(pick.id).filter((component) => component.component === "Card" && component.href !== undefined);
+        expect(linked.map((component) => `${recipe.name}/${component.id}`)).toEqual([]);
+      }
+    }
+    // A choice's row is not a Card: the places and stays rows open nothing, and their link is the way to the page.
+    for (const name of ["places", "stays"]) {
+      expect(getRecipe(name)?.components.some((component) => component.component === "Card")).toBe(false);
+    }
+  });
+});

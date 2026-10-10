@@ -7,7 +7,7 @@
   "components": [
     {"id":"root","component":"Column","children":["products"]},
     {"id":"products","component":"Grid","columns":2,"children":{"componentId":"product","path":"/products"}},
-    {"id":"product","component":"Card","child":"product-body"},
+    {"id":"product","component":"Card","child":"product-body","href":{"path":"href"}},
     {"id":"product-body","component":"Column","children":["product-image","product-name","product-price-line","product-tags","product-facts","product-line","product-link"]},
     {"id":"product-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"largeFeature","fit":"cover"},
     {"id":"product-name","component":"Text","text":{"path":"name"},"variant":"h2"},
