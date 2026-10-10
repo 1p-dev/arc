@@ -20,6 +20,16 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ssrf from "../../infra/net/ssrf.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
+import { WEB_PICTURE_URL_PREFIX } from "../../web-pictures/files.js";
+import { __testing as picturesTesting, createWebPictures, type WebPictures } from "../../web-pictures/store.js";
+import {
+  jpeg,
+  removeStoreDirs,
+  startUpstream,
+  storeDeps,
+  TEST_ORIGIN,
+  type Upstream,
+} from "../../web-pictures/web-pictures.test-helpers.js";
 import { extractPreviewImages } from "./web-fetch-utils.js";
 import { makeFetchHeaders } from "./web-fetch.test-harness.js";
 import { createWebFetchTool } from "./web-tools.js";
@@ -62,11 +72,12 @@ function installHtml(html: string, contentType = "text/html; charset=utf-8") {
 }
 
 /** The text the model reads for one fetch of `PAGE_URL` answered with `html`. */
-async function fetchText(html: string, contentType?: string): Promise<string> {
+async function fetchText(html: string, contentType?: string, pictures?: WebPictures): Promise<string> {
   installHtml(html, contentType);
   const tool = createWebFetchTool({
     config: { tools: { web: { fetch: { cacheTtlMinutes: 0, firecrawl: { enabled: false } } } } },
     sandboxed: false,
+    ...(pictures ? { pictures } : {}),
   });
   const result = await tool?.execute?.("call-preview", { url: PAGE_URL });
   const first = result?.content?.[0];
@@ -81,6 +92,10 @@ async function fetchPreview(html: string, contentType?: string): Promise<unknown
 const priorFetch = global.fetch;
 
 beforeEach(() => {
+  // No public address unless a test gives the picture store one: the page's
+  // picture is then handed on as the page names it, as before the store.
+  vi.stubEnv("EASY_PUBLIC_URL", "");
+  vi.stubEnv("EASY_GATEWAY_PUBLIC_URL", "");
   // The guard binds resolvePinnedHostnameWithPolicy; no test here touches DNS.
   vi.spyOn(ssrf, "resolvePinnedHostnameWithPolicy").mockImplementation(async (hostname) => {
     const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
@@ -319,5 +334,64 @@ describe("web_fetch preview picture: a hostile head costs linear time", () => {
     expect(timed(`<head>${`<meta ${'x="y '.repeat(300)}>`.repeat(3)}${OG}</head>`).found).toEqual([
       "https://cdn.example.org/real.jpg",
     ]);
+  });
+});
+
+describe("web_fetch preview picture: through the picture store", () => {
+  const LEAD = jpeg(1200, 630);
+  const SQUARE = jpeg(600, 600);
+  let upstream: Upstream;
+
+  beforeEach(async () => {
+    picturesTesting.reset();
+    upstream = await startUpstream({
+      "/images/2026/10/ferry-lead.jpg": { headers: { "Content-Type": "image/jpeg" }, body: LEAD },
+      "/images/2026/10/ferry-square.jpg": { headers: { "Content-Type": "image/jpeg" }, body: SQUARE },
+      "/images/forbidden.jpg": { status: 403, body: "hotlinking forbidden" },
+    });
+  });
+
+  afterEach(async () => {
+    await upstream.close();
+    removeStoreDirs();
+  });
+
+  function store(): WebPictures {
+    return createWebPictures({ deps: storeDeps(upstream) });
+  }
+
+  it("keeps the page's picture and hands on this instance's address in its place", async () => {
+    const parsed = JSON.parse(await fetchText(PAGE, undefined, store())) as Record<string, unknown>;
+    const src = (parsed.preview as { src: string }).src;
+    expect(src).toMatch(new RegExp(`^${TEST_ORIGIN}${WEB_PICTURE_URL_PREFIX}/[0-9a-f]{32}/ferry-lead\\.jpg$`));
+    expect(Object.keys(parsed.preview as object)).toEqual(["src"]);
+    // Where the page's own address sat.
+    const keys = Object.keys(parsed);
+    expect(keys.indexOf("preview")).toBe(keys.indexOf("finalUrl") + 1);
+    // Fetched as a browser on that page would: with the page as the referrer.
+    expect(upstream.hits).toHaveLength(1);
+    expect(upstream.hits[0]?.host).toBe("cdn.example.org");
+    expect(upstream.hits[0]?.path).toBe("/images/2026/10/ferry-lead.jpg?w=1200&h=630&fit=crop");
+    expect(upstream.hits[0]?.headers.referer).toBe(PAGE_URL);
+  });
+
+  it("tries the next of the page's pictures when the first will not fetch", async () => {
+    const page = pageWith(
+      [
+        '<meta property="og:image" content="https://cdn.example.org/images/forbidden.jpg">',
+        '<meta name="twitter:image" content="https://cdn.example.org/images/2026/10/ferry-square.jpg">',
+      ].join("\n"),
+    );
+    const preview = (JSON.parse(await fetchText(page, undefined, store())) as { preview?: { src: string } }).preview;
+    expect(preview?.src).toMatch(/\/ferry-square\.jpg$/);
+  });
+
+  it("goes without a preview rather than hand on a picture that will not load", async () => {
+    const page = pageWith('<meta property="og:image" content="https://cdn.example.org/images/forbidden.jpg">');
+    const withStore = await fetchText(page, undefined, store());
+    expect(withStore).not.toContain('"preview"');
+    expect(withStore).not.toContain("forbidden.jpg");
+    // Everything else is the answer the page gives with no picture at all.
+    expect(withStore).toBe(await fetchText(PAGE_WITHOUT_PICTURE));
   });
 });

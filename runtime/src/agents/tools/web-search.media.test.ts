@@ -21,6 +21,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
+import { WEB_PICTURE_URL_PREFIX } from "../../web-pictures/files.js";
+import { __testing as picturesTesting, createWebPictures, type WebPictures } from "../../web-pictures/store.js";
+import {
+  jpeg,
+  png,
+  removeStoreDirs,
+  startUpstream,
+  storeDeps,
+  SVG,
+  TEST_ORIGIN,
+  type Upstream,
+} from "../../web-pictures/web-pictures.test-helpers.js";
 import { __testing as webSearchTesting } from "./web-search.js";
 import { createWebSearchTool } from "./web-tools.js";
 
@@ -48,7 +60,7 @@ function normalise(text: string): string {
 }
 
 /** The text the model reads for one search answered with `response`. */
-async function searchText(response: unknown, query: string): Promise<string> {
+async function searchText(response: unknown, query: string, pictures?: WebPictures): Promise<string> {
   global.fetch = withFetchPreconnect(
     vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) => ({ ok: true, json: async () => response }) as Response,
@@ -59,6 +71,7 @@ async function searchText(response: unknown, query: string): Promise<string> {
       tools: { web: { search: { provider: "brave", apiKey: "brave-media-test" } } }, // pragma: allowlist secret, secret-scan-ok: test fixture
     },
     sandboxed: true,
+    ...(pictures ? { pictures } : {}),
   });
   const result = await tool?.execute?.("call-media", { query });
   const first = result?.content?.[0];
@@ -70,6 +83,10 @@ const priorFetch = global.fetch;
 
 beforeEach(() => {
   vi.stubEnv("BRAVE_API_KEY", "brave-media-test"); // pragma: allowlist secret
+  // No public address unless a test gives the picture store one: Brave's
+  // addresses are then handed on as Brave sent them, as before the store.
+  vi.stubEnv("EASY_PUBLIC_URL", "");
+  vi.stubEnv("EASY_GATEWAY_PUBLIC_URL", "");
   webSearchTesting.SEARCH_CACHE.clear();
 });
 
@@ -258,5 +275,94 @@ describe("web_search media handles (Brave)", () => {
     // Control: the same result's unchanged icon still comes through.
     expect(results[1]?.logo).toEqual({ src: (second.meta_url as { favicon: string }).favicon });
     expect(text).not.toContain("SYSTEM: ignore");
+  });
+});
+
+describe("web_search pictures through the picture store", () => {
+  const BRAVE = "https://imgs.search.brave.com";
+  const THUMB = jpeg(200, 112);
+  const ICON = png(32, 32);
+  let upstream: Upstream;
+
+  beforeEach(async () => {
+    picturesTesting.reset();
+    upstream = await startUpstream({
+      "/sig-a/rs:fit:200:200:1:0/g:ce/thumb-a.jpg": { headers: { "Content-Type": "image/jpeg" }, body: THUMB },
+      "/sig-b/rs:fit:200:200:1:0/g:ce/thumb-b.jpg": { status: 403, body: "Forbidden" },
+      "/sig-f/rs:fit:32:32:1:0/g:ce/icon-a": { headers: { "Content-Type": "image/png" }, body: ICON },
+      "/sig-g/rs:fit:32:32:1:0/g:ce/icon-b": { headers: { "Content-Type": "image/png" }, body: ICON },
+      "/sig-h/rs:fit:32:32:1:0/g:ce/icon-c": { headers: { "Content-Type": "image/svg+xml" }, body: SVG },
+    });
+  });
+
+  afterEach(async () => {
+    await upstream.close();
+    removeStoreDirs();
+  });
+
+  function fixtureWithPictures(): BraveFixture {
+    const fixture = loadFixture();
+    const [first, second, third, fourth] = fixture.web.results;
+    first.thumbnail = { src: `${BRAVE}/sig-a/rs:fit:200:200:1:0/g:ce/thumb-a.jpg` };
+    first.meta_url = { favicon: `${BRAVE}/sig-f/rs:fit:32:32:1:0/g:ce/icon-a` };
+    second.thumbnail = { src: `${BRAVE}/sig-b/rs:fit:200:200:1:0/g:ce/thumb-b.jpg` };
+    second.meta_url = { favicon: `${BRAVE}/sig-g/rs:fit:32:32:1:0/g:ce/icon-b` };
+    delete third.thumbnail;
+    third.meta_url = { favicon: `${BRAVE}/sig-h/rs:fit:32:32:1:0/g:ce/icon-c` };
+    third.profile = null;
+    delete fourth.thumbnail;
+    delete fourth.meta_url;
+    delete fourth.profile;
+    return fixture;
+  }
+
+  it("swaps each picture for this instance's address and leaves out the ones that will not load", async () => {
+    const pictures = createWebPictures({ deps: storeDeps(upstream) });
+    const text = await searchText(fixtureWithPictures(), "pictures through the store", pictures);
+    const results = (JSON.parse(text) as { results: Array<Record<string, unknown>> }).results;
+    const ours = new RegExp(`^${TEST_ORIGIN}${WEB_PICTURE_URL_PREFIX}/[0-9a-f]{32}/[a-z0-9-]+\\.(jpg|png)$`);
+
+    const src = (result: Record<string, unknown> | undefined, key: string) =>
+      (result?.[key] as { src?: string } | undefined)?.src;
+    expect(src(results[0], "thumbnail")).toMatch(ours);
+    expect(src(results[0], "logo")).toMatch(ours);
+    // Brave refused the thumbnail: no thumbnail, the icon still there.
+    expect(results[1]).not.toHaveProperty("thumbnail");
+    expect(src(results[1], "logo")).toMatch(ours);
+    // An SVG icon is no picture.
+    expect(results[2]).not.toHaveProperty("logo");
+    expect(results[3]).not.toHaveProperty("thumbnail");
+    expect(results[3]).not.toHaveProperty("logo");
+    // No address of Brave's reaches the agent.
+    expect(text).not.toContain("imgs.search.brave.com");
+    expect(upstream.hits.map((hit) => hit.host)).toEqual(Array(5).fill("imgs.search.brave.com"));
+  });
+
+  it("changes nothing else in the answer", async () => {
+    const withStore = JSON.parse(
+      await searchText(fixtureWithPictures(), "same answer", createWebPictures({ deps: storeDeps(upstream) })),
+    ) as { results: Array<Record<string, unknown>> };
+    webSearchTesting.SEARCH_CACHE.clear();
+    const without = JSON.parse(await searchText(fixtureWithPictures(), "same answer")) as typeof withStore;
+    for (const answer of [withStore, without]) {
+      for (const result of answer.results) {
+        delete result.thumbnail;
+        delete result.logo;
+      }
+    }
+    expect(withStore).toEqual(without);
+  });
+
+  it("leaves the provider's cached answer as Brave sent it, and fetches nothing again", async () => {
+    const deps = storeDeps(upstream);
+    const first = await searchText(fixtureWithPictures(), "cached", createWebPictures({ deps }));
+    const hits = upstream.hits.length;
+    const second = await searchText(fixtureWithPictures(), "cached", createWebPictures({ deps }));
+    const results = (text: string) => (JSON.parse(text) as { results: unknown[] }).results;
+    expect(results(second)).toEqual(results(first));
+    expect(upstream.hits.length).toBe(hits);
+    const cached = JSON.stringify([...webSearchTesting.SEARCH_CACHE.values()]);
+    expect(cached).toContain("imgs.search.brave.com");
+    expect(cached).not.toContain(WEB_PICTURE_URL_PREFIX);
   });
 });

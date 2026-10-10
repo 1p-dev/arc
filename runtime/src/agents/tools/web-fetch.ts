@@ -7,6 +7,7 @@ import type { RuntimeWebFetchFirecrawlMetadata } from "../../secrets/runtime-web
 import { wrapExternalContent, wrapWebContent } from "../../security/external-content.js";
 import { checkMediaSource } from "../../ui-cards/media.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
+import { createWebPictures, type WebPictures } from "../../web-pictures/store.js";
 import { stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam } from "./common.js";
@@ -29,6 +30,7 @@ import {
   readResponseText,
   resolveCacheTtlMs,
   resolveTimeoutSeconds,
+  WEB_TOOLS_BROWSER_USER_AGENT,
   writeCache,
 } from "./web-shared.js";
 
@@ -45,8 +47,7 @@ const DEFAULT_ERROR_MAX_CHARS = 4_000;
 const DEFAULT_ERROR_MAX_BYTES = 64_000;
 const DEFAULT_FIRECRAWL_BASE_URL = "https://api.firecrawl.dev";
 const DEFAULT_FIRECRAWL_MAX_AGE_MS = 172_800_000;
-const DEFAULT_FETCH_USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+const DEFAULT_FETCH_USER_AGENT = WEB_TOOLS_BROWSER_USER_AGENT;
 
 const FETCH_CACHE = new Map<string, CacheEntry<Record<string, unknown>>>();
 
@@ -333,16 +334,49 @@ function buildFirecrawlWebFetchPayload(params: {
 }
 
 /**
- * The page's preview picture as a card media handle (seam S10 of
- * planning/ui-cards/BUILD.md): the best of its `og:image` and
- * `twitter:image` tags that the card media check accepts, or nothing. A raw
- * address for tool chaining, like `url`, so never wrapped.
+ * The page's own preview pictures, best first: its `og:image` and
+ * `twitter:image` tags that the card media check accepts.
  */
-function previewHandle(html: string, pageUrl: string): { src: string } | undefined {
+function previewCandidates(html: string, pageUrl: string): string[] {
+  const out: string[] = [];
   for (const candidate of extractPreviewImages(html, pageUrl)) {
     const checked = checkMediaSource(candidate, { kind: "image" });
-    if (checked.ok && "src" in checked.source) {
-      return { src: checked.source.src };
+    if (checked.ok && "src" in checked.source && !out.includes(checked.source.src)) {
+      out.push(checked.source.src);
+    }
+  }
+  return out;
+}
+
+/** Candidates tried for one page's preview before it goes without. */
+const MAX_PREVIEW_ATTEMPTS = 3;
+
+/**
+ * The page's preview picture as a card media handle (seam S10 of
+ * planning/ui-cards/BUILD.md), or nothing. Through the picture store when it
+ * can hand out addresses: the first candidate the runtime fetches and keeps,
+ * as this instance's own address, so a card draws it; a page whose pictures
+ * all fail has no preview. Without the store (no public origin) the first
+ * candidate as the page names it, as before. A raw address for tool
+ * chaining, like `url`, so never wrapped.
+ */
+async function keepPreview(params: {
+  candidates: string[];
+  pictures: WebPictures;
+  pageUrl: string;
+  userAgent: string;
+}): Promise<{ src: string } | undefined> {
+  if (!params.pictures.active()) {
+    return params.candidates[0] ? { src: params.candidates[0] } : undefined;
+  }
+  for (const candidate of params.candidates.slice(0, MAX_PREVIEW_ATTEMPTS)) {
+    const kept = await params.pictures.keep(candidate, {
+      role: "preview",
+      referer: params.pageUrl,
+      userAgent: params.userAgent,
+    });
+    if (kept) {
+      return kept;
     }
   }
   return undefined;
@@ -456,6 +490,8 @@ type WebFetchRuntimeParams = FirecrawlRuntimeParams & {
   cacheTtlMs: number;
   userAgent: string;
   readabilityEnabled: boolean;
+  /** The turn's picture store, which keeps the page's preview picture. */
+  pictures: WebPictures;
 };
 
 function toFirecrawlContentParams(
@@ -605,7 +641,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
     let title: string | undefined;
     let extractor = "raw";
     let text = body;
-    const preview = contentType.includes("text/html") ? previewHandle(body, finalUrl) : undefined;
+    const previewSources = contentType.includes("text/html") ? previewCandidates(body, finalUrl) : [];
     if (contentType.includes("text/markdown")) {
       // Cloudflare Markdown for Agents: server returned pre-rendered markdown
       extractor = "cf-markdown";
@@ -658,6 +694,12 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
       }
     }
 
+    const preview = await keepPreview({
+      candidates: previewSources,
+      pictures: params.pictures,
+      pageUrl: finalUrl,
+      userAgent: params.userAgent,
+    });
     const wrapped = wrapWebFetchContent(text, params.maxChars);
     const wrappedTitle = title ? wrapWebFetchField(title) : undefined;
     const wrappedWarning = wrapWebFetchField(responseTruncatedWarning);
@@ -732,6 +774,8 @@ export function createWebFetchTool(options?: {
   config?: EasyConfig;
   sandboxed?: boolean;
   runtimeFirecrawl?: RuntimeWebFetchFirecrawlMetadata;
+  /** The turn's picture store, shared with web_search; one of its own otherwise. */
+  pictures?: WebPictures;
 }): AnyAgentTool | null {
   const fetch = resolveFetchConfig(options?.config);
   if (!resolveFetchEnabled({ fetch, sandboxed: options?.sandboxed })) {
@@ -755,6 +799,7 @@ export function createWebFetchTool(options?: {
     (fetch && "userAgent" in fetch && typeof fetch.userAgent === "string" && fetch.userAgent) ||
     DEFAULT_FETCH_USER_AGENT;
   const maxResponseBytes = resolveFetchMaxResponseBytes(fetch);
+  const pictures = options?.pictures ?? createWebPictures();
   return {
     label: "Web Fetch",
     name: "web_fetch",
@@ -777,6 +822,7 @@ export function createWebFetchTool(options?: {
         cacheTtlMs: resolveCacheTtlMs(fetch?.cacheTtlMinutes, DEFAULT_CACHE_TTL_MINUTES),
         userAgent,
         readabilityEnabled,
+        pictures,
         firecrawlEnabled,
         firecrawlApiKey,
         firecrawlBaseUrl,

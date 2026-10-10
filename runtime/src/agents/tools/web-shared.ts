@@ -5,6 +5,14 @@ export type CacheEntry<T> = {
 };
 
 export const DEFAULT_TIMEOUT_SECONDS = 30;
+
+/**
+ * The user agent the web tools fetch with, a current desktop browser's, so a
+ * site answers them as it answers a person: `web_fetch`'s default and the
+ * picture store's (`web-pictures/store.ts`).
+ */
+export const WEB_TOOLS_BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7_2) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 export const DEFAULT_CACHE_TTL_MINUTES = 15;
 const DEFAULT_CACHE_MAX_ENTRIES = 100;
 

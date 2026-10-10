@@ -6,6 +6,7 @@ import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
+import { createWebPictures } from "../web-pictures/store.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -185,15 +186,20 @@ export function createEasyTools(
         agentId: options?.requesterAgentIdOverride,
       })
     : null;
+  // One picture store for the run's web tools, so the turn's budget of
+  // fetched pictures is one budget across web_search and web_fetch.
+  const webPictures = createWebPictures();
   const webSearchTool = createWebSearchTool({
     config: options?.config,
     sandboxed: options?.sandboxed,
     runtimeWebSearch: runtimeWebTools?.search,
+    pictures: webPictures,
   });
   const webFetchTool = createWebFetchTool({
     config: options?.config,
     sandboxed: options?.sandboxed,
     runtimeFirecrawl: runtimeWebTools?.fetch.firecrawl,
+    pictures: webPictures,
   });
   const messageTool = options?.disableMessageTool
     ? null

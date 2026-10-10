@@ -18,6 +18,7 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { registerEasyAdminCompatibilityRoute } from "../../platform/easy-admin/compat-http.js";
 import { readSiteSettings, toClientSettings } from "../../platform/site-settings.js";
 import { configureProjectAvatarStorage, handleProjectAvatarHttpRequest } from "../../projects/avatars.js";
+import { handleWebPictureRequest } from "../../web-pictures/route.js";
 import { handleWorkspaceOAuthCallback } from "../../workspaces/sync.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getConfigHome = (): string => resolveEasyConfigHome();
@@ -386,6 +387,12 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       // shape below, because its path has two segments and would otherwise
       // 404 -- the same reason the project avatars are checked first.
       if (await handleA2aSharedAvatarRequest(req, res)) {
+        return;
+      }
+      // A picture the web tools found and the runtime fetched and keeps
+      // (`web-pictures/store.ts`), so a card can draw it from this origin.
+      // Two segments, so before the agent-id shape.
+      if (await handleWebPictureRequest(req, res)) {
         return;
       }
       // The generated face for an agent nobody has a picture of
