@@ -1003,10 +1003,11 @@ export function isAllowedLinkHref(value) {
  * no scheme, no control characters, opened in the same tab. A card about
  * Easy's own things links to them (the research chats, 2026-10-10). No
  * backslash anywhere: a browser reads `/\evil.example` as `//evil.example`,
- * another site opened in Easy's own tab (lane cards-clickable, 2026-10-10).
+ * another site opened in Easy's own tab; and no `//` in the path, which
+ * `/..//evil.example` resolves to (lane cards-clickable, 2026-10-10).
  */
 export function isAppPath(value) {
-  return typeof value === "string" && /^\/(?!\/)[^\s\\]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
+  return typeof value === "string" && /^(?![^?#]*\/\/)\/[^\s\\]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
 }
 
 /** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
@@ -2541,13 +2542,22 @@ function findDescendant(id, test, byId, depth = 0) {
   return undefined;
 }
 
+/** What a card with a page may not sit inside, where a press on it already means something (DECISIONS 74). */
+const PRESS_OWNERS = Object.freeze({
+  choice: ["a card in a choice is one of its options: a press picks it, so it opens no page", "leave href out and put a Link to the page inside the option"],
+  Button: ["a card inside a Button is the Button's press, so it opens no page", "leave href out, or draw the card beside the Button"],
+  SortableList: ["a card in a list to reorder is dragged, so it opens no page", "leave href out and put a Link to the page inside it"],
+  FormFlow: ["a card in a form opens no page: a press would leave the form half filled", "leave href out and put a Link to the page in the card"],
+});
+
 /**
  * A card that opens its page (DECISIONS 74) is a display card about one
  * thing. Where a press on it already means something it is refused at its
  * `href`, with the way to write it: an option of a choice (a ChoiceCards'
- * rows, a deck that picks), whose press picks it, and a card that holds an
- * input, a choice or a form, whose presses fill it in. A Link or a Button
- * inside keeps its own press and is allowed.
+ * rows, a deck that picks), whose press picks it; a card inside a Button, a
+ * list to reorder or a form; and a card that holds an input, a choice or a
+ * form, whose presses fill it in. A Link or a Button inside keeps its own
+ * press and is allowed.
  */
 function checkCardLinks(all, byId, parents, ctx) {
   for (const component of all) {
@@ -2555,8 +2565,11 @@ function checkCardLinks(all, byId, parents, ctx) {
       continue;
     }
     const at = pointer("components", component.index, "href");
-    if (hasAncestorWhere(component.id, isChoiceSystem, byId, parents)) {
-      ctx.fail(at, "a card in a choice is one of its options: a press picks it, so it opens no page", "leave href out and put a Link to the page inside the option");
+    const owner = ["choice", "Button", "SortableList", "FormFlow"].find((kind) =>
+      hasAncestorWhere(component.id, (parent) => (kind === "choice" ? isChoiceSystem(parent) : parent.component === kind), byId, parents),
+    );
+    if (owner) {
+      ctx.fail(at, ...PRESS_OWNERS[owner]);
       continue;
     }
     const input = findDescendant(component.id, (child) => answersThrough(child) || child.component === "FormFlow", byId);

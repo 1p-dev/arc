@@ -24,7 +24,7 @@
  * fanned card not yet opened) the href is ignored; the canon refuses a page
  * on a choice's option and on a card that holds an input (`checkCardLinks`).
  */
-import { createContext, useContext, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { PictureOpenContext } from "./Image";
 import { isAllowedLinkHref, linkOpens } from "./link-policy";
 import { weightStyle, type ComponentProps } from "./types";
@@ -46,8 +46,11 @@ export function Listing({ as, children }: { as: "list" | "grid" | "face"; childr
   return <Listed.Provider value={as}>{children}</Listed.Provider>;
 }
 
-/** What has a press of its own inside a card (a Link, a Button, a picture's opener, a tab): a click on it is never the card's. */
-const OWN_PRESS = "a,button,input,label,[role=button],[role=tab]";
+/**
+ * What has a press of its own inside a card: a Link, a Button, a picture's opener, a tab and a disclosure (buttons), a
+ * sound's scrubber. A click on it is never the card's; the canon keeps every other input out of a card with a page.
+ */
+const OWN_PRESS = "a,button,input";
 
 export default function Card({ child, children, href, accessibility, weight, density, openLink }: ComponentProps<CardProps>) {
   const depth = useContext(CardDepth);
@@ -83,11 +86,6 @@ export default function Card({ child, children, href, accessibility, weight, den
     event.preventDefault();
     openLink(address);
   };
-  // A control around the card that takes Enter for itself (a fanned card) must not cancel the link's.
-  const onLinkKey = (event: KeyboardEvent<HTMLAnchorElement>) => {
-    if (event.key === "Enter") event.stopPropagation();
-  };
-
   const face = listed === "face";
   return (
     <CardDepth.Provider value={depth + 1}>
@@ -102,7 +100,7 @@ export default function Card({ child, children, href, accessibility, weight, den
           aria-label={label}
           onClick={linked ? onClick : undefined}
         >
-          {linked ? <a ref={link} className="uc-card-link" href={address} {...linkOpens(address)} onClick={onLinkClick} onKeyDown={onLinkKey} onFocus={name} /> : null}
+          {linked ? <a ref={link} className="uc-card-link" href={address} {...linkOpens(address)} onClick={onLinkClick} onFocus={name} /> : null}
           {child ?? children}
         </section>
       </Listed.Provider>

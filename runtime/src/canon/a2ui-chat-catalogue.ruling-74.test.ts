@@ -81,6 +81,8 @@ describe("Card.href: the page a card is about", () => {
     "http://hotel.example/",
     "//evil.example/",
     "/\\evil.example",
+    "/..//evil.example",
+    "/%2e%2e//evil.example",
     "/javascript:alert(1)",
     "tel:call me",
     "hotel.example",
@@ -157,6 +159,26 @@ describe("Card.href is refused where a press already means something", () => {
     expect(refusal(deck(true))[0].path).toBe("/components/1/href");
     stored(deck(undefined));
     stored(deck(false));
+  });
+
+  it("on a card inside a Button, a list to reorder or a form, each with its own way to write it (the adversarial review)", () => {
+    const inside = (wrapper: Component) =>
+      refusal({ components: [wrapper, { id: "page", component: "Card", child: "name", href: "/chat/agent/main/aa/0ec54be2" }, text("name")] });
+    expect(inside({ id: "root", component: "Button", child: "page", action: { event: { name: "approve" } } })[0]).toEqual({
+      path: "/components/1/href",
+      message: "a card inside a Button is the Button's press, so it opens no page",
+      hint: "leave href out, or draw the card beside the Button",
+    });
+    expect(inside({ id: "root", component: "SortableList", children: ["page"], value: { path: "/order" } })[0]).toEqual({
+      path: "/components/1/href",
+      message: "a card in a list to reorder is dragged, so it opens no page",
+      hint: "leave href out and put a Link to the page inside it",
+    });
+    expect(inside({ id: "root", component: "FormFlow", action: { event: { name: "send" } }, children: ["page"] })[0]).toEqual({
+      path: "/components/1/href",
+      message: "a card in a form opens no page: a press would leave the form half filled",
+      hint: "leave href out and put a Link to the page in the card",
+    });
   });
 
   it.each(INPUT_COMPONENT_NAMES.filter((name) => name !== "VaultField"))("on a card that holds a %s, however deep", (name) => {

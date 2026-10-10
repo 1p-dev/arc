@@ -123,23 +123,20 @@ describe("Card with a page (DECISIONS 74)", () => {
     expect((followed as unknown as MouseEvent).target).toBe(link);
   });
 
-  it("opens on Enter: the link is a real anchor, and nothing around the card hears its Enter or its click", () => {
+  it("opens on Enter: the link is a real anchor, and nothing around the card hears its click", () => {
     const openLink = vi.fn();
-    const aroundKey = vi.fn((event: React.KeyboardEvent) => event.preventDefault());
     const aroundClick = vi.fn();
     const { container } = render(
-      // A fanned card (CardStack) takes Enter and a click for itself; inside the opened card neither may reach it.
-      <div role="button" tabIndex={0} onKeyDown={aroundKey} onClick={aroundClick}>
+      // A fanned card (CardStack) takes a click for itself; inside the opened card the card's own press may not reach it.
+      <div role="button" tabIndex={0} onClick={aroundClick}>
         <Card {...host()} href={APPLE} openLink={openLink} child={<Body />} />
       </div>,
     );
     const link = cardLink(container) as HTMLAnchorElement;
     link.focus();
     expect(document.activeElement).toBe(link);
-    const enter = fireEvent.keyDown(link, { key: "Enter" });
-    expect(enter).toBe(true); // not cancelled: the browser goes on to activate the link
-    expect(aroundKey).not.toHaveBeenCalled();
-    // The click the browser makes of that Enter.
+    expect(link.tagName).toBe("A");
+    // The click the browser makes of Enter on a link.
     fireEvent.click(link);
     expect(openLink).toHaveBeenCalledWith(APPLE);
     expect(aroundClick).not.toHaveBeenCalled();
@@ -214,22 +211,10 @@ describe("Card with a page (DECISIONS 74)", () => {
     }
   });
 
-  it("leaves a press on a field to the field (the canon refuses a page on a card that holds one)", () => {
+  it("leaves a press on a sound's scrubber to the scrubber (the canon keeps every other input out of a card with a page)", () => {
     const openLink = vi.fn();
-    render(
-      <Card
-        {...host()}
-        href={APPLE}
-        openLink={openLink}
-        child={
-          <label>
-            Your name <input />
-          </label>
-        }
-      />,
-    );
-    fireEvent.click(screen.getByText(/Your name/));
-    fireEvent.click(screen.getByRole("textbox"));
+    render(<Card {...host()} href={APPLE} openLink={openLink} child={<input type="range" aria-label="Seek" />} />);
+    fireEvent.click(screen.getByRole("slider", { name: "Seek" }));
     expect(openLink).not.toHaveBeenCalled();
   });
 
@@ -378,5 +363,11 @@ describe("a deck's face with a page (the deck recipe)", () => {
     expect(openLink.mock.calls).toEqual([["https://www.autoscout24.com/"]]);
     // The press was the card's page, not the fan's: the card is still open.
     expect(second).toHaveAttribute("aria-pressed", "true");
+    // Enter on the card's link is the link's (the browser then follows it): the fan neither cancels it nor closes the card.
+    expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true);
+    expect(second).toHaveAttribute("aria-pressed", "true");
+    // Enter on the opened card itself still closes it.
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(second).toHaveAttribute("aria-pressed", "false");
   });
 });

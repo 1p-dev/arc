@@ -441,7 +441,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                             setFocus(focused ? null : it.id);
                           }}
                           onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
+                            // A key on what the opened card holds (its links, its page) is that control's, not the fan's.
+                            if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                               e.preventDefault();
                               setFocus(focused ? null : it.id);
                             }
@@ -475,7 +476,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                           setFocus(focused ? null : it.id);
                         }}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                             e.preventDefault();
                             setFocus(focused ? null : it.id);
                           }

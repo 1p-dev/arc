@@ -179,6 +179,9 @@ describe("URL schemes", () => {
     "/\\evil.example",
     "/\\/evil.example",
     "/chat\\..\\..\\evil",
+    // A path that resolves to `//evil.example` on Easy's own origin, one careless navigate away from leaving it.
+    "/..//evil.example",
+    "/.//evil.example",
     "example.com",
     "https:",
     "mailto:",

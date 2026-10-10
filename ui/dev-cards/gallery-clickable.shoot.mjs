@@ -157,8 +157,9 @@ for (const theme of themes) {
         await deckSection.locator(".uc-deck").click();
         await sleep(500);
         result[key].deck.fannedLinks = await page.locator(".uc-overlay a.uc-card-link").count();
-        const front = page.locator(".uc-fan-card").last();
-        await front.click({ position: { x: 120, y: 200 } });
+        // Opened from the keyboard: on a phone the fanned cards overlap, and the front one takes the pointer.
+        await page.locator(".uc-fan-card").last().focus();
+        await page.keyboard.press("Enter");
         await sleep(600);
         result[key].deck.openedLinks = await page.locator('.uc-fan-card[aria-pressed="true"] a.uc-card-link').count();
         result[key].deck.openedName = await page.locator('.uc-fan-card[aria-pressed="true"] a.uc-card-link').getAttribute("aria-label");
