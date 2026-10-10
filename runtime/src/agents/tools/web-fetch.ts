@@ -356,12 +356,12 @@ const MAX_PREVIEW_ATTEMPTS = { named: 2, content: 2 } as const;
 export const PREVIEW_MIN_SHORT_SIDE = 200;
 
 /**
- * Words that name a picture as the page's furniture rather than its subject:
- * the site's mark, an icon, a face beside a byline, a tracking pixel, a
- * placeholder, a share button. Read from the address's path and from the
- * tag's `alt`, `class` and `id`.
+ * Words that name a picture as the site's mark rather than the page's
+ * subject: a logo, an icon, a face, a placeholder. A picture the page names
+ * as its own (`og:image`) is passed over for these alone: a share card named
+ * `article-social-share.jpg` is often the article's lead photo.
  */
-const DECORATION_WORDS = new Set([
+const MARK_WORDS = new Set([
   "logo",
   "logos",
   "favicon",
@@ -372,15 +372,25 @@ const DECORATION_WORDS = new Set([
   "avatar",
   "avatars",
   "gravatar",
+  "placeholder",
+  "spacer",
+  "pixel",
+  "blank",
+]);
+
+/**
+ * Words that name a picture in the content as the page's furniture: the marks
+ * above, and a badge, an emoji, a spinner, a tracking beacon, an advert, a
+ * share or social button. Read from the address's path and from the tag's
+ * `alt`, `class` and `id`.
+ */
+const FURNITURE_WORDS = new Set([
+  ...MARK_WORDS,
   "badge",
   "badges",
   "emoji",
   "spinner",
   "loader",
-  "placeholder",
-  "spacer",
-  "pixel",
-  "blank",
   "tracking",
   "beacon",
   "advert",
@@ -391,11 +401,11 @@ const DECORATION_WORDS = new Set([
   "social",
 ]);
 
-function namesDecoration(text: string): boolean {
+function names(text: string, words: ReadonlySet<string>): boolean {
   return text
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .some((word) => DECORATION_WORDS.has(word));
+    .some((word) => words.has(word));
 }
 
 function addressPath(src: string): string {
@@ -434,7 +444,7 @@ function suggestsPhoto(src: string): boolean {
 export function contentPreviewCandidates(images: readonly ContentImage[]): string[] {
   const out: string[] = [];
   for (const image of images) {
-    if (namesDecoration(`${addressPath(image.src)} ${image.words}`)) {
+    if (names(`${addressPath(image.src)} ${image.words}`, FURNITURE_WORDS)) {
       continue;
     }
     const declared = [image.width, image.height].filter((side): side is number => side !== undefined);
@@ -470,7 +480,7 @@ async function keepPreview(params: {
   if (!params.pictures.active()) {
     return params.named[0] ? { src: params.named[0] } : undefined;
   }
-  const named = params.named.filter((src) => !namesDecoration(addressPath(src))).slice(0, MAX_PREVIEW_ATTEMPTS.named);
+  const named = params.named.filter((src) => !names(addressPath(src), MARK_WORDS)).slice(0, MAX_PREVIEW_ATTEMPTS.named);
   const content = params.content.filter((src) => !named.includes(src)).slice(0, MAX_PREVIEW_ATTEMPTS.content);
   for (const candidate of [...named, ...content]) {
     const kept = await params.pictures.keep(candidate, {

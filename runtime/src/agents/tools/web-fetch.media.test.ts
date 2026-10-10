@@ -410,6 +410,7 @@ describe("web_fetch preview picture: the content's photo when the page names non
       "/img/harbour.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(1024, 683) },
       "/img/byline.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(400, 400) },
       "/static/site-logo.png": { headers: { "Content-Type": "image/png" }, body: png(600, 300) },
+      "/images/harbour-social-share.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(1200, 630) },
     });
   });
 
@@ -458,6 +459,13 @@ describe("web_fetch preview picture: the content's photo when the page names non
     const src = await previewOf(page);
     expect(src).toMatch(/\/ferry-inline\.jpg$/);
     expect(upstream.hits.map((hit) => hit.path)).not.toContain("/brand/logo.png");
+  });
+
+  it("keeps a page's own share card, which is often its lead photo", async () => {
+    const page = pageWith(
+      '<meta property="og:image" content="https://cdn.example.org/images/harbour-social-share.jpg">',
+    );
+    expect(await previewOf(page)).toMatch(/\/harbour-social-share\.jpg$/);
   });
 
   it("measures the bytes: a picture under 200 pixels on its short side is no preview", async () => {
