@@ -837,7 +837,9 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
     expect(parts.get("product-link")).toMatchObject({ component: "Link", href: { path: "href" } });
     const products = getRecipe("products")?.data?.products as Array<{ href?: unknown }>;
     expect(products.length).toBeGreaterThan(1);
-    for (const product of products) expect(isHttps(product.href), String(product.href)).toBe(true);
+    for (const product of products) {
+      expect(isHttps(product.href), String(product.href)).toBe(true);
+    }
   });
 
   it("accommodation: each stay's card opens the stay's page, its link kept", () => {
@@ -856,9 +858,11 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
     expect(stack?.choose).toBeUndefined();
     expect(stack?.children).toEqual({ componentId: "item", path: "/items" });
     expect(parts.get("item")).toMatchObject({ component: "Card", child: "item-body", href: { path: "href" } });
-    expect((parts.get("item-body")?.children as string[]).at(-1)).toBe("item-links");
+    expect((parts.get("item-body")?.children as string[] | undefined)?.at(-1)).toBe("item-links");
     const items = getRecipe("deck")?.data?.items as Array<{ href?: unknown; links: Array<{ href: string }> }>;
-    for (const item of items) expect(item.href).toBe(item.links[0]?.href);
+    for (const item of items) {
+      expect(item.href).toBe(item.links[0]?.href);
+    }
     expect(getRecipe("deck")?.vary).toMatch(/ links, href, site, /);
   });
 
@@ -867,7 +871,9 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
       const parts = new Map(recipe.components.map((component) => [component.id, component]));
       const within = (id: string, seen = new Set<string>()): RecipeComponent[] => {
         const component = parts.get(id);
-        if (!component || seen.has(id)) return [];
+        if (!component || seen.has(id)) {
+          return [];
+        }
         seen.add(id);
         const ids = [
           ...(Array.isArray(component.children) ? (component.children as string[]) : []),

@@ -723,3 +723,28 @@ describe("a title per form step (DECISIONS 67)", () => {
     expect(projectCard(fromRecipe("form")).text).toContain("**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**");
   });
 });
+
+describe("a card about one thing with a page (DECISIONS 74, lane cards-clickable)", () => {
+  /** The same recipe with its cards' pages taken off: what a channel showed before ruling 74. */
+  function withoutPages(card: CardProjectionInput): CardProjectionInput {
+    const components = card.spec.components.map((component) => {
+      if (component.component !== "Card" || !("href" in component)) {
+        return component;
+      }
+      const { href: _href, ...rest } = component as Record<string, unknown>;
+      return rest as typeof component;
+    });
+    return { ...card, spec: { ...card.spec, components } };
+  }
+
+  it.each(["products", "accommodation", "deck"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
+    const card = fromRecipe(name);
+    expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(true);
+    const projected = projectCard(card);
+    expect(projected).toEqual(projectCard(withoutPages(card)));
+    const items = (getRecipe(name)?.data?.[name === "accommodation" ? "stays" : name === "deck" ? "items" : "products"] ?? []) as Array<{ href: string }>;
+    for (const item of items) {
+      expect(projected.text).toContain(`](${item.href})`);
+    }
+  });
+});
