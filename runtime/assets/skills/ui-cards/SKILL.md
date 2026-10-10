@@ -61,7 +61,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Icon` name*
 - `Row` `Column` children*, justify start|center|end|spaceBetween|spaceAround|spaceEvenly|stretch, align start|center|end|stretch
 - `List` children*, direction vertical|horizontal, align start|center|end|stretch
-- `Card` child*, href
+- `Card` child*, href (the page a display card is about, such as a hotel, a product, a place, a fare or an article: the whole card opens it and its picture still opens the viewer; keep its Link too; never on a choice's option or a card with an input)
 - `Divider` axis horizontal|vertical
 - `Button` action*, child (an id, or write label, icon and iconEnd instead), variant default|primary|borderless, checks, tone, busy, label, icon, iconEnd
 - `TextField` label*, description, required, placeholder, value, variant shortText|longText|number, checks
@@ -104,7 +104,7 @@ These are what cards fail on.
 - **Ids**: a letter, then letters, digits, `_` or `-`, at most 64 characters.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most 40 characters. `ui_response`, `dismiss`, `reopen` and names starting `__` are reserved.
 - **Reserved icons**: the lock, key, shield, credit-card, wallet and banknote families are Easy's security marks; a card never draws them.
-- **Links**: only `Link`, with an `https:` or `mailto:` or `tel:` href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them.
+- **Links**: a `Link`, with an `https:` or `mailto:` or `tel:` href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them. A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.
 - **Pictures and sounds**: `https:` only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
 - **Limits**: 120 components, 12 levels deep, 400 rendered nodes, 100 list items, 8 vault fields, 20 action names, 32768 bytes of data, 4000 characters of text, 80 per label, 400 per field label.

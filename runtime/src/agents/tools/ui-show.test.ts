@@ -380,6 +380,9 @@ describe("ui_show { recipe }", () => {
     }
     expect(UI_SHOW_DESCRIPTION).toContain("ui-cards skill");
     expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toContain("skill");
+    // DECISIONS 74: a display card about one thing with a page opens it as a whole; the asking cards have no page.
+    expect(UI_SHOW_DESCRIPTION).toContain("A display card about one thing with a page (a hotel, a product, a place, a fare, an article) sets href on its Card");
+    expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toContain("href");
   });
 });
 

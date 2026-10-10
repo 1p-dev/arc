@@ -83,6 +83,7 @@ const UI_SHOW_WAIT_SENTENCES =
 export const UI_SHOW_DESCRIPTION =
   "Show the person a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
   "Start from an a2ui recipe when one is close: called with only recipe, it returns that finished card (title, summary, components, data) and shows nothing; called with recipe and data shaped like its sample, it shows the recipe as it is (the quickest, and it draws as designed); to change the layout, send its components adapted. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item. " +
+  "A display card about one thing with a page (a hotel, a product, a place, a fare, an article) sets href on its Card to that page, so the whole card opens it; keep its Link as well. " +
   UI_SHOW_WAIT_SENTENCES;
 /** A sandboxed agent asks with the asking recipes and cannot load the skill. */
 export const UI_SHOW_DESCRIPTION_SANDBOXED =

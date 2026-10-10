@@ -83,6 +83,13 @@ describe("the generated ui-cards skill", () => {
     expect(committed, REGENERATE).toBe(renderUiCardsSkill(loadUiCardsSkillSources()));
   });
 
+  it("teaches a display card's page on the Card line and in the links rule (DECISIONS 74)", () => {
+    const committed = fs.readFileSync(path.join(RUNTIME_ROOT, UI_CARDS_SKILL_PATH), "utf8");
+    expect(committed).toContain("- `Card` child*, href (the page a display card is about, such as a hotel, a product, a place, a fare or an article: the whole card opens it");
+    expect(committed).toContain("never on a choice's option or a card with an input)");
+    expect(committed).toContain("A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.");
+  });
+
   it("moves with every owner it reads, so the byte pin fails when one moves without a regeneration", () => {
     const shipped = renderUiCardsSkill(sources());
     const components = (copy: UiCardsSkillSources) => copy.canon.COMPONENTS as MutableComponents;

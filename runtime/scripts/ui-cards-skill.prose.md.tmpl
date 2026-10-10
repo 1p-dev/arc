@@ -73,7 +73,7 @@ These are what cards fail on.
 - **Ids**: a letter, then letters, digits, `_` or `-`, at most {{id.max_chars}} characters.
 - **Action names**: a lowercase letter, then letters, digits, `_` or `-`, at most {{action_name.max_chars}} characters. {{reserved_actions}} are reserved.
 - **Reserved icons**: the {{reserved_icons.families}} families are Easy's security marks; a card never draws them.
-- **Links**: only `Link`, with an {{link.protocols}} href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them.
+- **Links**: a `Link`, with an {{link.protocols}} href, or a page in Easy as a root-relative path (`/chat/...`, `/jobs/...`) that opens in the same tab; copy such routes from the `web-ui-pages` skill, never guess them. A display card about one thing with a page also sets that page as its `Card`'s `href`, so the whole card opens it.
 - **Pictures and sounds**: {{media.protocols}} only, never SVG. A picture from the web is the handle your tools returned (web_fetch's `preview`, web_search's `thumbnail` or `logo`), bound as given; do not scrape pages for one. For a workspace file or an agent's face, bind the picture to data holding `{ "workspace": "media/photo.png" }` or `{ "avatar": "<agent id>" }`.
 - **Unknown values** stay off the card. A price, rating or date you could not check gets no row, fact or field, never a word in its place ("Not verified", "Check dates", "N/A"); your reply says so once ("live prices could not be checked").
 - **Limits**: {{limits}}.
@@ -156,6 +156,7 @@ Written in brackets after the prop on its component's line, for a shape the cano
 - `ChoiceCards.autoSubmit`: true answers on the tap with no footer, for one pick on a card with no other input; a multi-pick or a card with other inputs keeps the footer
 - `ChoiceCards.layout`: "columns" draws a button under each column of the table above, the options in the last of `columns` (the table's own count, its label column among them); a press answers
 - `ChoiceCards.detail`: one component repeated per option as children is (a componentId and the options' list path), unfolding under the picked row: a place's hours with its menu, map and call; rows and one pick only, with the footer
+- `Card.href`: the page a display card is about, such as a hotel, a product, a place, a fare or an article: the whole card opens it and its picture still opens the viewer; keep its Link too; never on a choice's option or a card with an input
 - `Mark.code`: one to three characters, a carrier's code ("BA") or a brand's or a person's initials; the name goes in a Text beside it
 - `Mark.image`: a logo drawn in place of the letters once it loads, from your tools as a picture is, never invented
 - `*.accessibility`: `{ label?, description? }`
