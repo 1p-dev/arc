@@ -2247,7 +2247,8 @@
   aspect-ratio: 1;
   border-radius: 50%;
 }
-/* A thumbnail: a fixed box, so rows line up with or without a picture, and never squeezed by the text beside it */
+/* A thumbnail: a fixed box, never squeezed by the text beside it; a row with no picture has none, and its text takes the
+   width (DECISIONS 73) */
 .ui-card .uc-figure[data-variant="smallFeature"] {
   width: 72px;
   flex: none;

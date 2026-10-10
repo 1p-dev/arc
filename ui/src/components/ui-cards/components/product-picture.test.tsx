@@ -102,12 +102,12 @@ describe("a product's picture is square and filled (DECISIONS 70)", () => {
     rerender(<Image {...host("i")} url="https://images.example.com/a.jpg" description="A" />);
     expect(container.querySelector(".uc-figure")).not.toHaveAttribute("data-fit");
     expect((container.querySelector("img") as HTMLImageElement).style.objectFit).toBe("cover");
-    // A missing feature picture draws nothing (a filled recipe with no pictures drew a blank box per row); only the
-    // small thumbnail keeps its box so rows line up.
+    // A missing picture draws nothing, a thumbnail included (a filled recipe with no pictures drew a blank box per
+    // row; DECISIONS 73: a placeholder box is a miss).
     rerender(<Image {...host("i")} url="" fit="cover" />);
     expect(container.querySelector(".uc-figure")).toBeNull();
     rerender(<Image {...host("i")} url="" fit="cover" variant="smallFeature" />);
-    expect(container.querySelector(".uc-figure")).toHaveAttribute("data-fit", "cover");
+    expect(container.querySelector(".uc-figure")).toBeNull();
   });
 
   it("draws each product's picture square at the tile's full width, filling it, and not in the stay's 132 px band", async () => {

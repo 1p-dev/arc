@@ -105,20 +105,20 @@ describe("ChoiceCards", () => {
     expect(screen.getAllByRole("radio")).toHaveLength(12);
   });
 
-  it("draws one column as rows: the thumbnail box, the title with its badge, the meta and description, the price at the end", () => {
+  it("draws one column as rows: the thumbnail, the title with its badge, the meta and description, the price at the end", () => {
     const h = host("stays");
     const stays = [
       { value: "lindenhof", title: "The Lindenhof", image: "https://images.example.com/l.jpg", alt: "A bright room", price: "£612", meta: "Altstadt · 4.6 ★", badge: "Free cancellation", tone: "success" as const },
       { value: "isarblick", title: "Hotel Isarblick", price: "£489", description: "By the river." },
     ];
-    const { container } = render(<ChoiceCards {...h} label="Stay" options={stays} columns={1} action={action} chooseLabel="Book" />);
+    render(<ChoiceCards {...h} label="Stay" options={stays} columns={1} action={action} chooseLabel="Book" />);
     const rows = screen.getAllByRole("radio");
     expect(rows.map((r) => r.getAttribute("data-layout"))).toEqual(["row", "row"]);
-    // Every row keeps the thumbnail's box when any option has a picture, so the rows line up.
-    const figures = container.querySelectorAll(".uc-choice > figure.uc-figure");
-    expect([...figures].map((f) => f.getAttribute("data-variant"))).toEqual(["smallFeature", "smallFeature"]);
-    expect(figures[1]).toHaveAttribute("data-empty", "true");
+    // A row with a picture draws it as a thumbnail; a row with none draws no box, its text first (DECISIONS 73).
+    expect(rows[0].querySelector(":scope > figure.uc-figure")).toHaveAttribute("data-variant", "smallFeature");
     expect(screen.getByRole("img", { name: "A bright room" })).toBeInTheDocument();
+    expect(rows[1].querySelector(".uc-figure, .uc-img-box")).toBeNull();
+    expect(rows[1].firstElementChild).toHaveClass("uc-choice-main");
     // The badge sits on the title's line, not in a corner; the price is the row's last part.
     const head = rows[0].querySelector(".uc-choice-head") as HTMLElement;
     expect(head.textContent).toBe("The LindenhofFree cancellation");

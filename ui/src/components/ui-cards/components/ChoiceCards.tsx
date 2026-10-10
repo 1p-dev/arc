@@ -119,8 +119,8 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
  * a press answers. A row's `detail` unfolds under the picked row (DECISIONS
  * 67): the demo's places, a place's hours and its Menu, Map and Call. With `columns: 1` the options are rows: the thumbnail, the
  * title with its badge, the meta line and the description, the price at the
- * end; every row keeps the thumbnail's box when any option has a picture, so
- * the rows line up; when several may be picked, each row starts with a tick
+ * end; a row with no picture draws no box, its text taking the width (DECISIONS
+ * 73); when several may be picked, each row starts with a tick
  * circle, filled when the row is picked (a checklist: the demo's status
  * rows). As cards, an option's badge has a top line of its own (the demo's
  * Recommended, an idea's kind), then the title, the meta line (a stay's area,
@@ -338,7 +338,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                       {selected ? <ChromeIcon name="check" size="sm" /> : null}
                     </span>
                   ) : null}
-                  {pictured ? <Image {...childHost(props, `${o.value}-image`)} url={o.image ?? ""} description={o.alt ?? ""} variant="smallFeature" /> : null}
+                  {o.image ? <Image {...childHost(props, `${o.value}-image`)} url={o.image} description={o.alt ?? ""} variant="smallFeature" /> : null}
                   <span className="uc-choice-main">
                     <span className="uc-choice-head">
                       {title}

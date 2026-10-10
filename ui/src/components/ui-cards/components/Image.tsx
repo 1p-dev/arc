@@ -42,10 +42,10 @@ const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill
  * breaks, never loads what it should not, and never shows a grey box.
  * The variant's aspect box is reserved before the bytes arrive; the image
  * loads lazily. No source at all (a list item without a picture, its row
- * bound to a picture the others have) draws the empty box, so the rows still
- * line up, and says nothing: nothing is missing, there is no picture. A
- * picture opens the lightbox on a click or a tap (DECISIONS 56, Lightbox.tsx),
- * with the pictures of the item it belongs to.
+ * bound to a picture the others have) draws nothing either, at every variant:
+ * a placeholder box is a miss (DECISIONS 73), and the row's text takes the
+ * width. A picture opens the lightbox on a click or a tap (DECISIONS 56,
+ * Lightbox.tsx), with the pictures of the item it belongs to.
  */
 export default function Image({ url, description, fit, variant = "largeFeature" }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
@@ -57,18 +57,10 @@ export default function Image({ url, description, fit, variant = "largeFeature" 
   // The fit the card asked for, named only when it asked (styles/components.css: a tile's large feature asked to cover
   // its box is a product's square picture, DECISIONS 70); a picture left at the default covers its box all the same.
   const asked = typeof fit === "string" && Object.hasOwn(FIT, fit) ? fit : undefined;
-  if (typeof url !== "string" || url.trim() === "") {
-    // A missing picture keeps its box only as a small thumbnail, so a list's rows line up; a missing feature picture
-    // draws nothing (a filled recipe with no pictures drew a blank box per row, 2026-10-10).
-    if (v !== "smallFeature" && v !== "icon" && v !== "avatar") return null;
-    return (
-      <figure className="uc-figure" data-variant={v} data-fit={asked} data-empty="true" aria-hidden="true">
-        <div className="uc-img-box" />
-      </figure>
-    );
-  }
-  // A picture that is refused or fails to load draws nothing: no grey box, no alt text block, no gap in a strip or a
-  // grid (a tile keeps its text, a row loses its thumbnail column); the lightbox skips it (live hotels check, 2026-10-08).
+  // A picture that is missing, refused or fails to load draws nothing: no grey box, no alt text block, no gap in a
+  // strip or a grid (a tile keeps its text, a row loses its thumbnail column and its text takes the width); the
+  // lightbox skips it (live hotels check, 2026-10-08; a places row with no picture drew an empty box, steering
+  // rounds 14 to 19).
   if (!safe || failed) return null;
   // A header picture is a banner: it always covers its box, so a picture asked to fit or fill is never letterboxed
   // on the muted well or stretched (ruling 59); the whole picture is a click away in the lightbox.

@@ -2,8 +2,8 @@
  * What a list recipe's rows need from the components (DECISIONS 44 and 46):
  * a Card listed in a List is a row card on its own light surface; a part one
  * item lacks, in a row bound to parts others have, draws nothing (no empty
- * line, pill, link or toggle); and an item without a picture keeps the
- * thumbnail's box so the rows line up.
+ * line, pill, link or toggle); and an item without a picture draws no
+ * thumbnail at all (DECISIONS 73: a placeholder box is a miss).
  */
 import { render, screen } from "@testing-library/react";
 import Badge from "./Badge";
@@ -97,14 +97,10 @@ describe("a part an item does not have", () => {
 });
 
 describe("a thumbnail", () => {
-  it("keeps its box when the item has no picture, silent to a screen reader", () => {
+  it("draws no box when the item has no picture, and says nothing about it", () => {
     const { container } = render(<Image {...host()} url={undefined as never} description="Tern" variant="smallFeature" />);
-    const figure = container.querySelector("figure.uc-figure") as HTMLElement;
-    expect(figure).toHaveAttribute("data-variant", "smallFeature");
-    expect(figure).toHaveAttribute("data-empty", "true");
-    expect(figure).toHaveAttribute("aria-hidden", "true");
-    expect(figure.querySelector(".uc-img-box")).not.toBeNull();
-    expect(figure.querySelector("img, [role='img']")).toBeNull();
+    expect(container.innerHTML).toBe("");
+    expect(screen.queryByText("Tern")).toBeNull();
   });
 
   it("draws no thumbnail at all for a refused picture: no grey box, no words squeezed into it (the live hotels check)", () => {

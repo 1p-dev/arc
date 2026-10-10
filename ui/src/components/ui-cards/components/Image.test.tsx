@@ -58,10 +58,13 @@ describe("Image", () => {
     }
   });
 
-  it("keeps the empty box only for an item with no picture at all, so the rows still line up", () => {
-    const { container } = render(<Image {...host("i")} url="" description="No picture" variant="smallFeature" />);
-    expect(container.querySelector("figure.uc-figure[data-empty='true']")).not.toBeNull();
-    const feature = render(<Image {...host("j")} url="" description="No picture" variant="mediumFeature" />);
-    expect(feature.container.querySelector("figure")).toBeNull();
+  it("draws nothing for an item with no picture at all, at every variant: no placeholder box (DECISIONS 73)", () => {
+    for (const variant of ["icon", "avatar", "smallFeature", "mediumFeature", "largeFeature", "header"] as const) {
+      for (const url of ["", "  ", undefined as never]) {
+        const { container, unmount } = render(<Image {...host("i")} url={url} description="No picture" variant={variant} />);
+        expect(container.innerHTML, `${variant} ${JSON.stringify(url)}`).toBe("");
+        unmount();
+      }
+    }
   });
 });
