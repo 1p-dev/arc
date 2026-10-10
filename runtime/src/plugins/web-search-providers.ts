@@ -28,6 +28,7 @@ export function resolveBundledPluginWebSearchProviders(params: {
       origin: "bundled",
       config: normalized,
       rootConfig: config,
+      env: params.env,
     }).enabled;
   });
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EasyConfig } from "../config/config.js";
 import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
@@ -537,5 +538,139 @@ describe("resolveEffectiveEnableState for the dev fake channel (a development fi
       enabled: false,
       reason: "disabled in config",
     });
+  });
+});
+
+describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
+  // A bundled web-search plugin ships disabled by default. On mai Brave stayed
+  // off with a valid key shared through the Vault until an operator set
+  // plugins.entries.brave.enabled by hand, and search fell back to DuckDuckGo's
+  // bot challenge. Its key now switches it on, read where the search tool reads
+  // one; the denylist, entries.<id>.enabled=false and the allowlist still win.
+  const vaultRef = { source: "vault", provider: "easy", id: "9f1c2d3e-0000-4000-8000-000000000001" } as const;
+  const enabledByKey = { enabled: true, reason: "enabled by its key" };
+  const disabledByDefault = { enabled: false, reason: "bundled (disabled by default)" };
+
+  function resolveSearchPlugin(
+    id: string,
+    rootConfig: EasyConfig,
+    env: NodeJS.ProcessEnv = {},
+    origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
+  ) {
+    return resolveEffectiveEnableState({
+      id,
+      origin,
+      config: normalizePluginsConfig(rootConfig.plugins),
+      rootConfig,
+      env,
+    });
+  }
+
+  it("is enabled by a key shared through the Vault, the shape mai's Brave entry had", () => {
+    const config: EasyConfig = {
+      plugins: { entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
+    };
+    expect(resolveSearchPlugin("brave", config)).toEqual(enabledByKey);
+  });
+
+  it("is enabled by a key written in its own config", () => {
+    const config: EasyConfig = {
+      plugins: { entries: { tavily: { config: { webSearch: { apiKey: "tvly-key" } } } } }, // pragma: allowlist secret
+    };
+    expect(resolveSearchPlugin("tavily", config)).toEqual(enabledByKey);
+  });
+
+  it.each([
+    ["brave", "BRAVE_API_KEY"],
+    ["exa", "EXA_API_KEY"],
+    ["firecrawl", "FIRECRAWL_API_KEY"],
+    ["perplexity", "PERPLEXITY_API_KEY"],
+    ["perplexity", "OPENROUTER_API_KEY"],
+    ["tavily", "TAVILY_API_KEY"],
+  ])("is enabled by the environment variable its auth declares (%s, %s)", (id, envVar) => {
+    expect(resolveSearchPlugin(id, {}, { [envVar]: "key-from-env" })).toEqual(enabledByKey);
+  });
+
+  it("is enabled by tools.web.search.<provider>.apiKey, and Brave also by the shared tools.web.search.apiKey", () => {
+    const scoped = (provider: string): EasyConfig => ({
+      tools: { web: { search: { [provider]: { apiKey: "scoped-key" } } } }, // pragma: allowlist secret
+    });
+    expect(resolveSearchPlugin("perplexity", scoped("perplexity"))).toEqual(enabledByKey);
+    expect(resolveSearchPlugin("firecrawl", scoped("firecrawl"))).toEqual(enabledByKey);
+    expect(resolveSearchPlugin("brave", scoped("brave"))).toEqual(enabledByKey);
+    const shared: EasyConfig = { tools: { web: { search: { apiKey: vaultRef } } } };
+    expect(resolveSearchPlugin("brave", shared)).toEqual(enabledByKey);
+  });
+
+  it("stays disabled by default with no key, a blank key, or another provider's key", () => {
+    const configOnly: EasyConfig = {
+      plugins: { entries: { brave: { config: { webSearch: { mode: "llm-context" } } } } },
+    };
+    expect(resolveSearchPlugin("brave", configOnly)).toEqual(disabledByDefault);
+    expect(resolveSearchPlugin("brave", {}, { BRAVE_API_KEY: "   " })).toEqual(disabledByDefault);
+    const blank: EasyConfig = {
+      plugins: { entries: { brave: { config: { webSearch: { apiKey: "  " } } } } },
+      tools: { web: { search: { apiKey: "" } } },
+    };
+    expect(resolveSearchPlugin("brave", blank)).toEqual(disabledByDefault);
+    expect(resolveSearchPlugin("brave", {}, { TAVILY_API_KEY: "tvly-key" })).toEqual(disabledByDefault);
+    // The shared slot is Brave's alone.
+    expect(resolveSearchPlugin("tavily", { tools: { web: { search: { apiKey: "BSA-key" } } } })).toEqual(
+      disabledByDefault,
+    );
+  });
+
+  it("never enables a plugin that serves no search needing a key", () => {
+    expect(
+      resolveSearchPlugin(
+        "duckduckgo",
+        { plugins: { entries: { duckduckgo: { config: { webSearch: { apiKey: "anything" } } } } } },
+        { DUCKDUCKGO_API_KEY: "anything" },
+      ),
+    ).toEqual(disabledByDefault);
+  });
+
+  it("keeps the denylist authoritative over a key", () => {
+    const config: EasyConfig = {
+      plugins: { deny: ["brave"], entries: { brave: { config: { webSearch: { apiKey: vaultRef } } } } },
+    };
+    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
+      enabled: false,
+      reason: "blocked by denylist",
+    });
+  });
+
+  it("keeps entries.<id>.enabled=false authoritative over a key", () => {
+    const config: EasyConfig = {
+      plugins: { entries: { brave: { enabled: false, config: { webSearch: { apiKey: vaultRef } } } } },
+    };
+    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({
+      enabled: false,
+      reason: "disabled in config",
+    });
+  });
+
+  it("keeps plugins switched off and an allowlist that leaves it out authoritative over a key", () => {
+    const key = { BRAVE_API_KEY: "BSA-key" };
+    expect(resolveSearchPlugin("brave", { plugins: { enabled: false } }, key)).toEqual({
+      enabled: false,
+      reason: "plugins disabled",
+    });
+    expect(resolveSearchPlugin("brave", { plugins: { allow: ["memory-core"] } }, key)).toEqual({
+      enabled: false,
+      reason: "not in allowlist",
+    });
+  });
+
+  it("lifts only a bundled plugin's default, never a workspace plugin's", () => {
+    expect(resolveSearchPlugin("brave", {}, { BRAVE_API_KEY: "BSA-key" }, "workspace")).toEqual({
+      enabled: false,
+      reason: "workspace plugin (disabled by default)",
+    });
+  });
+
+  it("leaves an explicitly enabled plugin as it was, with no key reason", () => {
+    const config: EasyConfig = { plugins: { entries: { brave: { enabled: true } } } };
+    expect(resolveSearchPlugin("brave", config, { BRAVE_API_KEY: "BSA-key" })).toEqual({ enabled: true });
   });
 });
