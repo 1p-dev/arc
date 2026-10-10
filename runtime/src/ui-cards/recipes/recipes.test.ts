@@ -204,6 +204,9 @@ describe("what each recipe is for", () => {
     // Chat 0e3ee21c on mai: asked for top-spec desktops, the agent fetched compare and options, used neither, and
     // composed a bare Column of [Image, Text, Text] blocks: no card surfaces, facts, price, rating, badge or link.
     expect(getRecipe("compare")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
+    // Lane cards-steering, rounds 11 to 13: Sol fetched compare for three text-only job offers and left it, "the compare
+    // recipe did not fit without company images"; the when line says a picture is per item when there is one.
+    expect(getRecipe("compare")?.when).toMatch(/^Two to four things side by side \(cars, plans, phones, job offers\): names, with a picture each when you have one, over rows of figures/);
     expect(getRecipe("options")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
     expect(getRecipe("results")?.when).toMatch(/ Up to six hotels, places, products: stays, accommodation, places, products\.$/);
     expect(getRecipe("detail")?.when).toMatch(/ For several products to read, products\.$/);
