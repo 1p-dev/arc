@@ -1610,11 +1610,12 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     const seenContext = baseFn.mock.calls[0]?.[1] as {
       messages: Array<{ role?: string; content?: unknown[] }>;
     };
+    // Merged, the two messages stay two paragraphs: the provider reads adjacent text blocks back to back.
     expect(seenContext.messages).toEqual([
       {
         role: "user",
         content: [
-          { type: "text", text: "first" },
+          { type: "text", text: "first\n\n" },
           { type: "text", text: "second" },
         ],
       },
@@ -1660,7 +1661,7 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
       messages: Array<{ role?: string; content?: Array<{ text?: string }> }>;
     };
     expect(seenContext.messages).toHaveLength(1);
-    expect(seenContext.messages[0]?.content?.map((block) => block.text)).toEqual(["first", "the caller's words"]);
+    expect(seenContext.messages[0]?.content?.map((block) => block.text)).toEqual(["first\n\n", "the caller's words"]);
   });
 
   it("drops orphaned Anthropic user tool_result blocks after replay sanitization", async () => {
@@ -1745,11 +1746,12 @@ describe("wrapStreamFnSanitizeMalformedToolCalls", () => {
     const seenContext = baseFn.mock.calls[0]?.[1] as {
       messages: Array<{ role?: string; content?: unknown[] }>;
     };
+    // Merged, the two messages stay two paragraphs: the provider reads adjacent text blocks back to back.
     expect(seenContext.messages).toEqual([
       {
         role: "user",
         content: [
-          { type: "text", text: "first" },
+          { type: "text", text: "first\n\n" },
           { type: "text", text: "second" },
         ],
       },

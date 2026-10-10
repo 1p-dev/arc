@@ -137,7 +137,7 @@ import { detectRuntimeShell } from "../../shell-utils.js";
 import { applySkillEnvOverrides, applySkillEnvOverridesFromSnapshot, resolveSkillsPromptForRun } from "../../skills.js";
 import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
 import { buildMidTurnSteeringPromptSection } from "../../steering.js";
-import { finalizeSystemMessagesForModel } from "../../system-message-context.js";
+import { finalizeSystemMessagesForModel, prepareSystemMessagesForModel } from "../../system-message-context.js";
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
 import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/post-delivery.js";
@@ -1166,7 +1166,13 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     if (!Array.isArray(rawMessages)) {
       return baseFn(model, context, streamOptions);
     }
-    const messages = dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages;
+    // A typed entry this run wrote (a model switch, a media note) reaches the live agent as stored, while the
+    // history the attempt started from was converted when it loaded. Convert it here, before the merge below:
+    // merged first, its text joined the person's message unlabelled ("[system] ... claude-opus-5-5." read straight
+    // into the ask, steering round 19), and the call sent a shape the next turn's replay of it does not.
+    const messages = prepareSystemMessagesForModel(
+      dropOperatorDeviceEntries ? withoutOperatorDeviceEntries(rawMessages) : rawMessages,
+    );
     // This turn's model-only tail stays a message of its own whatever merges:
     // it is gone next turn, so it must not become part of one that is not.
     const ephemeralTexts = getEphemeralModelContent(context) ?? [];

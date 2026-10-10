@@ -2,7 +2,10 @@ import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { streamSimple } from "@earendil-works/pi-ai/compat";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { formatModelSwitchEvent } from "../../sessions/settings-change.js";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { validateAnthropicTurns } from "../pi-embedded-helpers/turns.js";
+import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import {
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
@@ -472,5 +475,37 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
       extraParams: { cache_control: { type: "ephemeral", ttl: "1h" } },
     });
     expect(JSON.stringify(payloads)).not.toContain("[[oc-system-role:");
+  });
+
+  // Steering round 19 (Opus): a chat switched to Claude Opus 5.5 carried the switch into its first turn, and the ask
+  // began with a digit. The request merges the entry and the ask into one user turn, and Anthropic reads a message's
+  // text blocks back to back, so the model read "...claude-opus-5-5.3 wireless headphones..." and lost the "3".
+  it("sends a merged turn's ask as a paragraph of its own, never run into the line before it", async () => {
+    const ask = "3 wireless headphones to buy under £150, with prices, look it up fresh";
+    const switched = buildSystemEntryMessage({
+      type: "system-events",
+      text: `System: [Sat 2026-10-10 13:22:09 BST] ${formatModelSwitchEvent("anthropic/claude-opus-5-5")}`,
+      now: FIXED_TIMESTAMP,
+    });
+    // Written this run, the entry reaches the live agent as stored; the next turn replays it from a history that was
+    // converted and merged when it loaded (`sanitizeSessionHistory`, then `validateAnthropicTurns`).
+    const [live] = await runTurn({ history: [switched, userText(ask)], steps: 1 });
+    const [replayed] = await runTurn({
+      history: validateAnthropicTurns(prepareSystemMessagesForModel([switched, userText(ask)])),
+      steps: 1,
+    });
+
+    const messages = live.messages as Block[];
+    expect(messages).toHaveLength(1);
+    const read = contentBlocks(messages[0]).map(blockText).join("");
+    expect(read).not.toContain("claude-opus-5-5.3");
+    expect(read).toContain("Model switched to anthropic/claude-opus-5-5.\n\n3 wireless headphones");
+    // The entry wears its label on the call that sends it, not only when it is replayed,
+    expect(read.startsWith("[System message]")).toBe(true);
+    expect(read).not.toContain("[system]");
+    // the person's words go as they were sent,
+    expect(contentBlocks(messages[0]).at(-1)?.text).toBe(ask);
+    // and the call sends what every later turn replays.
+    expect(JSON.stringify(live.messages)).toBe(JSON.stringify(replayed.messages));
   });
 });

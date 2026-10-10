@@ -318,9 +318,50 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
 }
 
 /**
+ * A provider reads the text blocks of one message as a single text, with
+ * nothing between them, and a user-role message often holds several: the
+ * request merges consecutive user messages for Anthropic and strict
+ * OpenAI-compatible providers (`validateAnthropicTurns`), so a typed entry and
+ * the person's message after it, or two messages sent in a row, arrive as one.
+ * So a text block that another text block follows ends with a blank line, and
+ * the next one starts a paragraph of its own. Without it a model switch read
+ * "Model switched to anthropic/claude-opus-5-5." and the ask after it, "3
+ * wireless headphones to buy under £150", as "claude-opus-5-5.3 wireless
+ * headphones", and lost the number (steering round 19, Opus).
+ *
+ * Applied last, to the exact payload, because the per-call relabelling of a
+ * typed entry trims its text. A pure function of the message: a replay sends
+ * the bytes the request sent, and a payload already finalised is left as it is.
+ */
+function separateUserTextBlocks(message: AgentMessage): AgentMessage {
+  const raw = message as unknown as Record<string, unknown>;
+  if (raw.role !== "user" || !Array.isArray(raw.content) || raw.content.length < 2) {
+    return message;
+  }
+  const blocks = raw.content as unknown[];
+  let touched = false;
+  const content = blocks.map((block, index) => {
+    if (!isTextBlock(block) || !block.text.trim() || block.text.endsWith("\n\n")) {
+      return block;
+    }
+    // pi-ai drops a whitespace-only text block, so the block that follows is the next one that is not.
+    const next = blocks.slice(index + 1).find((later) => !isTextBlock(later) || later.text.trim());
+    if (!next || !isTextBlock(next)) {
+      return block;
+    }
+    touched = true;
+    return { ...block, text: `${block.text}${block.text.endsWith("\n") ? "\n" : "\n\n"}` };
+  });
+  return touched ? ({ ...raw, content } as unknown as AgentMessage) : message;
+}
+
+/**
  * Finalize the exact provider payload. This recalculates the one-time note
- * after history limiting and removes private block markers before transport.
+ * after history limiting, removes private block markers before transport, and
+ * keeps the texts a message carries apart (`separateUserTextBlocks`).
  */
 export function finalizeSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
-  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true).map(stripMessageDisplayMetadata);
+  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true).map((message) =>
+    separateUserTextBlocks(stripMessageDisplayMetadata(message)),
+  );
 }

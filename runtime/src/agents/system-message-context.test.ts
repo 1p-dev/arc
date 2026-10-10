@@ -1,6 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
+import { formatModelSwitchEvent } from "../sessions/settings-change.js";
+import { buildSystemEntryMessage } from "../sessions/system-entry.js";
+import { validateAnthropicTurns } from "./pi-embedded-helpers/turns.js";
 import {
   finalizeSystemMessagesForModel,
   prepareSystemMessagesForModel,
@@ -440,5 +443,130 @@ describe("system message model context", () => {
     } as AgentMessage;
 
     expect(finalizeSystemMessagesForModel([message])).toEqual([message]);
+  });
+});
+
+/**
+ * What the model reads of one message: a provider joins its text blocks with
+ * nothing between them, after pi-ai has dropped the whitespace-only ones.
+ */
+function readAsOneText(message: AgentMessage): string {
+  const content = (message as unknown as { content?: unknown }).content;
+  if (typeof content === "string") {
+    return content;
+  }
+  return (Array.isArray(content) ? content : [])
+    .filter((block): block is { type: "text"; text: string } => (block as { type?: unknown })?.type === "text")
+    .filter((block) => block.text.trim().length > 0)
+    .map((block) => block.text)
+    .join("");
+}
+
+/** The request path for a merging provider: history converted, consecutive user turns merged, the payload finalised. */
+function sendMerged(messages: AgentMessage[]): AgentMessage[] {
+  return finalizeSystemMessagesForModel(validateAnthropicTurns(prepareSystemMessagesForModel(messages)));
+}
+
+const user = (text: string, timestamp = 2) => ({ role: "user", content: text, timestamp }) as AgentMessage;
+
+describe("the texts of one message stay apart", () => {
+  // Steering round 19 (Opus, chat 56c0fe51): the chat was opened on another model and switched, so the turn carried
+  // the switch as a system-events entry, and the ask began with a digit. Merged into one user turn, the model read
+  // "...anthropic/claude-opus-5-5.3 wireless headphones..." and lost the "3".
+  const switched = () =>
+    buildSystemEntryMessage({
+      type: "system-events",
+      text: `System: [Sat 2026-10-10 13:22:09 BST] ${formatModelSwitchEvent("anthropic/claude-opus-5-5")}`,
+      now: 1,
+    });
+  const ask = "3 wireless headphones to buy under £150, with prices, look it up fresh";
+
+  it("puts the person's ask on a paragraph of its own after the model switch merged before it", () => {
+    const sent = sendMerged([switched(), user(ask)]);
+
+    expect(sent).toHaveLength(1);
+    const read = readAsOneText(sent[0]);
+    expect(read).not.toContain("claude-opus-5-5.3");
+    expect(read).toContain("Model switched to anthropic/claude-opus-5-5.\n\n3 wireless headphones");
+    // The person's words reach the model as they were sent.
+    expect(read.endsWith(`\n\n${ask}`)).toBe(true);
+    const blocks = (sent[0] as unknown as { content: Array<{ text: string }> }).content;
+    expect(blocks.at(-1)?.text).toBe(ask);
+  });
+
+  it("keeps two messages sent in a row apart, and a later entry apart from the ask before it", () => {
+    const [steered] = sendMerged([user("I would like to", 1), user("check the diary first")]);
+    expect(readAsOneText(steered)).toBe("I would like to\n\ncheck the diary first");
+
+    const [after] = sendMerged([user("2 nights from Friday", 1), systemMessage({ text: "Model switched." })]);
+    expect(readAsOneText(after)).toBe(
+      `2 nights from Friday\n\n${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nModel switched.`,
+    );
+  });
+
+  it("sends the same bytes on the call and on every replay, and leaves a finalised payload as it is", () => {
+    const history = [switched(), user(ask)];
+    const sent = sendMerged(structuredClone(history));
+    const replayed = sendMerged(structuredClone(history));
+
+    expect(JSON.stringify(replayed)).toBe(JSON.stringify(sent));
+    expect(JSON.stringify(finalizeSystemMessagesForModel(sent))).toBe(JSON.stringify(sent));
+  });
+
+  it("changes nothing where no text block follows another", () => {
+    const single = user(ask);
+    const picture = { type: "image", data: "AAAA", mimeType: "image/png" };
+    const textThenPicture = {
+      role: "user",
+      content: [{ type: "text", text: "This one" }, picture],
+      timestamp: 3,
+    } as AgentMessage;
+    const reply = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Searching." },
+        { type: "text", text: "Found 3." },
+      ],
+      timestamp: 4,
+    } as unknown as AgentMessage;
+
+    const out = finalizeSystemMessagesForModel([single, textThenPicture, reply]);
+    expect(out[0]).toBe(single);
+    expect(out[1]).toBe(textThenPicture);
+    // The model's own turns are replayed as it wrote them.
+    expect(out[2]).toBe(reply);
+  });
+
+  it("separates across a block the provider drops, and only once", () => {
+    const blank = {
+      role: "user",
+      content: [
+        { type: "text", text: "First" },
+        { type: "text", text: "  " },
+        { type: "text", text: "3 more" },
+      ],
+      timestamp: 3,
+    } as AgentMessage;
+    const ended = {
+      role: "user",
+      content: [
+        { type: "text", text: "First\n" },
+        { type: "text", text: "3 more" },
+      ],
+      timestamp: 3,
+    } as AgentMessage;
+    const spaced = {
+      role: "user",
+      content: [
+        { type: "text", text: "First\n\n" },
+        { type: "text", text: "3 more" },
+      ],
+      timestamp: 3,
+    } as AgentMessage;
+
+    const [a, b, c] = finalizeSystemMessagesForModel([blank, ended, spaced]);
+    expect(readAsOneText(a)).toBe("First\n\n3 more");
+    expect(readAsOneText(b)).toBe("First\n\n3 more");
+    expect(c).toBe(spaced);
   });
 });
