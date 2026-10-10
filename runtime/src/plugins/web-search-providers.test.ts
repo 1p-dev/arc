@@ -5,6 +5,7 @@ import { listBundledWebSearchProviderIdsForPlugin } from "./bundled-web-search-p
 import { listBundledWebSearchProviders } from "./bundled-web-search.js";
 import { hasBundledWebSearchPluginKey } from "./config-state.js";
 import { resolveBundledPluginWebSearchProviders } from "./web-search-providers.js";
+import { describeDisabledBundledWebSearchPlugin } from "./web-search-providers.shared.js";
 
 describe("resolveBundledPluginWebSearchProviders", () => {
   it("returns bundled providers in alphabetical order", () => {
@@ -252,5 +253,43 @@ describe("a bundled web-search plugin enabled by its key", () => {
     it("finds no key for a provider that needs none", () => {
       expect(hasBundledWebSearchPluginKey({ pluginId: "duckduckgo", env: { BRAVE_API_KEY: "BSA-key" } })).toBe(false);
     });
+  });
+});
+
+describe("describeDisabledBundledWebSearchPlugin", () => {
+  beforeEach(() => {
+    vi.stubEnv("BRAVE_API_KEY", "");
+  });
+
+  it("says how to turn on a plugin that is off for want of a key", () => {
+    expect(
+      describeDisabledBundledWebSearchPlugin({
+        pluginId: "brave",
+        config: { plugins: { entries: { brave: { config: { webSearch: { mode: "llm-context" } } } } } },
+        bundledAllowlistCompat: true,
+      }),
+    ).toBe("the brave plugin is disabled; set plugins.entries.brave.enabled or share its key");
+  });
+
+  it("names the setting when one switches the plugin off", () => {
+    expect(
+      describeDisabledBundledWebSearchPlugin({
+        pluginId: "brave",
+        config: { plugins: { entries: { brave: { enabled: false } } } },
+        env: { ...process.env, BRAVE_API_KEY: "BSA-key" },
+      }),
+    ).toBe("the brave plugin is switched off (plugins.entries.brave.enabled is false)");
+    expect(describeDisabledBundledWebSearchPlugin({ pluginId: "brave", config: { plugins: { enabled: false } } })).toBe(
+      "the brave plugin is switched off (plugins.enabled is false)",
+    );
+  });
+
+  it("answers nothing for a plugin that is on", () => {
+    expect(
+      describeDisabledBundledWebSearchPlugin({
+        pluginId: "brave",
+        config: { plugins: { entries: { brave: { config: { webSearch: { apiKey: "BSA-key" } } } } } },
+      }),
+    ).toBeUndefined();
   });
 });

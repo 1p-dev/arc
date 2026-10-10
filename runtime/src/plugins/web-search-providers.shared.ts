@@ -1,6 +1,13 @@
 import { withBundledPluginAllowlistCompat, withBundledPluginEnablementCompat } from "./bundled-compat.js";
 import { resolveBundledWebSearchPluginIds } from "./bundled-web-search.js";
-import { hasExplicitPluginConfig, normalizePluginsConfig, type NormalizedPluginsConfig } from "./config-state.js";
+import {
+  hasExplicitPluginConfig,
+  normalizePluginsConfig,
+  pluginGateCode,
+  resolveEffectiveEnableState,
+  type NormalizedPluginsConfig,
+  type PluginGateCode,
+} from "./config-state.js";
 import type { PluginLoadOptions } from "./loader.js";
 import type { PluginWebSearchProviderEntry } from "./types.js";
 
@@ -99,4 +106,44 @@ export function resolveBundledWebSearchResolutionConfig(params: {
     config,
     normalized: normalizePluginsConfig(config?.plugins),
   };
+}
+
+/** The setting that switches a plugin off, named for each gate a key cannot lift. */
+const SWITCHED_OFF_BY: Partial<Record<PluginGateCode, (pluginId: string) => string>> = {
+  plugins_disabled: () => "plugins.enabled is false",
+  denylist: (pluginId) => `plugins.deny lists ${pluginId}`,
+  disabled_in_config: (pluginId) => `plugins.entries.${pluginId}.enabled is false`,
+};
+
+/**
+ * Why the bundled plugin behind a web-search provider is off, in the words of the
+ * WEB_SEARCH_PROVIDER_INVALID_AUTODETECT warning a `tools.web.search.provider`
+ * naming that provider raises, or undefined when the plugin is on. It reads the
+ * plugin as `resolveBundledPluginWebSearchProviders` does with the same options,
+ * so it answers for the provider list the warning was raised over.
+ */
+export function describeDisabledBundledWebSearchPlugin(params: {
+  pluginId: string;
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+  bundledAllowlistCompat?: boolean;
+}): string | undefined {
+  const { config, normalized } = resolveBundledWebSearchResolutionConfig(params);
+  const state = resolveEffectiveEnableState({
+    id: params.pluginId,
+    origin: "bundled",
+    config: normalized,
+    rootConfig: config,
+    env: params.env,
+  });
+  if (state.enabled) {
+    return undefined;
+  }
+  const gate = pluginGateCode(state.reason);
+  const switchedOffBy = gate ? SWITCHED_OFF_BY[gate]?.(params.pluginId) : undefined;
+  if (switchedOffBy) {
+    return `the ${params.pluginId} plugin is switched off (${switchedOffBy})`;
+  }
+  return `the ${params.pluginId} plugin is disabled; set plugins.entries.${params.pluginId}.enabled or share its key`;
 }

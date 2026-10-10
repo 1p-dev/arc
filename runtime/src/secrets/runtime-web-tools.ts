@@ -5,7 +5,10 @@ import { resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search-p
 import type { PluginWebSearchProviderEntry, WebSearchCredentialResolutionSource } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
-import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
+import {
+  describeDisabledBundledWebSearchPlugin,
+  sortWebSearchProvidersForAutoDetect,
+} from "../plugins/web-search-providers.shared.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { secretRefKey } from "./ref-contract.js";
 import { describeSafeSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
@@ -345,9 +348,20 @@ export async function resolveRuntimeWebTools(params: {
   const configuredProvider = normalizeProvider(rawProvider, providers);
 
   if (rawProvider && !configuredProvider) {
+    // A bundled provider is missing from the list when its plugin is off: say so.
+    const disabledPlugin = configuredBundledPluginId
+      ? describeDisabledBundledWebSearchPlugin({
+          pluginId: configuredBundledPluginId,
+          config: params.sourceConfig,
+          env: { ...process.env, ...params.context.env },
+          bundledAllowlistCompat: true,
+        })
+      : undefined;
     const diagnostic: RuntimeWebDiagnostic = {
       code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
-      message: `tools.web.search.provider is "${rawProvider}". Falling back to auto-detect precedence.`,
+      message: disabledPlugin
+        ? `tools.web.search.provider is "${rawProvider}", but ${disabledPlugin}. Falling back to auto-detect precedence.`
+        : `tools.web.search.provider is "${rawProvider}". Falling back to auto-detect precedence.`,
       path: "tools.web.search.provider",
     };
     diagnostics.push(diagnostic);

@@ -646,6 +646,50 @@ describe("runtime web tools resolution", () => {
     );
   });
 
+  it("says plainly when the configured provider's bundled plugin is disabled", async () => {
+    // brave named, its plugin off (an entry with no key and no enabled flag), so
+    // the bundled provider list for it comes back empty.
+    vi.stubEnv("BRAVE_API_KEY", "");
+    vi.mocked(bundledWebSearchProviders.resolveBundledPluginWebSearchProviders).mockReturnValueOnce([]);
+    const { metadata, context } = await runRuntimeWebTools({
+      config: asConfig({
+        tools: { web: { search: { provider: "brave" } } },
+        plugins: { entries: { brave: { config: { webSearch: { mode: "llm-context" } } } } },
+      }),
+    });
+
+    const message =
+      'tools.web.search.provider is "brave", but the brave plugin is disabled; ' +
+      "set plugins.entries.brave.enabled or share its key. Falling back to auto-detect precedence.";
+    expect(metadata.search.diagnostics).toContainEqual({
+      code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
+      path: "tools.web.search.provider",
+      message,
+    });
+    expect(context.warnings).toContainEqual(
+      expect.objectContaining({ code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT", message }),
+    );
+  });
+
+  it("names the setting that switches the configured provider's plugin off", async () => {
+    vi.mocked(bundledWebSearchProviders.resolveBundledPluginWebSearchProviders).mockReturnValueOnce([]);
+    const { metadata } = await runRuntimeWebTools({
+      config: asConfig({
+        tools: { web: { search: { provider: "gemini" } } },
+        plugins: { deny: ["google"] },
+      }),
+    });
+
+    expect(metadata.search.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
+        message:
+          'tools.web.search.provider is "gemini", but the google plugin is switched off (plugins.deny lists google). ' +
+          "Falling back to auto-detect precedence.",
+      }),
+    );
+  });
+
   it("disables configured search when its ref is unresolved with no fallback", async () => {
     const sourceConfig = asConfig({
       tools: {
