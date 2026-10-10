@@ -1,6 +1,6 @@
 {
   "name": "flights",
-  "when": "Journeys to choose and book (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
+  "when": "Journeys to choose and book or, with finalActions [], to look over (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
   "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, href); a carrier's code draws its mark, a count of stops its dots; the link kept per row.",
   "title": "London → Munich · Fri 17 Oct",
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",

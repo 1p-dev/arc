@@ -210,6 +210,9 @@ describe("what each recipe is for", () => {
     expect(getRecipe("options")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
     expect(getRecipe("results")?.when).toMatch(/ Up to six hotels, places, products: stays, accommodation, places, products\.$/);
     expect(getRecipe("detail")?.when).toMatch(/ For several products to read, products\.$/);
+    // Lane cards-steering, rounds 11, 14 and 15: asked to see fares, not book one, Sol fetched flights and rebuilt it
+    // without the Mark because its pick said "Book"; places and stays already said how to drop the pick.
+    expect(getRecipe("flights")?.when).toMatch(/^Journeys to choose and book or, with finalActions \[\], to look over \(flights, trains, ferries\): /);
     const products = getRecipe("products");
     expect(products?.when).toMatch(/^Products, gadgets, appliances or anything bought from a shop, to read: /);
     // Lane cards-steering, rounds 11, 13 and 14: asked to "compare the three best mid-range laptops", Sol fetched compare
