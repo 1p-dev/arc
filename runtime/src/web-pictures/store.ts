@@ -32,9 +32,12 @@ import { logDebug } from "../logger.js";
 import { readResponseWithLimit } from "../media/read-response-with-limit.js";
 import { checkMediaSource, defaultCardMediaDeps } from "../ui-cards/media.js";
 import {
+  parseWebPictureFileName,
   resolveWebPicturesDir,
   WEB_PICTURE_EXTS,
+  WEB_PICTURE_LIFETIME_MS,
   WEB_PICTURE_NAME_MAX_CHARS,
+  WEB_PICTURE_RENEW_AFTER_MS,
   type WebPictureExt,
   webPictureFileName,
   webPicturePath,
@@ -51,7 +54,39 @@ export const WEB_PICTURE_LIMITS = Object.freeze({
   failureMemoryMs: 30 * 60 * 1000,
   /** Pictures fetched at once for one search. */
   concurrency: 6,
+  /**
+   * New pictures one turn may fetch, across web_search and web_fetch: the
+   * pictures (thumbnails and previews) and, apart, the small site icons. A
+   * picture already kept, or one a failure is remembered for, costs nothing.
+   */
+  perTurn: Object.freeze({ pictures: 40, logos: 40 }),
+  /** The folder's ceiling: past it the sweep removes the pictures used longest ago. */
+  maxFolderBytes: 256 * 1024 * 1024,
+  /** How often the folder is swept, at most. */
+  sweepEveryMs: 60 * 60 * 1000,
+  /** A half-written file older than this is a crash's leftover. */
+  leftoverAfterMs: 60 * 60 * 1000,
 });
+
+/** What one turn may still fetch. */
+export type WebPictureBudget = { take: (role: WebPictureRole) => boolean };
+
+/** A turn's budget: `perTurn` pictures and logos, spent one per new fetch. */
+export function createWebPictureBudget(
+  limits: { pictures: number; logos: number } = WEB_PICTURE_LIMITS.perTurn,
+): WebPictureBudget {
+  const left = { ...limits };
+  return {
+    take: (role) => {
+      const kind = role === "logo" ? "logos" : "pictures";
+      if (left[kind] <= 0) {
+        return false;
+      }
+      left[kind] -= 1;
+      return true;
+    },
+  };
+}
 
 /** What the picture is to the result that names it. */
 export type WebPictureRole = "thumbnail" | "logo" | "preview";
@@ -221,15 +256,97 @@ export async function webPictureKey(dir: string, source: string): Promise<string
     .slice(0, 32);
 }
 
-async function findStored(dir: string, key: string): Promise<Stored | null> {
+/**
+ * The kept picture for a key, while it lives: a picture last used more than
+ * its lifetime ago is gone (the route no longer serves it) and is fetched
+ * again, and one used again after a day has its lifetime renewed, so a
+ * picture a card still shows stays.
+ */
+async function findStored(dir: string, key: string, now: number): Promise<Stored | null> {
   for (const ext of WEB_PICTURE_EXTS) {
     const file = path.join(dir, webPictureFileName(key, ext));
     const stat = await fs.lstat(file).catch(() => null);
-    if (stat?.isFile()) {
-      return { ext, file };
+    if (!stat?.isFile()) {
+      continue;
     }
+    if (now - stat.mtimeMs > WEB_PICTURE_LIFETIME_MS) {
+      return null;
+    }
+    if (now - stat.mtimeMs > WEB_PICTURE_RENEW_AFTER_MS) {
+      await fs.utimes(file, now / 1000, now / 1000).catch(() => undefined);
+    }
+    return { ext, file };
   }
   return null;
+}
+
+/**
+ * The folder kept to its bounds: pictures past their lifetime removed, a
+ * crash's half-written files removed, and past the size ceiling the pictures
+ * used longest ago removed until it fits. Only names the store writes are
+ * touched (the key file and anything else stay). Returns what it removed.
+ */
+export async function sweepWebPictures(
+  dir: string,
+  now: number,
+  limits: { lifetimeMs?: number; maxFolderBytes?: number } = {},
+): Promise<{ removed: number; keptBytes: number }> {
+  const lifetimeMs = limits.lifetimeMs ?? WEB_PICTURE_LIFETIME_MS;
+  const maxFolderBytes = limits.maxFolderBytes ?? WEB_PICTURE_LIMITS.maxFolderBytes;
+  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const kept: Array<{ file: string; mtimeMs: number; size: number }> = [];
+  let removed = 0;
+  const remove = async (file: string) => {
+    await fs.rm(file, { force: true }).catch(() => undefined);
+    removed += 1;
+  };
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const leftover =
+      /\.[0-9a-f]{12}\.tmp$/.test(name) && parseWebPictureFileName(name.replace(/\.[0-9a-f]{12}\.tmp$/, ""));
+    if (!leftover && !parseWebPictureFileName(name)) {
+      continue;
+    }
+    const stat = await fs.lstat(file).catch(() => null);
+    if (!stat?.isFile()) {
+      continue;
+    }
+    if (leftover) {
+      if (now - stat.mtimeMs > WEB_PICTURE_LIMITS.leftoverAfterMs) {
+        await remove(file);
+      }
+      continue;
+    }
+    if (now - stat.mtimeMs > lifetimeMs) {
+      await remove(file);
+      continue;
+    }
+    kept.push({ file, mtimeMs: stat.mtimeMs, size: stat.size });
+  }
+  let total = kept.reduce((sum, entry) => sum + entry.size, 0);
+  if (total > maxFolderBytes) {
+    kept.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    while (total > maxFolderBytes && kept.length > 0) {
+      const oldest = kept.shift();
+      if (oldest) {
+        await remove(oldest.file);
+        total -= oldest.size;
+      }
+    }
+  }
+  return { removed, keptBytes: total };
+}
+
+const lastSweep = new Map<string, number>();
+
+/** Sweep the folder now and then: the first time a turn keeps a picture in it, and then at most hourly. */
+function sweepNowAndThen(dir: string, now: number): void {
+  const last = lastSweep.get(dir);
+  if (last !== undefined && now - last < WEB_PICTURE_LIMITS.sweepEveryMs) {
+    return;
+  }
+  lastSweep.set(dir, now);
+  void sweepWebPictures(dir, now).catch(() => undefined);
 }
 
 async function readStoredInfo(file: string): Promise<PictureInfo | null> {
@@ -365,8 +482,11 @@ export function webPictureName(source: string, role: WebPictureRole): string {
  * process: a picture kept once is not fetched again, and two calls for the
  * same picture at once make one fetch.
  */
-export function createWebPictures(options: { deps?: Partial<WebPicturesDeps> } = {}): WebPictures {
+export function createWebPictures(
+  options: { deps?: Partial<WebPicturesDeps>; budget?: WebPictureBudget } = {},
+): WebPictures {
   const deps: WebPicturesDeps = { ...defaultDeps, ...options.deps };
+  const budget = options.budget ?? createWebPictureBudget();
 
   const origin = (): string | null => {
     const raw = deps.origin();
@@ -411,6 +531,7 @@ export function createWebPictures(options: { deps?: Partial<WebPicturesDeps> } =
       const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
       await fs.writeFile(temporary, fetched.bytes, { mode: 0o600, flag: "wx" });
       await fs.rename(temporary, file);
+      sweepNowAndThen(dir, deps.now());
       return { ext: info.ext, file, info } satisfies Stored;
     } catch (error) {
       rememberFailure(id, deps.now() + WEB_PICTURE_LIMITS.failureMemoryMs);
@@ -443,13 +564,18 @@ export function createWebPictures(options: { deps?: Partial<WebPicturesDeps> } =
         return null;
       }
       const id = `${dir}\u0000${key}`;
-      let stored = await findStored(dir, key);
+      let stored = await findStored(dir, key, deps.now());
       if (!stored) {
         if (failedRecently(id, deps.now())) {
           return null;
         }
         let pending = inFlight.get(id);
         if (!pending) {
+          // A new fetch, and the only thing the turn's budget pays for.
+          if (!budget.take(opts.role)) {
+            logDebug(`[web-pictures] the turn's ${opts.role === "logo" ? "logos" : "pictures"} are spent`);
+            return null;
+          }
           pending = fetchAndKeep(dir, key, id, url, opts);
           inFlight.set(id, pending);
           void pending.finally(() => inFlight.delete(id));
@@ -498,5 +624,6 @@ export const __testing = {
     folderKeys.clear();
     inFlight.clear();
     failures.clear();
+    lastSweep.clear();
   },
 };

@@ -9,8 +9,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkMediaSource } from "../ui-cards/media.js";
-import { WEB_PICTURE_URL_PREFIX } from "./files.js";
-import { __testing, createWebPictures, webPictureKey, webPictureName, WEB_PICTURE_LIMITS } from "./store.js";
+import { WEB_PICTURE_LIFETIME_MS, WEB_PICTURE_URL_PREFIX } from "./files.js";
+import {
+  __testing,
+  createWebPictureBudget,
+  createWebPictures,
+  sweepWebPictures,
+  webPictureKey,
+  webPictureName,
+  WEB_PICTURE_LIMITS,
+} from "./store.js";
 import {
   jpeg,
   png,
@@ -44,6 +52,14 @@ beforeEach(async () => {
     "/streamed-huge.png": { streamBytes: WEB_PICTURE_LIMITS.maxBytes + 256 * 1024 },
     "/to-private.jpg": { status: 302, headers: { Location: "https://intranet-box.example/secret.jpg" } },
     "/to-photo.jpg": { status: 302, headers: { Location: "https://cdn.example.net/photo.jpg" } },
+    "/to-loopback.jpg": { status: 302, headers: { Location: "http://localhost/photo.jpg" } },
+    "/to-metadata.jpg": { status: 302, headers: { Location: "http://169.254.169.254/latest/meta-data/" } },
+    ...Object.fromEntries(
+      Array.from({ length: 6 }, (_, i) => [
+        `/many-${i}.jpg`,
+        { headers: { "Content-Type": "image/jpeg" }, body: jpeg(300 + i, 200) },
+      ]),
+    ),
   });
 });
 
@@ -273,5 +289,157 @@ describe("the readable name", () => {
       ),
     ).toBe("www-amazon-com");
     expect(webPictureName("https://imgs.search.brave.com/garbage", "logo")).toBe("logo");
+  });
+});
+
+describe("the turn's budget", () => {
+  it("pays for new fetches only, pictures and logos apart, and refuses past it", async () => {
+    const pictures = createWebPictures({
+      deps: storeDeps(upstream),
+      budget: createWebPictureBudget({ pictures: 2, logos: 1 }),
+    });
+    const keep = (n: number, role: "thumbnail" | "preview" | "logo") =>
+      pictures.keep(`https://cdn.example.net/many-${n}.jpg`, { role });
+    expect(await keep(0, "thumbnail")).not.toBeNull();
+    expect(await keep(1, "preview")).not.toBeNull();
+    // The pictures are spent.
+    expect(await keep(2, "thumbnail")).toBeNull();
+    // A picture already kept costs nothing.
+    expect(await keep(0, "preview")).not.toBeNull();
+    // Logos have their own.
+    expect(await keep(3, "logo")).not.toBeNull();
+    expect(await keep(4, "logo")).toBeNull();
+    expect(upstream.hits.map((hit) => hit.path)).toEqual(["/many-0.jpg", "/many-1.jpg", "/many-3.jpg"]);
+  });
+
+  it("is 40 pictures and 40 logos a turn, one budget for each store", async () => {
+    expect(WEB_PICTURE_LIMITS.perTurn).toEqual({ pictures: 40, logos: 40 });
+    const budget = createWebPictureBudget();
+    let taken = 0;
+    while (budget.take("preview")) {
+      taken += 1;
+    }
+    expect(taken).toBe(40);
+    expect(budget.take("logo")).toBe(true);
+    // A store without a budget of its own starts a fresh one.
+    const deps = storeDeps(upstream);
+    const spent = createWebPictures({ deps, budget: createWebPictureBudget({ pictures: 0, logos: 0 }) });
+    expect(await spent.keep("https://cdn.example.net/many-5.jpg", { role: "thumbnail" })).toBeNull();
+    expect(
+      await createWebPictures({ deps }).keep("https://cdn.example.net/many-5.jpg", { role: "thumbnail" }),
+    ).not.toBeNull();
+  });
+
+  it("is not spent by a failure it remembers, or by a refused address", async () => {
+    const pictures = createWebPictures({
+      deps: storeDeps(upstream),
+      budget: createWebPictureBudget({ pictures: 2, logos: 0 }),
+    });
+    await pictures.keep("https://cdn.example.net/forbidden.jpg", { role: "thumbnail" });
+    await pictures.keep("https://cdn.example.net/forbidden.jpg", { role: "thumbnail" });
+    await pictures.keep("https://127.0.0.1/photo.jpg", { role: "thumbnail" });
+    expect(await pictures.keep("https://cdn.example.net/photo.jpg", { role: "thumbnail" })).not.toBeNull();
+  });
+});
+
+describe("the lifetime", () => {
+  it("fetches again a picture last used more than a week ago", async () => {
+    const deps = storeDeps(upstream);
+    const pictures = createWebPictures({ deps });
+    const first = await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" });
+    const file = path.join(deps.dirPath, `${kept(first?.src).key}.jpg`);
+    const longAgo = (Date.now() - WEB_PICTURE_LIFETIME_MS - 60_000) / 1000;
+    fs.utimesSync(file, longAgo, longAgo);
+    expect(await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" })).toEqual(first);
+    expect(upstream.hits).toHaveLength(2);
+  });
+
+  it("renews a picture asked for again after a day, so one in use stays", async () => {
+    const deps = storeDeps(upstream);
+    const pictures = createWebPictures({ deps });
+    const first = await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" });
+    const file = path.join(deps.dirPath, `${kept(first?.src).key}.jpg`);
+    const twoDaysAgo = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000;
+    fs.utimesSync(file, twoDaysAgo, twoDaysAgo);
+    await pictures.keep("https://cdn.example.net/photo.jpg", { role: "preview" });
+    expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000);
+    expect(upstream.hits).toHaveLength(1);
+  });
+});
+
+describe("the sweep", () => {
+  function plant(dir: string, name: string, bytes: number, ageMs: number): string {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, Buffer.alloc(bytes, 1));
+    const when = (Date.now() - ageMs) / 1000;
+    fs.utimesSync(file, when, when);
+    return file;
+  }
+
+  it("removes pictures past their lifetime and a crash's leftovers, and nothing it did not write", async () => {
+    const { dirPath } = storeDeps(upstream);
+    const day = 24 * 60 * 60 * 1000;
+    const fresh = plant(dirPath, `${"a".repeat(32)}.jpg`, 10, day);
+    const old = plant(dirPath, `${"b".repeat(32)}.png`, 10, 8 * day);
+    const leftover = plant(dirPath, `${"c".repeat(32)}.jpg.0123456789ab.tmp`, 10, 2 * 60 * 60 * 1000);
+    const writing = plant(dirPath, `${"d".repeat(32)}.jpg.0123456789ab.tmp`, 10, 1_000);
+    const keyFile = plant(dirPath, ".key", 64, 30 * day);
+    const stranger = plant(dirPath, "notes.txt", 10, 30 * day);
+    expect(await sweepWebPictures(dirPath, Date.now())).toEqual({ removed: 2, keptBytes: 10 });
+    expect([fresh, writing, keyFile, stranger].every((file) => fs.existsSync(file))).toBe(true);
+    expect([old, leftover].some((file) => fs.existsSync(file))).toBe(false);
+  });
+
+  it("keeps the folder under its ceiling by removing the pictures used longest ago", async () => {
+    const { dirPath } = storeDeps(upstream);
+    const minute = 60_000;
+    const oldest = plant(dirPath, `${"1".repeat(32)}.jpg`, 400, 30 * minute);
+    const middle = plant(dirPath, `${"2".repeat(32)}.jpg`, 400, 20 * minute);
+    const newest = plant(dirPath, `${"3".repeat(32)}.jpg`, 400, 10 * minute);
+    expect(await sweepWebPictures(dirPath, Date.now(), { maxFolderBytes: 900 })).toEqual({
+      removed: 1,
+      keptBytes: 800,
+    });
+    expect(fs.existsSync(oldest)).toBe(false);
+    expect(fs.existsSync(middle) && fs.existsSync(newest)).toBe(true);
+    expect(WEB_PICTURE_LIMITS.maxFolderBytes).toBe(256 * 1024 * 1024);
+  });
+
+  it("runs when a turn keeps a picture, and not again within the hour", async () => {
+    const deps = storeDeps(upstream);
+    const old = plant(deps.dirPath, `${"e".repeat(32)}.jpg`, 10, WEB_PICTURE_LIFETIME_MS + 60_000);
+    const pictures = createWebPictures({ deps });
+    await pictures.keep("https://cdn.example.net/many-0.jpg", { role: "thumbnail" });
+    await vi.waitFor(() => expect(fs.existsSync(old)).toBe(false));
+    const again = plant(deps.dirPath, `${"f".repeat(32)}.jpg`, 10, WEB_PICTURE_LIFETIME_MS + 60_000);
+    await pictures.keep("https://cdn.example.net/many-1.jpg", { role: "thumbnail" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fs.existsSync(again)).toBe(true);
+  });
+});
+
+describe("private and local addresses", () => {
+  it.each([
+    ["loopback", "127.0.0.1"],
+    ["the cloud metadata address", "169.254.169.254"],
+    ["a private range", "192.168.1.20"],
+    ["the IPv6 loopback", "::1"],
+    ["an IPv6 unique local address", "fd00::5"],
+  ])("never fetches a name that resolves to %s", async (_label, address) => {
+    const deps = storeDeps(upstream, { privateHosts: { "pictures.example.com": address } });
+    const handle = await createWebPictures({ deps }).keep("https://pictures.example.com/photo.jpg", {
+      role: "preview",
+    });
+    expect(handle).toBeNull();
+    expect(upstream.hits).toEqual([]);
+  });
+
+  it.each([
+    ["localhost", "https://cdn.example.net/to-loopback.jpg"],
+    ["the cloud metadata address", "https://cdn.example.net/to-metadata.jpg"],
+  ])("never follows a redirect to %s", async (_label, source) => {
+    const handle = await createWebPictures({ deps: storeDeps(upstream) }).keep(source, { role: "preview" });
+    expect(handle).toBeNull();
+    expect(upstream.hits).toHaveLength(1);
   });
 });

@@ -99,6 +99,17 @@ describe("serving a kept picture", () => {
     expect(again.body.length).toBe(0);
   });
 
+  it("serves nothing last used more than a week ago, and renews what it serves after a day", async () => {
+    const file = path.join(dir, `${KEY}.jpg`);
+    const eightDaysAgo = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
+    fs.utimesSync(file, eightDaysAgo, eightDaysAgo);
+    expect((await request(`${WEB_PICTURE_URL_PREFIX}/${KEY}/picture.jpg`)).status).toBe(404);
+    const twoDaysAgo = (Date.now() - 2 * 24 * 60 * 60 * 1000) / 1000;
+    fs.utimesSync(file, twoDaysAgo, twoDaysAgo);
+    expect((await request(`${WEB_PICTURE_URL_PREFIX}/${KEY}/picture.jpg`)).status).toBe(200);
+    expect(Date.now() - fs.statSync(file).mtimeMs).toBeLessThan(60_000);
+  });
+
   it("reads without sign-in, as every avatar does, and writes nothing", async () => {
     const post = await request(`${WEB_PICTURE_URL_PREFIX}/${KEY}/picture.jpg`, "POST");
     expect(post.status).not.toBe(200);

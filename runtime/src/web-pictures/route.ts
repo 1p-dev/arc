@@ -26,8 +26,10 @@ import {
   resolveWebPicturesDir,
   WEB_PICTURE_EXTS,
   WEB_PICTURE_KEY_PATTERN,
+  WEB_PICTURE_LIFETIME_MS,
   WEB_PICTURE_NAME_MAX_CHARS,
   WEB_PICTURE_NAME_PATTERN,
+  WEB_PICTURE_RENEW_AFTER_MS,
   WEB_PICTURE_TYPES,
   WEB_PICTURE_URL_PREFIX,
   type WebPictureExt,
@@ -76,7 +78,7 @@ function notFound(res: ServerResponse): true {
 export async function handleWebPictureRequest(
   req: IncomingMessage,
   res: ServerResponse,
-  deps: { dir?: () => string } = {},
+  deps: { dir?: () => string; now?: () => number } = {},
 ): Promise<boolean> {
   const pathname = (req.url ?? "").split("?")[0] ?? "";
   // `/__avatars__/web` alone (or with a trailing slash) is the face of an
@@ -109,7 +111,16 @@ export async function handleWebPictureRequest(
     if (!stat.isFile()) {
       return notFound(res);
     }
-    const etag = `"${parsed.key}-${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
+    // A picture lives a week from its last use; one a card still shows is
+    // renewed when it is served, at most daily.
+    const now = (deps.now ?? Date.now)();
+    if (now - stat.mtimeMs > WEB_PICTURE_LIFETIME_MS) {
+      return notFound(res);
+    }
+    if (now - stat.mtimeMs > WEB_PICTURE_RENEW_AFTER_MS) {
+      await handle.utimes(now / 1000, now / 1000).catch(() => undefined);
+    }
+    const etag = `"${parsed.key}-${stat.size.toString(36)}"`;
     const headers = {
       "Content-Type": WEB_PICTURE_TYPES[parsed.ext],
       "X-Content-Type-Options": "nosniff",

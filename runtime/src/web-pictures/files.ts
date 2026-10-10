@@ -31,10 +31,14 @@ export type WebPictureExt = keyof typeof WEB_PICTURE_TYPES;
 export const WEB_PICTURE_EXTS = Object.freeze(Object.keys(WEB_PICTURE_TYPES) as WebPictureExt[]);
 
 /**
- * How long a kept picture lives after it was last fetched or served: a week.
- * The route serves nothing older and the store's sweep removes it.
+ * How long a kept picture lives after it was last fetched, asked for again or
+ * served: a week. The route serves nothing older and the store's sweep
+ * removes it.
  */
 export const WEB_PICTURE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** A kept picture used again after this long has its lifetime renewed (by the store or the route). */
+export const WEB_PICTURE_RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /** A key: 128 bits of a keyed hash, in hex. */
 export const WEB_PICTURE_KEY_PATTERN = /^[0-9a-f]{32}$/;
