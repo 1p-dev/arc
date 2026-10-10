@@ -7,6 +7,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listRecipes, recipeNames, recipeUse, recipeUses, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
@@ -218,6 +219,35 @@ describe("buildUiCardsSection", () => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("broken.json"));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// The channel skill's table rule was the instruction Opus named, rounds 12 to 19 of lane cards-steering, for setting
+// a set out again as a markdown list beside the card it had shown ("render a list of rows ... When unsure, pick the
+// list"). One owner: the Cards section decides what is a card, and the skill's rule says it only shapes text and
+// defers to that section by the heading the section carries.
+describe("the webchat skill defers to the Cards section", () => {
+  const skill = fs.readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../assets/skills/channel-webchat/SKILL.md"),
+    "utf8",
+  );
+  const heading = UI_CARDS_NANO.split("\n")[0];
+
+  it("names the section by the heading the prompt gives it, and lets it win", () => {
+    expect(heading).toBe("## Cards");
+    expect(skill).toContain(`when your prompt has a **${heading.replace(/^## /, "")}** section, that section decides what is shown as a card, and its rule wins over this one`);
+    expect(skill).toContain("This rule only shapes text you were already going to write. It never decides that a set of items belongs in your text");
+  });
+
+  it("no longer reads as an instruction to list data in words", () => {
+    expect(skill).not.toMatch(/list of rows/i);
+    expect(skill).not.toContain("When unsure, pick the list");
+  });
+
+  it("restates none of the Cards section's rule", () => {
+    for (const clause of ["never a restatement of the card", "whoever supplied them", "the card of the whole set"]) {
+      expect(skill).not.toContain(clause);
     }
   });
 });
