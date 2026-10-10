@@ -12,6 +12,7 @@ import { migration as memorySpaceWorkspaceGapResume } from "./2026-09-30-memory-
 import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
 import { migration as uiCardDeliveries } from "./2026-10-08-ui-card-deliveries.js";
 import { migration as uiCardsRecipes } from "./2026-10-09-ui-cards-recipes.js";
+import { migration as uiCardsRecipeShapes } from "./2026-10-10-ui-cards-recipe-shapes.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -39,4 +40,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   uiInstances,
   uiCardDeliveries,
   uiCardsRecipes,
+  uiCardsRecipeShapes,
 ];
