@@ -122,7 +122,7 @@ The `xoxb-` value is the workspace-installed **Bot User OAuth Token** used for S
 
 ## Capture and save both tokens
 
-Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then show this two-field secure form as a card, adapted from the `form` recipe: `ui_show` with these arguments as they are. For a named Slack account, replace `default` in the persistence names with its stable account ID.
+Never accept either token in plaintext chat. If the operator pastes one into chat, do not use or repeat it. Give the app-specific **Basic Information** link to revoke and replace an exposed `xapp-` token, or the app-specific **OAuth & Permissions** link to reinstall or replace an exposed `xoxb-` token, then show this two-field secure form as a card, adapted from the `fields` recipe: `ui_show` with these arguments as they are. For a named Slack account, replace `default` in the persistence names with its stable account ID.
 
 ```json
 {

@@ -143,7 +143,7 @@ afterEach(async () => {
 type Persist = { name: string; kind?: string; tags?: string[]; aliases?: string[]; title?: string; default?: boolean };
 
 /**
- * `ui_show` with a form adapted from the form recipe: one text field and one
+ * `ui_show` with a form adapted from the fields recipe: one text field and one
  * secret field, as an agent would ask. Not skippable: skip has no secret to carry.
  */
 async function showStripeCard(
@@ -296,7 +296,7 @@ describe("the capture ticket", () => {
   it("is not issued for a card without vault fields, or once the card is no longer open", async () => {
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const plain = JSON.parse(
-      (await uiShow.execute("call-3", recipeShowArgs("confirm", { title: "Send?" }))).content[0]?.text ?? "{}",
+      (await uiShow.execute("call-3", recipeShowArgs("yes-or-no", { title: "Send?" }))).content[0]?.text ?? "{}",
     ) as { uiId: string };
     expect((await getCard(plain.uiId))?.vaultTickets).toBeUndefined();
     const { uiId } = await showStripeCard();

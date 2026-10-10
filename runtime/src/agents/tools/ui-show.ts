@@ -4,6 +4,7 @@ import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channe
 import { newUiId } from "../../ui-cards/ids.js";
 import { FILL_DETAILS_KEY, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { currentRecipeName, RECIPE_RENAMES, renamedRecipe } from "../../ui-cards/recipes/renames.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -34,6 +35,12 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * and no other. A call that still names its card under the key recipes
  * retired (`RETIRED_CARD_KEY`; an old chat's history can show one) is refused
  * with the recipe to start from.
+ *
+ * A recipe's name from before the recipes were named by the shape of the card
+ * (DECISIONS 75, `ui-cards/recipes/renames.ts`: stays, flights, confirm) is
+ * taken for one release as the recipe it names now, so an agent's memory or a
+ * chat in flight does not break: the call is answered with the new name and
+ * the result says so (`recipeRenamedHint`).
  *
  * `ui_show { recipe, data }` with no components uses the recipe as it is
  * (DECISIONS 68, `ui-cards/recipes/fill.ts`): the recipe's components over the
@@ -164,18 +171,27 @@ export const UiShowInput = {
 /**
  * The recipe each card name retired with DECISIONS 60 is closest to, for the
  * refusal of a call that still passes the retired key (an old chat's history
- * can show one). A name that is a recipe's needs no entry.
+ * can show one). A name that was a recipe's needs no entry: it is read as the
+ * name that recipe has now (`currentRecipeName`).
  */
 const RECIPE_FOR_RETIRED: Readonly<Record<string, string>> = Object.freeze({
-  "choice-cards": "question",
-  "option-list": "options",
-  hotels: "stays",
-  restaurants: "places",
-  events: "places",
-  items: "results",
-  people: "results",
-  recipe: "cooking",
+  "choice-cards": "one-tap",
+  "option-list": "pick-one",
+  hotels: "picture-tiles",
+  restaurants: "rows-that-open",
+  events: "rows-that-open",
+  items: "linked-rows",
+  people: "linked-rows",
+  recipe: "method-card",
 });
+
+/**
+ * What the result of a call that named a recipe by its old name says (DECISIONS 75): the recipe it got, so the
+ * agent uses the new name from then on. Old names are taken for one release.
+ */
+export function recipeRenamedHint(from: string, to: string): string {
+  return `The recipe "${from}" is called "${to}" now; use that name.`;
+}
 
 /** The recipes this agent may start from: the asking ones for a sandboxed agent, every one otherwise. */
 function recipesFor(ctx: UiToolContext): string[] {
@@ -217,21 +233,33 @@ export function readRecipeCard(text: string): Record<string, unknown> | null {
   }
 }
 
-/** The recipe by that name when this agent may start from it. */
+/** The recipe by that name when this agent may start from it, an old name taken as the recipe's new one. */
 function recipeFor(name: string, ctx: UiToolContext): Recipe | undefined {
-  return recipesFor(ctx).includes(name.trim()) ? getRecipe(name) : undefined;
+  const current = currentRecipeName(name);
+  return recipesFor(ctx).includes(current) ? getRecipe(current) : undefined;
 }
 
 /** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */
 function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
   const recipe = recipeFor(name, ctx);
-  return recipe ? recipeResult(recipe) : noSuchRecipe(name, ctx);
+  if (!recipe) {
+    return noSuchRecipe(name, ctx);
+  }
+  const result = recipeResult(recipe);
+  const renamed = renamedRecipe(name);
+  // The hint first, before the recipe's own lines; the card stays the JSON on the last line.
+  return renamed ? { content: [{ type: "text", text: `${recipeRenamedHint(name.trim(), renamed)}\n${result.content[0]?.text ?? ""}` }] } : result;
 }
 
-/** A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. */
+/**
+ * A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. A
+ * slip on an old name is suggested as the new one.
+ */
 function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
   const allowed = recipesFor(ctx);
-  const suggestion = nearestName(name, allowed);
+  const old = Object.keys(RECIPE_RENAMES).filter((from) => allowed.includes(RECIPE_RENAMES[from] ?? ""));
+  const nearest = nearestName(name, [...allowed, ...old]);
+  const suggestion = nearest === undefined ? undefined : currentRecipeName(nearest);
   return toolText({
     error: "ui_invalid",
     errors: [
@@ -254,7 +282,7 @@ export function retiredKeyRefusal(
   allowed: readonly string[],
 ): { errors: Array<{ path: string; message: string; hint?: string }>; hint: string } {
   const asked = typeof name === "string" ? name.trim() : "";
-  const mapped = RECIPE_FOR_RETIRED[asked] ?? asked;
+  const mapped = RECIPE_FOR_RETIRED[asked] ?? currentRecipeName(asked);
   const start = allowed.includes(mapped) ? mapped : (nearestName(asked, allowed) ?? allowed[0]);
   return {
     errors: [
@@ -312,6 +340,9 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       let card: Record<string, unknown>;
       let filled: Extract<FillOutcome, { ok: true }> | null = null;
+      // A recipe filled under its old name (DECISIONS 75): the result says what it is called now.
+      let renamedFrom: string | null = null;
+      const withRenamed = (hint: string) => (renamedFrom ? `${recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom))} ${hint}` : hint);
       if (typeof params.recipe === "string" && params.components === undefined) {
         // A recipe asked for on its own is the agent reaching for a card to
         // start from: it is returned, and nothing is shown or stored.
@@ -324,8 +355,9 @@ export function createUiTools(deps: UiToolsDeps): {
           return noSuchRecipe(params.recipe, ctx);
         }
         const outcome = fillRecipe(recipe, params);
+        renamedFrom = renamedRecipe(params.recipe) ? params.recipe.trim() : null;
         if (!outcome.ok) {
-          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_FILL_INVALID_HINT });
+          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(UI_FILL_INVALID_HINT) });
         }
         filled = outcome;
         card = outcome.show;
@@ -350,7 +382,7 @@ export function createUiTools(deps: UiToolsDeps): {
       const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
       if (!built.ok) {
         return filled
-          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_FILL_INVALID_HINT })
+          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(UI_FILL_INVALID_HINT) })
           : invalidResult(built.errors, ctx.sandboxed === true);
       }
       const { declaredActions } = built;
@@ -373,6 +405,7 @@ export function createUiTools(deps: UiToolsDeps): {
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
+        ...(renamedFrom ? { hint: recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom)) } : {}),
       });
       if (route) {
         void deps.channels?.project(record, route);

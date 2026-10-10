@@ -4,6 +4,7 @@ import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reop
 import { parseUiResponseMarkers } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill } from "./recipes/fill.js";
 import { getRecipe } from "./recipes/index.js";
+import { currentRecipeName } from "./recipes/renames.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from "./types.js";
 
@@ -30,7 +31,9 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from
  * redraws an older card; a result with no such details is filled again from
  * the recipe as it ships, and left out when that recipe is gone. Either way
  * the card carries its recipe's name, marked filled, as the live call stored
- * it, and is a card like any other after that: updates and answers replay. A row that is gone cannot be
+ * it (a name from before the recipes were named by their shape read as the
+ * one it has now, DECISIONS 75, `recipes/renames.ts`), and is a card like any
+ * other after that: updates and answers replay. A row that is gone cannot be
  * drawn again, and the card is left out. An answer writes its values into the data
  * model and a reopen opens an answered card at the next round and revision,
  * through the same helpers the live path uses (`build.ts`). Deterministic: the same transcript gives the
@@ -161,9 +164,9 @@ function filledShowArgs(args: Record<string, unknown>, details: unknown): { name
   const kept = isPlainObject(details) ? details[FILL_DETAILS_KEY] : undefined;
   if (isPlainObject(kept) && typeof kept.recipe === "string" && typeof kept.title === "string" && Array.isArray(kept.components)) {
     const { recipe: name, ...card } = kept;
-    return { name, show: { ...card, data: args.data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
+    return { name: currentRecipeName(name), show: { ...card, data: args.data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
   }
-  const recipe = typeof args.recipe === "string" ? getRecipe(args.recipe) : undefined;
+  const recipe = typeof args.recipe === "string" ? getRecipe(currentRecipeName(args.recipe)) : undefined;
   const filled = recipe ? fillRecipe(recipe, args) : null;
   return recipe && filled?.ok ? { name: recipe.name, show: filled.show } : null;
 }
@@ -265,7 +268,7 @@ export function rebuildSessionCards(params: {
         if (migrated) {
           const row = params.stored?.(uiId) ?? null;
           if (row && row.sessionKey === params.sessionKey) {
-            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: migrated } });
+            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: currentRecipeName(migrated) } });
             frozen.add(uiId);
           }
           continue;

@@ -429,7 +429,7 @@ function fromRecipe(name: string): CardProjectionInput {
 
 describe("a card started from a recipe (DECISIONS 60)", () => {
   it("reads every tab's content, a fact list as label and value, and a pill over a heading on the heading's line", () => {
-    const text = projectCard(fromRecipe("accommodation")).text;
+    const text = projectCard(fromRecipe("tabbed-detail")).text;
     expect(text.startsWith("**Gozo, with room to breathe**\n\nTHE GOZO EDIT · FAMILY OF THREE\n")).toBe(true);
     for (const stay of ["**Dar ta’ Betta · Għarb** · BEST FIT FOR THREE", "**The Duke Boutique Hotel · Victoria** · EASIEST WITHOUT A CAR", "**Sinjura · Xagħra**"]) {
       expect(text).toContain(stay);
@@ -451,7 +451,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 
   it("reads a choice drawn from a row child as each row's words and its own site's link, numbered beside its buttons, its folded rules left to the web card", () => {
-    const places = projectCard(fromRecipe("places"));
+    const places = projectCard(fromRecipe("rows-that-open"));
     expect(places.kind).toBe("buttons");
     // Each row's detail (DECISIONS 67) reads on the line under it: a channel cannot unfold it, so it shows them all.
     expect(places.text).toBe(
@@ -463,7 +463,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
         "3. **Harbour Noodle Bar** · Japanese · £ · 4.4 ★ (538) · Closes soon · 1.1 mi · [See the restaurant](https://www.harbournoodlebar.com/borough)\n" +
         "Mon to Fri 11:30 to 21:30 · [Menu](https://www.harbournoodlebar.com/borough/menu) · [Map](https://www.google.com/maps/search/?api=1&query=Harbour+Noodle+Bar+Borough+London) · Call +44 20 7946 0789",
     );
-    const flights = projectCard(fromRecipe("flights"));
+    const flights = projectCard(fromRecipe("route-rows"));
     expect(flights.text).toContain(
       "1. LH · 07:15 → 10:05 · 1h 50m · Direct · LHR → MUC · Light · cabin bag only · no refunds · **£142** · return £263 · [View fare](https://www.lufthansa.com/gb/en/flights-from-london-to-munich)",
     );
@@ -472,7 +472,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 
   it("reads a card drawn once per item from the data as the same card listed by id: an item with a fact list keeps its lines, any other is a bullet", () => {
-    // The products recipe draws a Card per product from its data (DECISIONS 68); a fact list reads a fact to a line.
+    // The product-tiles recipe draws a Card per product from its data (DECISIONS 68); a fact list reads a fact to a line.
     const tile = (id: string, path: string) => [
       { id, component: "Card", child: `${id}-body` },
       { id: `${id}-body`, component: "Column", children: [`${id}-name`, `${id}-facts`] },
@@ -505,7 +505,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 
   it("keeps a one-tap question's buttons, one per option, each answering as the tap does (DECISIONS 67)", () => {
-    const card = fromRecipe("question");
+    const card = fromRecipe("one-tap");
     expect(card.spec.components.find((component) => component.id === "plans")).toMatchObject({ autoSubmit: true });
     const projection = projectCard(card);
     if (projection.kind !== "buttons") {
@@ -522,7 +522,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 
   it("keeps the compare's buttons under its columns as one button per product, the table read row by row (DECISIONS 67)", () => {
-    const card = fromRecipe("compare");
+    const card = fromRecipe("spec-table");
     expect(card.spec.components.find((component) => component.id === "pick")).toMatchObject({ layout: "columns", columns: 4 });
     const projection = projectCard(card);
     if (projection.kind !== "buttons") {
@@ -538,7 +538,7 @@ describe("a card started from a recipe (DECISIONS 60)", () => {
   });
 
   it("reads the compare's rows as many as the data has: three specs three lines, none none (lane cards-compare-rows)", () => {
-    const card = fromRecipe("compare");
+    const card = fromRecipe("spec-table");
     const rows = (card.data.rows as Array<{ label: string }>).filter((row) => ["Price", "Weight", "Battery"].includes(row.label));
     const lines = (data: Record<string, unknown>) => projectCard({ ...card, data }).text.split("\n").filter((line) => /^[A-Z][a-z]+: /.test(line));
     expect(lines({ ...card.data, rows })).toEqual(["Price: £1,099 · £1,449 · £1,299", "Weight: 1.24 kg · 1.09 kg · 1.34 kg", "Battery: 18 h · 15 h · 16 h"]);
@@ -649,8 +649,8 @@ describe("a Stepper down the card (DECISIONS 67)", () => {
     expect(projectCard(status({ progress: 0.5 }, { current: 1 })).text).toBe("**Site move**");
   });
 
-  it("reads the status recipe as its head, its checklist ticked off and its figures", () => {
-    const text = projectCard(fromRecipe("status")).text;
+  it("reads the progress recipe as its head, its checklist ticked off and its figures", () => {
+    const text = projectCard(fromRecipe("progress")).text;
     expect(text).toContain("\n▰▰▰▰▰▰▰▰▰▰ 100%\n✓ Read the old site\n✓ Copy 1,240 product photos\n✓ Rebuild the menu pages\n✓ Check every link\n");
   });
 });
@@ -687,8 +687,8 @@ describe("a badge per tab (DECISIONS 67)", () => {
     expect(projectCard(card).text).toBe("**Plan**\n\nWeek one: bakes");
   });
 
-  it("reads the schedule recipe's weeks with their pills", () => {
-    const text = projectCard(fromRecipe("schedule")).text;
+  it("reads the time-slots recipe's weeks with their pills", () => {
+    const text = projectCard(fromRecipe("time-slots")).text;
     for (const line of ["**This week · Sep 21 to 27** · Scheduled", "**Next week · Sep 28 to Oct 4** · Ready for you", "**Week after · Oct 5 to 11** · Planning"]) {
       expect(text).toContain(`\n${line}\n`);
     }
@@ -719,8 +719,8 @@ describe("a title per form step (DECISIONS 67)", () => {
     expect(projectCard(form()).text.startsWith("**Connect Stripe**\n\nAccount name:\nCrumb & Kettle")).toBe(true);
   });
 
-  it("reads the form recipe with its steps named", () => {
-    expect(projectCard(fromRecipe("form")).text).toContain("**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**");
+  it("reads the fields recipe with its steps named", () => {
+    expect(projectCard(fromRecipe("fields")).text).toContain("**Account**\nAccount name:\nCrumb & Kettle\nStart with Test; you can switch later.\n\n**Keys**");
   });
 });
 
@@ -737,12 +737,12 @@ describe("a card about one thing with a page (DECISIONS 74, lane cards-clickable
     return { ...card, spec: { ...card.spec, components } };
   }
 
-  it.each(["products", "accommodation", "deck"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
+  it.each(["product-tiles", "tabbed-detail", "fanned-cards"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
     const card = fromRecipe(name);
     expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(true);
     const projected = projectCard(card);
     expect(projected).toEqual(projectCard(withoutPages(card)));
-    const items = (getRecipe(name)?.data?.[name === "accommodation" ? "stays" : name === "deck" ? "items" : "products"] ?? []) as Array<{ href: string }>;
+    const items = (getRecipe(name)?.data?.[name === "tabbed-detail" ? "stays" : name === "fanned-cards" ? "items" : "products"] ?? []) as Array<{ href: string }>;
     for (const item of items) {
       expect(projected.text).toContain(`](${item.href})`);
     }

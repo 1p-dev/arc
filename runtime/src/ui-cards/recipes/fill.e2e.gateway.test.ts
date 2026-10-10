@@ -4,8 +4,8 @@
  * vendored schemas, the bundled recipes, the read RPC and the agent door.
  *
  *   ui_show { recipe, data } for the three asks of the fluency harness:
- *     flights with three fares, stays with four hotels (the sample has two),
- *     products with three headphones
+ *     route-rows with three fares, picture-tiles with four hotels (the
+ *     sample has two), product-tiles with three headphones
  *   -> stored as the recipe's components sent with that data would be,
  *      named filled in the store, and read back by ui.cards.get as the
  *      components card it is
@@ -75,7 +75,7 @@ const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], clie
 
 /** The fluency harness's three fill asks, as an agent sends them: data shaped like each recipe's sample. */
 const ASKS = {
-  flights: {
+  "route-rows": {
     title: "Edinburgh to Amsterdam · Thu 6 Nov",
     summary: "1 adult · economy · three fares found",
     data: {
@@ -86,7 +86,7 @@ const ASKS = {
       ],
     },
   },
-  stays: {
+  "picture-tiles": {
     title: "Two nights in Porto",
     summary: "Fri 21 to Sun 23 Nov · 2 adults",
     data: {
@@ -104,7 +104,7 @@ const ASKS = {
       })),
     },
   },
-  products: {
+  "product-tiles": {
     title: "Three noise-cancelling headphones",
     summary: "UK prices from the makers' own shops, including VAT",
     data: {
@@ -252,8 +252,8 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
   }
 
   it("rebuilds a filled card from the transcript as it was shown once its row goes stale, and answers it through the agent door", async () => {
-    const filled = await show("call-fill", { recipe: "flights", ...ASKS.flights });
-    expect(filled.details).toMatchObject({ fill: { recipe: "flights", title: ASKS.flights.title } });
+    const filled = await show("call-fill", { recipe: "route-rows", ...ASKS["route-rows"] });
+    expect(filled.details).toMatchObject({ fill: { recipe: "route-rows", title: ASKS["route-rows"].title } });
     const before = await getCard(filled.uiId);
     runtime.store.markStaleBySession(SESSION);
     expect(runtime.store.sessionIsStale(SESSION)).toBe(true);
@@ -261,7 +261,7 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
     expect(runtime.store.sessionIsStale(SESSION)).toBe(false);
     // The same card, its clock now the transcript's.
     expect(bare(rebuilt)).toEqual(bare(before));
-    expect(runtime.store.get(filled.uiId)?.recipe).toEqual({ name: "flights", filled: true });
+    expect(runtime.store.get(filled.uiId)?.recipe).toEqual({ name: "route-rows", filled: true });
 
     const pressed = await press("press-fill", { uiId: filled.uiId, round: 1, revision: 1, action: "choose", values: { selection: "e" } });
     expect(pressed).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "press-fill" }), undefined, expect.anything());

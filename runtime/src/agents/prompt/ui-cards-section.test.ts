@@ -1,7 +1,8 @@
 // What an agent that holds `ui_show` is told about cards (planning/ui-cards
-// DECISIONS 60, lane cards-teach-4): three lines and the names of the a2ui
-// recipes grouped by what the card is for, read from the bundled set, the same
-// bytes on every turn. Real collaborators: the recipe set as it ships, and a
+// DECISIONS 60 and 75, lanes cards-teach-4, cards-steering and
+// cards-recipe-shapes): three lines and the names of the a2ui recipes, each
+// with its hint, grouped by the shape of the data, read from the bundled set,
+// the same bytes on every turn. Real collaborators: the recipe set as it ships, and a
 // scratch directory standing in for a broken one.
 
 import * as fs from "node:fs";
@@ -9,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listRecipes, RECIPE_SHAPE_GROUPS, recipeNames, recipeShapes, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
@@ -38,10 +39,11 @@ const NANO_SANDBOXED = [
   "Start from a recipe: `ui_show` with only `recipe` returns it; to show it as it is, call `ui_show` with `recipe` and `data` shaped like its sample, or adapt it and show your own.",
 ].join("\n");
 
-/** The names spelled out, grouped: the expectation must not move with the set. */
+/** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: stays (to pick, two-up), accommodation (a tab each), places (rows, stars), products (to buy), results (any with a page); flights (fares, a route); compare (a row per spec); stats (figures by kind); status (phases, progress); steps (to tick), cooking (dish, method), menu (priced list); schedule (days, timed slots); gallery (pictures), deck (8-20, one by one), detail (one in depth); confirm (yes or no), form (answers, secrets), options (a plain pick), plan-review (approve a plan), question (a rich pick).";
-const SANDBOX_LINE = "Recipes: confirm (yes or no), form (answers, secrets), options (a plain pick), question (a rich pick).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each: a hotel, a release, a day), rows-that-open (picture, rating, detail under a picked row), product-tiles (square picture, price, page), linked-rows (a row per page: web results, articles, chats); route-rows (mark, route, times, price); spec-table (two to four, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (picture, serves, time, ingredients, steps), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (a set of pictures), fanned-cards (things to leaf through), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week, to approve).";
+const SANDBOX_LINE =
+  "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
 /** The names in a list line, whatever group they sit in. */
 const namesIn = (line: string) => [...line.matchAll(/([a-z][a-z-]*) \(([^)]*)\)/g)].map((match) => match[1]);
@@ -125,18 +127,20 @@ describe("the nano layer", () => {
 });
 
 describe("the recipe list", () => {
-  it("names each recipe with the shape of its data, grouped by that shape, and nothing when there are none", () => {
-    expect(renderRecipeList(recipeShapes())).toBe(RECIPES_LINE);
+  it("names each recipe with its hint, grouped by the shape of its data, and nothing when there are none", () => {
+    expect(renderRecipeList(recipeHints())).toBe(RECIPES_LINE);
     expect(renderRecipeList([])).toBe("");
   });
 
-  it("keeps the groups' order whatever order the recipes come in, and leaves out an empty group", () => {
-    expect(renderRecipeList([{ name: "form", shape: "answers" }, { name: "results", shape: "a page" }])).toBe("Recipes: results (a page); form (answers).");
-    expect(renderRecipeList([{ name: "stays", shape: "to pick" }])).toBe("Recipes: stays (to pick).");
+  it("keeps the groups' order and each group's own order whatever order the recipes come in, and leaves out an empty group", () => {
+    expect(renderRecipeList([{ name: "fields", hint: "answers" }, { name: "linked-rows", hint: "a page" }])).toBe("Recipes: linked-rows (a page); fields (answers).");
+    expect(renderRecipeList([{ name: "one-thing", hint: "b" }, { name: "pictures", hint: "a" }])).toBe("Recipes: pictures (a), one-thing (b).");
+    expect(renderRecipeList([{ name: "picture-tiles", hint: "to pick" }])).toBe("Recipes: picture-tiles (to pick).");
   });
 
-  it("puts a recipe the groups do not name in the last group, so a new recipe still reaches the line", () => {
-    expect(renderRecipeList([{ name: "zebra", shape: "new" }, { name: "flights", shape: "fares" }])).toBe("Recipes: flights (fares); zebra (new).");
+  it("lists a recipe the groups do not name after them all, never among the recipes that ask, so a new recipe still reaches the line", () => {
+    expect(renderRecipeList([{ name: "zebra", hint: "new" }, { name: "route-rows", hint: "fares" }])).toBe("Recipes: route-rows (fares); zebra (new).");
+    expect(renderRecipeList([{ name: "zebra", hint: "new" }, { name: "fields", hint: "answers" }])).toBe("Recipes: fields (answers); zebra (new).");
   });
 
   it("is every recipe the set has, once: a recipe added to the set reaches the line", () => {
@@ -144,18 +148,32 @@ describe("the recipe list", () => {
     expect(RECIPE_SHAPE_GROUPS.flat().toSorted()).toEqual(recipeNames());
   });
 
-  it("says each recipe's shape from its own file: the recipe is the one owner of the words", () => {
+  it("says each recipe's hint from its own file: the recipe is the one owner of the words", () => {
     for (const recipe of listRecipes()) {
-      expect(RECIPES_LINE, recipe.name).toContain(`${recipe.name} (${recipe.shape})`);
+      expect(RECIPES_LINE, recipe.name).toContain(`${recipe.name} (${recipe.hint})`);
     }
   });
 
-  it("puts the things with a picture, facts and a page first and the recipes that ask last", () => {
+  it("puts the things with a picture, facts and a page first and the recipes that ask last, in the groups RECIPE_SHAPE_GROUPS gives", () => {
     // Grouped by pick, read and ask, the names did not say what data a recipe draws: the agents fetched recipes and
     // composed beside them (lane cards-steering, rounds 14 to 21).
     const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
-    expect(groups[0]).toEqual(["stays", "accommodation", "places", "products", "results"]);
-    expect(groups.at(-1)).toEqual(["confirm", "form", "options", "plan-review", "question"]);
+    expect(groups).toEqual(RECIPE_SHAPE_GROUPS.map((group) => [...group]));
+    expect(groups[0]).toEqual(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]);
+    expect(groups.at(-1)).toEqual(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]);
+  });
+
+  it("names the shape of the card and the kinds it shows, never the kind alone: a timetable has a shape to reach for outside the asking group", () => {
+    // Lane cards-steering: "nothing under to read sounds like a timetable", "schedule sits under to ask, so it read as
+    // a form" (DECISIONS 75). A kind name pigeonholes; a shape name with its hint generalises.
+    expect(RECIPES_LINE).toContain("time-slots (days of timed entries, to show or pick)");
+    expect(RECIPES_LINE).toContain("tabbed-detail (a tab each: a hotel, a release, a day)");
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    expect(groups.at(-1)).not.toContain("time-slots");
+    expect(RECIPES_LINE).not.toMatch(/to pick one:|to read:|to ask:/);
+    for (const old of ["stays", "accommodation", "flights", "results", "schedule", "plan-review", "question"]) {
+      expect(namesIn(RECIPES_LINE), old).not.toContain(old);
+    }
   });
 });
 
@@ -186,16 +204,21 @@ describe("buildUiCardsSection", () => {
     // adds 13 (round 5); a verdict or a single pick shown with the card it was made from adds 103 (round 7); the hand-off clause adds 84;
     // round 10's three rules add 177: one fact folded into the verdict clause 20, the price sentence 38, filling a
     // fitting recipe rather than composing with the skill 119; "of the whole set" adds 17 (round 11); where pictures come from adds 70 (round 12); the first sentence as a preference with the plain-data exception adds 63 (round 13); the one-fact clause standing on
-    // its own adds 32 (after round 13).
+    // its own adds 32 (after round 13). Rounds 22 and 23 grow the lines and the list with the shape of each recipe's
+    // data (lane cards-steering, 3,597). The recipes named by the shape of the card, each with a hint of the kinds it
+    // shows, take the list from 516 to 902 bytes (lane cards-recipe-shapes, DECISIONS 75: the nano may grow to about
+    // 4 KB for it, and the hints were tightened to keep it under).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(516);
-    expect(Buffer.byteLength(section)).toBe(3597);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(902);
+    expect(Buffer.byteLength(section)).toBe(3983);
+    expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4000);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });
 
-  it("gives a sandboxed agent its own two lines and the recipes that ask", async () => {
+  it("gives a sandboxed agent its own two lines and the recipes that ask, with their hints", async () => {
     expect(await build({ sandboxed: true })).toBe(`${NANO_SANDBOXED}\n${SANDBOX_LINE}`);
     expect(namesIn(SANDBOX_LINE).toSorted()).toEqual([...SANDBOX_RECIPES]);
+    expect(Buffer.byteLength(`${NANO_SANDBOXED}\n${SANDBOX_LINE}`)).toBe(422);
   });
 
   it("is empty for an agent without ui_show, sandboxed or not", async () => {

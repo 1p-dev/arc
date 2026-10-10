@@ -1,8 +1,8 @@
 {
-  "name": "cooking",
+  "name": "method-card",
+  "hint": "picture, serves, time, ingredients, steps",
   "when": "A recipe or how-to with a picture: time and yield tiles, ingredients, then the method as numbered steps.",
   "vary": "Fill: data shaped like the sample (image, alt; facts: label, value; ingredients: text; steps: number, label, text, meta).",
-  "shape": "dish, method",
   "title": "Cardamom buns",
   "summary": "Soft, sticky and better the same day.",
   "components": [

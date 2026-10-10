@@ -1,8 +1,8 @@
 {
-  "name": "places",
+  "name": "rows-that-open",
+  "hint": "picture, rating, detail under a picked row",
   "when": "A few places, venues or things to pick one of, as rows with a picture: the name, a meta line with the stars, a pill and the distance.",
   "vary": "Fill: data shaped like the sample (rows: value, title, image, alt, meta, rating, reviews, badge, distance, href, hours, menu, map, phone); the link kept per row; a pick opens its detail. Rows to read: finalActions [] drops the pick.",
-  "shape": "rows, stars",
   "title": "Dinner near Borough",
   "summary": "Tonight · 4 people · walking distance",
   "components": [

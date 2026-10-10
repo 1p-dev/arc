@@ -68,9 +68,9 @@ function filled(source: Recipe, args: Record<string, unknown>) {
 /** A small recipe for the shapes the bundled set does not show on its own. */
 const SCRATCH: Recipe = {
   name: "scratch",
+  hint: "a scratch card",
   when: "A scratch card.",
   vary: "Fill: data shaped like the sample (picks: value, title; go; weeks: name).",
-  shape: "a pick by week",
   title: "Pick one",
   summary: "Sample line",
   components: [
@@ -98,10 +98,10 @@ const SCRATCH: Recipe = {
 
 describe("a fill", () => {
   it("is ui_show with a recipe and data and no components", () => {
-    expect(isRecipeFill({ recipe: "results", data: {} })).toBe(true);
-    expect(isRecipeFill({ recipe: "results" })).toBe(false);
+    expect(isRecipeFill({ recipe: "linked-rows", data: {} })).toBe(true);
+    expect(isRecipeFill({ recipe: "linked-rows" })).toBe(false);
     // Components beside a recipe and data are ignored: the recipe wins.
-    expect(isRecipeFill({ recipe: "results", data: {}, components: [] })).toBe(true);
+    expect(isRecipeFill({ recipe: "linked-rows", data: {}, components: [] })).toBe(true);
     expect(isRecipeFill({ data: {} })).toBe(false);
   });
 
@@ -121,10 +121,10 @@ describe("a fill", () => {
   });
 
   it("draws the agent's own data under the recipe's components, verbatim, with more or fewer items than the sample", () => {
-    const results = recipe("results");
+    const results = recipe("linked-rows");
     const sample = results.data?.results as Array<Record<string, unknown>>;
     for (const items of [sample.slice(0, 1), [...sample, ...sample].map((item, index) => ({ ...item, value: `r${index}` }))]) {
-      const { outcome, built } = filled(results, { recipe: "results", title: "Car sites", data: { results: items } });
+      const { outcome, built } = filled(results, { recipe: "linked-rows", title: "Car sites", data: { results: items } });
       expect(outcome.ok && outcome.show.components).toEqual(results.components);
       expect(built.ok && built.record.data).toEqual({ results: items });
       expect(built).toEqual(asComponents(results, { results: items }, { title: "Car sites" }));
@@ -132,28 +132,28 @@ describe("a fill", () => {
   });
 
   it("leaves out a value the agent does not have: an optional one draws nothing, and the card still builds", () => {
-    const stats = recipe("stats");
-    const { built } = filled(stats, { recipe: "stats", data: { stats: [{ label: "Orders", value: "1,236" }] } });
+    const stats = recipe("figures");
+    const { built } = filled(stats, { recipe: "figures", data: { stats: [{ label: "Orders", value: "1,236" }] } });
     expect(built.ok).toBe(true);
   });
 });
 
 describe("the head of a fill", () => {
-  const results = recipe("results");
+  const results = recipe("linked-rows");
   const data = results.data;
 
   it("is the agent's title and summary when it gives them", () => {
-    const { outcome } = filled(results, { recipe: "results", data, title: "Car sites in Germany", summary: "Five, by traffic" });
+    const { outcome } = filled(results, { recipe: "linked-rows", data, title: "Car sites in Germany", summary: "Five, by traffic" });
     expect(outcome.ok && [outcome.show.title, outcome.show.summary]).toEqual(["Car sites in Germany", "Five, by traffic"]);
   });
 
   it("falls back to the recipe's title and summary together when the agent gives neither", () => {
-    const stats = recipe("stats");
-    const { outcome, built } = filled(stats, { recipe: "stats", data: stats.data });
+    const stats = recipe("figures");
+    const { outcome, built } = filled(stats, { recipe: "figures", data: stats.data });
     expect(outcome.ok && outcome.show.title).toBe(stats.title);
     expect(built.ok && built.record.title).toBe(stats.title);
-    const status = recipe("status");
-    const withSummary = fillRecipe({ ...status, summary: "Sample line" }, { recipe: "status", data: status.data });
+    const status = recipe("progress");
+    const withSummary = fillRecipe({ ...status, summary: "Sample line" }, { recipe: "progress", data: status.data });
     expect(withSummary.ok && withSummary.show.summary).toBe("Sample line");
   });
 
@@ -168,16 +168,16 @@ describe("the head of a fill", () => {
 });
 
 describe("the final actions of a fill", () => {
-  const flights = recipe("flights");
+  const flights = recipe("route-rows");
 
   it("are the recipe's unless the agent passes its own", () => {
-    const { outcome, built } = filled(flights, { recipe: "flights", data: flights.data });
+    const { outcome, built } = filled(flights, { recipe: "route-rows", data: flights.data });
     expect(outcome.ok && outcome.show.finalActions).toEqual(["choose"]);
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["choose"], true]);
   });
 
   it("make a display card when the agent passes none: a show-me ask drops the pick", () => {
-    const { outcome, built } = filled(flights, { recipe: "flights", data: flights.data, finalActions: [] });
+    const { outcome, built } = filled(flights, { recipe: "route-rows", data: flights.data, finalActions: [] });
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
     const pick = outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
     expect(pick).toBeDefined();
@@ -188,8 +188,8 @@ describe("the final actions of a fill", () => {
     expect(flights.components.find((component) => component.component === "ChoiceCards")).toHaveProperty("action");
   });
 
-  it("drop the one-tap question's, the compare's and the places' picks for a card to read, each building with nothing to answer (DECISIONS 67)", () => {
-    for (const name of ["question", "compare", "places"]) {
+  it("drop the one-tap question's, the spec-table's and the rows-that-open's picks for a card to read, each building with nothing to answer (DECISIONS 67)", () => {
+    for (const name of ["one-tap", "spec-table", "rows-that-open"]) {
       const source = recipe(name);
       const { outcome, built } = filled(source, { recipe: name, data: source.data, finalActions: [] });
       expect(built.ok, `${name}: ${JSON.stringify(built.ok ? null : built.errors)}`).toBe(true);
@@ -203,34 +203,34 @@ describe("the final actions of a fill", () => {
       const outcome = kept(name);
       return outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.component === "ChoiceCards") : undefined;
     };
-    expect(pickOf("question")).toMatchObject({ autoSubmit: true });
-    expect(pickOf("compare")).toMatchObject({ layout: "columns" });
-    expect(pickOf("places")).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
+    expect(pickOf("one-tap")).toMatchObject({ autoSubmit: true });
+    expect(pickOf("spec-table")).toMatchObject({ layout: "columns" });
+    expect(pickOf("rows-that-open")).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
   });
 
   it("keep a Button's action, which the canon requires: the button stays and its press is no longer final", () => {
-    const confirm = recipe("confirm");
-    const { outcome, built } = filled(confirm, { recipe: "confirm", data: confirm.data, finalActions: [] });
+    const confirm = recipe("yes-or-no");
+    const { outcome, built } = filled(confirm, { recipe: "yes-or-no", data: confirm.data, finalActions: [] });
     expect(outcome.ok && outcome.show.components).toEqual(confirm.components);
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
   });
 
   it("are refused as any call's are when they name an action the card does not declare", () => {
-    const { built } = filled(flights, { recipe: "flights", data: flights.data, finalActions: ["book"] });
+    const { built } = filled(flights, { recipe: "route-rows", data: flights.data, finalActions: ["book"] });
     expect(built.ok ? [] : built.errors).toEqual([{ path: "/finalActions/0", message: '"book" is not an action of this card', hint: "Declared: choose." }]);
   });
 });
 
 describe("data not shaped like the sample", () => {
-  const results = recipe("results");
+  const results = recipe("linked-rows");
 
   it("is refused at a pointer into data, with a hint naming the sample's keys", () => {
     const errors = checkFillData(results, { results: [{ title: "mobile.de", url: "https://www.mobile.de/" }] });
     expect(errors).toEqual([
       {
         path: "/data/results/0/url",
-        message: "not a key of the results recipe's data here (value, title, description, meta, image, alt, links)",
-        hint: `results takes data shaped like its sample: ${describeSampleShape(results.data)}`,
+        message: "not a key of the linked-rows recipe's data here (value, title, description, meta, image, alt, links)",
+        hint: `linked-rows takes data shaped like its sample: ${describeSampleShape(results.data)}`,
       },
     ]);
     expect(describeSampleShape(results.data)).toBe("{ results: [{ value, title, description, meta, image, alt, links: [{ label, href }] }] }");
@@ -238,11 +238,11 @@ describe("data not shaped like the sample", () => {
 
   it("names the nearest key for a slip", () => {
     const [error] = checkFillData(results, { result: [] });
-    expect(error).toMatchObject({ path: "/data/result", hint: expect.stringMatching(/^did you mean "results"\? results takes data shaped like its sample: /) });
+    expect(error).toMatchObject({ path: "/data/result", hint: expect.stringMatching(/^did you mean "results"\? linked-rows takes data shaped like its sample: /) });
   });
 
   it("is refused for each wrong kind of value: an object, a list, a text, true or false, a null", () => {
-    const status = recipe("status");
+    const status = recipe("progress");
     const cases: Array<[unknown, string, RegExp]> = [
       [[], "/data", /data must be an object/],
       ["flights", "/data", /data must be an object/],
@@ -342,8 +342,8 @@ describe("what a fill's check reads from the canon", () => {
 
 describe("the sample's keys in a line", () => {
   it("names each top-level key, and a list of records with its records' keys", () => {
-    expect(sampleKeysLine(recipe("results").data)).toBe("results: value, title, description, meta, image, alt, links");
-    // A status card's shape, spelt here so another lane's change to the status recipe does not move it.
+    expect(sampleKeysLine(recipe("linked-rows").data)).toBe("results: value, title, description, meta, image, alt, links");
+    // A status card's shape, spelt here so another lane's change to the progress recipe does not move it.
     const status = { title: "x", state: { label: "Done" }, steps: [{ label: "a" }], current: 1, stats: [{ label: "a", value: "1" }, { label: "b", value: "2", note: "n" }] };
     expect(sampleKeysLine(status)).toBe("title, state; steps: label; current; stats: label, value, note");
     expect(sampleKeysLine(SCRATCH.data)).toBe("picks: value, title; selection, go; weeks: name, note");

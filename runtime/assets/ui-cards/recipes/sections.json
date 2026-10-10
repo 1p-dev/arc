@@ -1,8 +1,8 @@
 {
-  "name": "menu",
+  "name": "sections",
+  "hint": "rows under headings",
   "when": "A menu, a price list or a catalogue in sections: rows with a picture, the name, marks, a description and the price.",
   "vary": "Fill: data shaped like the sample (sections: name, items; href, link); an item is title, description, image, alt, diet marks with tones, price; the venue's own menu link kept.",
-  "shape": "priced list",
   "title": "Ember & Rye · Dinner",
   "summary": "Prices include VAT · 12.5% service added",
   "components": [

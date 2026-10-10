@@ -80,7 +80,7 @@ const RETIRED_UNIVERSAL = [
   "context-search", // -> search-router (advanced search routing and tuning, 2026-07-29)
   "context-sources", // -> child behind search-router (source-access management, 2026-07-29)
   "work-router", // -> child behind nano-common-router (execution-shape detail, 2026-07-29)
-  "user-prompt", // -> removed 2026-10-08: the tool is retired; cards (`ui_show` from the confirm, form, options and question recipes) replace it (ui-cards DECISIONS 48)
+  "user-prompt", // -> removed 2026-10-08: the tool is retired; cards (`ui_show` from the yes-or-no, fields, pick-one and one-tap recipes) replace it (ui-cards DECISIONS 48)
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under

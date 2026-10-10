@@ -222,7 +222,7 @@ afterEach(() => {
 
 describe("a vault field, end to end, through the gateway", () => {
   it("stages through the capture route, promotes inside the answer, and keeps the secret out of the transcript", async () => {
-    // 1. ui_show with a form adapted from the form recipe: one secret field.
+    // 1. ui_show with a form adapted from the fields recipe: one secret field.
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const toolText =
       (

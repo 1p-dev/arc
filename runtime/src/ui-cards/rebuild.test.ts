@@ -287,22 +287,23 @@ describe("rebuildSessionCards", () => {
 
     it("is its migrated row, carried through as stored, with nothing replayed onto it", () => {
       seq = 0;
-      const row = storedRow({ name: "confirm" });
+      const row = storedRow({ name: "yes-or-no" });
       const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => (uiId === UI_ID ? row : null) });
       expect(rebuilt).toEqual([row]);
     });
 
-    it("names its recipe on the fly when the row was written before the migration, from the name the call gave", () => {
+    it("names its recipe on the fly when the row was written before the migration, from the name the call gave, as that recipe is named now", () => {
       seq = 0;
+      // The call gave "confirm", the recipe's name before DECISIONS 75.
       const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow() });
-      expect(rebuilt).toEqual([{ ...storedRow(), recipe: { name: "confirm" } }]);
+      expect(rebuilt).toEqual([{ ...storedRow(), recipe: { name: "yes-or-no" } }]);
     });
 
     it("is left out when its row is gone, or belongs to another chat, since nothing can draw it again", () => {
       seq = 0;
       expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => null })).toEqual([]);
       expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
-      const elsewhere = { ...storedRow({ name: "confirm" }), sessionKey: "agent:main:other" };
+      const elsewhere = { ...storedRow({ name: "yes-or-no" }), sessionKey: "agent:main:other" };
       expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => elsewhere })).toEqual([]);
     });
 
@@ -312,7 +313,7 @@ describe("rebuildSessionCards", () => {
         ...oldCall(),
         entry({ id: "b1", parentId: null, message: { role: "user", content: [{ type: "text", text: "start again" }] } }),
       ];
-      expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow({ name: "confirm" }) })).toEqual([]);
+      expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow({ name: "yes-or-no" }) })).toEqual([]);
     });
   });
 
@@ -387,17 +388,17 @@ describe("answers in the data model, and the change of mind", () => {
 
 describe("a card filled from a recipe (DECISIONS 68)", () => {
   const FILLED = "ui_filledfilledfilledfi";
-  const flights = getRecipe("flights")!;
-  const args = { recipe: "flights", title: "London to Munich", data: flights.data };
+  const flights = getRecipe("route-rows")!;
+  const args = { recipe: "route-rows", title: "London to Munich", data: flights.data };
   const filled = fillRecipe(flights, args);
   if (!filled.ok) {
     throw new Error(JSON.stringify(filled.errors));
   }
   afterEach(() => resetRecipes());
 
-  function fillEntries(details?: Record<string, unknown>): TranscriptEntry[] {
+  function fillEntries(details?: Record<string, unknown>, called = args): TranscriptEntry[] {
     return [
-      entry({ id: "fa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: args }] } }),
+      entry({ id: "fa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: called }] } }),
       entry({
         id: "fr",
         parentId: "fa",
@@ -421,7 +422,7 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     if (!built.ok) {
       throw new Error(JSON.stringify(built.errors));
     }
-    return { ...built.record, recipe: { name: "flights", filled: true } };
+    return { ...built.record, recipe: { name: "route-rows", filled: true } };
   }
 
   it("is rebuilt from the card its result kept and the call's own data, as the live call stored it", () => {
@@ -441,7 +442,7 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: kept }), sessionKey: SESSION, agentId: "main", deps });
     expect(card?.spec.components).toEqual(older);
     expect(card?.data).toEqual(flights.data);
-    expect(card?.recipe).toEqual({ name: "flights", filled: true });
+    expect(card?.recipe).toEqual({ name: "route-rows", filled: true });
   });
 
   it("is filled again from the recipe as it ships when the result kept nothing, and left out when that recipe is gone", () => {
@@ -451,6 +452,17 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     seq = 0;
     resetRecipes("/nonexistent/recipes");
     expect(rebuildSessionCards({ entries: fillEntries(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
+  });
+
+  it("is rebuilt under the recipe's name as it is now when the call named it by its old one (DECISIONS 75)", () => {
+    // A chat from before the recipes were named by their shape: the call said "flights" and its result kept that name.
+    const old = { ...args, recipe: "flights" };
+    seq = 0;
+    const [kept] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: { ...(filled.ok ? filled.details : {}), recipe: "flights" } }, old), sessionKey: SESSION, agentId: "main", deps });
+    expect(kept).toEqual(live("2026-10-07T12:00:02.000Z"));
+    seq = 0;
+    const [again] = rebuildSessionCards({ entries: fillEntries(undefined, old), sessionKey: SESSION, agentId: "main", deps });
+    expect(again).toEqual(live("2026-10-07T12:00:02.000Z"));
   });
 
   it("takes updates and answers like any card", () => {
@@ -464,7 +476,7 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
       }),
     ];
     const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
-    expect(card).toMatchObject({ state: "answered", revision: 2, answeredEntryId: "u1", recipe: { name: "flights", filled: true } });
+    expect(card).toMatchObject({ state: "answered", revision: 2, answeredEntryId: "u1", recipe: { name: "route-rows", filled: true } });
     const data = (card as CardRecord).data;
     expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
     expect(data.selection).toBe("f2");

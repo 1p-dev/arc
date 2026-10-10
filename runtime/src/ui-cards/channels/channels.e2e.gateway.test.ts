@@ -83,9 +83,9 @@ const { clearCoreInteractiveHandlersForTests, dispatchPluginInteractiveHandler }
 const { onUiCardsChanged } = await import("../events.js");
 const { recipeShowArgs } = await import("../recipes/recipes.test-helpers.js");
 
-/** The confirm recipe as an agent adapts it for a channel: its own title and line, no preview field, its own labels. */
+/** The yes-or-no recipe as an agent adapts it for a channel: its own title and line, no preview field, its own labels. */
 function confirmCard(title: string, summary?: string, labels: { cancel?: string; confirm?: string } = {}) {
-  const base = recipeShowArgs("confirm");
+  const base = recipeShowArgs("yes-or-no");
   const components = (base.components as Array<Record<string, unknown>>)
     .filter((component) => component.id !== "message")
     .map((component) =>
@@ -100,9 +100,9 @@ function confirmCard(title: string, summary?: string, labels: { cancel?: string;
   return { title, ...(summary ? { summary } : {}), components, finalActions: base.finalActions };
 }
 
-/** The question recipe as an agent adapts it: its own title and options. */
+/** The one-tap recipe as an agent adapts it: its own title and options. */
 function questionCard(title: string, options: Array<{ value: string; title: string }>) {
-  const base = recipeShowArgs("question");
+  const base = recipeShowArgs("one-tap");
   const components = (base.components as Array<Record<string, unknown>>).map((component) =>
     component.component === "ChoiceCards" ? { ...component, options } : component,
   );

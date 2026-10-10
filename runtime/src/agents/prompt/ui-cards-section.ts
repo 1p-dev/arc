@@ -1,8 +1,9 @@
 /**
  * What an agent that holds `ui_show` is told about cards on every turn: three
- * lines and the names of the a2ui recipes it can start from, grouped by what
- * the card is for (planning/ui-cards DECISIONS 53, 55, 57 and 60, lane
- * cards-teach-4). Nothing else about cards rides every turn. A recipe is
+ * lines and the names of the a2ui recipes it can start from, each with a hint
+ * of the kinds it shows, grouped by the shape of the data (planning/ui-cards
+ * DECISIONS 53, 55, 57, 60 and 75, lanes cards-teach-4 and
+ * cards-recipe-shapes). Nothing else about cards rides every turn. A recipe is
  * handed out when the agent reaches for it: `ui_show` with only `recipe`
  * returns that finished card, which the agent shows as it is with its own
  * data (`ui_show { recipe, data }`, DECISIONS 68) or adapts and sends back,
@@ -22,12 +23,12 @@
  * WHY NOTHING IS PINNED. The recipes are bundled assets: they change only
  * with a release, which starts new prompts anyway, so the same bytes ride
  * every turn of a session and the prompt cache holds (operator ruling
- * 2026-09-11, DECISIONS 13). The names are the set's, in name order within
- * each group.
+ * 2026-09-11, DECISIONS 13). The names are the set's, in the order
+ * `RECIPE_SHAPE_GROUPS` gives them.
  */
 
 import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
-import { RECIPE_SHAPE_GROUPS, recipeShapes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { RECIPE_SHAPE_GROUPS, recipeHints, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 
 /** The tool whose holders see this section. */
 export const UI_SHOW_TOOL = "ui_show";
@@ -122,21 +123,22 @@ export const UI_CARDS_NANO_SANDBOXED = [
 export const RECIPES_LEAD = "Recipes: ";
 
 /**
- * The list line: each name with the few words of data it shows (its recipe's `shape`), grouped by that shape in
- * `RECIPE_SHAPE_GROUPS`' order, groups split by "; " and an empty group left out; a name the groups do not know joins
- * the last group; the empty string when there is nothing to name. Grouping by pick, read and ask (lane cards-teach-4)
- * told an agent what the card was for but not what data it draws, so it fetched recipes and composed beside them
- * (lane cards-steering, rounds 14 to 21).
+ * The list line: each name with its hint, `name (hint)`, grouped by the shape of the data in `RECIPE_SHAPE_GROUPS`'
+ * order, groups split by "; " and an empty group left out; the recipes the groups do not name last, in a group of
+ * their own; the empty string when there is nothing to name. Grouped by pick, read and ask (lane cards-teach-4), the
+ * kind names told an agent what the card was for but not what data it draws, and left a model with nothing to reach
+ * for when its data was a timetable, a changelog or an import (lane cards-steering): a shape name with the kinds it
+ * shows generalises where a kind name pigeonholes (DECISIONS 75).
  */
-export function renderRecipeList(recipes: ReadonlyArray<{ name: string; shape: string }>): string {
+export function renderRecipeList(recipes: ReadonlyArray<{ name: string; hint: string }>): string {
   const byName = new Map(recipes.map((recipe) => [recipe.name, recipe]));
   const known = new Set(RECIPE_SHAPE_GROUPS.flat());
-  const groups = RECIPE_SHAPE_GROUPS.map((names, index) => [
-    ...names.flatMap((name) => (byName.has(name) ? [byName.get(name)!] : [])),
-    ...(index === RECIPE_SHAPE_GROUPS.length - 1 ? recipes.filter((recipe) => !known.has(recipe.name)) : []),
-  ]).filter((group) => group.length > 0);
+  const groups = [
+    ...RECIPE_SHAPE_GROUPS.map((names) => names.flatMap((name) => (byName.has(name) ? [byName.get(name)!] : []))),
+    recipes.filter((recipe) => !known.has(recipe.name)),
+  ].filter((group) => group.length > 0);
   return groups.length > 0
-    ? `${RECIPES_LEAD}${groups.map((group) => group.map((recipe) => `${recipe.name} (${recipe.shape})`).join(", ")).join("; ")}.`
+    ? `${RECIPES_LEAD}${groups.map((group) => group.map((recipe) => `${recipe.name} (${recipe.hint})`).join(", ")).join("; ")}.`
     : "";
 }
 
@@ -167,9 +169,9 @@ export async function buildUiCardsSection(params: {
   if (!holdsUiShow(params.tools)) {
     return "";
   }
-  let recipes: Array<{ name: string; shape: string }> = [];
+  let recipes: Array<{ name: string; hint: string }> = [];
   try {
-    recipes = recipeShapes();
+    recipes = recipeHints();
   } catch (error) {
     // Fail open: a broken recipe file costs this turn its list, never the turn.
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);

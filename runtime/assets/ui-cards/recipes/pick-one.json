@@ -1,8 +1,8 @@
 {
-  "name": "options",
-  "when": "Ask for one pick from a short list of plain words (a time, a size, a day), with one button to answer. For products to read with pictures and facts, products.",
+  "name": "pick-one",
+  "hint": "a few plain choices",
+  "when": "Ask for one pick from a short list of plain words (a time, a size, a day), with one button to answer. For products to read with pictures and facts, product-tiles.",
   "vary": "Fill: data shaped like the sample (options: value, label; chooseLabel, selection). Adapt it with variant multipleSelection for several.",
-  "shape": "a plain pick",
   "title": "What time for Ember & Rye?",
   "summary": "Tonight, a table for four.",
   "components": [

@@ -3,7 +3,7 @@
  * asks for the fields in order, for the forms the runtime itself owns (a
  * connection adapter's setup step, `connections/types.ts`). The agent shows
  * the card as it is: `ui_show` with these title, components, data and final
- * actions. Composed by hand otherwise, from the `form` recipe.
+ * actions. Composed by hand otherwise, from the `fields` recipe.
  *
  * One component per field, in the catalogue's own prop names:
  *

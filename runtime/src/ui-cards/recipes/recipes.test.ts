@@ -22,18 +22,19 @@ import { checkFillData, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
   PICK_ACTION,
   RECIPE_LINE_MAX_CHARS,
-  RECIPE_SHAPE_MAX_CHARS,
   type RecipeComponent,
   RecipeLoadError,
   getRecipe,
   listRecipes,
   loadRecipeDir,
+  RECIPE_HINT_MAX_CHARS,
+  RECIPE_SHAPE_GROUPS,
+  recipeHints,
   recipeNames,
-  recipeUse,
-  recipeUses,
   resetRecipes,
   resolveBundledRecipesDir,
 } from "./index.js";
+import { RECIPE_RENAMES } from "./renames.js";
 
 /**
  * The a2ui recipes (DECISIONS 60): every recipe under assets/ui-cards/recipes
@@ -54,34 +55,35 @@ const builder = createCardBuilder({
 
 /**
  * The set: the first twenty, the approved, demo-matched shapes (ruling 60) and the accommodation card (ruling 58),
- * then products (lane cards-products, after chat 0e3ee21c's desktops).
+ * then products (lane cards-products, after chat 0e3ee21c's desktops), each named by the shape of its card since
+ * DECISIONS 75 (lane cards-recipe-shapes), in name order.
  */
 const RECIPE_SET = [
-  "accommodation",
-  "compare",
-  "confirm",
-  "cooking",
-  "deck",
-  "detail",
-  "flights",
-  "form",
-  "gallery",
-  "menu",
-  "options",
-  "places",
-  "plan-review",
-  "products",
-  "question",
-  "results",
-  "schedule",
-  "stats",
-  "status",
-  "stays",
-  "steps",
+  "checklist",
+  "fanned-cards",
+  "fields",
+  "figures",
+  "linked-rows",
+  "method-card",
+  "one-tap",
+  "one-thing",
+  "pick-one",
+  "picture-tiles",
+  "pictures",
+  "plan-to-approve",
+  "product-tiles",
+  "progress",
+  "route-rows",
+  "rows-that-open",
+  "sections",
+  "spec-table",
+  "tabbed-detail",
+  "time-slots",
+  "yes-or-no",
 ];
 
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
-const SHOWN_AS_LINK = new Set(["form", "plan-review", "steps"]);
+const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist"]);
 
 /** Id prefixes the retired expanders used internally (DECISIONS 60), which an example to adapt should not carry. */
 const EXPANDER_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
@@ -103,12 +105,6 @@ describe("the recipe set", () => {
           expect(line).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
         }
         expect(recipe.title.length).toBeLessThanOrEqual(LIMITS.maxLabelChars);
-      });
-
-      it("says the shape of its data in a few words, what the nano's list puts beside its name", () => {
-        expect(recipe.shape).not.toMatch(/[\r\n]/);
-        expect(recipe.shape.trim()).not.toBe("");
-        expect(recipe.shape.length).toBeLessThanOrEqual(RECIPE_SHAPE_MAX_CHARS);
       });
 
       it("passes the canon validator with its data and stays under the node cap", () => {
@@ -183,48 +179,75 @@ describe("the recipe set", () => {
 });
 
 describe("what each recipe is for", () => {
-  it("is read from its own final actions: a pick, a card to read, or one that asks", () => {
-    // The nano groups the names by this (lane cards-teach-4), so a recipe whose answer changes moves group with it.
-    const byUse = (use: string) => recipeUses().filter((recipe) => recipe.use === use).map((recipe) => recipe.name);
-    expect(byUse("pick")).toEqual(["compare", "detail", "flights", "options", "places", "question", "stays"]);
-    expect(byUse("read")).toEqual(["accommodation", "cooking", "deck", "gallery", "menu", "products", "results", "stats", "status"]);
-    expect(byUse("ask")).toEqual(["confirm", "form", "plan-review", "schedule", "steps"]);
+  it("names the kinds it shows in a hint of a few words, one line under 50 characters (DECISIONS 75)", () => {
+    expect(RECIPE_HINT_MAX_CHARS).toBe(49);
     for (const recipe of listRecipes()) {
-      expect(recipeUse(recipe), recipe.name).toBe(!recipe.finalActions ? "read" : recipe.finalActions.includes(PICK_ACTION) ? "pick" : "ask");
+      expect(recipe.hint, recipe.name).toMatch(/^[a-z][^\r\n]*[a-z]$/);
+      expect(recipe.hint.length, recipe.name).toBeLessThan(50);
+      // A hint names what the card shows, never the recipes.
+      expect(recipe.hint, recipe.name).not.toMatch(/recipe/i);
+    }
+    expect(recipeHints()).toEqual(listRecipes().map((recipe) => ({ name: recipe.name, hint: recipe.hint })));
+  });
+
+  it("is grouped by the shape of its data, every recipe in one group: a picture, facts and a page first, the asking ones last", () => {
+    expect(RECIPE_SHAPE_GROUPS).toEqual([
+      ["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"],
+      ["route-rows"],
+      ["spec-table"],
+      ["figures"],
+      ["progress"],
+      ["checklist", "method-card", "sections"],
+      ["time-slots"],
+      ["pictures", "fanned-cards", "one-thing"],
+      ["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"],
+    ]);
+    const grouped = RECIPE_SHAPE_GROUPS.flat();
+    expect(grouped.toSorted()).toEqual(RECIPE_SET);
+    expect(new Set(grouped).size).toBe(grouped.length);
+  });
+
+  it("is named by the shape of its card, its old kind name read through the one table", () => {
+    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(RECIPE_SET.length);
+    expect(Object.values(RECIPE_RENAMES).toSorted()).toEqual(RECIPE_SET);
+    for (const old of Object.keys(RECIPE_RENAMES)) {
+      expect(RECIPE_SET, old).not.toContain(old);
+      // The set knows a recipe only by its name now; an old name is read through renames.ts where one can arrive.
+      expect(getRecipe(old), old).toBeUndefined();
     }
   });
 
-  it("points on in the when line that is read first: stays to look over or pick, in depth to accommodation, more than six to results", () => {
+  it("points on in the when line that is read first: picture-tiles to look over or pick, in depth to tabbed-detail, more than six to linked-rows", () => {
     // On mai at 478cef247 the hotel asks fetched stays for unpriced hotels and the Gozo ask stays and places for ten.
     // Lane cards-steering: asked "what have we got in Gozo?", Sol fetched stays (to book), accommodation (tabs) and
     // results (the last choice) three rounds running and composed its own; ten hotels went to tiles or to rows
     // without pictures, stays saying "for many, results" and results sending hotels back.
-    expect(getRecipe("stays")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, accommodation; for more than six, results\.$/);
-    expect(getRecipe("accommodation")?.when).toMatch(/^A few stays .*For many, results\.$/);
+    expect(getRecipe("picture-tiles")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, tabbed-detail; for more than six, linked-rows\.$/);
+    expect(getRecipe("tabbed-detail")?.when).toMatch(/^A few stays .*For many, linked-rows\.$/);
     // The operator, after round 9: the deck may be chosen on its own, for many similar things with pictures to browse.
-    expect(getRecipe("deck")?.when).toMatch(/^Eight to twenty similar things with a picture each, to browse one at a time rather than compare: /);
-    expect(getRecipe("deck")?.when).not.toMatch(/only when|asks for a deck/i);
-    expect(getRecipe("results")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
+    expect(getRecipe("fanned-cards")?.when).toMatch(/^Eight to twenty similar things with a picture each, to browse one at a time rather than compare: /);
+    expect(getRecipe("fanned-cards")?.when).not.toMatch(/only when|asks for a deck/i);
+    expect(getRecipe("linked-rows")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
   });
 
-  it("points to products from the recipes an agent reached for instead, and products back to compare for specs side by side", () => {
+  it("points to product-tiles from the recipes an agent reached for instead, and product-tiles back to spec-table for specs side by side", () => {
     // Chat 0e3ee21c on mai: asked for top-spec desktops, the agent fetched compare and options, used neither, and
     // composed a bare Column of [Image, Text, Text] blocks: no card surfaces, facts, price, rating, badge or link.
-    expect(getRecipe("compare")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
+    expect(getRecipe("spec-table")?.when).toMatch(/ For products to read with pictures and facts, product-tiles\.$/);
     // Lane cards-steering, rounds 11 to 13: Sol fetched compare for three text-only job offers and left it, "the compare
     // recipe did not fit without company images"; the when line says a picture is per item when there is one.
-    expect(getRecipe("compare")?.when).toMatch(/^Two to four things side by side \(cars, plans, phones, job offers\): names, with a picture each when you have one, over rows of figures/);
-    expect(getRecipe("options")?.when).toMatch(/ For products to read with pictures and facts, products\.$/);
-    expect(getRecipe("results")?.when).toMatch(/ Up to six hotels, places, products: stays, accommodation, places, products\.$/);
-    expect(getRecipe("detail")?.when).toMatch(/ For several products to read, products\.$/);
+    expect(getRecipe("spec-table")?.when).toMatch(/^Two to four things side by side \(cars, plans, phones, job offers\): names, with a picture each when you have one, over rows of figures/);
+    expect(getRecipe("pick-one")?.when).toMatch(/ For products to read with pictures and facts, product-tiles\.$/);
+    expect(getRecipe("linked-rows")?.when).toMatch(/ Up to six hotels, places, products: picture-tiles, tabbed-detail, rows-that-open, product-tiles\.$/);
+    expect(getRecipe("one-thing")?.when).toMatch(/ For several products to read, product-tiles\.$/);
     // Lane cards-steering, rounds 11, 14 and 15: asked to see fares, not book one, Sol fetched flights and rebuilt it
     // without the Mark because its pick said "Book"; places and stays already said how to drop the pick.
-    expect(getRecipe("flights")?.when).toMatch(/^Journeys to choose and book or, with finalActions \[\], to look over \(flights, trains, ferries\): /);
-    const products = getRecipe("products");
+    expect(getRecipe("route-rows")?.when).toMatch(/^Journeys to choose and book or, with finalActions \[\], to look over \(flights, trains, ferries\): /);
+    const products = getRecipe("product-tiles");
     expect(products?.when).toMatch(/^Products, gadgets, appliances or anything bought from a shop, to read: /);
     // Lane cards-steering, rounds 11, 13 and 14: asked to "compare the three best mid-range laptops", Sol fetched compare
     // and filled products, quoting this line's old ending, "Specs side by side, compare.", as products' own job.
-    expect(products?.when).toMatch(/ Asked to compare two to four, fill compare instead\.$/);
+    expect(products?.when).toMatch(/ Asked to compare two to four, fill spec-table instead\.$/);
     // What to drop when a value is unknown, and never a stand-in for it.
     expect(products?.vary).toMatch(/Leave out what you do not know \(a rating, a pill, a fact, a note\), never a placeholder\.$/);
   });
@@ -233,9 +256,9 @@ describe("what each recipe is for", () => {
 describe("a link to each item's own site (ruling 62)", () => {
   /** The pickers that show things with a site, the list their row template draws, and the Link's words. */
   const PICKERS = [
-    { name: "flights", list: "flights", label: "View fare" },
-    { name: "stays", list: "stays", label: "See the hotel" },
-    { name: "places", list: "rows", label: "See the restaurant" },
+    { name: "route-rows", list: "flights", label: "View fare" },
+    { name: "picture-tiles", list: "stays", label: "See the hotel" },
+    { name: "rows-that-open", list: "rows", label: "See the restaurant" },
   ];
   const byId = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
   /** A component and everything under it, by id. */
@@ -272,35 +295,35 @@ describe("a link to each item's own site (ruling 62)", () => {
     });
   }
 
-  it("compare: each product's column carries its own page under its name", () => {
-    const components = byId("compare");
+  it("spec-table: each product's column carries its own page under its name", () => {
+    const components = byId("spec-table");
     const head = components.get("table-head")?.children as string[];
     const columns = head.filter((id) => ((components.get(id)?.children ?? []) as string[]).length > 0);
     expect(columns).toHaveLength(3);
-    const data = getRecipe("compare")?.data?.products as Array<{ href: string }>;
+    const data = getRecipe("spec-table")?.data?.products as Array<{ href: string }>;
     columns.forEach((id, index) => {
       const parts = ((components.get(id)?.children ?? []) as string[]).map((child) => components.get(child));
       expect(parts.map((part) => part?.component)).toEqual(["Image", "Text", "Link"]);
       expect(parts[2]).toMatchObject({ icon: "external-link", href: { path: `/products/${index}/href` } });
       expect(data[index]?.href).toMatch(/^https:\/\//);
     });
-    expect(getRecipe("compare")?.vary).toMatch(/link.*kept per product/);
+    expect(getRecipe("spec-table")?.vary).toMatch(/link.*kept per product/);
     // Lane cards-steering: Sol fetched compare for seven and eight specs in four rounds and composed narrow columns
     // instead, its rows being five. The rows now come from the data (lane cards-compare-rows): every spec a row.
-    expect(getRecipe("compare")?.vary).toMatch(/; three products, every spec a row, its cells one per product, /);
-    expect(getRecipe("compare")?.vary).not.toMatch(/five rows|merge the rest/);
+    expect(getRecipe("spec-table")?.vary).toMatch(/; three products, every spec a row, its cells one per product, /);
+    expect(getRecipe("spec-table")?.vary).not.toMatch(/five rows|merge the rest/);
   });
 
-  it("menu: the venue's own menu page under the sections", () => {
-    const components = byId("menu");
+  it("sections: the venue's own menu page under the sections", () => {
+    const components = byId("sections");
     const last = ((components.get("root")?.children ?? []) as string[]).at(-1) as string;
     expect(components.get(last)).toMatchObject({ component: "Link", icon: "external-link", href: { path: "/href" } });
-    expect(getRecipe("menu")?.data?.href).toMatch(/^https:\/\//);
-    expect(getRecipe("menu")?.vary).toMatch(/link.*kept/);
+    expect(getRecipe("sections")?.data?.href).toMatch(/^https:\/\//);
+    expect(getRecipe("sections")?.vary).toMatch(/link.*kept/);
   });
 
   it("is not drawn where nothing has a site of its own: a question, options, steps, ideas to review", () => {
-    for (const name of ["question", "options", "steps", "plan-review"]) {
+    for (const name of ["one-tap", "pick-one", "checklist", "plan-to-approve"]) {
       expect(getRecipe(name)?.components.some((component) => component.component === "Link"), name).toBe(false);
     }
   });
@@ -319,15 +342,15 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
    */
   const PICTURE_HOSTS = new Set([
     "upload.wikimedia.org",
-    // accommodation: the three Gozo stays' own sites.
+    // tabbed-detail: the three Gozo stays' own sites.
     "gozoescape.com",
     "thedukehotelgozo.com",
     "www.fanalholidayhomes.com",
-    // products: Apple's store pictures and Lenovo's static host.
+    // product-tiles: Apple's store pictures and Lenovo's static host.
     "store.storeimages.cdn-apple.com",
     "p2-ofp.static.pub",
     "p4-ofp.static.pub",
-    // deck: each car site's own /favicon.ico, where Chrome will draw it from another origin. mobile.de (its bot wall
+    // fanned-cards: each car site's own /favicon.ico, where Chrome will draw it from another origin. mobile.de (its bot wall
     // answers a browser with a page, which ORB blocks) and theparking.eu (Cross-Origin-Resource-Policy: same-origin)
     // will not, so their items carry no mark and draw their name alone.
     "www.autoscout24.com",
@@ -340,7 +363,7 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     /(^|\.)(example\.(com|org|net)|placehold\.(co|it)|placeholder\.com|dummyimage\.com|picsum\.photos|placekitten\.com|placebear\.com|loremflickr\.com|lorempixel\.com|fakeimg\.pl|placeimg\.com|source\.unsplash\.com)$|\.(example|test|invalid|localhost|local)$|^localhost$/;
 
   /** The recipes that show pictures, so a recipe that stops carrying them, or a walk that stops finding them, is seen. */
-  const PICTURED = ["accommodation", "compare", "cooking", "deck", "detail", "gallery", "menu", "places", "products", "results", "stays"];
+  const PICTURED = ["fanned-cards", "linked-rows", "method-card", "one-thing", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
 
   const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "";
 
@@ -458,12 +481,12 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
   });
 });
 
-describe("the products recipe", () => {
+describe("the product-tiles recipe", () => {
   // Lane cards-products: one Card per product, two-up in a Grid on a desktop and stacked on a phone (the Grid rules
   // of lanes layout-3 and responsive), each the picture whole in its box, the name, the price line, a rating and a
   // pill where there is one, the deciding facts in two columns, one line and the link to the maker (ruling 62). The
   // Card is drawn once per product from the data (DECISIONS 68), so a fill takes any number.
-  const recipe = getRecipe("products") as NonNullable<ReturnType<typeof getRecipe>>;
+  const recipe = getRecipe("product-tiles") as NonNullable<ReturnType<typeof getRecipe>>;
   const byId = new Map(recipe.components.map((component) => [component.id, component]));
   const at = (id: unknown) => byId.get(id as string) as RecipeComponent;
   const grid = recipe.components.find((component) => component.component === "Grid") as RecipeComponent;
@@ -568,15 +591,15 @@ describe("the products recipe", () => {
 
 describe("every recipe used as it is, filled with data shaped like its sample (DECISIONS 68)", () => {
   /** Words a fill keeps: the recipe's own headings, the same for any card of its kind. */
-  const CHROME: Readonly<Record<string, readonly string[]>> = { cooking: ["Ingredients", "Method"], detail: ["Pros", "Cons", "Where to buy", "Sources"] };
+  const CHROME: Readonly<Record<string, readonly string[]>> = { "method-card": ["Ingredients", "Method"], "one-thing": ["Pros", "Cons", "Where to buy", "Sources"] };
   /** A form's fields are its structure (which inputs, which secrets go to the vault and under which names): a fill prefills its answers. */
-  const STRUCTURE = new Set(["form"]);
+  const STRUCTURE = new Set(["fields"]);
   /** The lists a recipe draws one place per item for (a tab, a column, a row of a table), and how many. */
   const FIXED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-    accommodation: { stays: 3 },
-    compare: { products: 3 },
-    "plan-review": { weeks: 2 },
-    schedule: { weeks: 3 },
+    "tabbed-detail": { stays: 3 },
+    "spec-table": { products: 3 },
+    "plan-to-approve": { weeks: 2 },
+    "time-slots": { weeks: 3 },
   };
   const isBinding = (value: unknown) => Boolean(value) && typeof value === "object" && typeof (value as { path?: unknown }).path === "string";
   const builds = (name: string, data: unknown) => {
@@ -666,15 +689,15 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
   });
 });
 
-describe("compare: its rows come from the data (lane cards-compare-rows)", () => {
+describe("spec-table: its rows come from the data (lane cards-compare-rows)", () => {
   // Lane cards-steering: gpt-6-sol fetched compare for seven and eight specs in four rounds and never filled it, its
   // five rows being fixed components a fill could reword but not add to. The rows are now a template over /rows.
-  const recipe = () => getRecipe("compare") as NonNullable<ReturnType<typeof getRecipe>>;
+  const recipe = () => getRecipe("spec-table") as NonNullable<ReturnType<typeof getRecipe>>;
   const byId = () => new Map(recipe().components.map((component) => [component.id, component]));
   type Row = { label: string; cells: Array<{ value?: string; best?: string }> };
   const sample = () => recipe().data as { products: Array<{ value: string; title: string }>; rows: Row[]; verdict: string };
   const show = (data: unknown) => {
-    const filled = fillRecipe(recipe(), { recipe: "compare", data });
+    const filled = fillRecipe(recipe(), { recipe: "spec-table", data });
     if (!filled.ok) {
       return { errors: filled.errors };
     }
@@ -755,7 +778,7 @@ describe("compare: its rows come from the data (lane cards-compare-rows)", () =>
     expect(show({ ...sample(), rows: slip }).errors).toEqual([
       expect.objectContaining({
         path: "/data/rows/2/cells/0/valeu",
-        hint: 'did you mean "value"? compare takes data shaped like its sample: { products: [{ value, title, picture, alt, href }], rows: [{ label, cells: [{ value, best }] }], verdict }',
+        hint: 'did you mean "value"? spec-table takes data shaped like its sample: { products: [{ value, title, picture, alt, href }], rows: [{ label, cells: [{ value, best }] }], verdict }',
       }),
     ]);
     const listed = sample().rows.map((row, index) => (index === 0 ? { ...row, label: ["Price"] } : row));
@@ -765,15 +788,15 @@ describe("compare: its rows come from the data (lane cards-compare-rows)", () =>
 
 describe("finding a recipe", () => {
   it("returns a copy by name, so a caller's change never reaches the set", () => {
-    const first = getRecipe("question");
-    expect(first?.name).toBe("question");
+    const first = getRecipe("one-tap");
+    expect(first?.name).toBe("one-tap");
     first!.components.length = 0;
-    expect(getRecipe("question")?.components.length).toBeGreaterThan(0);
-    expect(getRecipe(" question ")?.name).toBe("question");
+    expect(getRecipe("one-tap")?.components.length).toBeGreaterThan(0);
+    expect(getRecipe(" one-tap ")?.name).toBe("one-tap");
   });
 
   it("knows nothing by a path, a file name or a name that is not in the set", () => {
-    for (const name of ["../recipes/question", "question.json", "/etc/passwd", "..", "", "QUESTION", "__proto__", "constructor"]) {
+    for (const name of ["../recipes/one-tap", "one-tap.json", "/etc/passwd", "..", "", "ONE-TAP", "__proto__", "constructor"]) {
       expect(getRecipe(name), name).toBeUndefined();
     }
     expect(getRecipe(undefined as unknown as string)).toBeUndefined();
@@ -792,9 +815,9 @@ describe("loading a recipe directory", () => {
   };
   const good = {
     name: "hello",
+    hint: "a greeting",
     when: "A greeting.",
     vary: "The words.",
-    shape: "a greeting",
     title: "Hello",
     components: [{ id: "root", component: "Text", text: "Hi" }],
   };
@@ -820,10 +843,13 @@ describe("loading a recipe directory", () => {
       ["{not json", /not readable JSON/],
       [{ ...good, name: "other" }, /\/name: must equal the file name "hello"/],
       [{ ...good, when: "two\nlines" }, /\/when: must be one line/],
+      [{ ...good, hint: undefined }, /\/hint: must be one line of at most 49 characters/],
+      [{ ...good, hint: "x".repeat(RECIPE_HINT_MAX_CHARS + 1) }, /\/hint: must be one line/],
+      [{ ...good, hint: "two\nlines" }, /\/hint: must be one line/],
       [{ ...good, vary: "x".repeat(RECIPE_LINE_MAX_CHARS + 1) }, /\/vary: must be one line/],
       [{ ...good, spec: { components: [] } }, /\/spec: not a recipe field/],
-      [{ ...good, shape: undefined }, /\/shape: must be a few words/],
-      [{ ...good, shape: "x".repeat(RECIPE_SHAPE_MAX_CHARS + 1) }, /\/shape: must be a few words/],
+      // The interim `shape` field (lane cards-steering, round 23) gave way to `hint` (DECISIONS 75).
+      [{ ...good, shape: "a greeting" }, /\/shape: not a recipe field/],
       [{ ...good, components: [{ id: "a", component: "Text", text: "Hi" }] }, /exactly one component has id root/],
       [{ ...good, data: [] }, /\/data: must be an object/],
       [{ ...good, finalActions: [] }, /\/finalActions: must be a list/],
@@ -841,20 +867,20 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
   const components = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
   const isHttps = (value: unknown) => typeof value === "string" && /^https:\/\/[^/]+\.[a-z]+\//.test(value);
 
-  it("products: each product's card opens the product's page, its link to the shop kept", () => {
-    const parts = components("products");
+  it("product-tiles: each product's card opens the product's page, its link to the shop kept", () => {
+    const parts = components("product-tiles");
     expect(parts.get("product")).toMatchObject({ component: "Card", href: { path: "href" } });
     expect(parts.get("product-link")).toMatchObject({ component: "Link", href: { path: "href" } });
-    const products = getRecipe("products")?.data?.products as Array<{ href?: unknown }>;
+    const products = getRecipe("product-tiles")?.data?.products as Array<{ href?: unknown }>;
     expect(products.length).toBeGreaterThan(1);
     for (const product of products) {
       expect(isHttps(product.href), String(product.href)).toBe(true);
     }
   });
 
-  it("accommodation: each stay's card opens the stay's page, its link kept", () => {
-    const parts = components("accommodation");
-    const stays = getRecipe("accommodation")?.data?.stays as Array<{ href?: unknown }>;
+  it("tabbed-detail: each stay's card opens the stay's page, its link kept", () => {
+    const parts = components("tabbed-detail");
+    const stays = getRecipe("tabbed-detail")?.data?.stays as Array<{ href?: unknown }>;
     stays.forEach((stay, index) => {
       expect(parts.get(`stay${index + 1}-card`)).toMatchObject({ component: "Card", href: { path: `/stays/${index}/href` } });
       expect(parts.get(`stay${index + 1}-link`)).toMatchObject({ component: "Link", href: { path: `/stays/${index}/href` } });
@@ -862,21 +888,21 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
     });
   });
 
-  it("deck: each face is a card that opens the item's page, its links kept", () => {
-    const parts = components("deck");
+  it("fanned-cards: each face is a card that opens the item's page, its links kept", () => {
+    const parts = components("fanned-cards");
     const stack = parts.get("deck");
     expect(stack?.choose).toBeUndefined();
     expect(stack?.children).toEqual({ componentId: "item", path: "/items" });
     expect(parts.get("item")).toMatchObject({ component: "Card", child: "item-body", href: { path: "href" } });
     expect((parts.get("item-body")?.children as string[] | undefined)?.at(-1)).toBe("item-links");
-    const items = getRecipe("deck")?.data?.items as Array<{ href?: unknown; links: Array<{ href: string }> }>;
+    const items = getRecipe("fanned-cards")?.data?.items as Array<{ href?: unknown; links: Array<{ href: string }> }>;
     for (const item of items) {
       expect(item.href).toBe(item.links[0]?.href);
     }
-    expect(getRecipe("deck")?.vary).toMatch(/ links, href, site, /);
+    expect(getRecipe("fanned-cards")?.vary).toMatch(/ links, href, site, /);
   });
 
-  it("is never on a choice's option: places, stays and the other pickers keep their rows as options, each with its link", () => {
+  it("is never on a choice's option: rows-that-open, picture-tiles and the other pickers keep their rows as options, each with its link", () => {
     for (const recipe of listRecipes()) {
       const parts = new Map(recipe.components.map((component) => [component.id, component]));
       const within = (id: string, seen = new Set<string>()): RecipeComponent[] => {
@@ -898,8 +924,8 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
         expect(linked.map((component) => `${recipe.name}/${component.id}`)).toEqual([]);
       }
     }
-    // A choice's row is not a Card: the places and stays rows open nothing, and their link is the way to the page.
-    for (const name of ["places", "stays"]) {
+    // A choice's row is not a Card: the rows-that-open and picture-tiles rows open nothing, and their link is the way to the page.
+    for (const name of ["rows-that-open", "picture-tiles"]) {
       expect(getRecipe(name)?.components.some((component) => component.component === "Card")).toBe(false);
     }
   });

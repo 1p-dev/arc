@@ -27,7 +27,7 @@ function record(overrides: Partial<CardRecord> = {}): CardRecord {
     summary: "Two plans",
     spec: { components: [{ id: "root", component: "Column", children: [] }], root: "root", version: "v0.9.1" },
     data: { plan: "pro" },
-    recipe: { name: "options" },
+    recipe: { name: "pick-one" },
     finalActions: ["choose"],
     wait: true,
     round: 1,
@@ -83,9 +83,21 @@ describe("ui_instances store", () => {
   it("stores a recipe as its name alone and never writes the old template_json column", () => {
     store.create(record());
     expect(db.prepare("SELECT recipe_json, template_json FROM ui_instances").get()).toEqual({
-      recipe_json: '{"name":"options"}',
+      recipe_json: '{"name":"pick-one"}',
       template_json: null,
     });
+  });
+
+  it("reads a recipe's old name as its new one, keeping the filled mark (DECISIONS 75)", () => {
+    // What the previous image writes in a rollback, after migration 2026-10-10-ui-cards-recipe-shapes has run.
+    store.create(record());
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"options"}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "pick-one" });
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"stays","filled":true}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "picture-tiles", filled: true });
+    // A name that was never a recipe's reads as it is.
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"hotels"}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "hotels" });
   });
 
   it("reads a card the previous image wrote, in a rollback, by the name in its template_json (DECISIONS 60)", () => {
@@ -93,9 +105,12 @@ describe("ui_instances store", () => {
     store.create(record({ recipe: undefined }));
     db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"choice-cards","version":1,"args":{"options":[]}}');
     expect(store.get("ui_abcdefghijklmnopqrst")).toEqual(record({ recipe: { name: "choice-cards" } }));
+    // A template that was a recipe's name reads as that recipe's name now (DECISIONS 75).
+    db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"confirm","version":1,"args":{}}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "yes-or-no" });
     // A recipe of its own wins, and a reference that names nothing reads as a composed card.
-    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"options"}');
-    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "options" });
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"pick-one"}');
+    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "pick-one" });
     db.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"version":1}');
     expect(store.get("ui_abcdefghijklmnopqrst")).not.toHaveProperty("recipe");
   });

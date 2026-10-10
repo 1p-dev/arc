@@ -41,8 +41,8 @@ export { CARD_MARKS };
  * block's first line ("**Next week** · Ready for you"); a fact list reads as one `Label: value`
  * line per fact; a pill drawn over a heading reads after it on the heading's
  * line, as a row's pill does; a choice that draws each option from a row
- * template child reads each option as that row's words (the recipes' places,
- * stays and flights, DECISIONS 60), so a person on a channel sees what the
+ * template child reads each option as that row's words (the recipes
+ * rows-that-open, picture-tiles and route-rows, DECISIONS 60 and 75), so a person on a channel sees what the
  * card shows and not the titles alone. A Stepper down the card reads as its
  * checklist, a mark and a step a line, under its bar as cells and a share
  * (DECISIONS 67); one across the card is a card's chrome and stays silent.
@@ -564,8 +564,8 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     }
     const child = walk.byId.get(children.componentId);
     // An item that holds a fact list keeps its lines, a fact to a line, as the same card listed by id reads (the
-    // products recipe draws a Card per product from its data, DECISIONS 68); any other item is one bullet.
-    // A table's rows drawn from the data (the compare's, a row per spec) read as the same rows listed by id: a line
+    // product-tiles recipe draws a Card per product from its data, DECISIONS 68); any other item is one bullet.
+    // A table's rows drawn from the data (the spec-table's, a row per spec) read as the same rows listed by id: a line
     // each, its label first, no bullet.
     const block = holdsFactList(child, walk.byId) || isTableRow(child, walk.byId);
     const lines: string[] = [];

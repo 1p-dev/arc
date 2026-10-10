@@ -1,8 +1,8 @@
 {
-  "name": "stats",
+  "name": "figures",
+  "hint": "numbers by category",
   "when": "A few figures at a glance (sales, traffic, an inbox): tiles with a label, the figure, a change pill and a line.",
   "vary": "Fill: data shaped like the sample (stats: label, value, change, description, changeLabel).",
-  "shape": "figures by kind",
   "title": "This week at the bakery",
   "summary": "Monday to Sunday, against the week before",
   "components": [

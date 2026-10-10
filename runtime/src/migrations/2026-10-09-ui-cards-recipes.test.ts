@@ -183,10 +183,12 @@ describe("2026-10-09-ui-cards-recipes", () => {
     const db = previousDb();
     migration.run({ db, log });
     const cards = createUiInstancesStore({ db, now: () => Date.now() }).listBySession("agent:main:main");
+    // The store reads a recipe's old name as its new one (DECISIONS 75, `2026-10-10-ui-cards-recipe-shapes`):
+    // confirm and form are yes-or-no and fields now; hotels was never a recipe's name.
     expect(cards.map((card) => [card.uiId, card.recipe ?? null])).toEqual([
-      ["ui_confirmconfirmconfi", { name: "confirm" }],
+      ["ui_confirmconfirmconfi", { name: "yes-or-no" }],
       ["ui_hotelshotelshotels", { name: "hotels" }],
-      ["ui_formformformformfo", { name: "form" }],
+      ["ui_formformformformfo", { name: "fields" }],
       ["ui_composedcomposedco", null],
       ["ui_brokenbrokenbroken", null],
     ]);

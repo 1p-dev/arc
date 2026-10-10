@@ -2281,8 +2281,9 @@ describe("the Easy Rider standing line", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Cards (planning/ui-cards DECISIONS 60, lane cards-teach-4): the nano layer
-// and the names of the a2ui recipes with the shape of their data, for an
+// Cards (planning/ui-cards DECISIONS 60 and 75, lanes cards-teach-4,
+// cards-steering and cards-recipe-shapes): the nano layer and the names of the
+// a2ui recipes, each with its hint, grouped by the shape of the data, for an
 // agent that holds `ui_show`. The recipes are the bundled set, the same bytes
 // on every turn: nothing is read from a store or pinned.
 // ---------------------------------------------------------------------------
@@ -2297,14 +2298,14 @@ describe("cards: the nano layer and the recipe names", () => {
     "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
   ].join("\n");
   const RECIPES =
-    "Recipes: stays (to pick, two-up), accommodation (a tab each), places (rows, stars), products (to buy), results (any with a page); flights (fares, a route); compare (a row per spec); stats (figures by kind); status (phases, progress); steps (to tick), cooking (dish, method), menu (priced list); schedule (days, timed slots); gallery (pictures), deck (8-20, one by one), detail (one in depth); confirm (yes or no), form (answers, secrets), options (a plain pick), plan-review (approve a plan), question (a rich pick).";
+    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each: a hotel, a release, a day), rows-that-open (picture, rating, detail under a picked row), product-tiles (square picture, price, page), linked-rows (a row per page: web results, articles, chats); route-rows (mark, route, times, price); spec-table (two to four, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (picture, serves, time, ingredients, steps), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (a set of pictures), fanned-cards (things to leaf through), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week, to approve).";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
     "## Cards",
     "Show choices, confirmations and forms as a card with `ui_show`, not as text.",
     "Start from a recipe: `ui_show` with only `recipe` returns it; to show it as it is, call `ui_show` with `recipe` and `data` shaped like its sample, or adapt it and show your own.",
-    "Recipes: confirm (yes or no), form (answers, secrets), options (a plain pick), question (a rich pick).",
+    "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).",
   ].join("\n");
 
   const COORD = "agent:coordinator:aa:cards";
@@ -2375,9 +2376,12 @@ describe("cards: the nano layer and the recipe names", () => {
     // and 74 for a sandboxed agent (lane cards-recipe-fill, DECISIONS 68); the Mark's name adds 6 (DECISIONS 67); the first line's
     // trigger naming whatever the answer holds, from any source, adds 102, and naming what the reply would set
     // out with the words kept for the verdict 45 more, said as what never to do 13 more, a verdict or a single pick shown with its card 103
-    // more (lane cards-steering).
-    expect(Buffer.byteLength(CARDS)).toBe(3597);
-    expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(366);
+    // more (lane cards-steering), 3,597 and 366 after its rounds 22 and 23; the recipes named by the shape of the card,
+    // each with its hint, add 386 and 56 for a sandboxed agent (lane cards-recipe-shapes, DECISIONS 75: the nano may
+    // reach about 4 KB, and the hints were tightened to keep it under).
+    expect(Buffer.byteLength(CARDS)).toBe(3983);
+    expect(Buffer.byteLength(CARDS)).toBeLessThanOrEqual(4000);
+    expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(422);
     expect(result.appendTrailingModelContext).toBe(
       tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
     );

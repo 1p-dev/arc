@@ -2,9 +2,14 @@
  * The a2ui recipes (planning/ui-cards DECISIONS 60): finished A2UI cards an
  * agent starts from. Each is one file under `assets/ui-cards/recipes/`:
  *
- *   { name, when, vary, title, summary?, components, data?, finalActions? }
+ *   { name, hint, when, vary, title, summary?, components, data?, finalActions? }
  *
- * `when` says in one line when the recipe fits and `vary` what to change;
+ * `name` is the shape of the card (picture-tiles, route-rows, yes-or-no), not
+ * the kind of thing it shows, and `hint` names the kinds in a few words
+ * (DECISIONS 75): the nano lists each name with its hint, grouped by the shape
+ * of the data (`RECIPE_SHAPE_GROUPS`). The names they had before are read through
+ * `renames.ts`. `when` says in one line when the recipe fits and `vary` what
+ * to change;
  * `title` and `summary` are the card's head as `ui_show` takes them (the chat
  * draws them over a composed card); `components` are the flat A2UI v0.9.1
  * components of the canon's catalogue, one with id `root`; `data` is the
@@ -38,22 +43,24 @@ export const RECIPE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
  * confirmation, a form, a short list, a question). A jailed agent asks; it
  * does not lay out results (planning/ui-cards/lanes/retire-user-prompt.md).
  */
-export const SANDBOX_RECIPES: readonly string[] = Object.freeze(["confirm", "form", "options", "question"]);
+export const SANDBOX_RECIPES: readonly string[] = Object.freeze(["fields", "one-tap", "pick-one", "yes-or-no"]);
 
-/** The most characters of `when` or `vary`: one line an agent reads before it picks. */
-export const RECIPE_LINE_MAX_CHARS = 240;
+/**
+ * The most characters of `when` or `vary`: one line an agent reads before it picks. 240 until the recipes took
+ * their shape names (DECISIONS 75), which made the lines that name other recipes longer (linked-rows' 260).
+ */
+export const RECIPE_LINE_MAX_CHARS = 280;
 
-/** The most a recipe's `shape` may hold: a few words beside its name in the nano's list. */
-export const RECIPE_SHAPE_MAX_CHARS = 40;
+/** The most characters of `hint`: a few words naming the kinds, which the nano carries for every recipe (under 50). */
+export const RECIPE_HINT_MAX_CHARS = 49;
 
 export type RecipeComponent = { id: string; component: string; [prop: string]: unknown };
 
 export type Recipe = {
   name: string;
+  hint: string;
   when: string;
   vary: string;
-  /** A few words of the data the card shows (under 40 characters), what the nano's recipe list says beside the name. */
-  shape: string;
   title: string;
   summary?: string;
   components: RecipeComponent[];
@@ -61,7 +68,7 @@ export type Recipe = {
   finalActions?: string[];
 };
 
-const KEYS = new Set(["name", "when", "vary", "shape", "title", "summary", "components", "data", "finalActions"]);
+const KEYS = new Set(["name", "hint", "when", "vary", "title", "summary", "components", "data", "finalActions"]);
 
 export class RecipeLoadError extends Error {
   readonly file: string;
@@ -101,13 +108,13 @@ export function recipeProblems(value: unknown, expectedName: string): string[] {
   if (typeof value.name !== "string" || !RECIPE_NAME_PATTERN.test(value.name)) {
     problems.push("/name: must be a lower-case slug");
   }
+  if (!oneLine(value.hint) || value.hint.length > RECIPE_HINT_MAX_CHARS) {
+    problems.push(`/hint: must be one line of at most ${RECIPE_HINT_MAX_CHARS} characters`);
+  }
   for (const key of ["when", "vary"] as const) {
     if (!oneLine(value[key])) {
       problems.push(`/${key}: must be one line of at most ${RECIPE_LINE_MAX_CHARS} characters`);
     }
-  }
-  if (typeof value.shape !== "string" || !value.shape.trim() || value.shape.length > RECIPE_SHAPE_MAX_CHARS || /[\r\n]/.test(value.shape)) {
-    problems.push(`/shape: must be a few words on one line, at most ${RECIPE_SHAPE_MAX_CHARS} characters`);
   }
   if (typeof value.title !== "string" || !value.title.trim()) {
     problems.push("/title: must be a string");
@@ -200,59 +207,34 @@ export function recipeNames(): string[] {
   return [...recipes().keys()];
 }
 
-/**
- * What a recipe's card is for, the way the nano groups the names so an agent
- * can choose without fetching (lane cards-teach-4): the person picks one, reads
- * it, or answers it.
- */
-export type RecipeUse = "pick" | "read" | "ask";
-
-/** The groups in the order the nano names them. */
-export const RECIPE_USES: readonly RecipeUse[] = Object.freeze(["pick", "read", "ask"]);
-
 /** The final action of every recipe whose card is a pick. */
 export const PICK_ACTION = "choose";
 
 /**
- * A recipe's use, read from its own final actions so there is one fact: a card
- * answered by `choose` is a pick, one answered by anything else asks (a yes or
- * no, a form, an approval, a checklist), and one with no final action is read.
- */
-export function recipeUse(recipe: Pick<Recipe, "finalActions">): RecipeUse {
-  const actions = recipe.finalActions ?? [];
-  if (actions.length === 0) {
-    return "read";
-  }
-  return actions.includes(PICK_ACTION) ? "pick" : "ask";
-}
-
-/** Every recipe's name and use, in name order. */
-export function recipeUses(): Array<{ name: string; use: RecipeUse }> {
-  return listRecipes().map((recipe) => ({ name: recipe.name, use: recipeUse(recipe) }));
-}
-
-/**
- * The order the nano lists the recipes in, grouped by the shape of the data they show (the operator, lane
- * cards-steering round 23): things with a picture, facts and a page (results for anything with a page); fares with a
- * route; two to four things, a row per spec; figures by category; phases with progress; an ordered method; days with
- * timed slots; then the gallery, the deck and one thing in depth; the recipes that ask last. A recipe not named here
- * joins the last group, so a new one still reaches the list.
+ * The order the nano lists the recipes in, grouped by the shape of the data they show (DECISIONS 75), not by what
+ * the person does with the card: grouped by pick, read and ask, a model looking for a timetable found nothing under
+ * "to read" and read the schedule under "to ask" as a form (lane cards-steering). Things with a picture, facts and a
+ * page first; then fares with a route; two to four things, a row per spec; figures by category; phases with
+ * progress; an ordered method, a method card and sections; days with timed slots; pictures, fanned cards and one
+ * thing in depth; the recipes that ask last. The grouping is the one lane cards-steering tried under the old names
+ * in round 23. The one owner of the order: a recipe in the set and in no group is listed after them all, in a group
+ * of its own, so a new one still reaches the list; `recipes.test.ts` pins that every recipe has its place.
  */
 export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze([
-  ["stays", "accommodation", "places", "products", "results"],
-  ["flights"],
-  ["compare"],
-  ["stats"],
-  ["status"],
-  ["steps", "cooking", "menu"],
-  ["schedule"],
-  ["gallery", "deck", "detail"],
-  ["confirm", "form", "options", "plan-review", "question"],
+  Object.freeze(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]),
+  Object.freeze(["route-rows"]),
+  Object.freeze(["spec-table"]),
+  Object.freeze(["figures"]),
+  Object.freeze(["progress"]),
+  Object.freeze(["checklist", "method-card", "sections"]),
+  Object.freeze(["time-slots"]),
+  Object.freeze(["pictures", "fanned-cards", "one-thing"]),
+  Object.freeze(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]),
 ]);
 
-/** Every recipe's name and shape, in name order: what the nano lists. */
-export function recipeShapes(): Array<{ name: string; shape: string }> {
-  return listRecipes().map((recipe) => ({ name: recipe.name, shape: recipe.shape }));
+/** Every recipe's name and hint, in name order: what the nano lists, grouped (`renderRecipeList`). */
+export function recipeHints(): Array<{ name: string; hint: string }> {
+  return listRecipes().map((recipe) => ({ name: recipe.name, hint: recipe.hint }));
 }
 
 /** A recipe by name, a copy the caller may change, or undefined for a name that is not one. */

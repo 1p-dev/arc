@@ -1,8 +1,8 @@
 {
-  "name": "confirm",
+  "name": "yes-or-no",
+  "hint": "before you send, pay or delete",
   "when": "A yes or no before you act (send, pay, delete, deploy), with an optional preview the person can edit.",
   "vary": "Fill: data shaped like the sample (message, cancelLabel, confirmLabel); the summary says what happens and what cannot be undone. Adapt it to drop the preview.",
-  "shape": "yes or no",
   "title": "Send the newsletter?",
   "summary": "It goes to **1,204 subscribers** on the bakery list now. You can't unsend it.",
   "components": [

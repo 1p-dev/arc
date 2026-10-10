@@ -318,8 +318,8 @@ describe("acceptUiResponse", () => {
 });
 
 describe("a one-tap question (DECISIONS 67): the tap's answer through the door", () => {
-  // The question recipe as an agent sends it unchanged, built by ui_show's own build. The envelope is the one the chat
-  // mount sends for a tap on "Pro" (ui/src/components/ui-cards/chat/UiCardEntry.test.tsx, "answers the question recipe
+  // The one-tap recipe as an agent sends it unchanged, built by ui_show's own build. The envelope is the one the chat
+  // mount sends for a tap on "Pro" (ui/src/components/ui-cards/chat/UiCardEntry.test.tsx, "answers the one-tap recipe
   // on the tap"), the same the footer sent before the card answered on a tap.
   const ONE_TAP_UI_ID = "ui_onetapquestionabcdef";
   const builder = createCardBuilder({
@@ -330,7 +330,7 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
   });
 
   function questionCard(): CardRecord {
-    const recipe = getRecipe("question")!;
+    const recipe = getRecipe("one-tap")!;
     const built = builder.build(
       { title: recipe.title, summary: recipe.summary, components: recipe.components, data: recipe.data, finalActions: recipe.finalActions },
       { sessionKey: SESSION },

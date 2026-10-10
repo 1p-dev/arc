@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { currentRecipeName } from "./recipes/renames.js";
 import type { CardRecord, CardState } from "./types.js";
 
 /**
@@ -224,7 +225,9 @@ function parseJson<T>(text: string | null, fallback: T): T {
 /**
  * The recipe a stored card came from (`{ name }`, and `filled` for a card filled from one, DECISIONS 68), from its
  * own column, or from the old `template_json` of a row the previous image wrote: only the name is kept, the card
- * being its stored components (DECISIONS 60).
+ * being its stored components (DECISIONS 60). A recipe's old name is read as its new one (DECISIONS 75): migration
+ * `2026-10-10-ui-cards-recipe-shapes` renamed the rows it found, and a row the previous image writes in a rollback
+ * still reaches the chat under the name the recipe has now.
  */
 function recipeOf(row: Row): CardRecord["recipe"] | null {
   const stored = parseJson<unknown>(row.recipe_json, null) ?? parseJson<unknown>(row.template_json, null);
@@ -232,7 +235,8 @@ function recipeOf(row: Row): CardRecord["recipe"] | null {
   if (typeof name !== "string" || !name.trim()) {
     return null;
   }
-  return (stored as { filled?: unknown }).filled === true ? { name: name.trim(), filled: true } : { name: name.trim() };
+  const current = currentRecipeName(name);
+  return (stored as { filled?: unknown }).filled === true ? { name: current, filled: true } : { name: current };
 }
 
 function rowToRecord(row: Row): CardRecord {

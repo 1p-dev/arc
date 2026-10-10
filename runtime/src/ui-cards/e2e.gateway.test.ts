@@ -3,7 +3,7 @@
  * the real catalogue validator, the real expander and the vendored schemas
  * (planning/ui-cards, DESIGN section 5):
  *
- *   ui_show (the confirm recipe's components) -> waiting
+ *   ui_show (the yes-or-no recipe's components) -> waiting
  *   a press through the agent door -> the server-composed text, the metadata
  *     on the user entry, pending -> answered by the entry's certificate
  *   a second press -> not_open
@@ -163,10 +163,10 @@ afterEach(() => {
 
 describe("a card, end to end, through the gateway", () => {
   it("shows, is answered by a press, refuses the second press, and keeps forged markers out of model context", async () => {
-    // 1. ui_show with the confirm recipe's components returns waiting.
+    // 1. ui_show with the yes-or-no recipe's components returns waiting.
     const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
     const shown = JSON.parse(
-      (await uiShow.execute("call-1", recipeShowArgs("confirm", { title: "Send the report?" }))).content[0]?.text ?? "{}",
+      (await uiShow.execute("call-1", recipeShowArgs("yes-or-no", { title: "Send the report?" }))).content[0]?.text ?? "{}",
     ) as { uiId: string; status: string; final: string[]; error?: string };
     expect(shown.error, JSON.stringify(shown)).toBeUndefined();
     expect(shown.status).toBe("waiting");
@@ -257,8 +257,8 @@ describe("changing an answer, end to end", () => {
     const tab = subscribeTab();
     try {
       const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
-      // The question recipe, adapted: two hotels to pick from.
-      const question = recipeShowArgs("question");
+      // The one-tap recipe, adapted: two hotels to pick from.
+      const question = recipeShowArgs("one-tap");
       const showArgs = {
         ...question,
         title: "Pick a hotel",
@@ -376,7 +376,7 @@ describe("an agent's ui_update, end to end", () => {
     const tab = subscribeTab();
     try {
       const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
-      const showArgs = recipeShowArgs("results", { title: "Eat outside in Malta", data: { results: RESULTS } });
+      const showArgs = recipeShowArgs("linked-rows", { title: "Eat outside in Malta", data: { results: RESULTS } });
       const shownText = (await uiShow.execute("call-1", showArgs)).content[0]?.text ?? "{}";
       persistToolCall("call-1", "ui_show", showArgs, shownText);
       const shown = JSON.parse(shownText) as { uiId: string; status: string; error?: string };

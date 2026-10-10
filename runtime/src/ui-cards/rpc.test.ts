@@ -166,29 +166,29 @@ describe("the wire", () => {
   const OLD_REFERENCE = '{"name":"confirm","version":1,"args":{"title":"Send it?"}}';
 
   it("sends a migrated card's recipe and no other field for it, from get and list", async () => {
-    store.create(card({ recipe: { name: "confirm" } }));
+    store.create(card({ recipe: { name: "yes-or-no" } }));
     db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
     const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
     const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
     for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
-      expect(sent).toEqual(card({ recipe: { name: "confirm" } }));
-      expect(Object.keys(sent).filter((key) => !(key in card({ recipe: { name: "confirm" } })))).toEqual([]);
+      expect(sent).toEqual(card({ recipe: { name: "yes-or-no" } }));
+      expect(Object.keys(sent).filter((key) => !(key in card({ recipe: { name: "yes-or-no" } })))).toEqual([]);
     }
   });
 
-  it("sends a row the previous image wrote in a rollback by its recipe alone", async () => {
+  it("sends a row the previous image wrote in a rollback by its recipe alone, under the name it has now", async () => {
     store.create(card());
     db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
     const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
-    expect((payload as { card: CardRecord }).card).toEqual(card({ recipe: { name: "confirm" } }));
+    expect((payload as { card: CardRecord }).card).toEqual(card({ recipe: { name: "yes-or-no" } }));
   });
 
   it("sends a rebuilt migrated card the same way", async () => {
     store.create(card(), { transcriptPath: "/tmp/a.jsonl" });
     store.markStaleBySession(SESSION);
-    rebuild.mockReturnValue([card({ recipe: { name: "confirm" }, state: "answered", answeredEntryId: "e1" })]);
+    rebuild.mockReturnValue([card({ recipe: { name: "yes-or-no" }, state: "answered", answeredEntryId: "e1" })]);
     const [, payload] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
-    expect((payload as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "confirm" }, state: "answered", answeredEntryId: "e1" })]);
+    expect((payload as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "yes-or-no" }, state: "answered", answeredEntryId: "e1" })]);
   });
 
   it("sends a card an agent composed with no recipe field at all", async () => {
@@ -200,19 +200,19 @@ describe("the wire", () => {
   it("keeps a filled card's recipe in the store and sends the card as the components it is, from get, list and a rebuild (DECISIONS 68)", async () => {
     // The chat reads `recipe` as a card shown before recipes and heads and frames it its own way (chat/head.ts,
     // chat/frame.ts); a filled card draws as its components sent with that data do.
-    store.create(card({ recipe: { name: "flights", filled: true } }), { transcriptPath: "/tmp/a.jsonl" });
-    expect(store.get(UI_ID)?.recipe).toEqual({ name: "flights", filled: true });
-    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"flights","filled":true}' });
+    store.create(card({ recipe: { name: "route-rows", filled: true } }), { transcriptPath: "/tmp/a.jsonl" });
+    expect(store.get(UI_ID)?.recipe).toEqual({ name: "route-rows", filled: true });
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"route-rows","filled":true}' });
     const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
     const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
     for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
       expect(sent).toEqual(card());
     }
     store.markStaleBySession(SESSION);
-    rebuild.mockReturnValue([card({ recipe: { name: "flights", filled: true }, state: "answered", answeredEntryId: "e1" })]);
+    rebuild.mockReturnValue([card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" })]);
     const [, rebuilt] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
     expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([card({ state: "answered", answeredEntryId: "e1" })]);
-    expect(store.get(UI_ID)?.recipe).toEqual({ name: "flights", filled: true });
+    expect(store.get(UI_ID)?.recipe).toEqual({ name: "route-rows", filled: true });
   });
 });
 

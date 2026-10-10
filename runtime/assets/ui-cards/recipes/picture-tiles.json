@@ -1,8 +1,8 @@
 {
-  "name": "stays",
-  "when": "Two to six stays, products or offers as picture cards two-up: the price, the stars and a pill, to choose and book or, with finalActions [], to look over. To read each in depth, accommodation; for more than six, results.",
+  "name": "picture-tiles",
+  "hint": "two to six to pick, a picture each",
+  "when": "Two to six stays, products or offers as picture cards two-up: the price, the stars and a pill, to choose and book or, with finalActions [], to look over. To read each in depth, tabbed-detail; for more than six, linked-rows.",
   "vary": "Fill: data shaped like the sample (stays: value, title, image, alt, area, price, priceNote, rating, badge, href); the link kept per card.",
-  "shape": "to pick, two-up",
   "title": "Three nights in Munich",
   "summary": "Fri 17 to Mon 20 Oct · 1 room",
   "components": [

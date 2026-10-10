@@ -1,7 +1,7 @@
 /**
  * The boot call, over a real `:memory:` easy.db: the installed runtime is the
  * one the doors and the tool factories reach, and it runs the real catalogue
- * and vendored schemas (the `confirm` recipe sent as components is accepted
+ * and vendored schemas (the `yes-or-no` recipe sent as components is accepted
  * and waits; a card the catalogue refuses is a located error).
  */
 
@@ -38,7 +38,7 @@ describe("installUiCardsAtBoot", () => {
     const show = createUiShowTool(ctx, uiCardsTools);
     const update = createUiUpdateTool(ctx, uiCardsTools);
     expect([show.name, update.name]).toEqual(["ui_show", "ui_update"]);
-    const before = JSON.parse((await show.execute("c0", recipeShowArgs("confirm"))).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const before = JSON.parse((await show.execute("c0", recipeShowArgs("yes-or-no"))).content[0]?.text ?? "{}") as Record<string, unknown>;
     expect(before).toMatchObject({ error: "ui_unavailable" });
     expect(JSON.parse((await update.execute("c0", { uiId: "ui_abcdefghijklmnopqrst", close: true })).content[0]?.text ?? "{}")).toMatchObject({ error: "ui_unavailable" });
 
@@ -46,7 +46,7 @@ describe("installUiCardsAtBoot", () => {
 
     expect(getUiCardsRuntime()).toBe(runtime);
     // The same tool objects, made before the install, run the installed tools now.
-    const shown = JSON.parse((await show.execute("c1", recipeShowArgs("confirm", { title: "Send?" }))).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
+    const shown = JSON.parse((await show.execute("c1", recipeShowArgs("yes-or-no", { title: "Send?" }))).content[0]?.text ?? "{}") as { uiId?: string; status?: string; error?: string };
     expect(shown.error, JSON.stringify(shown)).toBeUndefined();
     expect(shown.status).toBe("waiting");
     const closed = JSON.parse((await update.execute("c2", { uiId: shown.uiId, close: true })).content[0]?.text ?? "{}") as Record<string, unknown>;
@@ -56,8 +56,8 @@ describe("installUiCardsAtBoot", () => {
   it("hands out a recipe and shows the card adapted from it through the real catalogue and schemas", async () => {
     runtime = installUiCardsAtBoot();
     const uiShow = runtime.tools.uiShow({ sessionKey: "agent:main:main", agentId: "main", messageChannel: "webchat" });
-    const recipe = readRecipeCard((await uiShow.execute("c0", { recipe: "confirm" })).content[0]?.text ?? "") ?? {};
-    expect(recipe).toMatchObject({ status: "recipe", recipe: "confirm", finalActions: ["confirm", "cancel"] });
+    const recipe = readRecipeCard((await uiShow.execute("c0", { recipe: "yes-or-no" })).content[0]?.text ?? "") ?? {};
+    expect(recipe).toMatchObject({ status: "recipe", recipe: "yes-or-no", finalActions: ["confirm", "cancel"] });
     const out = JSON.parse(
       (await uiShow.execute("c1", { title: "Send the report?", components: recipe.components, data: recipe.data, finalActions: recipe.finalActions })).content[0]?.text ?? "{}",
     ) as Record<string, unknown>;
@@ -84,7 +84,7 @@ describe("installUiCardsAtBoot", () => {
     const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
     const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
     const before = await build();
-    expect(before).toContain("Recipes: stays (");
+    expect(before).toContain("Recipes: picture-tiles (");
     expect(before).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
     runtime = installUiCardsAtBoot();
     expect(await build()).toBe(before);

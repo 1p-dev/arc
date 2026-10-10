@@ -50,7 +50,7 @@ Pick the matching section below.
 
 ### Step 2: Tell them where to get the app password, then prompt
 
-Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a form card, adapted from the `form` recipe: the two cards below are ready to send.
+Tell them what they need to do on the provider's site (text below the table is what you SAY; the link is what you SHOW). Then show a form card, adapted from the `fields` recipe: the two cards below are ready to send.
 
 | Provider | What to say |
 |---|---|
