@@ -102,13 +102,12 @@ function isSpace(char: string | undefined): boolean {
 }
 
 /**
- * The `property` (or `name`) and `content` of one `<meta>` tag's attribute
- * text, read in one pass: each quoted value is closed with one `indexOf`, so
- * an unclosed quote costs the rest of the tag once, never once per attribute.
+ * The attributes of one tag's attribute text, in order, names lower-cased,
+ * read in one pass: each quoted value is closed with one `indexOf`, so an
+ * unclosed quote costs the rest of the tag once, never once per attribute.
  */
-function readMetaTag(text: string): { key?: string; content?: string } {
-  let key: string | undefined;
-  let content: string | undefined;
+function readTagAttributes(text: string): Array<[name: string, value: string]> {
+  const out: Array<[string, string]> = [];
   let i = 0;
   while (i < text.length) {
     while (i < text.length && (isSpace(text[i]) || text[i] === "/")) {
@@ -146,6 +145,16 @@ function readMetaTag(text: string): { key?: string; content?: string } {
       i = Math.max(i, nameStart + 1);
       continue;
     }
+    out.push([name, value]);
+  }
+  return out;
+}
+
+/** The `property` (or `name`, whichever comes first) and the first `content` of one `<meta>` tag. */
+function readMetaTag(text: string): { key?: string; content?: string } {
+  let key: string | undefined;
+  let content: string | undefined;
+  for (const [name, value] of readTagAttributes(text)) {
     if ((name === "property" || name === "name") && key === undefined) {
       key = value.trim().toLowerCase();
     } else if (name === "content" && content === undefined) {
@@ -214,6 +223,118 @@ export function extractPreviewImages(html: string, pageUrl: string): string[] {
         // Not an address; the next tag may be.
       }
     }
+  }
+  return out;
+}
+
+/** One picture in a page's content, as its `<img>` tag describes it. */
+export type ContentImage = {
+  /** Absolute, resolved against the page; the best of `src`, the lazy-load attributes and `srcset`. */
+  src: string;
+  /** The size the tag declares, or a `srcset` width, in pixels. */
+  width?: number;
+  height?: number;
+  /** The words the tag names itself with (`alt`, `class`, `id`), for telling a logo from a photo. */
+  words: string;
+};
+
+/** Content `<img>` tags read per page: the preview is near the top, so the rest is never needed. */
+const MAX_CONTENT_IMAGES = 24;
+/** A real `<img>` tag is short, `srcset` and all. */
+const MAX_IMG_TAG_CHARS = 8_192;
+/** A `srcset` candidate as wide as a large card picture, without fetching a print-size original. */
+const SRCSET_TARGET_WIDTH = 1_600;
+
+function pixels(value: string | undefined): number | undefined {
+  const match = /^\s*(\d{1,5})(?:px)?\s*$/i.exec(value ?? "");
+  const number = match ? Number(match[1]) : Number.NaN;
+  return Number.isFinite(number) && number > 0 ? number : undefined;
+}
+
+/**
+ * The best candidate of a `srcset`: the widest at or under the target width,
+ * else the narrowest over it, else the highest density.
+ */
+function fromSrcset(value: string): { url: string; width?: number } | undefined {
+  const candidates = value
+    .split(/,\s+/)
+    .map((part) => part.trim().split(/\s+/))
+    .filter((parts) => parts[0])
+    .map(([url, descriptor]) => {
+      const width = /^(\d+)w$/i.exec(descriptor ?? "")?.[1];
+      const density = /^(\d+(?:\.\d+)?)x$/i.exec(descriptor ?? "")?.[1];
+      return { url: url ?? "", width: width ? Number(width) : undefined, density: density ? Number(density) : 1 };
+    });
+  if (candidates.length === 0) {
+    return undefined;
+  }
+  const sized = candidates.filter((candidate) => candidate.width !== undefined);
+  if (sized.length > 0) {
+    const under = sized.filter((candidate) => (candidate.width ?? 0) <= SRCSET_TARGET_WIDTH);
+    const pick = under.length
+      ? under.reduce((a, b) => ((b.width ?? 0) > (a.width ?? 0) ? b : a))
+      : sized.reduce((a, b) => ((b.width ?? 0) < (a.width ?? 0) ? b : a));
+    return { url: pick.url, width: pick.width };
+  }
+  const pick = candidates.reduce((a, b) => (b.density > a.density ? b : a));
+  return { url: pick.url };
+}
+
+/**
+ * The pictures of a page's content, in document order, at most 24: each
+ * `<img>` tag's best address (a lazy-loaded picture's real one rather than its
+ * placeholder, the right `srcset` width), resolved against the page, with the
+ * size it declares and the words it names itself with. Read in linear time,
+ * like the preview tags. The page wrote them, so the caller decides which, if
+ * any, is a photo worth showing, and checks the address.
+ */
+export function extractContentImages(html: string, pageUrl: string): ContentImage[] {
+  const text = html.length > PREVIEW_SCAN_CHARS * 2 ? html.slice(0, PREVIEW_SCAN_CHARS * 2) : html;
+  const lower = text.toLowerCase();
+  const out: ContentImage[] = [];
+  let at = lower.indexOf("<img");
+  while (at !== -1 && out.length < MAX_CONTENT_IMAGES) {
+    const after = lower[at + 4];
+    if (after !== undefined && !isSpace(after) && after !== "/" && after !== ">") {
+      at = lower.indexOf("<img", at + 4);
+      continue;
+    }
+    const close = text.indexOf(">", at);
+    if (close === -1) {
+      break;
+    }
+    if (close - at <= MAX_IMG_TAG_CHARS) {
+      const attributes = new Map<string, string>();
+      for (const [name, value] of readTagAttributes(text.slice(at + 4, close))) {
+        if (!attributes.has(name)) {
+          attributes.set(name, decodeEntities(value).trim());
+        }
+      }
+      const lazy = ["data-src", "data-lazy-src", "data-original", "data-url"]
+        .map((name) => attributes.get(name))
+        .find((value) => value && !value.startsWith("data:"));
+      const plain = attributes.get("src");
+      const set = fromSrcset(attributes.get("srcset") || attributes.get("data-srcset") || "");
+      const chosen = set?.url || lazy || (plain && !plain.startsWith("data:") ? plain : undefined);
+      if (chosen) {
+        try {
+          const src = new URL(chosen, pageUrl).href;
+          if (!out.some((image) => image.src === src)) {
+            const width = pixels(attributes.get("width")) ?? (set?.url === chosen ? set.width : undefined);
+            const height = pixels(attributes.get("height"));
+            out.push({
+              src,
+              ...(width ? { width } : {}),
+              ...(height ? { height } : {}),
+              words: ["alt", "class", "id"].map((name) => attributes.get(name) ?? "").join(" "),
+            });
+          }
+        } catch {
+          // Not an address.
+        }
+      }
+    }
+    at = lower.indexOf("<img", close + 1);
   }
   return out;
 }
@@ -351,7 +472,7 @@ export async function extractReadableContent(params: {
   html: string;
   url: string;
   extractMode: ExtractMode;
-}): Promise<{ text: string; title?: string } | null> {
+}): Promise<{ text: string; title?: string; images?: ContentImage[] } | null> {
   const cleanHtml = await sanitizeHtml(params.html);
   if (
     cleanHtml.length > READABILITY_MAX_HTML_CHARS ||
@@ -367,19 +488,23 @@ export async function extractReadableContent(params: {
     } catch {
       // Best-effort base URI for relative links.
     }
-    const reader = new Readability(document, { charThreshold: 0 });
+    // Classes kept so a picture's own names (`author-avatar`, `site-logo`)
+    // still tell furniture from a photo; the text drops every attribute.
+    const reader = new Readability(document, { charThreshold: 0, keepClasses: true });
     const parsed = reader.parse();
     if (!parsed?.content) {
       return null;
     }
     const title = parsed.title || undefined;
+    // The article's own pictures, for a page that names no preview.
+    const images = extractContentImages(parsed.content, params.url);
     if (params.extractMode === "text") {
       const text = stripInvisibleUnicode(normalizeWhitespace(parsed.textContent ?? ""));
-      return text ? { text, title } : null;
+      return text ? { text, title, images } : null;
     }
     const rendered = htmlToMarkdown(parsed.content);
     const text = stripInvisibleUnicode(rendered.text);
-    return text ? { text, title: title ?? rendered.title } : null;
+    return text ? { text, title: title ?? rendered.title, images } : null;
   } catch {
     return null;
   }

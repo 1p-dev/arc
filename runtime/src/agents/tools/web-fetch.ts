@@ -12,7 +12,9 @@ import { stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam } from "./common.js";
 import {
+  type ContentImage,
   extractBasicHtmlContent,
+  extractContentImages,
   extractPreviewImages,
   extractReadableContent,
   htmlToMarkdown,
@@ -348,32 +350,134 @@ function previewCandidates(html: string, pageUrl: string): string[] {
   return out;
 }
 
-/** Candidates tried for one page's preview before it goes without. */
-const MAX_PREVIEW_ATTEMPTS = 3;
+/** The page's own pictures tried for its preview, and then its content's, before it goes without. */
+const MAX_PREVIEW_ATTEMPTS = { named: 2, content: 2 } as const;
+/** A preview is a picture of the page's subject: at least this many pixels on its short side. */
+export const PREVIEW_MIN_SHORT_SIDE = 200;
+
+/**
+ * Words that name a picture as the page's furniture rather than its subject:
+ * the site's mark, an icon, a face beside a byline, a tracking pixel, a
+ * placeholder, a share button. Read from the address's path and from the
+ * tag's `alt`, `class` and `id`.
+ */
+const DECORATION_WORDS = new Set([
+  "logo",
+  "logos",
+  "favicon",
+  "icon",
+  "icons",
+  "sprite",
+  "sprites",
+  "avatar",
+  "avatars",
+  "gravatar",
+  "badge",
+  "badges",
+  "emoji",
+  "spinner",
+  "loader",
+  "placeholder",
+  "spacer",
+  "pixel",
+  "blank",
+  "tracking",
+  "beacon",
+  "advert",
+  "ads",
+  "button",
+  "btn",
+  "share",
+  "social",
+]);
+
+function namesDecoration(text: string): boolean {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .some((word) => DECORATION_WORDS.has(word));
+}
+
+function addressPath(src: string): string {
+  try {
+    const path = new URL(src).pathname;
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return path;
+    }
+  } catch {
+    return src;
+  }
+}
+
+/** With no size declared, the address says photo: a JPEG or WebP, or a requested width of 400 or more. */
+function suggestsPhoto(src: string): boolean {
+  try {
+    const url = new URL(src);
+    if (/\.(jpe?g|webp)$/i.test(url.pathname)) {
+      return true;
+    }
+    const width = Number(url.searchParams.get("w") ?? url.searchParams.get("width") ?? "");
+    return Number.isFinite(width) && width >= 400;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The pictures in a page's content that could be its preview, in document
+ * order: not the page's furniture, at least the preview's size where the tag
+ * declares one and, where it declares none, an address that says photo, and
+ * one the card media check accepts. The size is checked again on the bytes.
+ */
+export function contentPreviewCandidates(images: readonly ContentImage[]): string[] {
+  const out: string[] = [];
+  for (const image of images) {
+    if (namesDecoration(`${addressPath(image.src)} ${image.words}`)) {
+      continue;
+    }
+    const declared = [image.width, image.height].filter((side): side is number => side !== undefined);
+    if (declared.length > 0 ? Math.min(...declared) < PREVIEW_MIN_SHORT_SIDE : !suggestsPhoto(image.src)) {
+      continue;
+    }
+    const checked = checkMediaSource(image.src, { kind: "image" });
+    if (checked.ok && "src" in checked.source && !out.includes(checked.source.src)) {
+      out.push(checked.source.src);
+    }
+  }
+  return out;
+}
 
 /**
  * The page's preview picture as a card media handle (seam S10 of
  * planning/ui-cards/BUILD.md), or nothing. Through the picture store when it
- * can hand out addresses: the first candidate the runtime fetches and keeps,
- * as this instance's own address, so a card draws it; a page whose pictures
- * all fail has no preview. Without the store (no public origin) the first
- * candidate as the page names it, as before. A raw address for tool
- * chaining, like `url`, so never wrapped.
+ * can hand out addresses: the first of the page's own pictures (`og:image`,
+ * `twitter:image`), else of its content's pictures, that is not a logo or an
+ * icon, that the runtime fetches and keeps, and that is at least 200 pixels on
+ * its short side, as this instance's own address, so a card draws it; a page
+ * whose pictures all fail has no preview. Without the store (no public
+ * origin) the first named picture as the page names it, as before. A raw
+ * address for tool chaining, like `url`, so never wrapped.
  */
 async function keepPreview(params: {
-  candidates: string[];
+  named: string[];
+  content: string[];
   pictures: WebPictures;
   pageUrl: string;
   userAgent: string;
 }): Promise<{ src: string } | undefined> {
   if (!params.pictures.active()) {
-    return params.candidates[0] ? { src: params.candidates[0] } : undefined;
+    return params.named[0] ? { src: params.named[0] } : undefined;
   }
-  for (const candidate of params.candidates.slice(0, MAX_PREVIEW_ATTEMPTS)) {
+  const named = params.named.filter((src) => !namesDecoration(addressPath(src))).slice(0, MAX_PREVIEW_ATTEMPTS.named);
+  const content = params.content.filter((src) => !named.includes(src)).slice(0, MAX_PREVIEW_ATTEMPTS.content);
+  for (const candidate of [...named, ...content]) {
     const kept = await params.pictures.keep(candidate, {
       role: "preview",
       referer: params.pageUrl,
       userAgent: params.userAgent,
+      minShortSide: PREVIEW_MIN_SHORT_SIDE,
     });
     if (kept) {
       return kept;
@@ -641,6 +745,9 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
     let title: string | undefined;
     let extractor = "raw";
     let text = body;
+    // The pictures in the page's content, for a page that names no preview:
+    // the article's when Readability found one, else the whole page's.
+    let contentImages: ContentImage[] = [];
     const previewSources = contentType.includes("text/html") ? previewCandidates(body, finalUrl) : [];
     if (contentType.includes("text/markdown")) {
       // Cloudflare Markdown for Agents: server returned pre-rendered markdown
@@ -659,6 +766,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
           text = readable.text;
           title = readable.title;
           extractor = "readability";
+          contentImages = readable.images ?? [];
         } else {
           const firecrawl = await tryFirecrawlFallback({ ...params, url: finalUrl });
           if (firecrawl) {
@@ -694,8 +802,12 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
       }
     }
 
+    if (contentImages.length === 0 && contentType.includes("text/html") && extractor !== "readability") {
+      contentImages = extractContentImages(body, finalUrl);
+    }
     const preview = await keepPreview({
-      candidates: previewSources,
+      named: previewSources,
+      content: params.pictures.active() ? contentPreviewCandidates(contentImages) : [],
       pictures: params.pictures,
       pageUrl: finalUrl,
       userAgent: params.userAgent,

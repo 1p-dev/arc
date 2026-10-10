@@ -24,6 +24,7 @@ import { WEB_PICTURE_URL_PREFIX } from "../../web-pictures/files.js";
 import { __testing as picturesTesting, createWebPictures, type WebPictures } from "../../web-pictures/store.js";
 import {
   jpeg,
+  png,
   removeStoreDirs,
   startUpstream,
   storeDeps,
@@ -393,5 +394,83 @@ describe("web_fetch preview picture: through the picture store", () => {
     expect(withStore).not.toContain("forbidden.jpg");
     // Everything else is the answer the page gives with no picture at all.
     expect(withStore).toBe(await fetchText(PAGE_WITHOUT_PICTURE));
+  });
+});
+
+describe("web_fetch preview picture: the content's photo when the page names none", () => {
+  let upstream: Upstream;
+
+  beforeEach(async () => {
+    picturesTesting.reset();
+    upstream = await startUpstream({
+      "/images/2026/10/ferry-inline.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(1600, 900) },
+      "/brand/logo.png": { headers: { "Content-Type": "image/png" }, body: png(1200, 630) },
+      "/images/tiny.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(120, 120) },
+      "/images/claims-big.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(160, 90) },
+      "/img/harbour.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(1024, 683) },
+      "/img/byline.jpg": { headers: { "Content-Type": "image/jpeg" }, body: jpeg(400, 400) },
+      "/static/site-logo.png": { headers: { "Content-Type": "image/png" }, body: png(600, 300) },
+    });
+  });
+
+  afterEach(async () => {
+    await upstream.close();
+    removeStoreDirs();
+  });
+
+  async function previewOf(page: string): Promise<string | undefined> {
+    const pictures = createWebPictures({ deps: storeDeps(upstream) });
+    return (JSON.parse(await fetchText(page, undefined, pictures)) as { preview?: { src: string } }).preview?.src;
+  }
+
+  /** The fixture page with no picture tags and this article body. */
+  function article(figures: string): string {
+    return PAGE_WITHOUT_PICTURE.replace(
+      /<figure>[\s\S]*?<\/figure>/,
+      `${figures}<p>More about the ferries and the crews who sail them through the night.</p>`,
+    );
+  }
+
+  it("takes the article's own photo, as this instance's address", async () => {
+    const src = await previewOf(PAGE_WITHOUT_PICTURE);
+    expect(src).toMatch(new RegExp(`^${TEST_ORIGIN}${WEB_PICTURE_URL_PREFIX}/[0-9a-f]{32}/ferry-inline\\.jpg$`));
+    expect(upstream.hits.map((hit) => `${hit.host}${hit.path}`)).toEqual([
+      "news.example.org/images/2026/10/ferry-inline.jpg",
+    ]);
+  });
+
+  it("passes over the site's logo, a byline face and an icon for the first real photo", async () => {
+    const src = await previewOf(
+      article(
+        [
+          '<img src="/static/site-logo.png" width="600" height="300" alt="Example News">',
+          '<img src="/img/byline.jpg" class="author-avatar" alt="The transport desk">',
+          '<img src="/img/harbour.jpg" alt="The harbour at night">',
+        ].join(""),
+      ),
+    );
+    expect(src).toMatch(/\/harbour\.jpg$/);
+    expect(upstream.hits.map((hit) => hit.path)).toEqual(["/img/harbour.jpg"]);
+  });
+
+  it("never takes a picture the page names as its logo, even as its og:image", async () => {
+    const page = pageWith('<meta property="og:image" content="https://cdn.example.org/brand/logo.png">');
+    const src = await previewOf(page);
+    expect(src).toMatch(/\/ferry-inline\.jpg$/);
+    expect(upstream.hits.map((hit) => hit.path)).not.toContain("/brand/logo.png");
+  });
+
+  it("measures the bytes: a picture under 200 pixels on its short side is no preview", async () => {
+    const tinyNamed = pageWith('<meta property="og:image" content="https://cdn.example.org/images/tiny.jpg">');
+    expect(await previewOf(tinyNamed)).toMatch(/\/ferry-inline\.jpg$/);
+    // A tag that claims a large picture whose bytes are small.
+    const src = await previewOf(article('<img src="/images/claims-big.jpg" width="1600" height="900" alt="x">'));
+    expect(src).toBeUndefined();
+  });
+
+  it("goes without when the content holds only furniture", async () => {
+    const src = await previewOf(article('<img src="/static/site-logo.png" alt="Example News">'));
+    expect(src).toBeUndefined();
+    expect(upstream.hits).toEqual([]);
   });
 });
