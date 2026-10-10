@@ -61,7 +61,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Icon` name*
 - `Row` `Column` children*, justify start|center|end|spaceBetween|spaceAround|spaceEvenly|stretch, align start|center|end|stretch
 - `List` children*, direction vertical|horizontal, align start|center|end|stretch
-- `Card` child*
+- `Card` child*, href
 - `Divider` axis horizontal|vertical
 - `Button` action*, child (an id, or write label, icon and iconEnd instead), variant default|primary|borderless, checks, tone, busy, label, icon, iconEnd
 - `TextField` label*, description, required, placeholder, value, variant shortText|longText|number, checks

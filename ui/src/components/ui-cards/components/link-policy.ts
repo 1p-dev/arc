@@ -18,3 +18,11 @@ export function isAllowedLinkHref(value: unknown): boolean {
   if (trimmed.length === 0 || trimmed.length > MAX_HREF_CHARS) return false;
   return canonAllows(trimmed);
 }
+
+/**
+ * Where an allowed address opens, for a Link and for a Card that opens its page (DECISIONS 74): a page in Easy in
+ * the same tab, anything else (`https:`, `mailto:`, `tel:`) in a new one that cannot reach back to Easy.
+ */
+export function linkOpens(address: string): { target?: "_blank"; rel?: "noopener noreferrer" } {
+  return address.startsWith("/") ? {} : { target: "_blank", rel: "noopener noreferrer" };
+}

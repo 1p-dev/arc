@@ -175,6 +175,10 @@ describe("URL schemes", () => {
     "http://example.com",
     "ftp://example.com/x",
     "//example.com/x",
+    // A browser reads a backslash as a slash: `/\evil` is `//evil`, another site in Easy's own tab.
+    "/\\evil.example",
+    "/\\/evil.example",
+    "/chat\\..\\..\\evil",
     "example.com",
     "https:",
     "mailto:",

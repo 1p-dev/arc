@@ -7,7 +7,7 @@
 import type { MouseEvent } from "react";
 import { ExternalLink } from "lucide-react";
 import { iconFor } from "./icons";
-import { isAllowedLinkHref } from "./link-policy";
+import { isAllowedLinkHref, linkOpens } from "./link-policy";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface LinkProps {
@@ -40,8 +40,7 @@ export default function Link({ href, label, icon, openLink, accessibility, weigh
       className="uc-link"
       data-view="Link"
       href={address}
-      target={address.startsWith("/") ? undefined : "_blank"}
-      rel={address.startsWith("/") ? undefined : "noopener noreferrer"}
+      {...linkOpens(address)}
       onClick={onClick}
       style={weightStyle(weight)}
       aria-label={accessibility?.label}

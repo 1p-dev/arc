@@ -2886,3 +2886,23 @@
     padding-inline-start: 68px;
   }
 }
+
+/* ── Added under DECISIONS 74 (lane cards-clickable) ─────────────────────
+ * A Card with a page opens it as a whole (Card.tsx). The pointer says so over the whole card (a picture, a Link or a
+ * Button inside keeps its own), and the keyboard's focus lands on the link laid over the card, whose ring (surfaces.css)
+ * goes round the card's edge; the link takes no pointer, so the card's words stay selectable. A deck's face is a Card
+ * that draws no surface of its own (a plain block, `uc-card-face`), so the face lays out as before; its link covers the
+ * deck's card (CardStack.tsx's 20 px corners), its ring inside the edge the card clips at. The lift under the pointer is
+ * the surface's (surfaces.css). */
+.ui-card :is(.uc-card, .uc-card-face):has(> .uc-card-link) {
+  cursor: pointer;
+}
+.ui-card .uc-card-link {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.ui-card .uc-card-face > .uc-card-link {
+  border-radius: 20px;
+}

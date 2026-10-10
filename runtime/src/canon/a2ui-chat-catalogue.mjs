@@ -43,8 +43,8 @@
 //   - `validationRegexp` and any check that calls `regex`: ReDoS in every
 //     published renderer (A2UI #2292). The `regex` function is not registered.
 //   - `openUrl` and every `functionCall` action: CVE-2026-10032 (stored XSS
-//     through `javascript:` URLs). Links go through the `Link` component,
-//     whose `href` takes `https:` and `mailto:` only.
+//     through `javascript:` URLs). Links go through the `Link` component
+//     and a Card's page (`href`), on one allow-list (`isAllowedLinkHref`).
 //   - a `TextField` with `variant: "obscured"` is REFUSED, not fixed: a secret
 //     typed into a plain field would reach the model. `VaultField` exists for
 //     that, and its value can only ever be a `/__vault/<name>` binding.
@@ -381,7 +381,14 @@ export const COMPONENTS = Object.freeze({
     children: "list",
   }),
   Card: Object.freeze({
-    props: Object.freeze({ ...COMMON_PROPS, child: singleChild }),
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      child: singleChild,
+      // DECISIONS 74: the page the card is about (a hotel, a product, a place, a fare, an article), so the whole
+      // card opens it; Link's allow-list, checked here when literal and by the renderer when bound. Refused on a
+      // choice's option and on a card that holds an input (`checkCardLinks`), where a press already means something.
+      href: p("string", { bindable: true, max: 2048 }),
+    }),
     children: "single",
   }),
   Divider: Object.freeze({
@@ -994,10 +1001,12 @@ export function isAllowedLinkHref(value) {
 /**
  * A page inside Easy (`/chat/…`, `/jobs/…`, `/projects/…`): one leading slash,
  * no scheme, no control characters, opened in the same tab. A card about
- * Easy's own things links to them (the research chats, 2026-10-10).
+ * Easy's own things links to them (the research chats, 2026-10-10). No
+ * backslash anywhere: a browser reads `/\evil.example` as `//evil.example`,
+ * another site opened in Easy's own tab (lane cards-clickable, 2026-10-10).
  */
 export function isAppPath(value) {
-  return typeof value === "string" && /^\/(?!\/)[^\s]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
+  return typeof value === "string" && /^\/(?!\/)[^\s\\]{0,2047}$/.test(value) && !hasControlChars(value) && !/^\/[^/]*:/.test(value);
 }
 
 /** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
@@ -1840,6 +1849,7 @@ const PROP_HINTS = Object.freeze({
   "Rating.count": "the number of reviews, such as 1204; the card formats it",
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
+  "Card.href": 'the page the card is about: "https://..." or a path in Easy such as /chat/..., or { "path": "href" } per item',
 });
 
 /**
@@ -2076,9 +2086,9 @@ function checkProps(component, spec, ctx, actions, generated) {
     out[key] = checked;
   }
 
-  // Literal link and media URLs.
-  if (!failed && name === "Link" && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
-    ctx.fail(propAt("href"), `a link opens ${LINK_PROTOCOLS.join(", ")} or a page in Easy (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Easy such as /chat/...`);
+  // Literal link and media URLs: a Link's, and the page a Card opens (DECISIONS 74), on the one allow-list.
+  if (!failed && (name === "Link" || name === "Card") && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
+    ctx.fail(propAt("href"), `${name === "Card" ? "a card" : "a link"} opens ${LINK_PROTOCOLS.join(", ")} or a page in Easy (a path starting with /)`, `allowed: ${LINK_PROTOCOLS.join(", ")}, or a path in Easy such as /chat/...`);
     failed = true;
   }
   if (!failed && name === "Mark" && !checkMarkLiterals(out, propAt, ctx)) {
@@ -2383,6 +2393,7 @@ function validate(input, ctx) {
     }
   }
   checkChoiceAnswers(all, byId, parents, ctx);
+  checkCardLinks(all, byId, parents, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }
@@ -2503,17 +2514,73 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
   }
 }
 
-function hasAncestor(id, name, byId, parents, depth = 0) {
+/** A choice system whose options are what it repeats: a ChoiceCards, and a deck that picks. */
+function isChoiceSystem(component) {
+  return component.component === "ChoiceCards" || (component.component === "CardStack" && component.choose !== undefined && component.choose !== false);
+}
+
+/** The first component under `id` (itself excluded) that `test` accepts, or undefined. */
+function findDescendant(id, test, byId, depth = 0) {
+  const component = byId.get(id);
+  if (!component || depth > LIMITS.maxDepth) {
+    return undefined;
+  }
+  for (const ref of childReferences(component)) {
+    const child = byId.get(ref.id);
+    if (!child) {
+      continue;
+    }
+    if (test(child)) {
+      return child;
+    }
+    const deeper = findDescendant(ref.id, test, byId, depth + 1);
+    if (deeper) {
+      return deeper;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A card that opens its page (DECISIONS 74) is a display card about one
+ * thing. Where a press on it already means something it is refused at its
+ * `href`, with the way to write it: an option of a choice (a ChoiceCards'
+ * rows, a deck that picks), whose press picks it, and a card that holds an
+ * input, a choice or a form, whose presses fill it in. A Link or a Button
+ * inside keeps its own press and is allowed.
+ */
+function checkCardLinks(all, byId, parents, ctx) {
+  for (const component of all) {
+    if (component.component !== "Card" || component.href === undefined) {
+      continue;
+    }
+    const at = pointer("components", component.index, "href");
+    if (hasAncestorWhere(component.id, isChoiceSystem, byId, parents)) {
+      ctx.fail(at, "a card in a choice is one of its options: a press picks it, so it opens no page", "leave href out and put a Link to the page inside the option");
+      continue;
+    }
+    const input = findDescendant(component.id, (child) => answersThrough(child) || child.component === "FormFlow", byId);
+    if (input) {
+      ctx.fail(at, `a card that holds an input opens no page: a press on it would leave "${input.id}" half filled`, "leave href out and put a Link to the page in the card");
+    }
+  }
+}
+
+function hasAncestorWhere(id, test, byId, parents, depth = 0) {
   if (depth > LIMITS.maxDepth) {
     return false;
   }
   for (const parentId of parents.get(id) ?? []) {
     const parent = byId.get(parentId);
-    if (parent && (parent.component === name || hasAncestor(parentId, name, byId, parents, depth + 1))) {
+    if (parent && (test(parent) || hasAncestorWhere(parentId, test, byId, parents, depth + 1))) {
       return true;
     }
   }
   return false;
+}
+
+function hasAncestor(id, name, byId, parents) {
+  return hasAncestorWhere(id, (parent) => parent.component === name, byId, parents);
 }
 
 // ── The data model ─────────────────────────────────────────────────────────

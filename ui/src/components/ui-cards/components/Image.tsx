@@ -13,7 +13,8 @@ import { isSafeMediaUrl } from "./shared-b";
  * not yet opened).
  */
 export type PictureOpen = "on" | "pointer" | "off";
-const PictureOpenContext = createContext<PictureOpen>("on");
+/** Read by a Card too: its own page (DECISIONS 74) opens only where this is `on`, as a picture does. */
+export const PictureOpenContext = createContext<PictureOpen>("on");
 
 export function PicturesOpen({ value, children }: { value: PictureOpen; children: ReactNode }) {
   return <PictureOpenContext.Provider value={value}>{children}</PictureOpenContext.Provider>;

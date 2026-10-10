@@ -16,7 +16,8 @@
 /* ── State changes: hover, press, pick and a tier change, 150 ms ease-out ── */
 .ui-card :is(.uc-btn, .uc-chip, .uc-checkbox, .uc-radio, .uc-sel, .uc-track-item, .uc-link, .uc-disc-btn, .uc-answered-change, .uc-audio-play),
 .ui-card .uc-slider [role="slider"],
-.ui-card .uc-chip::after {
+.ui-card .uc-chip::after,
+.ui-card .uc-card:has(> .uc-card-link) {
   transition-property: color, background-color, box-shadow, text-decoration-color;
   transition-duration: 0.15s;
   transition-timing-function: var(--uc-ease);

@@ -5,7 +5,7 @@
  * scroll sideways without wrapping.
  */
 import { Children } from "react";
-import { ListedItems } from "./Card";
+import { Listing } from "./Card";
 import { ALIGN_CSS, alignOf, type Align } from "./layout";
 import { weightStyle, type ComponentProps } from "./types";
 
@@ -26,11 +26,11 @@ export default function List({ children, direction, align, accessibility, weight
       style={{ ...weightStyle(weight), alignItems: a ? ALIGN_CSS[a] : undefined }}
       aria-label={accessibility?.label}
     >
-      <ListedItems>
+      <Listing as="list">
         {items.map((item, index) => (
           <li key={index}>{item}</li>
         ))}
-      </ListedItems>
+      </Listing>
     </ul>
   );
 }

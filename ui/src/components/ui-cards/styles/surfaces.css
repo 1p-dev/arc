@@ -53,6 +53,12 @@
   box-shadow: var(--uc-sh-surface);
 }
 
+/* A card that opens its page (DECISIONS 74) rises a tier under the pointer, as a choice does; a deck's face is the deck's
+   card, which keeps its own */
+.ui-card .uc-card:has(> .uc-card-link):hover {
+  box-shadow: var(--uc-sh-raised);
+}
+
 /* Chip: pills and the answer bubble in the chat (chat.css), a hairline ring; a button adds a whisper of contact shadow */
 .ui-card .uc-chip,
 .ui-card.uc-response {
@@ -193,7 +199,8 @@
    A track's item is also its selection, so the ring goes round the whole track and the thumb alone says which. */
 .ui-card :is(.uc-checkbox, .uc-radio, .uc-slider [role="slider"]):focus-visible,
 .ui-card .uc-tabpanel:focus-visible,
-.ui-card .uc-track:has(.uc-track-item:focus-visible) {
+.ui-card .uc-track:has(.uc-track-item:focus-visible),
+.ui-card .uc-card-link:focus-visible {
   outline: 2px solid var(--uc-focus);
   outline-offset: 1px;
 }
@@ -201,6 +208,10 @@
    a tab panel's does so only inside a box that clips (a form's measured body, a disclosure's body) */
 .ui-card .uc-track:has(.uc-track-item:focus-visible),
 .ui-card :is(.uc-measured, .uc-disc-body) .uc-tabpanel:focus-visible {
+  outline-offset: -2px;
+}
+/* A card's page link (DECISIONS 74) rings the card; on a deck's face, inside the deck's card, which clips */
+.ui-card .uc-card-face > .uc-card-link:focus-visible {
   outline-offset: -2px;
 }
 .ui-card .uc-track-item:focus-visible {

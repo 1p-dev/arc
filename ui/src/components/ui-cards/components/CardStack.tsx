@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
 import Button from "./Button";
+import { Listing } from "./Card";
 import { CardSummaryContext } from "./card-summary";
 import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
@@ -307,9 +308,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   const face = (it: Item, opts: { focused?: boolean; inFan?: boolean }) => (
     <>
-      {/* A picture opens the lightbox only on the opened card; on the deck and a fanned face it is part of the card. */}
+      {/* A picture opens the lightbox, and a face's own page opens (DECISIONS 74), only on the opened card; on the deck and a
+          fanned face they are part of the card, whose press opens the fan or the card. */}
       <PicturesOpen value={opts.focused ? "on" : "off"}>
-        <div className="uc-rcard-face">{it.node}</div>
+        <div className="uc-rcard-face">
+          <Listing as="face">{it.node}</Listing>
+        </div>
       </PicturesOpen>
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">

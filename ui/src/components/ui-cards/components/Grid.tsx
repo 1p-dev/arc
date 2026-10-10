@@ -10,7 +10,7 @@
  * reply and two on a phone, its figure strong (styles/components.css).
  */
 import type { CSSProperties } from "react";
-import { GridCells } from "./Card";
+import { Listing } from "./Card";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface GridProps {
@@ -36,7 +36,7 @@ export default function Grid({ children, columns, accessibility, weight, density
       aria-label={accessibility?.label}
       role={accessibility?.label ? "group" : undefined}
     >
-      <GridCells>{children}</GridCells>
+      <Listing as="grid">{children}</Listing>
     </div>
   );
 }
