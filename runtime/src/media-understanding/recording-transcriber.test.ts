@@ -78,6 +78,22 @@ describe("resolveRecordingTranscriber", () => {
     expect(resolveRecordingTranscriber({}, managedOnly)).toEqual({ provider: SECOND });
   });
 
+  it("skips a choice naming a provider with no key, and takes the platform's transcriber (local-ai #2)", () => {
+    // Before v0.3.259 the platform's Groq key was stored as a `groq` account
+    // and the Files list wrote `groq` as the choice. The upgrade moved the key
+    // to Easy Provider; the stale choice then named a provider with no key,
+    // and every voice note failed on it instead of falling through.
+    const cfg = { tools: { media: { audio: { models: [{ provider: FIRST, model: "stale" }] } } } } as EasyConfig;
+    const staleChoice = deps({ managedProviders: () => [SECOND], connectedProviders: () => [] });
+    expect(resolveRecordingTranscribers(cfg, staleChoice)).toEqual([{ provider: SECOND }]);
+  });
+
+  it("honours a choice naming the platform's own transcriber, with its model", () => {
+    const cfg = { tools: { media: { audio: { models: [{ provider: SECOND, model: "fast" }] } } } } as EasyConfig;
+    const platformChosen = deps({ managedProviders: () => [SECOND], connectedProviders: () => [] });
+    expect(resolveRecordingTranscriber(cfg, platformChosen)).toEqual({ provider: SECOND, model: "fast" });
+  });
+
   it("keeps the managed provider when the operator also connected one that transcribes, until the operator picks", () => {
     const alsoConnected = deps({
       managedProviders: () => [SECOND],

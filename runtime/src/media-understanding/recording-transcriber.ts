@@ -19,7 +19,15 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *
  * 1. The operator's choice: the first provider entry in the audio models
  *    (`tools.media.audio.models`, which Admin > Voice Models' Files list writes), with
- *    its model when it names one.
+ *    its model when it names one. The choice is honoured only while that
+ *    provider holds a credential (an operator account, the platform's managed
+ *    key, or a voice key it transcribes on); a choice that names a provider
+ *    with no key is skipped, so the chain goes on to the platform's
+ *    transcriber. Before v0.3.259 the platform's Groq key sat in the store
+ *    as a `groq` account, and the Files list wrote `groq` as the choice; the
+ *    upgrade that linked the key to Easy Provider left that choice naming a
+ *    provider with no key, and every voice note failed with "No API key
+ *    found for provider groq" (local-ai #2).
  * 2. The platform's own transcriber: the provider holding a managed
  *    infrastructure credential (the vault's managed-credential marker), which
  *    is Easy Provider (`easy-voice`, canon/easy-voice.ts). With no choice it
@@ -99,13 +107,23 @@ export function resolveRecordingTranscribers(
     }
   };
 
+  const managed = new Set(deps.managedProviders().map((id) => normalizeMediaProviderId(id)));
+  const voiceKeys = new Set((deps.voiceKeyProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
+  const onVoiceKey = media
+    .filter((provider) => provider.transcribesOnVoiceKey && voiceKeys.has(normalizeMediaProviderId(provider.id)))
+    .map((provider) => normalizeMediaProviderId(provider.id));
+  const connected = [
+    ...new Set([...deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)), ...onVoiceKey]),
+  ];
+  const holdsKey = (provider: string) => managed.has(provider) || connected.includes(provider);
+
   const chosen = resolveModelEntries({
     cfg,
     capability: "audio",
     config: cfg.tools?.media?.audio,
     providerRegistry: registry,
   }).find((entry) => (entry.type ?? (entry.command ? "cli" : "provider")) === "provider" && entry.provider?.trim());
-  if (chosen?.provider) {
+  if (chosen?.provider && holdsKey(normalizeMediaProviderId(chosen.provider))) {
     const model = chosen.model?.trim();
     push({ provider: chosen.provider.trim(), ...(model ? { model } : {}) });
   }
@@ -116,18 +134,10 @@ export function resolveRecordingTranscribers(
   const candidates = curatedDefaultsFor("transcription")
     .map((entry) => normalizeMediaProviderId(entry.provider))
     .filter((provider) => transcribers.has(provider));
-  const managed = new Set(deps.managedProviders().map((id) => normalizeMediaProviderId(id)));
   const platform = candidates.find((provider) => managed.has(provider));
   if (platform) {
     push({ provider: platform });
   }
-  const voiceKeys = new Set((deps.voiceKeyProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
-  const onVoiceKey = media
-    .filter((provider) => provider.transcribesOnVoiceKey && voiceKeys.has(normalizeMediaProviderId(provider.id)))
-    .map((provider) => normalizeMediaProviderId(provider.id));
-  const connected = [
-    ...new Set([...deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)), ...onVoiceKey]),
-  ];
   const order = deps.providerOrder().map((id) => normalizeProviderId(id));
   const rank = (provider: string) => {
     const inOrder = order.indexOf(normalizeProviderId(provider));
