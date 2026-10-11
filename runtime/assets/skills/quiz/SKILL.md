@@ -29,7 +29,7 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 - An explanation asked for ("how does X work", "explain Y", "why") is given in words, with no card; at most offer a short quiz at the end.
 - "How am I doing on X" is progress, not a new round.
 - A single fact asked is said in words, with no card.
-- An unclear ask gets one `pick-one` card for the format or the level, never a form.
+- An unclear ask gets one `pick-one` card for the one choice the lesson needs before it starts (a country, a level, a format), the likeliest first; never a form, never the question in words.
 
 ## Where the questions come from
 
@@ -39,7 +39,7 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 
 ## A quiz, one card a turn
 
-- The call: `ui_show { recipe: "pick-and-reveal", title: "Question n of N", summary: "<topic> · k right so far", data: { question, image?, alt?, options, reveal: { answer, note } } }`. Its status is waiting: end your turn there.
+- The call: `ui_show { recipe: "pick-and-reveal", title: "Question n of N", summary: "<topic> · k right so far", data: { question, image?, alt?, options, reveal: { answer, note } } }`. Its status is waiting: end your turn there. `k` counts the picks that have arrived, never a guess.
 - Options: three or four of the same kind and similar length, the right one's place varied, no "all of the above", no trick wording. `reveal.answer` is the right option's `value`.
 - The note: one line on why, and for the likeliest wrong pick, why not.
 - A picture only when the picture is the question, from your tools, never invented.
@@ -62,7 +62,7 @@ Three to five steps. Each is a few lines of words, or an existing recipe when th
 
 ## The score
 
-`ui_show { recipe: "score-review", data }`:
+Save the round's result first (Keeping results): the score card waits and ends your turn. Then `ui_show { recipe: "score-review", data }`:
 
 - `stats`: the score, with its change since last time from memory (`change: { label: "+1", tone: "success" }`, `changeLabel: "since 4 Oct"`).
 - `misses`: each with its `question`, its `facts` (the answer with tone success and icon check; their pick with tone danger and icon x) and its `note`.
@@ -75,7 +75,7 @@ Questions work as buttons, and the settled message shows ✓ or ✗ with the not
 
 ## Keeping results
 
-After a finished quiz, deck or lesson, write one note of under 1 KB. It goes in your primary Memory Space, the project's when the learning is the project's (a course, an exam), and a personal Space for personal learning. `save_memory({})` lists the Spaces you can write, with the guide when there is only one; with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target. Then `workspace_write_file` there. Name it `YYYY-MM-DD-quiz-<topic-slug>.md`, plain lines, no front matter:
+After a finished quiz, deck or lesson, before its score card, write one note of under 1 KB. It goes in your primary Memory Space, the project's when the learning is the project's (a course, an exam), and a personal Space for personal learning. `save_memory({})` lists the Spaces you can write, with the guide when there is only one; with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target. Then `workspace_write_file` there. Name it `YYYY-MM-DD-quiz-<topic-slug>.md`, with `-2`, `-3` for a later round that day (a retry is a round): one file per round, never an edit of an earlier round's. Plain lines, no front matter:
 
 ```
 # Quiz results: <topic>, <11 Oct 2026>: <4 of 5>

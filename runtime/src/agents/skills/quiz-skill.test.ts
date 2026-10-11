@@ -111,6 +111,32 @@ describe("the quiz skill", () => {
     expect(getRecipe("flip-cards")?.when).toMatch(/after the last, the result and one press that sends the marks/);
   });
 
+  // Round 33 of the steering runs (lanes/steering.md), each pinned on the agent's own diagnostic.
+  it("asks any one choice the lesson needs before it starts with one pick-one card, never in words (Sol asked the country in words)", () => {
+    expect(section("Pick the format")).toContain(
+      "- An unclear ask gets one `pick-one` card for the one choice the lesson needs before it starts (a country, a level, a format), the likeliest first; never a form, never the question in words.",
+    );
+  });
+
+  it("ends the turn on each question and counts only the picks that have arrived (Opus showed two, the second's score guessed)", () => {
+    // The runtime refuses a second waiting card in the turn (ui_show, UI_CARD_WAITING_ERROR); the skill keeps the count honest.
+    expect(section("A quiz, one card a turn")).toContain("Its status is waiting: end your turn there. `k` counts the picks that have arrived, never a guess.");
+  });
+
+  it("saves the round's result before the score card, which waits and ends the turn (Sol showed it first and never saved)", () => {
+    const score = section("The score");
+    const save = score.indexOf("Save the round's result first (Keeping results): the score card waits and ends your turn.");
+    expect(save).toBeGreaterThanOrEqual(0);
+    expect(save).toBeLessThan(score.indexOf('ui_show { recipe: "score-review", data }'));
+    expect(section("Keeping results")).toContain("After a finished quiz, deck or lesson, before its score card, write one note of under 1 KB.");
+  });
+
+  it("writes one file per round, a retry the same day its own, never an edit of the first (Sol merged a retry into the first round's note)", () => {
+    expect(section("Keeping results")).toContain(
+      "Name it `YYYY-MM-DD-quiz-<topic-slug>.md`, with `-2`, `-3` for a later round that day (a retry is a round): one file per round, never an edit of an earlier round's.",
+    );
+  });
+
   it("is written in the house style: no em or en dashes", () => {
     expect(SKILL).not.toMatch(/[–—]/);
   });
