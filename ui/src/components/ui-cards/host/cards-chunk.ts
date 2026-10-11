@@ -5,9 +5,17 @@
  * (host/eager-graph.test.ts) and is measured as one chunk by the gate scripts
  * (host/gates/measure-chunk.mjs). `AnsweredTag` is host chrome the mount draws
  * beside the surface; `mountGateSurface` exists for the headless gates alone,
- * which render the built chunk under the runtime's CSP with no gateway behind it.
+ * which render the built chunk under the runtime's CSP with no gateway behind
+ * it: it opens the gates' page, a chunk of its own, and hands it what it draws.
  */
-export { default as UiSurface } from "../UiSurface";
+import { CardEntrance } from "../chat/CardEntrance";
+import UiSurface from "../UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "./canon";
+
+export { UiSurface };
 export { default as AnsweredTag } from "../components/AnsweredTag";
 export { InlineMarkdown } from "../components/Text";
-export { mountGateSurface } from "./gates/mount";
+
+export function mountGateSurface(element: HTMLElement): Promise<void> {
+  return import("./gates/mount").then((gate) => gate.mountGatePage(element, { UiSurface, CardEntrance, canon: { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } }));
+}

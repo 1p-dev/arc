@@ -19,6 +19,8 @@ const ENGINE = "src/components/ui-cards/host/engine.ts";
 const SURFACE = "src/components/ui-cards/UiSurface.tsx";
 const MOUNT = "src/components/ui-cards/chat/UiCardEntry.tsx";
 const REGISTRATION = "src/components/assistant-ui/thread/AssistantMessage.tsx";
+const GATE = "src/components/ui-cards/host/gates/mount.tsx";
+const GATE_SAMPLE = "src/components/ui-cards/host/gates/sample.ts";
 
 function eagerGraph(routes: string[]): EagerGraph {
   const args = [path.join(uiRoot, "scripts", "eager-graph.mjs"), ...routes.flatMap((route) => ["--route", route])];
@@ -40,7 +42,7 @@ const isMount = (file: string) => file.startsWith("src/components/ui-cards/chat/
 const isEngine = (name: string) => name.startsWith("@a2ui/");
 
 describe("the cards chunk and the eager graph", () => {
-  const graph = eagerGraph([HOME, CHUNK]);
+  const graph = eagerGraph([HOME, CHUNK, GATE]);
 
   it("finds the chunk, the surface, the views and the adapter in the build, so the checks below cannot pass by missing them", () => {
     expect(graph.lazy).toContain(CHUNK);
@@ -61,6 +63,17 @@ describe("the cards chunk and the eager graph", () => {
       "@a2ui/web_core/state",
       "@a2ui/web_core/validation",
     ]);
+  });
+
+  it("keeps the gates' page out of the chunk, in a chunk of its own that imports nothing of the cards", () => {
+    // Only the headless gates open it (gates/serve-dist.mjs); a chat that draws a card never loads it.
+    expect(graph.lazy).toContain(GATE);
+    expect(graph.routes[CHUNK].files).not.toContain(GATE);
+    expect(graph.routes[CHUNK].files).not.toContain(GATE_SAMPLE);
+    // It is handed the surface, the entrance and the catalogue's version: a static import of any of them would make
+    // the cards chunk a shared chunk with minified export names, and the gates could not call it by name.
+    expect(graph.routes[GATE].files.filter(isCards).sort()).toEqual([GATE, GATE_SAMPLE]);
+    expect(graph.routes[GATE].packages.filter(isEngine)).toEqual([]);
   });
 
   it("keeps the engine out of the entry", () => {

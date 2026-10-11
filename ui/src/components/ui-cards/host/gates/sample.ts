@@ -1,12 +1,13 @@
 /**
  * The sample card the gates render and measure: every one of the five
  * placeholder views, one data binding, one template child list and two actions, in
- * the flat v0.9.1 wire shape and the S2 record around it.
+ * the flat v0.9.1 wire shape and the S2 record around it. The catalogue's version
+ * comes from the cards chunk as an argument (gates/mount.tsx says why).
  */
 import type { CardRecord } from "../cardRecord";
-import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../canon";
+import type { GateCanon } from "./mount";
 
-export const SAMPLE_CARD: CardRecord = {
+export const sampleCard = ({ A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION }: GateCanon): CardRecord => ({
   version: A2UI_VERSION,
   catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
   uiId: "ui_gatesamplecard000000",
@@ -45,4 +46,4 @@ export const SAMPLE_CARD: CardRecord = {
   createdAt: "2026-10-07T00:00:00.000Z",
   updatedAt: "2026-10-07T00:00:00.000Z",
   answeredEntryId: null,
-};
+});
