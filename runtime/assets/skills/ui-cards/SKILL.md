@@ -29,7 +29,7 @@ Start from an a2ui recipe when one is close: `ui_show` with only `recipe` return
 
 On a channel such as Telegram the runtime projects a card as a message with native buttons; never hand-build buttons for a card.
 
-Use the deck for eight to twenty similar things with a picture each, to browse one at a time rather than compare; otherwise a list is the default.
+Use a deck (`CardStack`) for picture-led things browsed one at a time, where the picture is the content and the facts its caption: photos, artwork, profiles, cards. Never use it for things to compare, since it hides the others; otherwise a list is the default.
 A sentence about an item goes in `description`; a badge is two or three words; a category is one.
 A ChoiceCards with `columns: 1` draws its options as rows.
 

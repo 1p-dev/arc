@@ -396,4 +396,17 @@ describe("the ui-cards skill", () => {
     }
     expect(tiles.data.stays.some((stay) => (stay.facts as Array<{ label: string }>).every((fact) => fact.label !== "Total"))).toBe(true);
   });
+
+  it("keeps the deck for picture-led things browsed one at a time and never for comparing (DECISIONS 81, 84)", () => {
+    // The fanned-cards recipe is retired (DECISIONS 84) and ui_show sends an agent that asks for it here for a composed
+    // deck, so this line is the one place that says when a deck fits: ruling 81's sets where the picture is the content
+    // and the facts a caption, browsed one at a time, never things to compare, since the fan hides the others.
+    const deck = lineStarting(section("The tools"), "Use a deck (`CardStack`)");
+    expect(deck).toBe(
+      "Use a deck (`CardStack`) for picture-led things browsed one at a time, where the picture is the content and the facts its caption: photos, artwork, profiles, cards. Never use it for things to compare, since it hides the others; otherwise a list is the default.",
+    );
+    // The count it used to give (eight to twenty) invited it for any long set with pictures; linked-rows serves that.
+    expect(SKILL).not.toMatch(/eight to twenty/);
+    expect(SKILL.match(/CardStack/g)?.length, "the deck line and the component list").toBe(2);
+  });
 });
