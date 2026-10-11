@@ -1,4 +1,4 @@
-import { Children, isValidElement, type CSSProperties, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 
@@ -93,7 +93,34 @@ function deckSpill(n: number, cardH: number): { left: number; right: number; top
   return { left: Math.ceil(out.left), right: Math.ceil(out.right), top: Math.ceil(out.top), bottom: Math.ceil(out.bottom) };
 }
 
-type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: number };
+type Pose = { x: number; y: number; rotate: number; zIndex: number };
+
+/**
+ * A pose as one transform string (DECISIONS 83). Motion hands a `transform` string to the browser, which runs the move
+ * on the compositor; separate x, y and rotate values are interpolated on the main thread and the card is drawn again
+ * every frame, so the open, the close and leafing cost a paint of every moving face per frame, which grew with the
+ * number of cards. The string is the translate-then-rotate Motion built from those values, so a card at rest is where
+ * it was.
+ */
+function poseTransform(x: number, y: number, rotate: number): string {
+  return `translate(${x}px, ${y}px) rotate(${rotate}deg)`;
+}
+
+/**
+ * A face's picture and the item's details. Memoised, so the fan's state changes (opening, landing, a face opened or put
+ * back) draw the cards' shells again, not every face's content: a face is drawn again only when its own content or its
+ * focus changes. A picture opens the lightbox, and a face's own page opens (DECISIONS 74), only on the opened card; on
+ * the deck and a fanned face they are part of the card, whose press opens the fan or the card.
+ */
+const FaceBody = memo(function FaceBody({ node, opened }: { node: ReactNode; opened: boolean }) {
+  return (
+    <PicturesOpen value={opened ? "on" : "off"}>
+      <div className="uc-rcard-face">
+        <Listing as="face">{node}</Listing>
+      </div>
+    </PicturesOpen>
+  );
+});
 
 /**
  * Children as a deck of cards that opens to a fullscreen fan. The deck is the
@@ -104,12 +131,13 @@ type Pose = { x: number; y: number; rotate: number; scale: number; zIndex: numbe
  * deck to a screen reader and titles the fan. The fan's
  * anchor animates from the deck's measured rect to the viewport centre and
  * back, with the deck's cards kept mounted underneath, so the return lands
- * exactly. One shadow value animates with the move; the scrim fades; the
- * scroll under the card is locked on its own scrolling container with that
- * container's gutter kept (scroll-lock.ts); Esc and blank space
- * close (or drop a focused card first); focus is trapped and returned; one
- * 270 ms bounce-0 move with no stagger. A focused card grows by real size
- * into the reading surface (DECISIONS 54) and covers the fan at every width:
+ * exactly. Only transform and opacity move, the transform as one string the
+ * browser runs on the compositor (DECISIONS 83); a card's shadow is static and
+ * moves with it; the scrim fades; the scroll under the card is locked on its
+ * own scrolling container with that container's gutter kept (scroll-lock.ts);
+ * Esc and blank space close (or drop a focused card first); focus is trapped
+ * and returned; one 270 ms bounce-0 move with no stagger, whatever the count.
+ * A focused card grows by real size into the reading surface (DECISIONS 54) and covers the fan at every width:
  * the other cards stay where they lie in the fan and fade out, out of the
  * tab order and the accessibility tree, until it is put back. Choose is the
  * small button; the chosen card is on top as the fan collapses.
@@ -120,7 +148,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // ago", its first part strong), else the count.
   const summary = useContext(CardSummaryContext);
   const reduce = useReduce();
-  const items: Item[] = Children.toArray(children).map((node, i) => ({ id: childId(node, i), node }));
+  // Kept while the children are, so a memoised face is drawn again only when its own content changes.
+  const items: Item[] = useMemo(() => Children.toArray(children).map((node, i) => ({ id: childId(node, i), node })), [children]);
   const n = items.length;
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string | null>(null);
@@ -144,9 +173,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const focusRef = useRef<string | null>(null);
   focusRef.current = focus;
 
-  // The deck hugs its faces: measured once drawn, and again once the fonts have come in.
+  // The deck hugs its faces: measured once drawn, again once the fonts have come in, and at the press that opens the
+  // fan (`openDeck`). Not while the fan is open: the deck is hidden under it, and the read of layout would land in the
+  // fan's own frames, once per card on every state change of the open, the leafing and the close (DECISIONS 83).
   const [cardH, setCardH] = useState(CARD_H);
   useLayoutEffect(() => {
+    if (open) return;
     const measure = () => setCardH(tallestFace(deckBtn.current));
     measure();
     let live = true;
@@ -167,6 +199,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // The opened card is as wide as the chat column the deck sits in (DECISIONS 54), measured when the fan opens.
   const [openW, setOpenW] = useState(CARD_W);
   const measure = () => {
+    // Read in the press, before anything is drawn for the fan: the deck's faces as they are now, so the fan's cards are
+    // as tall as the deck's (a face that changed size since the last measure, such as a picture that settled, is caught).
+    setCardH(tallestFace(deckBtn.current));
     const r = deckBtn.current?.getBoundingClientRect();
     if (r) setDeckRect({ left: r.left, top: r.top });
     const column = deckBtn.current?.closest(".uc-mount") ?? deckBtn.current?.parentElement?.parentElement;
@@ -256,7 +291,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     const top = items[items.length - 1]?.id;
     const t = setTimeout(() => {
       const first = top ? cardRefs.current[top] : null;
-      if (first && overlay.current?.contains(document.activeElement) !== true) first.focus();
+      if (first && overlay.current?.contains(document.activeElement) !== true) first.focus({ preventScroll: true });
     }, 420);
     return () => {
       window.removeEventListener("keydown", k);
@@ -288,10 +323,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     const k = i - (n - 1) / 2;
     // The opened card: centred at the column's width, its top a little under the bar, never scaled, over every other.
     // The others keep their places in the fan, hidden under it (`covered` below), so nothing else moves.
-    if (focus && ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, scale: 1, zIndex: 20 + n };
+    if (focus && ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, zIndex: 20 + n };
     return narrow
-      ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, scale: 1, zIndex: 10 - Math.abs(Math.round(k)) }
-      : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, scale: 1, zIndex: 10 + i };
+      ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, zIndex: 10 - Math.abs(Math.round(k)) }
+      : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, zIndex: 10 + i };
   };
   const t = reduce ? { duration: 0 } : SPRING_DECK;
   // A covered card fades rather than springs (opacity never springs): out as the opened card grows, back as it returns.
@@ -306,22 +341,35 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const spill = deckSpill(n, cardH);
   const sized = { "--uc-card-h": `${cardH}px` } as CSSProperties;
 
-  const face = (it: Item, opts: { focused?: boolean; inFan?: boolean }) => (
+  // A press, Enter or Space on a card in the fan or the grid opens it, or puts the opened card back. A key on what the
+  // opened card holds (its links, its page) is that control's, not the fan's.
+  const pressCard = (cardId: string) => {
+    const toggle = () => setFocus(focus === cardId ? null : cardId);
+    return {
+      onClick: (e: Press) => {
+        e.stopPropagation();
+        toggle();
+      },
+      onKeyDown: (e: KeyPress) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          toggle();
+        }
+      },
+    };
+  };
+
+  // A card's face: on the deck never opened; in the fan or the grid, opened when it is the focused card.
+  const face = (it: Item, focused = false) => (
     <>
-      {/* A picture opens the lightbox, and a face's own page opens (DECISIONS 74), only on the opened card; on the deck and a
-          fanned face they are part of the card, whose press opens the fan or the card. */}
-      <PicturesOpen value={opts.focused ? "on" : "off"}>
-        <div className="uc-rcard-face">
-          <Listing as="face">{it.node}</Listing>
-        </div>
-      </PicturesOpen>
+      <FaceBody node={it.node} opened={focused} />
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
           <ChromeIcon name="check" size="sm" />
           Chosen
         </span>
       ) : null}
-      {opts.focused && opts.inFan && choose && !locked ? (
+      {focused && choose && !locked ? (
         <div className="uc-rcard-actions">
           <Button
             {...childHost(props, `${it.id}-choose`)}
@@ -348,10 +396,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 className="uc-rcard"
                 style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--uc-sel-ring)` : shadow, visibility: open ? "hidden" : "visible" }}
                 initial={false}
-                animate={{ rotate: s.r, x: s.x, y: s.y }}
+                animate={{ transform: poseTransform(s.x, s.y, s.r) }}
                 transition={t}
               >
-                {face(it, {})}
+                {face(it)}
               </motion.div>
             );
           })}
@@ -365,7 +413,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         ) : summary ? (
           <>
             <b>{summary.split(" · ")[0]}</b>
-            {summary.includes(" · ") ? ` · ${summary.split(" · ").slice(1).join(" · ")}` : null}
+            {summary.split(" · ").slice(1).map((part) => ` · ${part}`)}
           </>
         ) : (
           <b>{n} cards</b>
@@ -403,7 +451,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                     className="uc-fan-anchor"
                     onClick={(e) => e.stopPropagation()}
                     initial={false}
-                    animate={centred ? centre : { x: deckRect?.left ?? 0, y: deckRect?.top ?? 0 }}
+                    animate={{ transform: centred ? poseTransform(centre.x, centre.y, 0) : poseTransform(deckRect?.left ?? 0, deckRect?.top ?? 0, 0) }}
                     transition={t}
                     onAnimationComplete={onAnchorSettled}
                   >
@@ -434,21 +482,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                             width: focused ? openW : undefined,
                             pointerEvents: covered ? "none" : undefined,
                           }}
-                          animate={centred ? { x: p.x, y: p.y, rotate: p.rotate, scale: p.scale, opacity: covered ? 0 : 1 } : { x: s.x, y: s.y, rotate: s.r, scale: 1, opacity: 1 }}
+                          // Mounted where the deck draws it: a fan card with no initial pose was read from the page and
+                          // moved from the deck's top card to its own place first, so a deck of many turned cards
+                          // snapped into one straight card before it fanned (DECISIONS 83).
+                          initial={false}
+                          animate={{ transform: centred ? poseTransform(p.x, p.y, p.rotate) : poseTransform(s.x, s.y, s.r), opacity: centred && covered ? 0 : 1 }}
                           transition={fade}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFocus(focused ? null : it.id);
-                          }}
-                          onKeyDown={(e) => {
-                            // A key on what the opened card holds (its links, its page) is that control's, not the fan's.
-                            if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                              e.preventDefault();
-                              setFocus(focused ? null : it.id);
-                            }
-                          }}
+                          {...pressCard(it.id)}
                         >
-                          {face(it, { focused, inFan: true })}
+                          {face(it, focused)}
                         </motion.div>
                       );
                     })}
@@ -459,7 +501,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                   {items.map((it, i) => {
                     const focused = focus === it.id;
                     return (
-                      <motion.div
+                      <div
                         key={it.id}
                         className="uc-rcard"
                         role="button"
@@ -470,20 +512,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                           cardRefs.current[it.id] = el;
                         }}
                         style={{ borderRadius: 20, boxShadow: focused ? shadowLift : shadow }}
-                        transition={t}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setFocus(focused ? null : it.id);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                            e.preventDefault();
-                            setFocus(focused ? null : it.id);
-                          }
-                        }}
+                        {...pressCard(it.id)}
                       >
-                        {face(it, { focused, inFan: true })}
-                      </motion.div>
+                        {face(it, focused)}
+                      </div>
                     );
                   })}
                 </div>

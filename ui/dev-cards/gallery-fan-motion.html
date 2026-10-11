@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Cards gallery: the fan's motion</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Gallery chrome only. The page is the chat's shape: a stream that scrolls on its own container with the
+         stream's `stable both-edges` gutter, a column of replies, the deck in one of them. */
+      html,
+      body {
+        height: 100% !important;
+        overflow: hidden !important;
+        margin: 0;
+      }
+      .g-stream {
+        position: absolute;
+        inset: 0;
+        overflow-y: auto;
+        scrollbar-gutter: stable both-edges;
+        padding: 16px;
+      }
+      .g-chat {
+        max-width: 720px;
+        margin: 0 auto;
+      }
+      .g-chat > * + * {
+        margin-top: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./gallery-fan-motion.tsx"></script>
+  </body>
+</html>
