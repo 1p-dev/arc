@@ -238,6 +238,102 @@ describe("a row with one link opens it from anywhere on it (DECISIONS 90)", () =
     expect(openLink).not.toHaveBeenCalled();
   });
 
+  it("leaves a link the person cannot see to its own place: one under a closed or open disclosure is the disclosure's", async () => {
+    const card: Case = {
+      id: "hidden",
+      title: "Cars",
+      components: [
+        { id: "root", component: "List", children: ["inside", "both"] },
+        { id: "inside", component: "Column", children: ["inside-name", "inside-more"] },
+        { id: "inside-name", component: "Text", text: "Kestrel EV" },
+        { id: "inside-more", component: "Disclosure", summary: "Specs", child: "inside-link" },
+        { id: "inside-link", component: "Link", href: "https://other.example/", label: "Elsewhere" },
+        { id: "both", component: "Column", children: ["both-name", "both-link", "both-more"] },
+        { id: "both-name", component: "Text", text: "Vela Sport" },
+        { id: "both-link", component: "Link", href: "https://vela-sport.example/", label: "Official site" },
+        { id: "both-more", component: "Disclosure", summary: "Dealers", child: "both-dealer" },
+        { id: "both-dealer", component: "Link", href: "https://dealer.example/", label: "A dealer" },
+      ] as CardSpec["components"],
+    };
+    const { openLink } = await draw(card, { ready: "Kestrel EV" });
+    fireEvent.mouseOver(screen.getByText("Kestrel EV"));
+    fireEvent.click(screen.getByText("Kestrel EV"));
+    fireEvent.click(screen.getByRole("button", { name: "Specs" }));
+    fireEvent.click(screen.getByText("Kestrel EV"));
+    // A visible link and one under a disclosure are two links: the row is as it was.
+    fireEvent.click(screen.getByText("Vela Sport"));
+    expect(openLink).not.toHaveBeenCalled();
+    expect(screen.getByText("Kestrel EV").closest("li")).not.toHaveAttribute("data-opens");
+  });
+
+  it("opens only a page: a row whose one link writes an email, calls a number or has no words is left to that link", async () => {
+    const plain = named("plain-rows");
+    const data = {
+      sites: [
+        { name: "Priya", line: "Writes the newsletter", href: "mailto:priya@example.com", link: "Email Priya" },
+        { name: "The club", line: "Thursdays at seven", href: "tel:+442079460123", link: "Call" },
+        { name: "Our chat", line: "In Easy", href: "/chat/agent/main/aa/0ec54be2", link: " " },
+      ],
+    };
+    const { openLink } = await draw(plain, { data, ready: "Priya" });
+    for (const words of ["Writes the newsletter", "Thursdays at seven", "In Easy"]) {
+      fireEvent.mouseOver(screen.getByText(words));
+      fireEvent.click(screen.getByText(words));
+    }
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Email Priya" }));
+    expect(openLink.mock.calls).toEqual([["mailto:priya@example.com"]]);
+  });
+
+  it("leaves a click with a modifier key to the browser", async () => {
+    const { openLink } = await draw(named("official-sites"));
+    for (const key of ["ctrlKey", "metaKey", "shiftKey", "altKey"]) fireEvent.click(screen.getByText("Stockfish"), { [key]: true });
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(openLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a slider's press, track included, and opens nothing from a row inside a list to reorder", async () => {
+    const slider: Case = {
+      id: "slider",
+      title: "Budget",
+      components: [
+        { id: "root", component: "List", children: ["row"] },
+        { id: "row", component: "Column", children: ["row-name", "row-budget", "row-link"] },
+        { id: "row-name", component: "Text", text: "Kestrel EV" },
+        { id: "row-budget", component: "Slider", label: "Budget", max: 100, value: { path: "/budget" } },
+        { id: "row-link", component: "Link", href: "https://kestrel-ev.example/", label: "Official site" },
+      ] as CardSpec["components"],
+      data: { budget: 40 },
+    };
+    const one = await draw(slider, { ready: "Kestrel EV" });
+    const track = document.querySelector(".uc-slider > span") as HTMLElement;
+    expect(track).not.toBeNull();
+    fireEvent.click(track);
+    expect(one.openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Kestrel EV"));
+    expect(one.openLink).toHaveBeenCalledTimes(1);
+    one.unmount();
+
+    const sortable: Case = {
+      id: "sortable",
+      title: "Rank them",
+      components: [
+        { id: "root", component: "SortableList", children: ["first", "second"], label: "Engines" },
+        { id: "first", component: "List", children: ["first-row"] },
+        { id: "first-row", component: "Column", children: ["first-name", "first-link"] },
+        { id: "first-name", component: "Text", text: "Stockfish" },
+        { id: "first-link", component: "Link", href: "https://stockfishchess.org/", label: "Official site" },
+        { id: "second", component: "Text", text: "Leela Chess Zero" },
+      ] as CardSpec["components"],
+    };
+    const two = await draw(sortable, { ready: "Stockfish" });
+    fireEvent.mouseOver(screen.getByText("Stockfish"));
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(two.openLink).not.toHaveBeenCalled();
+    expect(screen.getByText("Stockfish").closest("[data-opens]")).toBeNull();
+  });
+
   it("opens rows written out one by one as it opens repeated ones", async () => {
     const { openLink } = await draw(named("written-rows"));
     fireEvent.click(screen.getByText("Plays the most human positional chess."));
