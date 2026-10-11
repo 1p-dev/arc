@@ -72,7 +72,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Slider` max*, value*, label, description, required, min, checks
 - `DateTimeInput` value*, label, description, required, enableDate, enableTime, min, max, checks
 - `Badge` label*, tone, busy, icon
-- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, autoSubmit (true answers on the tap with no footer, for one pick on a card with no other input; a multi-pick or a card with other inputs keeps the footer), layout columns ("columns" draws a button under each column of the table above, the options in the last of `columns` (the table's own count, its label column among them); a press answers), chooseLabel, prompt, min, max, children, detail (one component repeated per option as children is (a componentId and the options' list path), unfolding under the picked row: a place's hours with its menu, map and call; rows and one pick only, with the footer)
+- `ChoiceCards` options* ≤12 ([{value, title, description?, image?, alt?, badge?, tone?, price?, meta?, icon?}]), label, value ≤12, variant multipleSelection|mutuallyExclusive, columns, readOnly, action, autoSubmit (true answers on the tap with no footer, for one pick on a card with no other input; a multi-pick or a card with other inputs keeps the footer), layout columns ("columns" draws a button under each column of the table above, the options in the last of `columns` (the table's own count, its label column among them); a press answers), chooseLabel, prompt, min, max, children, detail (one component repeated per option as children is (a componentId and the options' list path), unfolding under the picked row: a place's hours with its menu, map and call; rows and one pick only, with the footer), reveal ({answer, note?}, the right option's value (a list with multipleSelection) and one line on why; drawn once the person picks, never before; bind the whole reveal; needs an action and a bound value with nothing seeded)
 - `Stepper` steps* ≤20 ([{label, state?, description?}], state todo, current, done or error), current, direction horizontal|vertical (vertical draws the steps down the card as a checklist, a tick for each one done), progress (the share done from 0 to 1, 0.75 for 3 of 4 steps, drawn as a bar above the steps)
 - `Grid` children*, columns
 - `FactList` facts* ≤100 ([{label, value, icon?, tone?}]), columns
@@ -83,7 +83,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `FormFlow` children*, action*, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, steps ≤20 ([{title}])
 - `Disclosure` summary*, child*, open
 - `SortableList` children*, value ≤100, readOnly, label
-- `CardStack` children*, choose, value, action, label
+- `CardStack` children*, back (one component repeated per card over the same list as children, the side a tap turns to; with an action and value bound, the person marks each card knew it or not yet), choose, value (with choose, the chosen card's value; on a deck with back, the marks, knew or not-yet by each card's value, carried by the deck's action), action, label
 - `Tabs` tabs* ≤8 ([{title, child, badge?}], badge {label, tone?})
 - `Image` url*, description, fit contain|cover|fill|none|scaleDown, variant icon|avatar|smallFeature|mediumFeature|largeFeature|header
 - `AudioPlayer` url*, description

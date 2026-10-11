@@ -1,0 +1,82 @@
+/**
+ * The `quiz` skill (`assets/skills/quiz/SKILL.md`, DECISIONS 88) against what it teaches. Teaching lives in this
+ * on-demand skill, not in the base prompt: the nano routes to it by name, and the recipes it runs are listed here and
+ * not in the nano's Recipes line. The skill is written by hand, so its copies of other owners' facts are pinned here:
+ * its Recipes lines are generated from the recipe files (the one owner of each recipe's words), its name is the
+ * nano's `QUIZ_SKILL`, and the bindings it teaches are the question recipe's own.
+ *
+ * When this fails, the skill is what is wrong: change the skill to match the recipes, never the other way round.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parseFrontmatterBlock } from "../../markdown/frontmatter.js";
+import { describeSampleShape } from "../../ui-cards/recipes/fill.js";
+import { getRecipe, listRecipes, recipesOfSkill } from "../../ui-cards/recipes/index.js";
+import { QUIZ_SKILL } from "../prompt/ui-cards-section.js";
+
+const SKILL = fs.readFileSync(fileURLToPath(new URL("../../../assets/skills/quiz/SKILL.md", import.meta.url)), "utf8");
+const FRONT = parseFrontmatterBlock(SKILL);
+const BODY = SKILL.replace(/^---\n[\s\S]*?\n---\n/, "");
+
+/** The body of one `## ` section, up to the next. */
+function section(heading: string): string {
+  const start = BODY.indexOf(`\n## ${heading}\n`);
+  expect(start, heading).toBeGreaterThanOrEqual(0);
+  const rest = BODY.slice(start + heading.length + 5);
+  const end = rest.indexOf("\n## ");
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+describe("the quiz skill", () => {
+  it("is the on-demand skill the nano routes to by name", () => {
+    expect(FRONT.name).toBe("quiz");
+    expect(QUIZ_SKILL).toBe(FRONT.name);
+    expect(FRONT.tier).toBe("deferred");
+    expect(FRONT["disable-model-invocation"]).toBe("true");
+    expect(path.basename(path.dirname(fileURLToPath(new URL("../../../assets/skills/quiz/SKILL.md", import.meta.url))))).toBe(QUIZ_SKILL);
+    // It says what it is not for: the memory-building skill's "quiz me about W" is the operator filling a Space.
+    expect(FRONT.description).toMatch(/Not for interviewing the operator to fill a Memory Space \(memory-building\)\.$/);
+  });
+
+  it("lists its recipes as the recipe files say them, each with its hint and the shape of its data, and no other", () => {
+    const lines = section("Recipes")
+      .split("\n")
+      .filter((line) => line.startsWith("- "));
+    const owned = recipesOfSkill(QUIZ_SKILL);
+    expect(owned.map((recipe) => recipe.name)).toEqual(["flip-cards", "pick-and-reveal", "score-review"]);
+    expect(lines).toEqual(owned.map((recipe) => `- \`${recipe.name}\` (${recipe.hint}): ${describeSampleShape(recipe.data)}`));
+    // No recipe the skill does not own is listed with them.
+    for (const recipe of listRecipes().filter((each) => each.skill !== QUIZ_SKILL)) {
+      expect(section("Recipes"), recipe.name).not.toContain(`\`${recipe.name}\``);
+    }
+  });
+
+  it("teaches the question as the recipe binds it: the pick at /pick, never seeded, the reveal's answer and note", () => {
+    const question = getRecipe("pick-and-reveal");
+    const choice = question?.components.find((component) => component.component === "ChoiceCards");
+    expect(choice?.value).toEqual({ path: "/pick" });
+    expect(choice?.reveal).toEqual({ path: "/reveal" });
+    expect(Object.keys((question?.data?.reveal ?? {}) as object)).toEqual(["answer", "note"]);
+    expect(question?.data).not.toHaveProperty("pick");
+    expect(BODY).toContain("reveal: { answer, note }");
+    expect(BODY).toContain("`/pick`");
+    expect(BODY).toContain('patches: [{ op: "set", path: "/pick", value }], close: true');
+    // The deck's answer is its marks, in the canon's words.
+    expect(BODY).toContain('marks: { <value>: "knew" | "not-yet" }');
+  });
+
+  it("says where results go and in what shape, and how to leave a note for a recipe it lacks", () => {
+    expect(BODY).toContain("save_memory({})");
+    expect(BODY).toContain('save_memory({ skill: "quiz"');
+    for (const head of ["# Quiz results:", "Score:", "Weak spots:", "Missed:", "Next:"]) {
+      expect(section("Keeping results"), head).toContain(head);
+    }
+    expect(BODY).toContain('context_search("quiz results <topic>")');
+  });
+
+  it("is written in the house style: no em or en dashes", () => {
+    expect(SKILL).not.toMatch(/[–—]/);
+  });
+});

@@ -38,6 +38,9 @@ export const UI_UPDATE_TOOL = "ui_update";
 /** The on-demand skill that teaches building a card from components. */
 export const UI_CARDS_SKILL = "ui-cards";
 
+/** The on-demand skill that runs a quiz, flashcards or a short lesson with its own recipes (DECISIONS 88). */
+export const QUIZ_SKILL = "quiz";
+
 /**
  * Gather, think about the layout, then build (DECISIONS 57): the aim in the
  * operator's words, the data a reader of this kind of thing expects (a good
@@ -110,13 +113,23 @@ export const UI_CARDS_LAYOUT_LINE = [
  * steering rounds (ruling 82), the operator had said to remove it, and every
  * new component moved the nano's bytes. The components are the `ui-cards`
  * skill's to teach, its list generated from the canon.
+ *
+ * Ruling 88 (lane cards-quiz): teaching lives in the on-demand `quiz` skill,
+ * not here. The recipe line carries one routing sentence, the operator's own
+ * ("To teach, test, practise or revise, load the `quiz` skill."), beside the
+ * other skill route, and the Recipes line does not list the quiz skill's
+ * recipes: a recipe that belongs to a skill (`Recipe.skill`) is a step of
+ * the lesson that skill runs, so listing it here would put the lesson's parts
+ * on every turn of every agent and invite a question card without the skill
+ * that keeps the score. The skill lists them in its own text, and `ui_show`
+ * fills them as any other.
  */
 
 export const UI_CARDS_NANO = [
   "## Cards",
   `You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with \`${UI_SHOW_TOOL}\` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.`,
   UI_CARDS_LAYOUT_LINE,
-  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (\`finalActions: []\`) or what you lack; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
+  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (\`finalActions: []\`) or what you lack; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. To teach, test, practise or revise, load the \`${QUIZ_SKILL}\` skill. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**

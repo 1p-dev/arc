@@ -300,6 +300,9 @@ describe("the generated ui-cards skill", () => {
       tags: ["billing"],
       aliases: ["stripe"],
       sublabel: "LHR",
+      // A question's reveal (DECISIONS 88): the right option's value and a line on why.
+      answer: "monthly",
+      note: "Billed each month",
     };
     // One card per note that writes a shape, the item placed where the note says.
     const cards: Record<string, (item: Record<string, unknown>) => unknown> = {
@@ -328,6 +331,20 @@ describe("the generated ui-cards skill", () => {
       }),
       "Route.to": (item) => ({
         components: [{ id: "root", component: "Route", from: "LHR", to: item }],
+      }),
+      "ChoiceCards.reveal": (item) => ({
+        components: [
+          {
+            id: "root",
+            component: "ChoiceCards",
+            options: [{ value: "monthly", title: "Monthly" }],
+            value: { path: "/pick" },
+            action: { event: { name: "answer" } },
+            autoSubmit: true,
+            columns: 1,
+            reveal: item,
+          },
+        ],
       }),
       "*.accessibility": (item) => ({
         components: [{ id: "root", component: "Text", text: "Hello", accessibility: item }],
