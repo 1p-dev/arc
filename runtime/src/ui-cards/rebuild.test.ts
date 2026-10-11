@@ -6,7 +6,12 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
+import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { type CardBuildDeps, createCardBuilder } from "./build.js";
+import { easyCatalogueSchema } from "./catalogue-schema.js";
+import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
 import { buildUiResponseMarker } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe } from "./recipes/fill.js";
 import { getRecipe, resetRecipes } from "./recipes/index.js";
@@ -534,5 +539,57 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     const data = (card as CardRecord).data;
     expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
     expect(data.selection).toBe("f2");
+  });
+});
+
+describe("a card filled from the retired fanned-cards recipe (DECISIONS 84)", () => {
+  /** The boot's own build: the canon validator, its data model rules and limits, the A2UI schemas. */
+  const boot: CardBuildDeps = {
+    validate: validateCardStructure,
+    validateDataModel,
+    limits: LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+  };
+  const stored = RETIRED_FAN.record as unknown as CardRecord;
+
+  /** The chat as the last build with the recipe wrote it: the call under `name`, its result, the card kept beside it. */
+  function fanEntries(name: string, details: Record<string, unknown> | undefined = { ...RETIRED_FAN.details, [FILL_DETAILS_KEY]: { ...RETIRED_FAN.details.fill, recipe: name } }): TranscriptEntry[] {
+    return [
+      { type: "message", id: "fa", parentId: null, timestamp: "2026-10-10T11:59:59.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "tf", name: "ui_show", arguments: { ...RETIRED_FAN.call, recipe: name } }] } },
+      {
+        type: "message",
+        id: "fr",
+        parentId: "fa",
+        timestamp: stored.createdAt,
+        message: { role: "toolResult", toolCallId: "tf", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify(RETIRED_FAN.result) }], ...(details ? { details } : {}) },
+      },
+    ];
+  }
+
+  it("is rebuilt from the card its result kept, exactly as the store holds it, with the recipe gone", () => {
+    expect(getRecipe("fanned-cards")).toBeUndefined();
+    const cards = rebuildSessionCards({ entries: fanEntries("fanned-cards"), sessionKey: stored.sessionKey, agentId: "main", deps: boot });
+    expect(cards).toEqual([stored]);
+  });
+
+  it("is rebuilt the same under deck, the name it had before the shapes, which now labels it as it was shown", () => {
+    const cards = rebuildSessionCards({ entries: fanEntries("deck"), sessionKey: stored.sessionKey, agentId: "main", deps: boot });
+    expect(cards).toEqual([{ ...stored, recipe: { name: "deck", filled: true } }]);
+  });
+
+  it("takes updates and answers like any card", () => {
+    const entries = [
+      ...fanEntries("fanned-cards"),
+      { type: "message", id: "ua", parentId: "fr", timestamp: "2026-10-10T12:00:01.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "tu", name: "ui_update", arguments: { uiId: stored.uiId, patches: [{ op: "set", path: "/items/0/title", value: "AutoScout24" }] } }] } },
+      { type: "message", id: "ur", parentId: "ua", timestamp: "2026-10-10T12:00:02.000Z", message: { role: "toolResult", toolCallId: "tu", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: stored.uiId, state: "open", round: 1, revision: 2 }) }] } },
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: stored.sessionKey, agentId: "main", deps: boot });
+    expect(card).toMatchObject({ revision: 2, recipe: { name: "fanned-cards", filled: true }, spec: stored.spec });
+    expect(((card as CardRecord).data.items as Array<{ title: string }>)[0]?.title).toBe("AutoScout24");
+  });
+
+  it("is left out when its result kept no card, as any fill whose recipe is gone: no fill of the fan ever did, the card kept since the fill shipped", () => {
+    expect(rebuildSessionCards({ entries: fanEntries("fanned-cards", {}), sessionKey: stored.sessionKey, agentId: "main", deps: boot })).toEqual([]);
   });
 });

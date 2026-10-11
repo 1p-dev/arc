@@ -23,11 +23,13 @@ import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
 import { type CardLimits, type CardRecord, type CardSpec, type LocatedError, RETIRED_CARD_KEY, type ValidateCardStructure } from "../../ui-cards/types.js";
 import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
-import { RECIPE_RENAMES } from "../../ui-cards/recipes/renames.js";
+import { RECIPE_RENAMES, RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
+import RETIRED_FAN from "../../ui-cards/fixtures/retired-fanned-cards.json" with { type: "json" };
 import {
   createUiTools,
   readRecipeCard,
   recipeRenamedHint,
+  recipeRetiredHint,
   UI_FILL_INVALID_HINT,
   UI_INVALID_HINT,
   UI_INVALID_HINT_SANDBOXED,
@@ -537,7 +539,7 @@ describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
 
   it("returns the recipe under its new name, saying so first, for every old name in the one table", async () => {
     const uiShow = tools().uiShow({ sessionKey: SESSION });
-    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(21);
+    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(20);
     for (const [old, now] of Object.entries(RECIPE_RENAMES)) {
       const text = (await uiShow.execute("c", { recipe: ` ${old} ` })).content[0]!.text;
       const lines = text.split("\n");
@@ -592,6 +594,71 @@ describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
     expect(out).toMatchObject({ status: "waiting" });
     expect(out).not.toHaveProperty("hint");
     expect(store.get(out.uiId as string)).not.toHaveProperty("recipe");
+  });
+});
+
+describe("ui_show with a retired recipe (DECISIONS 84)", () => {
+  /** The boot's own build, as the fill's tests use it. */
+  const real = () =>
+    tools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: CANON_LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    });
+  const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
+  /** The refusal of a call for the fan, by either of its names: pictures for a set of pictures, the skill for a deck. */
+  const refusal = (name: string) => ({
+    error: "ui_invalid",
+    errors: [{ path: "/recipe", message: `the recipe "${name}" is retired`, hint: '"pictures" for a set of pictures, the ui-cards skill for a composed deck' }],
+    hint: recipeRetiredHint(name, "pictures"),
+  });
+
+  it("refuses fanned-cards and deck, fetched or filled, naming pictures for a set of pictures and the ui-cards skill for a composed deck, and shows and stores nothing", async () => {
+    expect(Object.keys(RETIRED_RECIPES).toSorted()).toEqual(["deck", "fanned-cards"]);
+    expect(recipeRetiredHint("fanned-cards", "pictures")).toBe(
+      'The recipe "fanned-cards" is retired. For a set of pictures start from the "pictures" recipe; for a deck to leaf through, load the ui-cards skill and compose it from components.',
+    );
+    const uiShow = real().uiShow(ctx);
+    for (const [asked, name] of [["fanned-cards", "fanned-cards"], ["deck", "deck"], [" Fanned Cards ", "fanned-cards"], ["fanned_cards", "fanned-cards"], ["Deck", "deck"]]) {
+      const fetched = await uiShow.execute("c", { recipe: asked });
+      expect(result(fetched), asked).toEqual(refusal(name));
+      expect(fetched.content[0]?.text, asked).not.toContain('"components"');
+      // A fill under either name, with the data the recipe took, is refused the same way: no recipe draws it now.
+      expect(result(await uiShow.execute("c", { recipe: asked, title: "Car sites", data: RETIRED_FAN.call.data })), asked).toEqual(refusal(name));
+    }
+    // Nor is deck read as an old name of anything: no "is called" line.
+    expect((await uiShow.execute("c", { recipe: "deck" })).content[0]?.text).not.toContain("is called");
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("points at a recipe that is there: pictures returns its card", async () => {
+    const out = result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "pictures" }));
+    expect(out).toMatchObject({ status: "recipe", recipe: "pictures" });
+  });
+
+  it("gives a sandboxed agent its own list for either name: it never had the fan, the pictures or the skill", async () => {
+    const jailed = tools().uiShow({ sessionKey: SESSION, agentId: "support", sandboxed: true });
+    for (const name of ["fanned-cards", "deck"]) {
+      const out = result(await jailed.execute("c", { recipe: name }));
+      expect(out, name).toEqual({
+        error: "ui_invalid",
+        errors: [{ path: "/recipe", message: `no recipe "${name}"`, hint: `Recipes: ${[...SANDBOX_RECIPES].toSorted().join(", ")}.` }],
+        hint: `Call ui_show with only recipe, one of: ${[...SANDBOX_RECIPES].toSorted().join(", ")}.`,
+      });
+      expect(JSON.stringify(out), name).not.toMatch(/skill|pictures/);
+    }
+  });
+
+  it("shows a deck the agent composed, the retired name beside its components dropped as any recipe is: the deck component stays", async () => {
+    const { components } = RETIRED_FAN.details.fill;
+    expect(components.some((component) => component.component === "CardStack")).toBe(true);
+    const out = result(await real().uiShow(ctx).execute("c", { recipe: "fanned-cards", title: "Car sites", components, data: RETIRED_FAN.call.data }));
+    expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown" });
+    const stored = store.get("ui_aaaaaaaaaaaaaaaaaaaa");
+    expect(stored).not.toHaveProperty("recipe");
+    expect(stored?.spec.components).toEqual(RETIRED_FAN.record.spec.components);
   });
 });
 

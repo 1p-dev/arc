@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { LIMITS, validateCardStructure } from "../../canon/a2ui-chat-catalogue.mjs";
 import { getRecipe } from "../recipes/index.js";
 import MIGRATED_CARDS from "./projection.migrated-cards.json" with { type: "json" };
+import RETIRED_FAN from "../fixtures/retired-fanned-cards.json" with { type: "json" };
 import type { CardSpec } from "../types.js";
 import {
   CARD_BUTTON_LABEL_MAX_CHARS,
@@ -739,13 +740,26 @@ describe("a card about one thing with a page (DECISIONS 74, lane cards-clickable
     return { ...card, spec: { ...card.spec, components } };
   }
 
-  it.each(["product-tiles", "tabbed-detail", "fanned-cards"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
+  it.each(["product-tiles", "tabbed-detail"])("projects %s exactly as before: each item's own link already says where its page is", (name) => {
     const card = fromRecipe(name);
     expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(true);
     const projected = projectCard(card);
     expect(projected).toEqual(projectCard(withoutPages(card)));
-    const items = (getRecipe(name)?.data?.[name === "tabbed-detail" ? "stays" : name === "fanned-cards" ? "items" : "products"] ?? []) as Array<{ href: string }>;
+    const items = (getRecipe(name)?.data?.[name === "tabbed-detail" ? "stays" : "products"] ?? []) as Array<{ href: string }>;
     for (const item of items) {
+      expect(projected.text).toContain(`](${item.href})`);
+    }
+  });
+
+  it("projects a card stored from the retired fanned-cards recipe from its own spec, each item's link saying where its page is (DECISIONS 84)", () => {
+    // The recipe is gone; the stored card is its components and data, and the projection never reads a recipe.
+    const card = RETIRED_FAN.record as unknown as CardProjectionInput;
+    expect(card.spec.components.some((component) => component.component === "CardStack")).toBe(true);
+    expect(card.spec.components.some((component) => component.component === "Card" && "href" in component)).toBe(true);
+    const projected = projectCard(card);
+    expect(projected).toEqual(projectCard(withoutPages(card)));
+    expect(projected.text.startsWith(`**${RETIRED_FAN.record.title}**`)).toBe(true);
+    for (const item of RETIRED_FAN.call.data.items) {
       expect(projected.text).toContain(`](${item.href})`);
     }
   });

@@ -89,9 +89,27 @@ describe("2026-10-10-ui-cards-recipe-shapes", () => {
     expect(migration.verify({ db, log })).toBe(true);
   });
 
-  it("renames by the one table, every old name of the twenty-one", () => {
+  it("leaves a retired recipe's names as they were stored: deck is nobody's old name since the fan was retired (DECISIONS 84)", () => {
+    // A card filled from the recipe when it was called deck, on a tenant that never booted this migration, and one
+    // filled under fanned-cards: both keep the name they were shown under, a historical label, and draw from their spec.
+    const db = previousDb([
+      ["ui_deckdeckdeckdeckdeck", '{"name":"deck","filled":true}'],
+      ["ui_fannedfannedfannedfa", '{"name":"fanned-cards","filled":true}'],
+    ]);
+    const before = rows(db);
+    expect(migration.verify({ db, log })).toBe(true);
+    migration.run({ db, log });
+    expect(rows(db)).toEqual(before);
+    const store = createUiInstancesStore({ db, now: () => 0 });
+    expect(store.listBySession("agent:main:main").map((card) => card.recipe)).toEqual([
+      { name: "deck", filled: true },
+      { name: "fanned-cards", filled: true },
+    ]);
+  });
+
+  it("renames by the one table, every old name of the twenty that name a recipe now", () => {
     const old = Object.keys(RECIPE_RENAMES);
-    expect(old).toHaveLength(21);
+    expect(old).toHaveLength(20);
     const db = previousDb(old.map((name, index) => [`ui_${String(index).padStart(20, "a")}`, JSON.stringify({ name })]));
     migration.run({ db, log });
     expect(rows(db).map((row) => JSON.parse(String(row.recipe_json)).name)).toEqual(Object.values(RECIPE_RENAMES));

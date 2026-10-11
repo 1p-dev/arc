@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 
@@ -98,6 +99,20 @@ describe("ui_instances store", () => {
     // A name that was never a recipe's reads as it is.
     db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"hotels"}');
     expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "hotels" });
+  });
+
+  it("reads a card stored from the retired fanned-cards recipe as it was stored, its name a historical label (DECISIONS 84)", () => {
+    // The card the last build with the recipe stored for `ui_show { recipe: "fanned-cards", data }`: the store reads
+    // its row and never the recipe, so the card comes back whole with the recipe gone.
+    const fan = RETIRED_FAN.record as unknown as CardRecord;
+    store.create(fan);
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"fanned-cards","filled":true}' });
+    expect(store.get(fan.uiId)).toEqual(fan);
+    expect(store.listBySession(fan.sessionKey)).toEqual([fan]);
+    // Stored before the recipes took their shape names and never migrated: deck is no old name of anything now, so it
+    // reads as it was written.
+    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"deck","filled":true}');
+    expect(store.get(fan.uiId)).toEqual({ ...fan, recipe: { name: "deck", filled: true } });
   });
 
   it("reads a card the previous image wrote, in a rollback, by the name in its template_json (DECISIONS 60)", () => {

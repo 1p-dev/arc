@@ -2298,7 +2298,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
   ].join("\n");
   const RECIPES =
-    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), fanned-cards (picture-led, one at a time: photos, art, profiles), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
@@ -2383,8 +2383,9 @@ describe("cards: the nano layer and the recipe names", () => {
     // cards-recipe-fixes, steering round 24); the operator's rulings 77 and 78 (links alone are a list, one fact from a
     // set already on a card said in words) add 105 net, with six hints shortened to keep under 4,100 (steering round 27);
     // the big prompt of the comparison rounds adds 50: links that go in the reply, and fanned-cards' hint (rulings 81, 82);
-    // ruling 85's single or simple result said with no card takes 109 off.
-    expect(Buffer.byteLength(CARDS)).toBe(4040);
+    // ruling 85's single or simple result said with no card takes 109 off; the fanned-cards recipe retired takes 66
+    // out (ruling 84, lane cards-retire-fan).
+    expect(Buffer.byteLength(CARDS)).toBe(3974);
     expect(Buffer.byteLength(CARDS)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(422);
     expect(result.appendTrailingModelContext).toBe(

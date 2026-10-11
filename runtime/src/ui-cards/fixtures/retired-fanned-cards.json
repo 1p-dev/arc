@@ -1,0 +1,520 @@
+{
+  "note": "A card filled from the fanned-cards recipe before the recipe was retired (planning/ui-cards DECISIONS 84), made by the last build that had it (main at 80e8219ce) through the real ui_show with the recipe's own sample: the call, its result, the details kept beside the result for the rebuild, and the card as the store reads it back. The recipe is gone; a stored card keeps its spec and draws as before, its recipe name a historical label. Read by the store, rebuild and projection tests, the chat's frame test, the deck's tests and the fan-motion gallery (ui/dev-cards/gallery-fan-motion.tsx). Made by .local/cards-shots/retire-fan/tools/stored-fan.mts.",
+  "call": {
+    "recipe": "fanned-cards",
+    "data": {
+      "items": [
+        {
+          "value": "New and used cars marketplace",
+          "title": "New and used cars marketplace",
+          "description": "Europe-wide listings with filters for price, mileage and country of registration.",
+          "meta": "autoscout24.com",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/46/Japanese_Import_Dealer_%282424594968%29.jpg/960px-Japanese_Import_Dealer_%282424594968%29.jpg",
+          "alt": "New and used cars marketplace",
+          "images": [
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Volkswagen_ID.3_Neo_IMG_7255.jpg/960px-Volkswagen_ID.3_Neo_IMG_7255.jpg",
+              "alt": "New and used cars marketplace (2)"
+            },
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
+              "alt": "New and used cars marketplace (3)"
+            }
+          ],
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autoscout24.com/"
+            }
+          ],
+          "href": "https://www.autoscout24.com/",
+          "site": "autoscout24.com",
+          "favicon": "https://www.autoscout24.com/favicon.ico"
+        },
+        {
+          "value": "mobile.de",
+          "title": "mobile.de",
+          "description": "Germany's largest car marketplace, with dealer and private listings.",
+          "meta": "mobile.de",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Japanese_Import_Dealer_%282424594970%29.jpg/960px-Japanese_Import_Dealer_%282424594970%29.jpg",
+          "alt": "mobile.de",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.mobile.de/"
+            }
+          ],
+          "href": "https://www.mobile.de/",
+          "site": "mobile.de"
+        },
+        {
+          "value": "Autohaus24: new cars at dealer prices",
+          "title": "Autohaus24: new cars at dealer prices",
+          "description": "A dealer group selling new cars with delivery across Germany.",
+          "meta": "autohaus24.de",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Car_Showroom_-_geograph.org.uk_-_507967.jpg",
+          "alt": "Autohaus24: new cars at dealer prices",
+          "images": [
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg/960px-2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg",
+              "alt": "Autohaus24: new cars at dealer prices (2)"
+            }
+          ],
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autohaus24.de/"
+            }
+          ],
+          "href": "https://www.autohaus24.de/",
+          "site": "autohaus24.de",
+          "favicon": "https://www.autohaus24.de/favicon.ico"
+        },
+        {
+          "value": "Cars from Germany for export across Europe",
+          "title": "Cars from Germany for export across Europe",
+          "description": "German cars prepared for export, with paperwork handled.",
+          "meta": "autode.net",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/64/%D0%90%D0%B2%D1%82%D0%BE%D0%B2%D0%BE%D0%B7_%D0%9C%D0%90%D0%97.JPG/960px-%D0%90%D0%B2%D1%82%D0%BE%D0%B2%D0%BE%D0%B7_%D0%9C%D0%90%D0%97.JPG",
+          "alt": "Cars from Germany for export across Europe",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autode.net/"
+            }
+          ],
+          "href": "https://www.autode.net/",
+          "site": "autode.net",
+          "favicon": "https://www.autode.net/favicon.ico"
+        },
+        {
+          "value": "TheParking.eu: one search, many sites",
+          "title": "TheParking.eu: one search, many sites",
+          "description": "A meta-search across classified sites in several countries.",
+          "meta": "theparking.eu",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/D%C3%BClmen%2C_Sportzentrum_S%C3%BCd%2C_Parkplatz_--_2026_--_0223.jpg/960px-D%C3%BClmen%2C_Sportzentrum_S%C3%BCd%2C_Parkplatz_--_2026_--_0223.jpg",
+          "alt": "TheParking.eu: one search, many sites",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.theparking.eu/"
+            }
+          ],
+          "href": "https://www.theparking.eu/",
+          "site": "theparking.eu"
+        }
+      ]
+    }
+  },
+  "result": {
+    "uiId": "ui_retiredfannedcardsaa",
+    "status": "shown",
+    "actions": [],
+    "final": [],
+    "message": "Card shown. Carry on."
+  },
+  "details": {
+    "fill": {
+      "recipe": "fanned-cards",
+      "title": "5 car sites in Germany",
+      "summary": "5 results · Google search · 2 minutes ago",
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "deck"
+          ]
+        },
+        {
+          "id": "deck",
+          "component": "CardStack",
+          "children": {
+            "componentId": "item",
+            "path": "/items"
+          },
+          "label": "5 car sites in Germany"
+        },
+        {
+          "id": "item",
+          "component": "Card",
+          "child": "item-body",
+          "href": {
+            "path": "href"
+          }
+        },
+        {
+          "id": "item-body",
+          "component": "Column",
+          "children": [
+            "item-image",
+            "item-title",
+            "item-site",
+            "item-description",
+            "item-images",
+            "item-links"
+          ]
+        },
+        {
+          "id": "item-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "item-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "item-site",
+          "component": "Row",
+          "children": [
+            "item-favicon",
+            "item-meta"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "item-favicon",
+          "component": "Image",
+          "url": {
+            "path": "favicon"
+          },
+          "description": {
+            "path": "site"
+          },
+          "variant": "icon"
+        },
+        {
+          "id": "item-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption",
+          "maxLines": 2
+        },
+        {
+          "id": "item-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          },
+          "variant": "body",
+          "maxLines": 1
+        },
+        {
+          "id": "item-images",
+          "component": "Row",
+          "children": {
+            "componentId": "item-images-image",
+            "path": "images"
+          }
+        },
+        {
+          "id": "item-images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "item-links",
+          "component": "Row",
+          "children": {
+            "componentId": "item-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "item-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        }
+      ],
+      "finalActions": []
+    }
+  },
+  "record": {
+    "version": "v0.9.1",
+    "catalogue": "easy-chat@1",
+    "uiId": "ui_retiredfannedcardsaa",
+    "sessionKey": "agent:main:main",
+    "projectId": null,
+    "title": "5 car sites in Germany",
+    "summary": "5 results · Google search · 2 minutes ago",
+    "spec": {
+      "version": "v0.9.1",
+      "root": "root",
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "deck"
+          ]
+        },
+        {
+          "id": "deck",
+          "component": "CardStack",
+          "children": {
+            "componentId": "item",
+            "path": "/items"
+          },
+          "label": "5 car sites in Germany"
+        },
+        {
+          "id": "item",
+          "component": "Card",
+          "child": "item-body",
+          "href": {
+            "path": "href"
+          }
+        },
+        {
+          "id": "item-body",
+          "component": "Column",
+          "children": [
+            "item-image",
+            "item-title",
+            "item-site",
+            "item-description",
+            "item-images",
+            "item-links"
+          ]
+        },
+        {
+          "id": "item-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "item-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "item-site",
+          "component": "Row",
+          "children": [
+            "item-favicon",
+            "item-meta"
+          ],
+          "align": "center"
+        },
+        {
+          "id": "item-favicon",
+          "component": "Image",
+          "url": {
+            "path": "favicon"
+          },
+          "description": {
+            "path": "site"
+          },
+          "variant": "icon"
+        },
+        {
+          "id": "item-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption",
+          "maxLines": 2
+        },
+        {
+          "id": "item-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          },
+          "variant": "body",
+          "maxLines": 1
+        },
+        {
+          "id": "item-images",
+          "component": "Row",
+          "children": {
+            "componentId": "item-images-image",
+            "path": "images"
+          }
+        },
+        {
+          "id": "item-images-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "item-links",
+          "component": "Row",
+          "children": {
+            "componentId": "item-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "item-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "value": "New and used cars marketplace",
+          "title": "New and used cars marketplace",
+          "description": "Europe-wide listings with filters for price, mileage and country of registration.",
+          "meta": "autoscout24.com",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/46/Japanese_Import_Dealer_%282424594968%29.jpg/960px-Japanese_Import_Dealer_%282424594968%29.jpg",
+          "alt": "New and used cars marketplace",
+          "images": [
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/7c/Volkswagen_ID.3_Neo_IMG_7255.jpg/960px-Volkswagen_ID.3_Neo_IMG_7255.jpg",
+              "alt": "New and used cars marketplace (2)"
+            },
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ed/2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg/960px-2021_Volvo_V60_Polestar_Engineered_T8_Recharge_AWD_Auto.jpg",
+              "alt": "New and used cars marketplace (3)"
+            }
+          ],
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autoscout24.com/"
+            }
+          ],
+          "href": "https://www.autoscout24.com/",
+          "site": "autoscout24.com",
+          "favicon": "https://www.autoscout24.com/favicon.ico"
+        },
+        {
+          "value": "mobile.de",
+          "title": "mobile.de",
+          "description": "Germany's largest car marketplace, with dealer and private listings.",
+          "meta": "mobile.de",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Japanese_Import_Dealer_%282424594970%29.jpg/960px-Japanese_Import_Dealer_%282424594970%29.jpg",
+          "alt": "mobile.de",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.mobile.de/"
+            }
+          ],
+          "href": "https://www.mobile.de/",
+          "site": "mobile.de"
+        },
+        {
+          "value": "Autohaus24: new cars at dealer prices",
+          "title": "Autohaus24: new cars at dealer prices",
+          "description": "A dealer group selling new cars with delivery across Germany.",
+          "meta": "autohaus24.de",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Car_Showroom_-_geograph.org.uk_-_507967.jpg",
+          "alt": "Autohaus24: new cars at dealer prices",
+          "images": [
+            {
+              "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f9/2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg/960px-2018_Alpine_A110_Premiere_Edition_Auto_%2831415%29.jpg",
+              "alt": "Autohaus24: new cars at dealer prices (2)"
+            }
+          ],
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autohaus24.de/"
+            }
+          ],
+          "href": "https://www.autohaus24.de/",
+          "site": "autohaus24.de",
+          "favicon": "https://www.autohaus24.de/favicon.ico"
+        },
+        {
+          "value": "Cars from Germany for export across Europe",
+          "title": "Cars from Germany for export across Europe",
+          "description": "German cars prepared for export, with paperwork handled.",
+          "meta": "autode.net",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/64/%D0%90%D0%B2%D1%82%D0%BE%D0%B2%D0%BE%D0%B7_%D0%9C%D0%90%D0%97.JPG/960px-%D0%90%D0%B2%D1%82%D0%BE%D0%B2%D0%BE%D0%B7_%D0%9C%D0%90%D0%97.JPG",
+          "alt": "Cars from Germany for export across Europe",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.autode.net/"
+            }
+          ],
+          "href": "https://www.autode.net/",
+          "site": "autode.net",
+          "favicon": "https://www.autode.net/favicon.ico"
+        },
+        {
+          "value": "TheParking.eu: one search, many sites",
+          "title": "TheParking.eu: one search, many sites",
+          "description": "A meta-search across classified sites in several countries.",
+          "meta": "theparking.eu",
+          "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e0/D%C3%BClmen%2C_Sportzentrum_S%C3%BCd%2C_Parkplatz_--_2026_--_0223.jpg/960px-D%C3%BClmen%2C_Sportzentrum_S%C3%BCd%2C_Parkplatz_--_2026_--_0223.jpg",
+          "alt": "TheParking.eu: one search, many sites",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.theparking.eu/"
+            }
+          ],
+          "href": "https://www.theparking.eu/",
+          "site": "theparking.eu"
+        }
+      ]
+    },
+    "recipe": {
+      "name": "fanned-cards",
+      "filled": true
+    },
+    "finalActions": [],
+    "wait": false,
+    "round": 1,
+    "revision": 1,
+    "state": "open",
+    "allowedSenders": null,
+    "chatPending": false,
+    "ownerAgentId": "main",
+    "notes": null,
+    "createdAt": "2026-10-10T12:00:00.000Z",
+    "updatedAt": "2026-10-10T12:00:00.000Z",
+    "answeredEntryId": null
+  }
+}

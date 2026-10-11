@@ -4,7 +4,7 @@ import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channe
 import { newUiId } from "../../ui-cards/ids.js";
 import { FILL_DETAILS_KEY, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
-import { currentRecipeName, RECIPE_RENAMES, renamedRecipe } from "../../ui-cards/recipes/renames.js";
+import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -41,6 +41,11 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * taken for one release as the recipe it names now, so an agent's memory or a
  * chat in flight does not break: the call is answered with the new name and
  * the result says so (`recipeRenamedHint`).
+ *
+ * A recipe retired from the set (DECISIONS 84: fanned-cards, and deck, its
+ * name before the shapes) is no recipe: a fetch or a fill under its name is
+ * refused with the recipe to use instead and the ui-cards skill for composing
+ * the deck it drew (`recipeRetiredHint`); the deck component stays in the canon.
  *
  * `ui_show { recipe, data }` with no components uses the recipe as it is
  * (DECISIONS 68, `ui-cards/recipes/fill.ts`): the recipe's components over the
@@ -193,6 +198,14 @@ export function recipeRenamedHint(from: string, to: string): string {
   return `The recipe "${from}" is called "${to}" now; use that name.`;
 }
 
+/**
+ * What a call for a retired recipe is told (DECISIONS 84, `renames.json`'s `retired`): the recipe that draws a set of
+ * pictures, which every photo ask went to, and the skill that composes a deck, whose component (CardStack) stays.
+ */
+export function recipeRetiredHint(name: string, instead: string): string {
+  return `The recipe "${name}" is retired. For a set of pictures start from the "${instead}" recipe; for a deck to leaf through, load the ui-cards skill and compose it from components.`;
+}
+
 /** The recipes this agent may start from: the asking ones for a sandboxed agent, every one otherwise. */
 function recipesFor(ctx: UiToolContext): string[] {
   const names = recipeNames();
@@ -253,10 +266,25 @@ function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
 
 /**
  * A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. A
- * slip on an old name is suggested as the new one.
+ * slip on an old name is suggested as the new one. A retired recipe's name is refused with what to use instead, for
+ * an agent that has the pictures and the skill; a sandboxed agent never had it and gets its own list.
  */
 function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
   const allowed = recipesFor(ctx);
+  const retired = ctx.sandboxed ? undefined : retiredRecipe(name);
+  if (retired && allowed.includes(retired.instead)) {
+    return toolText({
+      error: "ui_invalid",
+      errors: [
+        {
+          path: "/recipe",
+          message: `the recipe "${retired.name}" is retired`,
+          hint: `"${retired.instead}" for a set of pictures, the ui-cards skill for a composed deck`,
+        },
+      ],
+      hint: recipeRetiredHint(retired.name, retired.instead),
+    });
+  }
   const old = Object.keys(RECIPE_RENAMES).filter((from) => allowed.includes(RECIPE_RENAMES[from] ?? ""));
   const nearest = nearestName(name, [...allowed, ...old]);
   const suggestion = nearest === undefined ? undefined : currentRecipeName(nearest);

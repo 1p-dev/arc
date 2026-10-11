@@ -7,9 +7,9 @@
  * `name` is the shape of the card (picture-tiles, route-rows, yes-or-no), not
  * the kind of thing it shows, and `hint` names the kinds in a few words
  * (DECISIONS 75): the nano lists each name with its hint, grouped by the shape
- * of the data (`RECIPE_SHAPE_GROUPS`). The names they had before are read through
- * `renames.ts`. `when` says in one line when the recipe fits and `vary` what
- * to change;
+ * of the data (`RECIPE_SHAPE_GROUPS`). The names they had before, and the
+ * recipes retired from the set (DECISIONS 84), are read through `renames.ts`.
+ * `when` says in one line when the recipe fits and `vary` what to change;
  * `title` and `summary` are the card's head as `ui_show` takes them (the chat
  * draws them over a composed card); `components` are the flat A2UI v0.9.1
  * components of the canon's catalogue, one with id `root`; `data` is the
@@ -215,9 +215,10 @@ export const PICK_ACTION = "choose";
  * the person does with the card: grouped by pick, read and ask, a model looking for a timetable found nothing under
  * "to read" and read the schedule under "to ask" as a form (lane cards-steering). Things with a picture, facts and a
  * page first; then fares with a route; two to four things, a row per spec; figures by category; phases with
- * progress; an ordered method, a method card and sections; days with timed slots; pictures, fanned cards and one
- * thing in depth; the recipes that ask last. The grouping is the one lane cards-steering tried under the old names
- * in round 23. The one owner of the order: a recipe in the set and in no group is listed after them all, in a group
+ * progress; an ordered method, a method card and sections; days with timed slots; pictures and one thing in depth;
+ * the recipes that ask last. The grouping is the one lane cards-steering tried under the old names in round 23; the
+ * fanned cards beside the pictures were retired (DECISIONS 84: no call in four rounds while every photo ask went to
+ * pictures). The one owner of the order: a recipe in the set and in no group is listed after them all, in a group
  * of its own, so a new one still reaches the list; `recipes.test.ts` pins that every recipe has its place.
  */
 export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze([
@@ -228,7 +229,7 @@ export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze
   Object.freeze(["progress"]),
   Object.freeze(["checklist", "method-card", "sections"]),
   Object.freeze(["time-slots"]),
-  Object.freeze(["pictures", "fanned-cards", "one-thing"]),
+  Object.freeze(["pictures", "one-thing"]),
   Object.freeze(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]),
 ]);
 

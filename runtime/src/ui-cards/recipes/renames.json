@@ -1,5 +1,5 @@
 {
-  "note": "The a2ui recipes' names before they were named by the shape of the card (planning/ui-cards DECISIONS 75), old to new. The one place the old names are spelt: migration 2026-10-10-ui-cards-recipe-shapes renames the stored cards by it, ui_show takes an old name for one release and answers with the new one, the transcript rebuild and the store read it for cards shown before, and the chat's tests read it from here.",
+  "note": "The a2ui recipes' names that are not a recipe's now. `renames`: the names before the recipes were named by the shape of the card (planning/ui-cards DECISIONS 75), old to new. The one place the old names are spelt: migration 2026-10-10-ui-cards-recipe-shapes renames the stored cards by it, ui_show takes an old name for one release and answers with the new one, the transcript rebuild and the store read it for cards shown before, and the chat's tests read it from here. `retired`: the recipes taken out of the set (DECISIONS 84: fanned-cards, and deck, its name before DECISIONS 75), each with the recipe to use instead; ui_show refuses them with that recipe and the ui-cards skill for composing the card the retired recipe drew. A stored card that carries a retired name keeps its spec and draws as before, the name a historical label.",
   "renames": {
     "stays": "picture-tiles",
     "accommodation": "tabbed-detail",
@@ -14,7 +14,6 @@
     "cooking": "method-card",
     "menu": "sections",
     "gallery": "pictures",
-    "deck": "fanned-cards",
     "detail": "one-thing",
     "schedule": "time-slots",
     "options": "pick-one",
@@ -22,5 +21,9 @@
     "confirm": "yes-or-no",
     "form": "fields",
     "plan-review": "plan-to-approve"
+  },
+  "retired": {
+    "fanned-cards": "pictures",
+    "deck": "pictures"
   }
 }

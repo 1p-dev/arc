@@ -34,7 +34,7 @@ import {
   resetRecipes,
   resolveBundledRecipesDir,
 } from "./index.js";
-import { RECIPE_RENAMES } from "./renames.js";
+import { RECIPE_RENAMES, RETIRED_RECIPES, retiredRecipe } from "./renames.js";
 
 /**
  * The a2ui recipes (DECISIONS 60): every recipe under assets/ui-cards/recipes
@@ -56,11 +56,11 @@ const builder = createCardBuilder({
 /**
  * The set: the first twenty, the approved, demo-matched shapes (ruling 60) and the accommodation card (ruling 58),
  * then products (lane cards-products, after chat 0e3ee21c's desktops), each named by the shape of its card since
- * DECISIONS 75 (lane cards-recipe-shapes), in name order.
+ * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
+ * cards-retire-fan).
  */
 const RECIPE_SET = [
   "checklist",
-  "fanned-cards",
   "fields",
   "figures",
   "linked-rows",
@@ -201,12 +201,35 @@ describe("what each recipe is for", () => {
       ["progress"],
       ["checklist", "method-card", "sections"],
       ["time-slots"],
-      ["pictures", "fanned-cards", "one-thing"],
+      ["pictures", "one-thing"],
       ["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"],
     ]);
     const grouped = RECIPE_SHAPE_GROUPS.flat();
     expect(grouped.toSorted()).toEqual(RECIPE_SET);
     expect(new Set(grouped).size).toBe(grouped.length);
+  });
+
+  it("has no retired recipe: fanned-cards and its old name deck are neither a recipe nor an old name, and the recipe to use instead is in the set", () => {
+    // DECISIONS 84: the fan drew no call in four steering rounds while every photo ask went to pictures.
+    expect(RETIRED_RECIPES).toEqual({ "fanned-cards": "pictures", deck: "pictures" });
+    for (const [name, instead] of Object.entries(RETIRED_RECIPES)) {
+      expect(getRecipe(name), name).toBeUndefined();
+      expect(RECIPE_SHAPE_GROUPS.flat(), name).not.toContain(name);
+      expect(Object.keys(RECIPE_RENAMES), name).not.toContain(name);
+      expect(Object.values(RECIPE_RENAMES), name).not.toContain(name);
+      expect(RECIPE_SET, name).toContain(instead);
+    }
+    // No recipe points an agent at a retired one.
+    for (const recipe of listRecipes()) {
+      expect(`${recipe.hint} ${recipe.when} ${recipe.vary}`, recipe.name).not.toMatch(/fanned|\bdeck\b/i);
+    }
+    // A retired name is read case and separators aside; a near name or a recipe's own is not retired.
+    expect(retiredRecipe(" Fanned Cards ")).toEqual({ name: "fanned-cards", instead: "pictures" });
+    expect(retiredRecipe("fanned_cards")).toEqual({ name: "fanned-cards", instead: "pictures" });
+    expect(retiredRecipe("DECK")).toEqual({ name: "deck", instead: "pictures" });
+    for (const other of ["decks", "fanned-card", "pictures", "", "__proto__", "constructor", undefined, 7]) {
+      expect(retiredRecipe(other), String(other)).toBeUndefined();
+    }
   });
 
   it("is named by the shape of its card, its old kind name read through the one table", () => {
@@ -226,10 +249,6 @@ describe("what each recipe is for", () => {
     // without pictures, stays saying "for many, results" and results sending hotels back.
     expect(getRecipe("picture-tiles")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, tabbed-detail; for more than six, linked-rows\.$/);
     expect(getRecipe("tabbed-detail")?.when).toMatch(/^A few stays .*For many, linked-rows\.$/);
-    // The operator, after round 9: the deck may be chosen on its own, for many similar things with pictures to browse.
-    // Ruling 81: it is for picture-led things browsed one at a time, and never for comparing, since it hides the others.
-    expect(getRecipe("fanned-cards")?.when).toMatch(/^Picture-led things where the picture is the content and the facts a caption .*, browsed one at a time: .*Never for comparing/);
-    expect(getRecipe("fanned-cards")?.when).not.toMatch(/only when|asks for a deck/i);
     expect(getRecipe("linked-rows")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
   });
 
@@ -367,12 +386,6 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     "store.storeimages.cdn-apple.com",
     "p2-ofp.static.pub",
     "p4-ofp.static.pub",
-    // fanned-cards: each car site's own /favicon.ico, where Chrome will draw it from another origin. mobile.de (its bot wall
-    // answers a browser with a page, which ORB blocks) and theparking.eu (Cross-Origin-Resource-Policy: same-origin)
-    // will not, so their items carry no mark and draw their name alone.
-    "www.autoscout24.com",
-    "www.autohaus24.de",
-    "www.autode.net",
   ]);
 
   /** Hosts that are never real: the documentation names (RFC 2606, 6761) and the stand-in picture services. */
@@ -380,7 +393,7 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     /(^|\.)(example\.(com|org|net)|placehold\.(co|it)|placeholder\.com|dummyimage\.com|picsum\.photos|placekitten\.com|placebear\.com|loremflickr\.com|lorempixel\.com|fakeimg\.pl|placeimg\.com|source\.unsplash\.com)$|\.(example|test|invalid|localhost|local)$|^localhost$/;
 
   /** The recipes that show pictures, so a recipe that stops carrying them, or a walk that stops finding them, is seen. */
-  const PICTURED = ["fanned-cards", "linked-rows", "method-card", "one-thing", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
+  const PICTURED = ["linked-rows", "method-card", "one-thing", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
 
   const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "";
 
@@ -921,20 +934,6 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
       expect(parts.get(`stay${index + 1}-link`)).toMatchObject({ component: "Link", href: { path: `/stays/${index}/href` } });
       expect(isHttps(stay.href)).toBe(true);
     });
-  });
-
-  it("fanned-cards: each face is a card that opens the item's page, its links kept", () => {
-    const parts = components("fanned-cards");
-    const stack = parts.get("deck");
-    expect(stack?.choose).toBeUndefined();
-    expect(stack?.children).toEqual({ componentId: "item", path: "/items" });
-    expect(parts.get("item")).toMatchObject({ component: "Card", child: "item-body", href: { path: "href" } });
-    expect((parts.get("item-body")?.children as string[] | undefined)?.at(-1)).toBe("item-links");
-    const items = getRecipe("fanned-cards")?.data?.items as Array<{ href?: unknown; links: Array<{ href: string }> }>;
-    for (const item of items) {
-      expect(item.href).toBe(item.links[0]?.href);
-    }
-    expect(getRecipe("fanned-cards")?.vary).toMatch(/ links, href, site, /);
   });
 
   it("is never on a choice's option: rows-that-open, picture-tiles and the other pickers keep their rows as options, each with its link", () => {

@@ -14,7 +14,10 @@ import type { EasyMigration } from "./types.js";
  * such name that is an old one is rewritten to its new one; the rest of the
  * reference (`filled`) and of the row is left as it was, and a name that was
  * never a recipe's (`hotels`, `choice-cards`: templates retired before
- * recipes) is left alone.
+ * recipes) is left alone. So is deck since its recipe was retired (DECISIONS
+ * 84, lane cards-retire-fan): the table no longer maps it to fanned-cards, so a
+ * card filled from it keeps the name it was shown under, a historical label
+ * that draws from the card's own spec as every stored card does.
  *
  * The old names stay readable for a release, as a rename's alias must
  * (migrations README): the store and the transcript rebuild read an old name

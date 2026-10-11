@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
@@ -41,7 +42,7 @@ const NANO_SANDBOXED = [
 
 /** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), fanned-cards (picture-led, one at a time: photos, art, profiles), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
 const SANDBOX_LINE =
   "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
@@ -165,6 +166,13 @@ describe("the recipe list", () => {
     expect(groups.at(-1)).toEqual(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]);
   });
 
+  it("lists no retired recipe: the fan is gone, pictures beside one-thing (DECISIONS 84)", () => {
+    for (const name of Object.keys(RETIRED_RECIPES)) {
+      expect(namesIn(RECIPES_LINE), name).not.toContain(name);
+    }
+    expect(RECIPES_LINE).toContain("; pictures (photos), one-thing (picture, facts, link); ");
+  });
+
   it("names the shape of the card and the kinds it shows, never the kind alone: a timetable has a shape to reach for outside the asking group", () => {
     // Lane cards-steering: "nothing under to read sounds like a timetable", "schedule sits under to ask, so it read as
     // a form" (DECISIONS 75). A kind name pigeonholes; a shape name with its hint generalises.
@@ -228,10 +236,11 @@ describe("buildUiCardsSection", () => {
     // The big prompt of the comparison rounds (ruling 82, steering rounds 29 and 31): links alone "go in your reply as a
     // list" adds 16, and fanned-cards' hint for picture-led things one at a time (ruling 81) adds 34 (the list 867).
     // Ruling 85 (the operator, after round 32): a single or simple result is said, with no card, so the one-fact
-    // clauses go and the words exception becomes the operator's sentence (109 less).
+    // clauses go and the words exception becomes the operator's sentence (109 less). The fanned-cards recipe retired
+    // (ruling 84, lane cards-retire-fan) takes its 66 bytes out of the list (801).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(867);
-    expect(Buffer.byteLength(section)).toBe(4040);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(801);
+    expect(Buffer.byteLength(section)).toBe(3974);
     expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });
