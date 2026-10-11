@@ -198,6 +198,14 @@ for (const theme of themes) {
       p.stripPicture = await press(context, page, section("strip").locator(".uc-img-open").first());
       p.repeatedCard = await press(context, page, section("repeated-column").getByText("Leela Chess Zero"));
       p.writtenText = await press(context, page, section("repeated-column").getByText("Rating lists change monthly."));
+      const written = section("written-column");
+      p.writtenCardName = await press(context, page, written.getByText("Komodo Dragon"));
+      p.writtenCardSentence = await press(context, page, written.getByText(/strongest engine/));
+      p.writtenCardSurface = await press(context, page, written.locator('[data-view="Card"]').nth(1));
+      p.writtenLine = await press(context, page, section("written-lines").getByText("Lichess, free and open source"));
+      p.writtenClosing = await press(context, page, section("written-lines").getByText("Both have a free tier."));
+      p.singleCard = await press(context, page, section("single-card").getByText("The strongest engine on most rating lists."));
+      p.singleCardLink = await press(context, page, section("single-card").getByRole("link"));
       result[key].gallery = p;
 
       // The recipes' rows: picks stay picks, the Card's own page opens once, linked-rows' rows open their link.
