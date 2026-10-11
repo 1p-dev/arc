@@ -91,6 +91,31 @@ export function engramUnverifiedCompletionFailure(slug: string): EngramFailureCl
 }
 
 /**
+ * A run whose session ended on a runtime error rather than a verdict
+ * (local-ai #6): the embedded agent's attempt failed, in the reported case on
+ * a provider WebSocket error eighteen minutes and half an inbox into a sleep.
+ * The error is the runtime's or the provider's, never the Memory Space's, so
+ * `system` and `transient`: the global cooldown applies and sleep resumes by
+ * itself. The consolidation already written is on disk through the run's own
+ * leases, and the notes it did not reach are still in the inbox, so the next
+ * run carries on where this one stopped; nothing is duplicated or lost.
+ */
+export function engramRunErroredFailure(slug: string, error: string | undefined): EngramFailureClassification {
+  const detail = error?.trim() ? `: ${error.trim()}` : "";
+  return {
+    scope: "system",
+    permanence: "transient",
+    category: "runtime",
+    code: "run_errored",
+    reason: `Engram run for Memory Space ${JSON.stringify(slug)} ended on a runtime error before it could report completion${detail}`,
+    remediation:
+      "No Memory Space action is needed. The consolidation the run had already written is kept, and the notes it did not reach " +
+      "stay in the inbox for the next run, which is scheduled when the cooldown lapses or an operator clears it. " +
+      "If the error names a provider, check that provider's health and credentials.",
+  };
+}
+
+/**
  * A run recovered by the lease sweep. Always `system`: an expired lease is the
  * coordinator's problem, never the Memory Space's, and a `memory_space` scope
  * would disable an innocent Space (agency-agent#627). Before this the sweep

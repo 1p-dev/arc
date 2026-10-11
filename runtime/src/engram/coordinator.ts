@@ -31,6 +31,7 @@ import {
   parseEngramFailureClassification,
   parseEngramFailureFromError,
   unclassifiedEngramFailureReason,
+  engramRunErroredFailure,
 } from "./failure-classification.js";
 import {
   ENGRAM_RUN_IDLE_LIMIT_MS,
@@ -1352,7 +1353,15 @@ export class EngramCoordinator {
             return;
           }
           const detail = result.error ? `: ${result.error}` : "";
-          await this.failSuspicious(active, `Engram session ended without verified completion${detail}`, "failed");
+          // The command itself errored (a provider transport failure, say):
+          // classified so the operator reads a recoverable state and the
+          // cooldown reschedules the run, not an ambiguous unverified end.
+          await this.failSuspicious(
+            active,
+            `Engram session ended without verified completion${detail}`,
+            "failed",
+            engramRunErroredFailure(active.slug, result.error),
+          );
           return;
         }
 

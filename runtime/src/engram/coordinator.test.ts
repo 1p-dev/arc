@@ -2351,6 +2351,69 @@ describe("Engram coordinator safety loop", () => {
     internal.started = false;
   });
 
+  it("classifies a run that errored out as a transient system failure the cooldown reschedules (local-ai #6)", async () => {
+    // A provider WebSocket error ended a sleep eighteen minutes and half an
+    // inbox in. Unclassified, it read as an ambiguous unverified end and the
+    // operator disabled sleep; classified, the notice says the written work is
+    // kept, the rest waits in the inbox, and sleep resumes after the cooldown.
+    const db = createDb();
+    seedSpaces(db, ["legal-memory"]);
+    const settlement = deferred<{
+      status: "ok" | "error" | "timeout";
+      error?: string;
+    }>();
+    const adapter = createAdapter(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    adapter.waitForRun = vi.fn(() => settlement.promise);
+    const notifyOperator = vi.fn(async () => {});
+    const coordinator = new EngramCoordinator({
+      db,
+      getRuntimeAdapter: () => adapter,
+      abortAllEngramSessions: vi.fn(),
+      notifyOperator,
+    });
+    const { run } = startStoredRun({ coordinator, db, slug: "legal-memory" });
+    if (!run.sessionKey || !run.agentRunId) {
+      throw new Error("test run was not launched");
+    }
+    vi.spyOn(coordinator, "kick").mockImplementation(() => {});
+    const internal = coordinator as unknown as {
+      started: boolean;
+      watchRun(queueId: string, sessionKey: string, agentRunId: string, runtime: EngramRuntimeAdapter): void;
+    };
+    internal.started = true;
+    internal.watchRun(run.id, run.sessionKey, run.agentRunId, adapter);
+
+    settlement.resolve({ status: "error", error: "WebSocket error" });
+    await flushMicrotasks();
+
+    expect(getEngramRun(run.id, db)).toMatchObject({
+      status: "failed",
+      error: expect.stringContaining("WebSocket error"),
+      failureScope: "system",
+      failurePermanence: "transient",
+      failureCategory: "runtime",
+      failureCode: "run_errored",
+    });
+    expect(getEngramCoordinatorSettings(db)).toMatchObject({ consecutiveFailures: 1 });
+    expect(getEngramCoordinatorSettings(db).cooldownUntil).toBeGreaterThan(BASE_TIME);
+    expect(notifyOperator).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "global_fault",
+        slug: "legal-memory",
+        failure: expect.objectContaining({
+          code: "run_errored",
+          remediation: expect.stringContaining("stay in the inbox for the next run"),
+        }),
+      }),
+    );
+    internal.started = false;
+  });
+
   it("keeps circuit re-enable at cap one until a verified probation run succeeds", async () => {
     const db = createDb();
     for (let failure = 1; failure <= 7; failure += 1) {
