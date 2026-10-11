@@ -69,7 +69,7 @@ type UiCardsRuntime = import("../index.js").UiCardsRuntime;
 const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js");
 const { GATEWAY_CLIENT_NAMES } = await import("../../gateway/protocol/client-info.js");
 const { getRecipe } = await import("./index.js");
-const { withPageLinkLabels } = await import("./fill.js");
+const { withNeutralLabels } = await import("./fill.js");
 
 const SESSION = "agent:main:main";
 const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
@@ -236,8 +236,9 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
       const filled = await show("call-fill", { recipe: name, ...ask });
       expect(filled.error, JSON.stringify(filled)).toBeUndefined();
       expect(filled.status).toBe(recipe.finalActions ? "waiting" : "shown");
-      // A fill gives a page link with no words of its own "See the page"; the same card sent as components carries it.
-      const data = withPageLinkLabels(recipe.components, ask.data);
+      // A fill gives a page link with no words of its own "See the page", and a row's disclosure with something to open
+      // and no words "Details"; the same card sent as components carries them.
+      const data = withNeutralLabels(recipe.components, ask.data);
       const composed = await show("call-composed", {
         title: ask.title,
         summary: ask.summary,
@@ -252,6 +253,14 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
       expect(read).not.toHaveProperty("recipe");
       expect(bare(read)).toEqual(bare(await getCard(composed.uiId)));
       expect(read?.data).toEqual(data);
+      if (name === "route-rows") {
+        // Two fares came with rules and no words for them, the third with none: no disclosure to draw (DECISIONS 79).
+        expect((read?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map((fare) => fare.detailsLabel)).toEqual([
+          "Details",
+          "Details",
+          undefined,
+        ]);
+      }
       if (name === "picture-tiles") {
         expect((read?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual([
           "Rooms at Torel Avantgarde",

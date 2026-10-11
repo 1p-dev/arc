@@ -18,7 +18,7 @@ import { projectCard } from "../channels/projection.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
 import { RETIRED_CARD_KEY } from "../types.js";
-import { checkFillData, fillRecipe, sampleKeysLine } from "./fill.js";
+import { checkFillData, DETAILS_LABEL_KEY, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
   PICK_ACTION,
   RECIPE_LINE_MAX_CHARS,
@@ -659,6 +659,8 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
               ["Stepper", "steps"],
               ["Badge", "label"],
               ["Rating", "value"],
+              // A row's disclosure says what the data opens, else Details (DECISIONS 79), never a fixed "Fare rules".
+              ["Disclosure", "summary"],
             ]) {
               if (component.component === name) {
                 expect(literal(prop as string), `${where}.${prop}`).toBe(false);
@@ -959,6 +961,27 @@ describe("a card about one thing with a page opens it (DECISIONS 74, lane cards-
     // A choice's row is not a Card: the rows-that-open and picture-tiles rows open nothing, and their link is the way to the page.
     for (const name of ["rows-that-open", "picture-tiles"]) {
       expect(getRecipe(name)?.components.some((component) => component.component === "Card")).toBe(false);
+    }
+  });
+});
+
+describe("what opens under a row (DECISIONS 79, lane cards-row-details)", () => {
+  /** The recipes that open something under a row: a Disclosure in the row, or a pick's detail under the picked row. */
+  const opening = () =>
+    listRecipes().flatMap((recipe) => [
+      ...recipe.components.filter((component) => component.component === "Disclosure").map((component) => ({ recipe: recipe.name, kind: "Disclosure", component })),
+      ...recipe.components.filter((component) => component.detail !== undefined).map((component) => ({ recipe: recipe.name, kind: "detail", component })),
+    ]);
+
+  it("is route-rows' disclosure and rows-that-open's detail, and nothing else in the set", () => {
+    // picture-tiles, spec-table, sections and method-card draw everything they have on the row itself.
+    expect(opening().map(({ recipe, kind }) => `${recipe}: ${kind}`)).toEqual(["route-rows: Disclosure", "rows-that-open: detail"]);
+  });
+
+  it("a disclosure's words are bound to detailsLabel, so a fill gives it the data's words, else Details, else nothing", () => {
+    for (const { recipe, component } of opening().filter(({ kind }) => kind === "Disclosure")) {
+      expect(component.summary, recipe).toEqual({ path: DETAILS_LABEL_KEY });
+      expect(getRecipe(recipe)?.vary, recipe).toMatch(new RegExp(`under ${DETAILS_LABEL_KEY}, else Details`));
     }
   });
 });

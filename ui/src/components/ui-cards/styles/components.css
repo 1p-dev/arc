@@ -1145,6 +1145,11 @@
 .ui-card .uc-disc {
   min-width: 0;
 }
+/* A disclosure or a choice row's detail with nothing in its body draws nothing, its body still mounted and watched
+   (reveal.ts, DECISIONS 79) */
+.ui-card :is(.uc-disc, .uc-detail)[hidden] {
+  display: none;
+}
 .ui-card .uc-disc-btn {
   display: inline-flex;
   align-items: center;

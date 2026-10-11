@@ -1,8 +1,8 @@
 {
   "name": "route-rows",
   "hint": "mark, route, times, price",
-  "when": "Journeys to choose and book or, with finalActions [], to look over (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
-  "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, href; chooseLabel, prompt); a carrier's code draws its mark, a count of stops its dots; the link kept per row.",
+  "when": "Journeys to choose and book or, with finalActions [], to look over (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, and more about the row to open.",
+  "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, detailsLabel, href; chooseLabel, prompt); rules: facts to open (bags, changes, a note) under detailsLabel, else Details; link kept per row.",
   "title": "London → Munich · Fri 17 Oct",
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
   "components": [
@@ -14,7 +14,7 @@
     {"id":"flight-main","component":"Column","children":["flight-route","flight-fare","flight-rules"],"weight":1},
     {"id":"flight-route","component":"Route","from":{"path":"from"},"to":{"path":"to"},"duration":{"path":"duration"},"stops":{"path":"stops"}},
     {"id":"flight-fare","component":"Text","text":{"path":"fare"},"variant":"caption"},
-    {"id":"flight-rules","component":"Disclosure","summary":"Fare rules","child":"flight-rules-facts"},
+    {"id":"flight-rules","component":"Disclosure","summary":{"path":"detailsLabel"},"child":"flight-rules-facts"},
     {"id":"flight-rules-facts","component":"FactList","facts":{"path":"rules"}},
     {"id":"flight-side","component":"Column","children":["flight-price","flight-price-note"],"align":"end"},
     {"id":"flight-price","component":"Text","text":{"path":"price"},"variant":"h2"},
@@ -53,6 +53,7 @@
             "value": "Not permitted"
           }
         ],
+        "detailsLabel": "Fare rules",
         "href": "https://www.lufthansa.com/gb/en/flights-from-london-to-munich"
       },
       {
@@ -81,6 +82,7 @@
             "value": "£60 plus fare difference"
           }
         ],
+        "detailsLabel": "Fare rules",
         "href": "https://www.klm.co.uk/en/flights/london/munich"
       },
       {
@@ -109,6 +111,7 @@
             "value": "Free up to 24 hours before departure"
           }
         ],
+        "detailsLabel": "Fare rules",
         "href": "https://www.britishairways.com/en-gb/destinations/munich/flights-to-munich"
       }
     ],

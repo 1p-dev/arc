@@ -37,15 +37,18 @@
  * asks for no words. Each refusal is at a JSON pointer into `data` with a hint
  * naming the sample's keys.
  *
- * One thing a fill adds to the data: a link to the original page (ruling 62)
- * whose words the recipe binds to a `link` key beside its `href` reads "See the
- * page" where the agent gives the page and no words for it. A fixed label named
- * the kind the recipe was drawn for ("See the hotel" on restaurants, "See the
- * restaurant" on hotels, steering round 24); the words are the data's, and the
- * neutral ones stand in for them (`withPageLinkLabels`, which the transcript
- * rebuild calls too). The card is then built by `ui_show`'s own build, so the
- * canon validator, the media checks and the stored record are a components
- * call's.
+ * What a fill adds to the data: neutral words for a label the recipe binds,
+ * where the agent gives what the label is about and no words for it
+ * (`withNeutralLabels`, which the transcript rebuild calls too). A link to the
+ * original page (ruling 62) whose words the recipe binds to a `link` key beside
+ * its `href` reads "See the page": a fixed label named the kind the recipe was
+ * drawn for ("See the hotel" on restaurants, "See the restaurant" on hotels,
+ * steering round 24). A row's disclosure whose words the recipe binds to a
+ * `detailsLabel` key reads "Details" when its body has something to open: a
+ * fixed "Fare rules" stood on every fare, with nothing behind it on a fare that
+ * came with no rules (DECISIONS 79); with nothing to open it gets no words, and
+ * draws nothing. The card is then built by `ui_show`'s own build, so the canon
+ * validator, the media checks and the stored record are a components call's.
  *
  * Pure: no store, no clock, no recipe loading. `ui_show`, the transcript
  * rebuild and the fluency harness call it with the recipe in hand.
@@ -64,6 +67,12 @@ export const PAGE_LINK_KEY = "link";
 
 /** The words of a link to the original page when the data gives the page and none of its own (ruling 62). */
 export const PAGE_LINK_LABEL = "See the page";
+
+/** The key a recipe binds a row disclosure's words to, beside what it opens (route-rows' `rules`), DECISIONS 79. */
+export const DETAILS_LABEL_KEY = "detailsLabel";
+
+/** The words of a row's disclosure when the data gives something to open and no words for it (DECISIONS 79). */
+export const DETAILS_LABEL = "Details";
 
 /**
  * The option lists the canon checks field by field but does not table in
@@ -145,7 +154,7 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions };
   return {
     ok: true,
-    show: { ...card, data: withPageLinkLabels(components, args.data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
+    show: { ...card, data: withNeutralLabels(components, args.data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
     details: { recipe: recipe.name, ...card },
   };
 }
@@ -285,30 +294,76 @@ function valueAt(data: unknown, segments: readonly string[]): unknown {
 }
 
 /**
- * The data with "See the page" (`PAGE_LINK_LABEL`) as the words of every recipe link to a page that the data gives
- * and gives no words for: a Link whose `label` is bound to a `link` key (`PAGE_LINK_KEY`) and whose `href` is bound
- * too, wherever the card draws it. A copy when anything is added, else the data itself; data that is not an object
- * is returned as it is. `fillRecipe` and the transcript rebuild both call it, so a rebuilt card reads as it was shown.
+ * A label a recipe binds to a key of its own (its last path segment), the neutral words a fill gives it, and what the
+ * data must give for those words to stand: the page a link opens, the body a disclosure opens.
  */
-export function withPageLinkLabels(components: readonly RecipeComponent[], data: unknown): unknown {
+const NEUTRAL_LABELS: ReadonlyArray<{ component: string; prop: string; key: string; words: string; about: "href" | "child" }> = [
+  { component: "Link", prop: "label", key: PAGE_LINK_KEY, words: PAGE_LINK_LABEL, about: "href" },
+  { component: "Disclosure", prop: "summary", key: DETAILS_LABEL_KEY, words: DETAILS_LABEL, about: "child" },
+];
+
+/** A value that draws something: words, a number, a flag, a list or a record with anything in it. */
+const something = (value: unknown): boolean =>
+  present(value) && !(Array.isArray(value) && value.length === 0) && !(isPlainObject(value) && Object.keys(value).length === 0);
+
+/**
+ * Whether the components under `id`, drawn for the item at `at`, have something to show: a bound value the data gives
+ * anywhere under it. A body that binds nothing is literal, and always has.
+ */
+function hasSomethingUnder(components: readonly RecipeComponent[], id: string, at: string[], data: unknown): boolean {
+  let bound = false;
+  let found = false;
+  walkCard(
+    components,
+    (component, scope) => {
+      for (const [prop, value] of Object.entries(component)) {
+        const kind = PROP_SPECS[component.component]?.props[prop]?.kind;
+        if (found || kind === "action" || kind === "child" || kind === "children" || !isBinding(value)) {
+          continue;
+        }
+        bound = true;
+        found = expand(resolvePattern(value.path, scope), data).some((place) => something(place.value));
+      }
+    },
+    { id, scope: at },
+  );
+  return found || !bound;
+}
+
+/**
+ * The data with the neutral words (`NEUTRAL_LABELS`) for every recipe label bound to its key that the data gives no
+ * words for, wherever the card draws it, when the data gives what the label is about: "See the page"
+ * (`PAGE_LINK_LABEL`) on a Link whose `label` is bound to a `link` key and whose bound `href` the data gives (ruling
+ * 62); "Details" (`DETAILS_LABEL`) on a Disclosure whose `summary` is bound to a `detailsLabel` key and whose body
+ * reads something the data gives (DECISIONS 79). A disclosure with nothing to open gets no words, so it draws nothing.
+ * A copy when anything is added, else the data itself; data that is not an object is returned as it is. `fillRecipe`
+ * and the transcript rebuild both call it, so a rebuilt card reads as it was shown.
+ */
+export function withNeutralLabels(components: readonly RecipeComponent[], data: unknown): unknown {
   if (!isPlainObject(data)) {
     return data;
   }
-  const places: Array<{ href: string[]; label: string[] }> = [];
+  const places: Array<{ label: string[]; words: string }> = [];
   walkCard(components, (component, scope) => {
-    const { href, label } = component;
-    if (component.component !== "Link" || !isBinding(href) || !isBinding(label) || segmentsOf(label.path).at(-1) !== PAGE_LINK_KEY) {
+    const neutral = NEUTRAL_LABELS.find((entry) => entry.component === component.component);
+    const label = neutral ? component[neutral.prop] : undefined;
+    if (!neutral || !isBinding(label) || segmentsOf(label.path).at(-1) !== neutral.key) {
       return;
     }
+    const about = component[neutral.about];
     for (const { at } of expand(scope, data)) {
       const resolve = (path: string) => (path.startsWith("/") ? segmentsOf(path) : [...at, ...segmentsOf(path)]);
-      places.push({ href: resolve(href.path), label: resolve(label.path) });
+      const page = isBinding(about) ? valueAt(data, resolve(about.path)) : undefined;
+      const given =
+        neutral.about === "child" ? typeof about === "string" && hasSomethingUnder(components, about, at, data) : typeof page === "string" && page.trim() !== "";
+      if (given) {
+        places.push({ label: resolve(label.path), words: neutral.words });
+      }
     }
   });
   let out: Record<string, unknown> = data;
   for (const place of places) {
-    const page = valueAt(out, place.href);
-    if (typeof page !== "string" || !page.trim() || present(valueAt(out, place.label))) {
+    if (present(valueAt(out, place.label))) {
       continue;
     }
     if (out === data) {
@@ -316,7 +371,7 @@ export function withPageLinkLabels(components: readonly RecipeComponent[], data:
     }
     const holder = valueAt(out, place.label.slice(0, -1));
     if (isPlainObject(holder)) {
-      holder[place.label.at(-1) as string] = PAGE_LINK_LABEL;
+      holder[place.label.at(-1) as string] = place.words;
     }
   }
   return out;
@@ -447,11 +502,16 @@ const PROP_SPECS = COMPONENTS as Record<string, { props: Record<string, { kind: 
 const RECORD_SPECS = RECORD_FIELDS as Record<string, Record<string, { required?: boolean; kind: string }>>;
 
 /**
- * Walk the card from the root, each component once for each template item it is drawn under: its children and
- * child props as the canon kinds them, a template child (`{ componentId, path }`) under the list's item, and the
- * components a literal record list names (a tab's child). `visit` gets the component and the pattern of the item.
+ * Walk the card from the root (or from one component, drawn for one item), each component once for each template item
+ * it is drawn under: its children and child props as the canon kinds them, a template child (`{ componentId, path }`)
+ * under the list's item, and the components a literal record list names (a tab's child). `visit` gets the component
+ * and the pattern of the item.
  */
-function walkCard(components: readonly RecipeComponent[], visit: (component: RecipeComponent, scope: Pattern) => void): void {
+function walkCard(
+  components: readonly RecipeComponent[],
+  visit: (component: RecipeComponent, scope: Pattern) => void,
+  from: { id: string; scope: Pattern } = { id: "root", scope: [] },
+): void {
   const byId = new Map(components.map((component) => [component.id, component]));
   const seen = new Set<string>();
   const enter = (id: unknown, scope: Pattern, depth: number): void => {
@@ -489,7 +549,7 @@ function walkCard(components: readonly RecipeComponent[], visit: (component: Rec
       }
     }
   };
-  enter("root", [], 0);
+  enter(from.id, from.scope, 0);
 }
 
 /** Note what the card's components read, each under the template item it is drawn for. */

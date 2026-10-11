@@ -83,14 +83,16 @@ const MAX_OPTIONS = 12;
  * under reduced motion, nothing moving at rest; closed, it is out of the tab order and the accessibility tree. A click
  * on its words stays there (the row is not picked again, so the detail does not fold); a control in it is its own.
  * `hold`: the fold is the answer's (DECISIONS 69), so the card shrinks under a thread the person did not touch; its top
- * is kept where it is on screen through the fold, and nothing above the card moves.
+ * is kept where it is on screen through the fold, and nothing above the card moves. A row with nothing to open (a place
+ * with no hours and no links) draws no detail, so picking it grows nothing under it (DECISIONS 79).
  */
 function RowDetail({ open, hold, children }: { open: boolean; hold: boolean; children: ReactNode }) {
-  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration, hold);
+  const { box, inner, collapsed, empty } = useHeightReveal(open, SPRING_DETAIL.visualDuration, hold);
   return (
     <div
       ref={box}
       className="uc-detail"
+      hidden={empty || undefined}
       data-collapsed={collapsed ? "true" : undefined}
       aria-hidden={open ? undefined : "true"}
       onClick={(event) => event.stopPropagation()}

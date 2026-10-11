@@ -20,8 +20,19 @@ import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json"
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
-import { checkFillData, describeSampleShape, fillRecipe, isRecipeFill, OPTION_LIST_FIELDS, PAGE_LINK_LABEL, sampleKeysLine, withPageLinkLabels } from "./fill.js";
-import { getRecipe, listRecipes, type Recipe } from "./index.js";
+import {
+  checkFillData,
+  DETAILS_LABEL,
+  DETAILS_LABEL_KEY,
+  describeSampleShape,
+  fillRecipe,
+  isRecipeFill,
+  OPTION_LIST_FIELDS,
+  PAGE_LINK_LABEL,
+  sampleKeysLine,
+  withNeutralLabels,
+} from "./fill.js";
+import { getRecipe, listRecipes, type Recipe, type RecipeComponent } from "./index.js";
 
 const builder = createCardBuilder({
   validate: validateCardStructure,
@@ -467,23 +478,108 @@ describe("a link to the original page (ruling 62) in a fill", () => {
 
   it("adds no words where there is no page, and leaves every other link and value alone", () => {
     const bare = withoutWords.map(({ href: _href, ...rest }) => rest);
-    expect(withPageLinkLabels(stays.components, { stays: bare })).toEqual({ stays: bare });
+    expect(withNeutralLabels(stays.components, { stays: bare })).toEqual({ stays: bare });
     // A link whose words are the recipe's own (route-rows' "View fare") or a list of links (linked-rows) is not one.
     for (const name of ["route-rows", "linked-rows", "one-thing"]) {
       const source = recipe(name);
-      expect(withPageLinkLabels(source.components, source.data), name).toBe(source.data);
+      expect(withNeutralLabels(source.components, source.data), name).toBe(source.data);
     }
     // The other recipes with a page and its words: product-tiles, tabbed-detail (by place) and sections (one page).
     const products = recipe("product-tiles");
     const items = ((products.data?.products ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest);
-    expect(linksOf(withPageLinkLabels(products.components, { products: items }), "products")).toEqual(items.map(() => "See the page"));
+    expect(linksOf(withNeutralLabels(products.components, { products: items }), "products")).toEqual(items.map(() => "See the page"));
     const detail = recipe("tabbed-detail");
     const tabbed = { ...detail.data, stays: ((detail.data?.stays ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest) };
-    expect(linksOf(withPageLinkLabels(detail.components, tabbed), "stays")).toEqual(["See the page", "See the page", "See the page"]);
+    expect(linksOf(withNeutralLabels(detail.components, tabbed), "stays")).toEqual(["See the page", "See the page", "See the page"]);
     const menu = recipe("sections");
     const { link: _menuLink, ...unworded } = menu.data ?? {};
-    expect((withPageLinkLabels(menu.components, unworded) as { link?: unknown }).link).toBe("See the page");
-    expect(withPageLinkLabels(stays.components, "not an object")).toBe("not an object");
+    expect((withNeutralLabels(menu.components, unworded) as { link?: unknown }).link).toBe("See the page");
+    expect(withNeutralLabels(stays.components, "not an object")).toBe("not an object");
+  });
+});
+
+describe("a row's disclosure in a fill: its words from the data, else Details, and nothing with nothing to open (DECISIONS 79)", () => {
+  const route = recipe("route-rows");
+  const sample = (route.data?.flights ?? []) as Array<Record<string, unknown>>;
+  /** The sample's fares as an agent sends them: no words for the disclosure, the last fare with no rules. */
+  const fares = sample.map(({ detailsLabel: _label, ...rest }, index) => {
+    if (index !== 2) {
+      return rest;
+    }
+    const { rules: _rules, ...bare } = rest;
+    return bare;
+  });
+  const labelsOf = (data: unknown) => ((data as { flights?: Array<{ detailsLabel?: unknown }> }).flights ?? []).map((fare) => fare.detailsLabel);
+
+  it("route-rows binds its disclosure's words to detailsLabel and its body to the row's rules, the sample saying Fare rules", () => {
+    // On mai every fare drew a fixed "Fare rules" toggle, with nothing behind it on a fare that came with no rules.
+    expect(DETAILS_LABEL_KEY).toBe("detailsLabel");
+    expect(DETAILS_LABEL).toBe("Details");
+    const disclosure = route.components.find((component) => component.component === "Disclosure");
+    expect(disclosure).toMatchObject({ summary: { path: DETAILS_LABEL_KEY }, child: "flight-rules-facts" });
+    expect(route.components.find((component) => component.id === "flight-rules-facts")).toMatchObject({ component: "FactList", facts: { path: "rules" } });
+    expect(sample.map((fare) => fare.detailsLabel)).toEqual(["Fare rules", "Fare rules", "Fare rules"]);
+    // The sample gives its own words, so a fill of it is the sample's data as it is: the recipe at parity.
+    expect(withNeutralLabels(route.components, route.data)).toBe(route.data);
+    expect(route.vary).toMatch(/rules: facts to open \(bags, changes, a note\) under detailsLabel, else Details/);
+  });
+
+  it("reads Details on a row with something to open and no words, keeps the data's words, and gives none to a row with nothing to open", () => {
+    const data = {
+      flights: [
+        fares[0],
+        { ...fares[1], detailsLabel: "Bags and changes", rules: [{ label: "Bags", value: "One cabin bag" }, { label: "Note", value: "Seats at check-in" }] },
+        fares[2],
+        { ...fares[0], value: "f4", rules: [] },
+      ],
+    };
+    const { outcome, built } = filled(route, { recipe: "route-rows", data });
+    expect(outcome.ok && labelsOf(outcome.show.data)).toEqual(["Details", "Bags and changes", undefined, undefined]);
+    expect(built.ok && labelsOf(built.record.data)).toEqual(["Details", "Bags and changes", undefined, undefined]);
+    // The agent's own data is not changed under it.
+    expect(data.flights[0]).not.toHaveProperty("detailsLabel");
+  });
+
+  it("fills as before for data a fill already sent: rules and no words, the keys unchanged", () => {
+    expect(checkFillData(route, { flights: fares })).toEqual([]);
+    const { outcome, built } = filled(route, { recipe: "route-rows", data: { flights: fares } });
+    expect(outcome.ok && labelsOf(outcome.show.data)).toEqual(["Details", "Details", undefined]);
+    expect(built.ok).toBe(true);
+    // A typo of the new key is refused at its pointer with the nearest name, as every other key is.
+    expect(checkFillData(route, { flights: [{ ...fares[0], detailLabel: "More" }] })).toEqual([
+      expect.objectContaining({ path: "/data/flights/0/detailLabel", hint: expect.stringMatching(/^did you mean "detailsLabel"\?/) }),
+    ]);
+  });
+
+  it("is general: any disclosure bound to detailsLabel, its body anything the item gives, a literal body always something", () => {
+    const card = (body: RecipeComponent[]): RecipeComponent[] => [
+      { id: "root", component: "Column", children: { componentId: "row", path: "/rows" } },
+      { id: "row", component: "Disclosure", summary: { path: DETAILS_LABEL_KEY }, child: "body" },
+      ...body,
+    ];
+    const noted = card([
+      { id: "body", component: "Column", children: ["note", "bags"] },
+      { id: "note", component: "Text", text: { path: "note" } },
+      { id: "bags", component: "List", children: { componentId: "bag", path: "bags" } },
+      { id: "bag", component: "Text", text: { path: "text" } },
+    ]);
+    const rows = [{ note: "Gate closes 30 minutes before" }, { bags: [{ text: "One cabin bag" }] }, { bags: [] }, { note: "  " }, {}, { detailsLabel: "Mine", note: "x" }];
+    expect((withNeutralLabels(noted, { rows }) as { rows: Array<{ detailsLabel?: unknown }> }).rows.map((row) => row.detailsLabel)).toEqual([
+      "Details",
+      "Details",
+      undefined,
+      undefined,
+      undefined,
+      "Mine",
+    ]);
+    const literal = card([{ id: "body", component: "Text", text: "Bring a passport" }]);
+    expect(withNeutralLabels(literal, { rows: [{}] })).toEqual({ rows: [{ detailsLabel: "Details" }] });
+    // A disclosure whose words are literal, or bound to another key, is the recipe's own and is left alone.
+    const fixed = card([{ id: "body", component: "Text", text: { path: "note" } }]).map((component) =>
+      component.id === "row" ? { ...component, summary: { path: "title" } } : component,
+    );
+    const data = { rows: [{ note: "x" }] };
+    expect(withNeutralLabels(fixed, data)).toBe(data);
   });
 });
 

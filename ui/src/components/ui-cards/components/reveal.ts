@@ -15,8 +15,15 @@
  * when the card is last in a thread at its bottom the range shrinks under it,
  * which would drag everything above it down. Each written height is followed
  * in the same frame by the correction, so nothing above the body moves.
+ *
+ * `empty` says the body has nothing to reveal (DECISIONS 79): a fare that came
+ * with no rules drew a "Fare rules" toggle opening onto nothing, and a picked
+ * place with no hours or links grew an empty gap. The caller draws nothing
+ * then (the `hidden` attribute, so the body stays mounted and is watched): the
+ * check runs before the first paint and again whenever the body changes, so a
+ * body that gains something later (the agent's ui_update) comes back.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { animate } from "framer-motion";
 import { keepInPlace } from "@/lib/keep-in-place";
 import { useReduce } from "./motion";
@@ -73,5 +80,48 @@ export function useHeightReveal(open: boolean, visualDuration: number, hold = fa
     return () => controls.stop();
   }, [open, reduce, visualDuration]);
 
-  return { box, inner, collapsed };
+  const empty = useNothingDrawn(inner);
+  return { box, inner, collapsed, empty };
+}
+
+/** What draws on its own with no words: a picture, an icon, a sound, a frame or a control. */
+const DRAWN = "img, svg, video, audio, canvas, iframe, input, select, textarea, button, [role='img']";
+
+/**
+ * Whether an element shows a person nothing: no words and nothing that draws on its own, outside what is itself
+ * `hidden` (a disclosure inside it with nothing to open). A Fact list with no facts is an empty list; a Link with no
+ * address, a Text with no words and a Row of those draw no element that counts.
+ */
+export function drawsNothing(root: Element): boolean {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => (node instanceof Element && node.hasAttribute("hidden") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Element ? node.matches(DRAWN) : Boolean(node.textContent?.trim())) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether the element in `ref` draws nothing (`drawsNothing`), checked before the first paint and whenever anything
+ * under it changes. False until the element mounts, so a body with something in it draws exactly as before.
+ */
+export function useNothingDrawn(ref: RefObject<HTMLElement | null>): boolean {
+  const [empty, setEmpty] = useState(false);
+  const watched = useRef<{ el: HTMLElement; observer?: MutationObserver } | null>(null);
+  // Every commit: cheap when the element is the one already watched; a body that mounts later is watched from then.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === (watched.current?.el ?? null)) return;
+    watched.current?.observer?.disconnect();
+    watched.current = null;
+    if (!el) return;
+    const check = () => setEmpty(drawsNothing(el));
+    check();
+    const observer = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(check);
+    observer?.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    watched.current = { el, observer };
+  });
+  useEffect(() => () => watched.current?.observer?.disconnect(), []);
+  return empty;
 }

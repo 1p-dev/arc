@@ -470,6 +470,28 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     expect(stays[0]).not.toHaveProperty("link");
   });
 
+  it("reads Details on a row's disclosure the call gave something to open and no words for, as the live call stored it (DECISIONS 79)", () => {
+    // The fill gives the words to the rows with rules and none to the row without; the call's own data has none at all.
+    const route = getRecipe("route-rows")!;
+    const fares = ((route.data?.flights ?? []) as Array<Record<string, unknown>>).map(({ detailsLabel: _label, ...rest }, index) => {
+      if (index !== 2) {
+        return rest;
+      }
+      const { rules: _rules, ...bare } = rest;
+      return bare;
+    });
+    const called = { recipe: "route-rows", title: "London to Munich", data: { flights: fares } };
+    const outcome = fillRecipe(route, called);
+    if (!outcome.ok) {
+      throw new Error(JSON.stringify(outcome.errors));
+    }
+    seq = 0;
+    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
+    expect((card?.data as { flights?: Array<{ detailsLabel?: unknown }> } | undefined)?.flights?.map((fare) => fare.detailsLabel)).toEqual(["Details", "Details", undefined]);
+    expect(card?.data).toEqual(outcome.show.data);
+    expect(fares[0]).not.toHaveProperty("detailsLabel");
+  });
+
   it("is rebuilt under the recipe's name as it is now when the call named it by its old one (DECISIONS 75)", () => {
     // A chat from before the recipes were named by their shape: the call said "flights" and its result kept that name.
     const old = { ...args, recipe: "flights" };
