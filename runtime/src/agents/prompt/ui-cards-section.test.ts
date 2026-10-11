@@ -14,10 +14,12 @@ import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, resetRecipe
 import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
+import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
 import {
   buildUiCardsSection,
   holdsUiShow,
   renderRecipeList,
+  UI_CARDS_COMPONENTS_LINE,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -60,6 +62,13 @@ afterEach(() => {
 });
 
 describe("the nano layer", () => {
+  it("names every canon component but the Table, which the ui-cards skill alone teaches (DECISIONS 86): the nano's bytes do not move", () => {
+    const named = UI_CARDS_COMPONENTS_LINE.replace(/^Components: /, "").replace(/\.$/, "").split(", ");
+    expect(named).toEqual(COMPONENT_NAMES.filter((name) => name !== "Table").toSorted());
+    expect(COMPONENT_NAMES).toContain("Table");
+    expect(UI_CARDS_NANO).not.toMatch(/\bTable\b/);
+  });
+
   it("is these bytes: a heading and three lines", () => {
     expect(UI_CARDS_NANO).toBe(NANO);
     // The layout block is three paragraphs (the operator's own, 2026-10-09), so the nano is the heading, the show line,

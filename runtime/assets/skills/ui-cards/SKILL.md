@@ -54,6 +54,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
 - **Pictures**: products, places, stays, food, venues and travel carry a picture per item; take it from the fetched page's preview when you have one, never invent one; a status, a list of articles or a set of figures needs none.
 - **One thing** shown on its own may have one large picture above its facts (`variant: "header"`); its other pictures still go in a strip.
+- **Tables**: records with a figure per column (standings, scores, timetables by row, statements) are a `Table`: a short heading per column, a row per record with each value under its column's key. Never prose: a sentence belongs in a list of rows. The first text column names the row (a league's team, a payee, a train's destination), figures read to the end, `width: "fill"` gives a column the room left, and on a phone a row that does not fit becomes a block under its name. More rows or columns than its `≤N`: split it by group, a `Table` under each heading.
 - **Long lists**: a `ChoiceCards` holds no more options than its `≤N`. For a longer list (a packing list, a long checklist) use a list of rows with a tick each (a `ChoicePicker` with `displayStyle: "checkbox"`), sections (a heading per group with its rows under it), or a pick split by group (a `ChoiceCards` per day or kind).
 
 `*` required, `a|b` the values allowed, `≤N` the most items, written in the card or bound to `data`: a longer list is refused, never cut. Every component also takes `accessibility` (`{ label?, description? }`) and `weight`.
@@ -90,6 +91,7 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - `Route` from* ({label, sublabel?}, a time and a place; bind the whole end, not its fields), to* ({label, sublabel?}, as from), duration, stops (a label in the reader's language ("Direct", "1 stop") written under the line, or a count drawn as dots on it; a label that starts with the count draws its dots too), icon
 - `Rating` value* (a number on the scale, halves and tenths alike; words ("Excellent") go in label), count, label, scale (the top of the scale, a whole number up to 10; leave it out for five stars)
 - `Mark` code* (one to three characters, a carrier's code ("BA") or a brand's or a person's initials; the name goes in a Text beside it), tone, image (a logo drawn in place of the letters once it loads, from your tools as a picture is, never invented)
+- `Table` columns* ≤8 ([{label, key, align?, width?}], align start, end or center, width auto or fill), rows* ≤100 (a record per row, each value under its column's key, and bound rows may carry more, such as a link; a cell is a short text or a number, or {value, tone?, mark?} for a pill in a tone or a mark before it; null where nobody has the value), caption
 
 Tones: neutral, brand, success, warning, danger, info.
 
