@@ -2935,3 +2935,128 @@
 .ui-card .uc-card-face > .uc-card-link {
   border-radius: 20px;
 }
+
+/* ── Added under DECISIONS 86 (lane cards-table) ──────────────────────────
+ * Table: records with a figure per column, drawn as the demo's compare table (`.cmp`): 13 px cells on the reply's
+ * line, 9 px over and under each 5% hairline, the first and last columns flush with the reply's edges, the head muted
+ * at the caption's 12.5 px with no rule above it. Columns are as wide as their widest cell and never wrap, but the one
+ * that takes the room left (Table.tsx: `width: "fill"`, else the longest text), which wraps. A pill or a mark in a cell
+ * keeps the cell to the text's line. Stacked (Table.tsx measures: the columns do not fit their room), each row is a
+ * block: its name on a line of its own at a row name's 14 px and 600, then each other cell after its heading, wrapping;
+ * the heading row is for a screen reader only (`uc-sr`). No motion: the switch is a layout on a width change. */
+.ui-card .uc-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+.ui-card .uc-table table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ui-card .uc-table :is(th, td) {
+  padding: 9px 10px;
+  text-align: start;
+  vertical-align: top;
+  border-top: 1px solid var(--uc-hair);
+  white-space: nowrap;
+}
+.ui-card .uc-table :is(th, td):first-child {
+  padding-inline-start: 0;
+}
+.ui-card .uc-table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+.ui-card .uc-table th {
+  padding-top: 0;
+  border-top: 0;
+  vertical-align: bottom;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--uc-muted-fg);
+}
+/* Figures read to the end in tabular figures, written as numbers or as text ("-£42.10") */
+.ui-card .uc-table :is(th, td)[data-align="end"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.ui-card .uc-table :is(th, td)[data-align="center"] {
+  text-align: center;
+}
+/* The column that takes the room left wraps between words only, so its narrowest is its longest word: a table that
+   would have to break a name inside a word does not fit, and stacks (`anywhere` let "Hibernians" break to fit) */
+.ui-card .uc-table :is(th, td)[data-fill] {
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.ui-card .uc-table caption {
+  caption-side: bottom;
+  padding-top: 8px;
+  text-align: start;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-table-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  vertical-align: top;
+}
+.ui-card .uc-table :is(.uc-badge, .uc-mark) {
+  margin-block: -1.25px;
+}
+.ui-card .uc-table .uc-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 9.5px;
+}
+.ui-card .uc-table[data-layout="stacked"] :is(table, tbody) {
+  display: flex;
+  flex-direction: column;
+}
+.ui-card .uc-table[data-layout="stacked"] caption {
+  order: 1;
+}
+.ui-card .uc-table[data-layout="stacked"] tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--uc-hair);
+}
+.ui-card .uc-table[data-layout="stacked"] tbody > tr:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+/* The line between a row's name and its cells: a full-width break laid out after the name's cells */
+.ui-card .uc-table[data-layout="stacked"] tr::before {
+  content: "";
+  order: 1;
+  flex-basis: 100%;
+}
+.ui-card .uc-table[data-layout="stacked"] td {
+  order: 2;
+  width: auto;
+  padding: 0;
+  border-top: 0;
+  white-space: normal;
+  text-align: start;
+}
+.ui-card .uc-table[data-layout="stacked"] td[data-lead] {
+  order: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ui-card .uc-table[data-layout="stacked"] td[data-empty] {
+  display: none;
+}
+.ui-card .uc-table-label {
+  margin-inline-end: 5px;
+  font-size: 12.5px;
+  color: var(--uc-muted-fg);
+}

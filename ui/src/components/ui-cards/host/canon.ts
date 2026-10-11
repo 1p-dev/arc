@@ -28,5 +28,6 @@ export {
   readMarkCode,
   readRouteStops,
   readStepProgress,
+  readTable,
 } from "@canon/a2ui-chat-catalogue.mjs";
-export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec, RouteEnd } from "@canon/a2ui-chat-catalogue.mjs";
+export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec, RouteEnd, TableCell, TableColumn } from "@canon/a2ui-chat-catalogue.mjs";

@@ -16,8 +16,9 @@
  * A card an agent composed follows the same shapes: an
  * input with a submit, a question (a choice drawn as cards, with no pictures
  * and no other collection beside it), or a card of buttons alone is framed; a
- * list, a grid, a deck, tabs, a choice drawn as rows, picture cards to pick
- * (stays) and a pick under a table or tabs (a compare, a plan review) are not.
+ * list, a grid, a deck, tabs, a Table, a choice drawn as rows, picture cards
+ * to pick (stays) and a pick under a table or tabs (a compare, a plan review)
+ * are not.
  */
 import type { CardRecord } from "../host/cardRecord";
 
@@ -48,7 +49,7 @@ const INPUTS: ReadonlySet<string> = new Set([
   "ConfirmField",
 ]);
 /** Components that make a card a set of things to read or pick from. */
-const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
+const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards", "Table"]);
 export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
 type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown; children?: unknown; child?: unknown };
@@ -64,8 +65,8 @@ function holdsPicture(id: unknown, byId: Map<unknown, Component>, seen = new Set
   return [...ids, component.child].some((child) => child !== undefined && holdsPicture(child, byId, seen));
 }
 
-/** The other collections a card can hold beside a choice: a card with one of them is a display with a pick in it. */
-const OTHER_COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs"]);
+/** The other collections a card can hold beside a choice: a card with one of them is a display with a pick in it (a pick under a Table, DECISIONS 86, as under the compare's rows). */
+const OTHER_COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "Table"]);
 
 /** A choice's options, literal or bound to the card's data (`{ path: "/stays" }`). */
 function optionsOf(component: Component, data: unknown): unknown[] {

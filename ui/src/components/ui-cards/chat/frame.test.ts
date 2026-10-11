@@ -163,6 +163,20 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: recipe.finalActions })).toBe("bare");
   });
 
+  it("leaves a Table in the reply (DECISIONS 86): shown alone, with a pick under it, or with buttons to act on it", () => {
+    const spec = (components: Array<Record<string, unknown>>) => ({ components: [{ id: "root", component: "Column", children: components.map((c) => c.id) }, ...components] }) as never;
+    const table = { id: "t", component: "Table", columns: [{ label: "Team", key: "team" }], rows: [{ team: "Arsenal" }] };
+    const plans = [{ value: "a", title: "A" }, { value: "b", title: "B" }];
+    expect(cardFrame({ spec: spec([table]), finalActions: [] })).toBe("bare");
+    // A pick under the table is the pick under a display, as the compare's is, not the question.
+    const pick = { id: "c", component: "ChoiceCards", options: plans, action: { event: { name: "choose" } } };
+    expect(cardFrame({ spec: spec([table, pick]), finalActions: ["choose"] })).toBe("bare");
+    expect(cardFrame({ spec: spec([pick]), finalActions: ["choose"] })).toBe("frame");
+    const confirm = { id: "b", component: "Button", child: "bl", action: { event: { name: "approve" } } };
+    expect(cardFrame({ spec: spec([table, confirm]), finalActions: ["approve"] })).toBe("bare");
+    expect(cardFrame({ spec: spec([confirm]), finalActions: ["approve"] })).toBe("frame");
+  });
+
   it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
     expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
     expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());
