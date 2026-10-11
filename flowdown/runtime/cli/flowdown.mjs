@@ -78,6 +78,20 @@ const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
       },
     },
   },
+  worker_list: {
+    name: "worker_list",
+    description: "List persisted job worker sessions from the worker ledger, with counts. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        jobId: { type: "string" },
+        runId: { type: "string" },
+        taskId: { type: "string" },
+        includeTerminal: { type: "boolean" },
+        limit: { type: "number", minimum: 1, maximum: 500 },
+      },
+    },
+  },
 };
 
 async function main(argv = process.argv.slice(2)) {

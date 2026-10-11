@@ -11,6 +11,7 @@ import type { EasyPluginApi } from "../../plugins/types.js";
 const tools = vi.hoisted(() => ({
   listCalls: [] as unknown[],
   statusCalls: [] as unknown[],
+  workerCalls: [] as unknown[],
 }));
 
 vi.mock("../../flowdown/store/runs.js", async (importOriginal) => ({
@@ -30,6 +31,26 @@ vi.mock("../../agents/tools/jobs/job-list.js", () => ({
             text: JSON.stringify({
               jobs: [{ id: "job-1", title: "Nightly", status: "active" }],
               counts: { active: 1 },
+            }),
+          },
+        ],
+      };
+    },
+  }),
+}));
+vi.mock("../../agents/tools/jobs/workers.js", () => ({
+  createWorkerListTool: () => ({
+    name: "worker_list",
+    execute: async (_id: string, params: Record<string, unknown>) => {
+      tools.workerCalls.push(params);
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              status: "ok",
+              counts: { total: 1, active: 1, staleSuspect: 0, terminal: 0 },
+              workers: [{ key: "w-1" }],
             }),
           },
         ],
@@ -71,7 +92,14 @@ describe("the Flowdown runtime's read-only job tools", () => {
   it("lists job_list and job_status among the runtime tools", async () => {
     const listed = (await handlers().get("flow.runtime.tools.list")!({})) as { tools: Array<{ name: string }> };
     expect(listed.tools.map((tool) => tool.name)).toEqual(
-      expect.arrayContaining(["channel_send", "operator_notify", "operator_ask", "job_list", "job_status"]),
+      expect.arrayContaining([
+        "channel_send",
+        "operator_notify",
+        "operator_ask",
+        "job_list",
+        "job_status",
+        "worker_list",
+      ]),
     );
     const doctor = (await handlers().get("flow.runtime.doctor")!({})) as { tools: string[] };
     expect(doctor.tools).toContain("job_list");
@@ -106,6 +134,16 @@ describe("the Flowdown runtime's read-only job tools", () => {
     expect(missing).toMatchObject({ tool: "job_status", error: "not_found" });
   });
 
+  it("answers worker_list from the ledger and drops onlyMine, which a flow cannot mean", async () => {
+    const answer = await handlers().get("flow.runtime.tools.call")!({
+      ...RUN,
+      name: "worker_list",
+      input: { jobId: "job-1", onlyMine: true, includeTerminal: false },
+    });
+    expect(answer).toMatchObject({ tool: "worker_list", status: "ok", counts: { active: 1 } });
+    expect(tools.workerCalls).toEqual([{ jobId: "job-1", includeTerminal: false }]);
+  });
+
   it("probes the contract without reading, and reads one job live", async () => {
     const dry = (await handlers().get("flow.runtime.tools.probe")!({ ...RUN, name: "job_list" })) as {
       status: string;
@@ -122,9 +160,9 @@ describe("the Flowdown runtime's read-only job tools", () => {
   });
 
   it("names the tools it has when asked for one it has not", async () => {
-    await expect(
-      handlers().get("flow.runtime.tools.call")!({ ...RUN, name: "worker_list", input: {} }),
-    ).rejects.toThrow(/runtime tool not available: worker_list\. The Flowdown runtime exposes: .*job_list, job_status/);
+    await expect(handlers().get("flow.runtime.tools.call")!({ ...RUN, name: "task_claim", input: {} })).rejects.toThrow(
+      /runtime tool not available: task_claim\. The Flowdown runtime exposes: .*job_status, worker_list/,
+    );
     // A name that is on Object.prototype is not a tool either.
     await expect(handlers().get("flow.runtime.tools.describe")!({ name: "constructor" })).rejects.toThrow(
       /runtime tool not available: constructor/,

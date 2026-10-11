@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
 import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
+import { createWorkerListTool } from "../../agents/tools/jobs/workers.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -224,12 +225,38 @@ const RUNTIME_TOOL_DESCRIPTORS = {
       description: "Default probe validates the tool contract. live: true reads the named job; it is read-only.",
     },
   },
+  worker_list: {
+    name: "worker_list",
+    description:
+      "List persisted job worker sessions from the durable worker ledger, with active, stale-suspect and terminal counts. " +
+      "jobId, runId and taskId filter; includeTerminal adds finished workers; limit caps the rows (default 100). Read-only. " +
+      "A flow has no session of its own, so onlyMine is not available here.",
+    parameters: {
+      type: "object",
+      properties: {
+        jobId: { type: "string" },
+        runId: { type: "string" },
+        taskId: { type: "string" },
+        includeTerminal: { type: "boolean" },
+        limit: { type: "number", minimum: 1, maximum: 500 },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true",
+      description: "Default probe validates the tool contract. live: true lists one worker; it is read-only.",
+    },
+  },
 } as const;
 type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
 
+// The operator ruled on 2026-10-11 that flows may read the worker ledger too
+// (local-ai #3). A flow has no caller session, so `onlyMine` would filter
+// everything out; it is dropped before the agent tool sees the input.
 const READ_ONLY_JOB_TOOLS = {
   job_list: () => createJobListTool(),
   job_status: () => createJobStatusTool(),
+  worker_list: () => createWorkerListTool(),
 } as const;
 
 /**
@@ -242,7 +269,8 @@ export async function runReadOnlyJobTool(
   input: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const tool = READ_ONLY_JOB_TOOLS[name]();
-  const result = (await tool.execute("flow-runtime", input)) as {
+  const { onlyMine: _onlyMine, ...accepted } = input;
+  const result = (await tool.execute("flow-runtime", accepted)) as {
     content?: Array<{ type?: string; text?: string }>;
   };
   const text = result?.content?.find((part) => part.type === "text" && typeof part.text === "string")?.text;
@@ -606,10 +634,10 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
       };
     }
 
-    if (tool.name === "job_list" || tool.name === "job_status") {
+    if (tool.name === "job_list" || tool.name === "job_status" || tool.name === "worker_list") {
       requireRun(params);
       const input = isPlainObject(params.input) ? params.input : {};
-      const answer = await runReadOnlyJobTool(tool.name, tool.name === "job_list" ? { limit: 1, ...input } : input);
+      const answer = await runReadOnlyJobTool(tool.name, tool.name === "job_status" ? input : { limit: 1, ...input });
       return { ok: true, status: "live_probe_read", tool: tool.name, answer };
     }
 
@@ -649,7 +677,7 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
     const tool = getRuntimeTool(name);
     const input = isPlainObject(params.input) ? params.input : {};
 
-    if (tool.name === "job_list" || tool.name === "job_status") {
+    if (tool.name === "job_list" || tool.name === "job_status" || tool.name === "worker_list") {
       // Read-only, so a smoke run reads the real board too: there is nothing to dry-run.
       return await runReadOnlyJobTool(tool.name, input);
     }
@@ -1051,6 +1079,14 @@ function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unkn
   }
   if (name === "job_status") {
     return { tool: "job_status", job: "JobSummary", attention: "object", tasks: "TaskBoardRow[]" };
+  }
+  if (name === "worker_list") {
+    return {
+      tool: "worker_list",
+      status: "ok",
+      counts: "{total, active, staleSuspect, terminal}",
+      workers: "WorkerRow[]",
+    };
   }
   if (name === "channel_send") {
     return {
