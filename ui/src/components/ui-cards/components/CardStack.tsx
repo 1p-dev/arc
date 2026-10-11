@@ -9,7 +9,7 @@ import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
-import { EASE, SPRING_DECK, useReduce } from "./motion";
+import { afterAnimations, EASE, SPRING_DECK, useReduce } from "./motion";
 import Segmented from "./Segmented";
 
 export type CardStackProps = {
@@ -135,6 +135,8 @@ const FaceBody = memo(function FaceBody({ node, opened }: { node: ReactNode; ope
  * browser runs on the compositor (DECISIONS 83); a card's shadow is static and
  * moves with it; the scrim fades; the scroll under the card is locked on its
  * own scrolling container with that container's gutter kept (scroll-lock.ts);
+ * the scrim's backdrop blur is on only while the fan stands still (DECISIONS 87):
+ * it arrives once the fan has landed and leaves before the cards move back;
  * Esc and blank space close (or drop a focused card first); focus is trapped
  * and returned; one 270 ms bounce-0 move with no stagger, whatever the count.
  * A focused card grows by real size into the reading surface (DECISIONS 54) and covers the fan at every width:
@@ -177,6 +179,20 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const dropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRef = useRef<string | null>(null);
   focusRef.current = focus;
+  /**
+   * The scrim's backdrop blur (DECISIONS 87). It is drawn again on every frame anything moves over it, 35 to 60 ms a
+   * frame without a GPU, which dropped about 20 frames of every open at any count (lane cards-fan-motion). So it is on
+   * only while the fan stands still: the tint fades in with the move and the blur arrives once the fan has landed; on
+   * the close the blur leaves first and the cards move once it has gone. The stylesheet runs both as a transition, and
+   * the look at rest is the same scrim as before. Under reduced motion it comes and goes with the tint, at once.
+   */
+  const [blurred, setBlurred] = useState(false);
+  const blurredRef = useRef(false);
+  blurredRef.current = blurred;
+  const scrim = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  // Which close a blur that has gone belongs to: a late report from an earlier close moves nothing.
+  const closeRun = useRef(0);
 
   // The deck hugs its faces: measured once drawn, again whenever a face's height changes after that, and at the press
   // that opens the fan (`measure`). A face changes after it is drawn when a font comes in or a picture takes its size or
@@ -277,6 +293,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     closing.current = false;
     setFocus(null);
     setCentred(false);
+    setBlurred(false);
     openRef.current = false;
     setOpen(false);
     setBuilt(false);
@@ -287,14 +304,45 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       closeNow();
       return;
     }
-    setFocus(null);
+    if (closing.current) return;
     closing.current = true;
-    setCentred(false);
-    // The anchor reports when it has landed; a return that never reports (a hidden tab, a stopped frame loop) still closes.
-    closeTimer.current = setTimeout(closeNow, reduce ? 50 : 800);
+    const run = ++closeRun.current;
+    // The anchor reports when it has landed; a return that never reports (a hidden tab, a stopped frame loop) still
+    // closes, and so does a blur that never reports it has gone.
+    const giveUp = (ms: number) => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+      closeTimer.current = setTimeout(closeNow, ms);
+    };
+    const current = () => closing.current && closeRun.current === run;
+    // The cards travel back, an opened one with them, once the blur has left: no frame blurs while they move.
+    const back = () => {
+      if (!current()) return;
+      setFocus(null);
+      setCentred(false);
+      giveUp(reduce ? 50 : 800);
+    };
+    // Before the blur has come there is nothing to wait for: an open still in flight turns straight back.
+    if (reduce || !blurredRef.current) return back();
+    giveUp(1000);
+    // A card still moving (one opened a moment ago) lands first; then the blur leaves, and then the cards go back.
+    afterAnimations(
+      stage.current,
+      () => {
+        if (!current()) return;
+        flushSync(() => setBlurred(false));
+        afterAnimations(scrim.current, back, { transitions: true });
+      },
+      { subtree: true },
+    );
   }, [closeNow, reduce]);
   const onAnchorSettled = () => {
     if (closing.current && !centredRef.current) closeNow();
+    // Landed: the blur arrives once every card has, over a fan that stands still.
+    else if (!reduce && centredRef.current && !closing.current) {
+      afterAnimations(stage.current, () => {
+        if (centredRef.current && !closing.current) setBlurred(true);
+      }, { subtree: true });
+    }
   };
   useEffect(() => () => closeNow(), [closeNow]);
   const closeCurrent = useCallback(() => {
@@ -319,6 +367,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     const k = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        // On its way out: nothing else moves until the cards have gone back.
+        if (closing.current) return;
         if (focusRef.current) setFocus(null);
         else closeCurrent();
       } else if (e.key === "Tab" && overlay.current) {
@@ -359,8 +409,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     if (!controlled) setInner(it.id);
     props.onChange?.(it.id);
     if (action) props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: it.id } });
-    setFocus(null);
-    requestAnimationFrame(() => close());
+    // Closed in the press, so the card under the button (the press reaches it next) is not put back on its own: the
+    // close sends the opened card back with the rest, once the blur has left.
+    close();
   };
 
   const centreY = Math.round(Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2));
@@ -381,6 +432,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const shadow = "var(--uc-sh-raised)";
   const shadowLift = "var(--uc-sh-floating)";
   const ord = orderFor(chosen);
+  // The fan keeps the order it was laid out in while it closes: Choose puts the chosen card on top of the deck as the
+  // cards go back, and moves none of them to another place in the fan while the blur leaves (DECISIONS 87).
+  const laidOut = useRef(ord);
+  if (!closing.current) laidOut.current = ord;
+  const fanOrd = centred ? laidOut.current : ord;
   const chosenItem = items.find((it) => it.id === chosen);
   const titleId = `${id}-fan-title`;
   // Whole pixels, so a card at rest in the fan, and the opened card, never sits its text on a fraction.
@@ -391,7 +447,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // A press, Enter or Space on a card in the fan or the grid opens it, or puts the opened card back. A key on what the
   // opened card holds (its links, its page) is that control's, not the fan's.
   const pressCard = (cardId: string) => {
-    const toggle = () => setFocus(focus === cardId ? null : cardId);
+    const toggle = () => {
+      if (!closing.current) setFocus(focus === cardId ? null : cardId);
+    };
     return {
       onClick: (e: Press) => {
         e.stopPropagation();
@@ -478,7 +536,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
               // Built ahead of the click: laid out where the deck is, but neither drawn, nor hit, nor in the accessibility tree.
               style={open ? sized : { ...sized, visibility: "hidden" }}
             >
-              <motion.div className="uc-overlay-scrim" onClick={() => (focus ? setFocus(null) : closeCurrent())} initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.22 }} />
+              <motion.div
+                ref={scrim}
+                className="uc-overlay-scrim"
+                data-blur={(reduce ? centred : blurred) ? "on" : undefined}
+                onClick={() => (focus && !closing.current ? setFocus(null) : closeCurrent())}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: centred ? 1 : 0 }}
+                transition={{ duration: reduce ? 0 : 0.22 }}
+              />
               <motion.div className="uc-overlay-bar" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
                 <span className="uc-overlay-title" id={titleId}>
                   {label ?? `${n} cards`}
@@ -502,7 +568,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 </span>
               </motion.div>
               {view === "fan" ? (
-                <div className="uc-fan-stage" onClick={() => (focus ? setFocus(null) : close())}>
+                <div ref={stage} className="uc-fan-stage" onClick={() => (focus && !closing.current ? setFocus(null) : close())}>
                   <motion.div
                     className="uc-fan-anchor"
                     onClick={(e) => e.stopPropagation()}
@@ -514,7 +580,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                     onAnimationComplete={onAnchorSettled}
                   >
                     {ord.map((it, i) => {
-                      const p = fanPos(i, ord);
+                      const at = fanOrd.findIndex((laid) => laid.id === it.id);
+                      const p = at < 0 ? fanPos(i, ord) : fanPos(at, fanOrd);
                       const s = stackPose(n - 1 - i);
                       const focused = focus === it.id;
                       // Under the opened card: hidden at every width, so none shows beneath or beside it on a phone.

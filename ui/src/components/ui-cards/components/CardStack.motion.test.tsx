@@ -5,6 +5,10 @@
  * open. jsdom has no Web Animations, so the browser's `Element.animate` is stood in for here: Motion hands it an
  * accelerated value (a transform string, an opacity) and keeps everything else on its own frame loop, so what reaches
  * it is what the compositor would run. Measured in a real Chrome by ui/dev-cards/gallery-fan-motion.measure.mjs.
+ *
+ * The scrim's backdrop blur is drawn again on every frame anything moves over it (DECISIONS 87, lane cards-scrim), so
+ * it is on only while the fan stands still: `Element.getAnimations` is stood in for as well, answering with the moves
+ * handed to the browser and, on the scrim, with a CSS transition a test arms (the blur leaving).
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -14,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import CardStack from "./CardStack";
 import { host } from "./test-host-b";
 
-type Started = { element: Element; properties: string[]; from: unknown; delay: number; duration: number; easing: string; animation: FakeAnimation };
+type Started = { element: Element; properties: string[]; from: unknown; delay: number; duration: number; easing: string; animation: FakeAnimation; blurred: boolean };
 
 /** A Web Animation as far as Motion uses one: it reports its timing, finishes on its own, and can be stopped. */
 class FakeAnimation {
@@ -54,6 +58,24 @@ class FakeAnimation {
 
 const started: Started[] = [];
 const hadAnimate = Object.hasOwn(Element.prototype, "animate");
+const hadGetAnimations = Object.hasOwn(Element.prototype, "getAnimations");
+
+/** A CSS transition as far as the scrim's close reads one: its property, and a finish the test decides. */
+type FakeTransition = { transitionProperty: string; playState: string; finished: Promise<void>; end: () => void };
+const transitions = new Map<Element, FakeTransition>();
+function armTransition(element: Element): FakeTransition {
+  let end!: () => void;
+  const finished = new Promise<void>((resolve) => (end = resolve));
+  const transition: FakeTransition = { transitionProperty: "backdrop-filter", playState: "running", finished, end: () => undefined };
+  transition.end = () => {
+    transition.playState = "finished";
+    transitions.delete(element);
+    end();
+  };
+  transitions.set(element, transition);
+  return transition;
+}
+const scrimBlurred = () => document.querySelector(".uc-overlay-scrim")?.hasAttribute("data-blur") ?? false;
 
 beforeAll(() => {
   // Installed before anything in this file animates: Motion decides once whether the browser can run its moves.
@@ -64,14 +86,26 @@ beforeAll(() => {
       const animation = new FakeAnimation(options.duration ?? 0);
       const properties = Object.keys(keyframes).filter((key) => key !== "offset" && key !== "easing");
       const first = properties.length ? (keyframes[properties[0]] as unknown[] | undefined)?.[0] : undefined;
-      started.push({ element: this, properties, from: first, delay: options.delay ?? 0, duration: options.duration ?? 0, easing: options.easing ?? "", animation });
+      started.push({ element: this, properties, from: first, delay: options.delay ?? 0, duration: options.duration ?? 0, easing: options.easing ?? "", animation, blurred: scrimBlurred() });
       return animation;
+    },
+  });
+  // What runs on an element (and inside it, with `subtree`): the moves handed over above that have not finished, and
+  // a transition a test armed.
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    writable: true,
+    value(this: Element, options: { subtree?: boolean } = {}) {
+      const on = (element: Element) => element === this || (options.subtree === true && this.contains(element));
+      const moves = started.filter((s) => on(s.element) && (s.animation.playState === "running" || s.animation.playState === "paused")).map((s) => s.animation);
+      return [...moves, ...[...transitions].filter(([element]) => on(element)).map(([, transition]) => transition)];
     },
   });
 });
 
 afterAll(() => {
   if (!hadAnimate) delete (Element.prototype as { animate?: unknown }).animate;
+  if (!hadGetAnimations) delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
 });
 
 function faces(count: number) {
@@ -226,6 +260,134 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       window.getComputedStyle = original;
     }
     view.unmount();
+  });
+
+  /** The fan's moves in flight now. */
+  const moving = () => started.filter((s) => s.element.matches(".uc-fan-card, .uc-fan-anchor") && s.element.isConnected && s.animation.playState === "running");
+  /** Every change of the scrim's blur, with the number of fan moves in flight when it happened. */
+  function watchBlur(scrim: Element) {
+    const changes: Array<{ on: boolean; moving: number }> = [];
+    const observer = new MutationObserver(() => changes.push({ on: scrim.hasAttribute("data-blur"), moving: moving().length }));
+    observer.observe(scrim, { attributes: true, attributeFilter: ["data-blur"] });
+    return { changes, stop: () => observer.disconnect() };
+  }
+
+  it("blurs the scrim only while the fan stands still: the blur arrives once every card has landed and leaves before any goes back (DECISIONS 87)", async () => {
+    const view = render(
+      <CardStack {...host("stack")} label="12 sites">
+        {faces(12)}
+      </CardStack>,
+    );
+    let from = started.length;
+    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "12 sites" });
+    const scrim = dialog.querySelector(".uc-overlay-scrim") as HTMLElement;
+    const blur = watchBlur(scrim);
+
+    // The open: the tint fades in with the move and every move starts over a scrim with no blur.
+    await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(13));
+    expect(fanMoves(from).every((m) => !m.blurred)).toBe(true);
+    expect(started.slice(from).some((m) => m.element === scrim && m.properties.includes("opacity"))).toBe(true);
+    // The blur arrives once the fan has landed, every card with it.
+    await waitFor(() => expect(scrim).toHaveAttribute("data-blur"));
+    expect(blur.changes).toEqual([{ on: true, moving: 0 }]);
+
+    // Leafing moves a card over a blur that stays as it is: no blur change, so no backdrop-filter transition, while it moves.
+    from = started.length;
+    const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[5];
+    fireEvent.click(card);
+    await waitFor(() => expect(fanMoves(from).some((m) => m.element === card && m.properties.includes("transform"))).toBe(true));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(blur.changes).toHaveLength(1);
+
+    // The close: the blur leaves first, and nothing moves until its transition has finished.
+    const leaving = armTransition(scrim);
+    from = started.length;
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(scrim).not.toHaveAttribute("data-blur");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fanMoves(from)).toEqual([]);
+    // A second Esc while it leaves changes nothing.
+    fireEvent.keyDown(window, { key: "Escape" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fanMoves(from)).toEqual([]);
+    leaving.end();
+    await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(13));
+    expect(fanMoves(from).every((m) => !m.blurred)).toBe(true);
+    expectOneCompositorMove(fanMoves(from));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    // The blur changed twice, on and off, each time with no card in motion.
+    expect(blur.changes).toEqual([
+      { on: true, moving: 0 },
+      { on: false, moving: 0 },
+    ]);
+    // Nor is the fan kept built, hidden, after it has closed: the next open builds it again (DECISIONS 87).
+    expect(document.querySelector(".uc-overlay")).toBeNull();
+    blur.stop();
+    view.unmount();
+  });
+
+  it("keeps an opened card where it is on Choose until the blur has left, then sends it back with the rest", async () => {
+    const view = render(
+      <CardStack {...host("stack")} label="8 sites" choose action={{ event: { name: "pick" } }}>
+        {faces(8)}
+      </CardStack>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open 8 sites" }));
+    const dialog = await screen.findByRole("dialog", { name: "8 sites" });
+    const scrim = dialog.querySelector(".uc-overlay-scrim") as HTMLElement;
+    await waitFor(() => expect(scrim).toHaveAttribute("data-blur"));
+    const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[3];
+    const opening = started.length;
+    fireEvent.click(card);
+    await waitFor(() => expect(fanMoves(opening).some((m) => m.element === card)).toBe(true));
+    const blur = watchBlur(scrim);
+    const leaving = armTransition(scrim);
+    const from = started.length;
+    // Pressed while the card is still opening: it lands first, and only then does the blur leave.
+    expect(moving().length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+    expect(scrim).toHaveAttribute("data-blur");
+    await waitFor(() => expect(scrim).not.toHaveAttribute("data-blur"));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Still opened, and nothing has moved: putting it back first would move it under a blur that is leaving.
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(fanMoves(from)).toEqual([]);
+    leaving.end();
+    await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(9));
+    expect(fanMoves(from).every((m) => !m.blurred)).toBe(true);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    expect(blur.changes).toEqual([{ on: false, moving: 0 }]);
+    blur.stop();
+    view.unmount();
+  });
+
+  /** A comma-separated list split at its own commas, not those inside brackets (`:is(a, b)`, `cubic-bezier(…)`). */
+  const topLevel = (list: string) => list.split(/,(?![^(]*\))/);
+
+  it("gives the scrim its blur only in the blurred state, with a transition of the blur alone, and none under reduced motion", () => {
+    const styles = path.resolve(__dirname, "../styles");
+    const css = ["components.css", "motion.css"].map((file) => readFileSync(path.join(styles, file), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+    const scrims = rules.filter(({ selector }) => /\.uc-overlay-scrim/.test(selector));
+    expect(scrims.length).toBeGreaterThan(0);
+    for (const { selector, body } of scrims) {
+      // A backdrop filter on the scrim only where it is blurred: never while it fades in or out with a move.
+      if (/(^|[;\s])(-webkit-)?backdrop-filter\s*:/.test(body)) expect(selector).toMatch(/\[data-blur\]/);
+      // What it transitions is the blur alone (its tint's opacity is the move's own, handed to the compositor).
+      const property = body.match(/(?:^|[;\s])transition(?:-property)?\s*:([^;]*)/)?.[1];
+      if (property && property.trim() !== "none") {
+        for (const part of topLevel(property)) expect(part.trim().split(/\s+/)[0], selector).toMatch(/^(-webkit-)?backdrop-filter$/);
+      }
+    }
+    expect(scrims.some(({ selector, body }) => /\[data-blur\]/.test(selector) && /backdrop-filter\s*:\s*blur\(14px\) saturate\(1\.1\)/.test(body))).toBe(true);
+    // Under reduced motion the blur comes and goes with the tint, at once: no transition in either state.
+    const reduced = [...css.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/g)].map(([, block]) => block).join("\n");
+    const still = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector, body]) => /\.uc-overlay-scrim/.test(selector) && /transition\s*:\s*none/.test(body));
+    const states = still.flatMap(([, selector]) => topLevel(selector)).filter((part) => /\.uc-overlay-scrim/.test(part));
+    expect(states.some((part) => /\[data-blur\]/.test(part))).toBe(true);
+    expect(states.some((part) => !/\[data-blur\]/.test(part))).toBe(true);
   });
 
   it("gives the deck's and the fan's cards no transition, animation, filter or will-change in the stylesheets", () => {

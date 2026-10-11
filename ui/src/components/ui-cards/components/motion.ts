@@ -27,6 +27,19 @@ export const SPRING_BODY = { type: "spring", visualDuration: 0.4, bounce: 0 } as
 /** A form step sliding in the direction of travel. */
 export const SPRING_STEP = { type: "spring", visualDuration: 0.45, bounce: 0 } as const;
 
+/**
+ * Calls `then` once what is animating on the element, or with `subtree` on it and inside it, has finished; at once when
+ * nothing is, or in a browser without Web Animations. `transitions` keeps only its CSS transitions. The scrim's
+ * backdrop blur waits on it (DECISIONS 87): the blur arrives once the fan's cards have landed, and they move back once
+ * it has left. The read brings the style up to date, so a transition the last change started is among what it waits on.
+ */
+export function afterAnimations(el: Element | null, then: () => void, { subtree = false, transitions = false } = {}): void {
+  let running = el?.getAnimations?.({ subtree }) ?? [];
+  if (transitions) running = running.filter((animation) => "transitionProperty" in animation);
+  if (running.length === 0) then();
+  else void Promise.allSettled(running.map((animation) => animation.finished)).then(then);
+}
+
 /** Whether the user asked for reduced motion; false when the setting cannot be read. */
 export function useReduce(): boolean {
   return useReducedMotion() === true;

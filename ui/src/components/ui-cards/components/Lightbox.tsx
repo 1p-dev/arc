@@ -13,7 +13,10 @@
  * lands, and the two swap inside that one frame, so nothing changes at either
  * handoff. The move's clock starts on the frame that first draws it, after the
  * picture is decoded, so a slow first frame never skips the start; the scrim
- * and the viewer's chrome follow the move (`--uc-lightbox-in`).
+ * and the viewer's chrome follow the move (`--uc-lightbox-in`). The scrim's
+ * backdrop blur is on only while the picture stands still (DECISIONS 87, as
+ * the fan's): it arrives once the open has landed and leaves before the
+ * picture moves back.
  *
  * A picture is never shown smaller than the card drew it (DECISIONS 80, lane
  * viewer-min): fitted at the larger of its own size and the size of the whole
@@ -45,10 +48,10 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useHoldModal } from "@/lib/modal-open";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { animate, cancelFrame, frame as nextFrame } from "framer-motion";
 import { ChromeIcon } from "./icons";
-import { SPRING_DECK, useReduce } from "./motion";
+import { afterAnimations, SPRING_DECK, useReduce } from "./motion";
 import { fitRect, fromThumbnail, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
 import { lockScroll } from "./scroll-lock";
 
@@ -97,6 +100,9 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   const [index, setIndex] = useState(() => Math.min(Math.max(first, 0), Math.max(given.length - 1, 0)));
   const [scale, setScale] = useState(1);
   const [shown, setShown] = useState(false);
+  // The scrim's blur: on once the picture has landed, off before it moves back (the stylesheet runs both).
+  const [blurred, setBlurred] = useState(false);
+  const scrim = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const dialog = useRef<HTMLDivElement>(null);
@@ -241,6 +247,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       progress.current = 1;
       settle(el, dialog.current);
       setShown(true);
+      setBlurred(true);
       return;
     }
     // Kept out of sight until its first frame: the thumbnail is what shows until then.
@@ -269,6 +276,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
             el.style.visibility = "";
             settle(el, dialog.current);
             setShown(true);
+            setBlurred(true);
           },
         );
       });
@@ -299,8 +307,15 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
       return;
     }
     zoom.current?.reset();
-    run(0, () => toThumbnail()?.pose ?? null, () => undefined, finish);
-  }, [reduce, index, first, onClose, run, toThumbnail, showThumbnail]);
+    const back = () => {
+      if (figure.current) run(0, () => toThumbnail()?.pose ?? null, () => undefined, finish);
+    };
+    // Closed during the open: no blur yet, and the move runs back from where it had got to.
+    if (!blurred) return back();
+    // The blur leaves first; the picture moves once it has gone.
+    flushSync(() => setBlurred(false));
+    afterAnimations(scrim.current, back, { transitions: true });
+  }, [reduce, index, first, onClose, run, toThumbnail, showThumbnail, blurred]);
 
   // Esc is the viewer's: caught on the window in the capture phase, before the composer's Esc-to-stop (a document
   // capture listener) or anything else on the page can see it, and stopped there. The fan under an opened picture
@@ -395,7 +410,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
         lastInside.current = event.target as HTMLElement;
       }}
     >
-      <div className="uc-lightbox-scrim" onClick={close} />
+      <div ref={scrim} className="uc-lightbox-scrim" data-blur={blurred ? "on" : undefined} onClick={close} />
       <div className="uc-lightbox-bar">
         <span className="uc-lightbox-count uc-tnum" aria-hidden={count < 2 ? "true" : undefined}>
           {count > 1 ? `${at + 1} / ${count}` : ""}

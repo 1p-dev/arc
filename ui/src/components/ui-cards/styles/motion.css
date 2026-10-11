@@ -127,3 +127,25 @@
     transition: none;
   }
 }
+
+/* ── Added under DECISIONS 87 (lane cards-scrim) ─────────────────────────
+ * The scrim's backdrop blur (components.css) arrives once the fan or the
+ * viewer has landed, 200 ms ease-out, and leaves first on the close, 120 ms
+ * ease-in, before anything moves back: the close waits for this transition
+ * to finish (CardStack.tsx, Lightbox.tsx). Under reduced motion it comes and
+ * goes with the tint, at once. */
+.ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim) {
+  transition:
+    backdrop-filter 0.12s cubic-bezier(0.4, 0, 1, 1),
+    -webkit-backdrop-filter 0.12s cubic-bezier(0.4, 0, 1, 1);
+}
+.ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim)[data-blur] {
+  transition-duration: 0.2s;
+  transition-timing-function: var(--uc-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim),
+  .ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim)[data-blur] {
+    transition: none;
+  }
+}

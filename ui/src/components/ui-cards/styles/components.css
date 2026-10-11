@@ -1972,11 +1972,16 @@
   display: flex;
   flex-direction: column;
 }
-/* The scrim, the fan's and the lightbox's */
+/* The scrim, the fan's and the lightbox's: the tint, and the backdrop blur only while nothing moves over it
+   (DECISIONS 87). A blur is drawn again on every frame anything moves above it, so it arrives once the move has landed
+   (CardStack.tsx and Lightbox.tsx set data-blur) and leaves first on the close, before anything moves back; its
+   transition is in motion.css. At rest the scrim is what it always was. */
 .ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim) {
   position: absolute;
   inset: 0;
   background: var(--uc-scrim);
+}
+.ui-card :is(.uc-overlay-scrim, .uc-lightbox-scrim)[data-blur] {
   backdrop-filter: blur(14px) saturate(1.1);
   -webkit-backdrop-filter: blur(14px) saturate(1.1);
 }
