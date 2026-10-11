@@ -15,7 +15,9 @@
  * actions), so the same card is framed or not on every page, reload and tab.
  * A card an agent composed follows the same shapes: an
  * input with a submit, a question (a choice drawn as cards, with no pictures
- * and no other collection beside it), or a card of buttons alone is framed; a
+ * and no other collection beside it; a quiz's question, a choice with a
+ * reveal, however its options are drawn, DECISIONS 88), or a card of buttons
+ * alone is framed; a
  * list, a grid, a deck, tabs, a Table, a choice drawn as rows, picture cards
  * to pick (stays) and a pick under a table or tabs (a compare, a plan review)
  * are not.
@@ -52,7 +54,7 @@ const INPUTS: ReadonlySet<string> = new Set([
 const COLLECTIONS: ReadonlySet<string> = new Set(["List", "Grid", "CardStack", "Tabs", "ChoiceCards", "Table"]);
 export const FRAME_COMPONENT_LISTS = Object.freeze({ inputs: [...INPUTS], collections: [...COLLECTIONS] });
 
-type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown; children?: unknown; child?: unknown };
+type Component = { id?: unknown; component?: unknown; columns?: unknown; action?: unknown; options?: unknown; children?: unknown; child?: unknown; reveal?: unknown };
 
 /** Whether a component's subtree (its child, its children, a template child's componentId) holds a picture. */
 function holdsPicture(id: unknown, byId: Map<unknown, Component>, seen = new Set<unknown>()): boolean {
@@ -107,13 +109,16 @@ export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "reci
   if (recipe) return hasInput ? "frame" : "bare";
   // A choice drawn as cards is the question, and framed, only when it is the card's one collection and no option has a
   // picture: picture cards are stays to pick (the demo's two-up stays), and a choice beside a table, tabs or a list is
-  // the pick under a display (a compare, a plan review); those sit in the reply as the demo draws them.
+  // the pick under a display (a compare, a plan review); those sit in the reply as the demo draws them. A choice with a
+  // reveal is a quiz's question (DECISIONS 88) and framed as the question it is, rows or pictures alike.
   const others = types.some((type) => typeof type === "string" && OTHER_COLLECTIONS.has(type));
   const byId = new Map(components.map((component) => [component.id, component]));
   const pictured = (component: Component) =>
     optionsOf(component, card.data).some((option) => Boolean(option && typeof option === "object" && (option as { image?: unknown }).image)) ||
     holdsPicture(component.id, byId);
-  const choiceQuestion = !others && components.some((component) => component.component === "ChoiceCards" && component.columns !== 1 && !pictured(component));
+  const choiceQuestion =
+    !others &&
+    components.some((component) => component.component === "ChoiceCards" && (component.reveal !== undefined || (component.columns !== 1 && !pictured(component))));
   const collection = types.some((type) => typeof type === "string" && COLLECTIONS.has(type));
   return hasInput || choiceQuestion || !collection ? "frame" : "bare";
 }

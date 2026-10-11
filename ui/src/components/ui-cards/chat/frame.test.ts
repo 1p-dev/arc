@@ -154,6 +154,23 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ ...oneTap, columns: 1 }]), finalActions: ["choose"] })).toBe("bare");
   });
 
+  it("frames a quiz's question as the question it is (DECISIONS 88): the recipe's rows, a picture over them, or picture options", () => {
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/pick-and-reveal.json"), "utf8")) as {
+      components: Array<Record<string, unknown>>;
+      data: Record<string, unknown>;
+      finalActions: string[];
+    };
+    const choice = recipe.components.find((component) => component.component === "ChoiceCards");
+    expect(choice).toMatchObject({ columns: 1, reveal: { path: "/reveal" } });
+    expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: recipe.finalActions, data: recipe.data })).toBe("frame");
+    const pictured = recipe.components.map((component) => (component === choice ? { ...component, columns: 2 } : component));
+    const options = [{ value: "a", title: "A", image: "https://example.org/a.jpg" }];
+    expect(cardFrame({ spec: { components: pictured } as never, finalActions: recipe.finalActions, data: { ...recipe.data, options } })).toBe("frame");
+    // Control: the same rows with no reveal are a list that waits for a pick, part of the reply.
+    const rows = recipe.components.map((component) => (component === choice ? { ...component, reveal: undefined } : component));
+    expect(cardFrame({ spec: { components: rows } as never, finalActions: recipe.finalActions, data: recipe.data })).toBe("bare");
+  });
+
   it("leaves the compare in the reply with its buttons under the table's columns (DECISIONS 67)", () => {
     const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/spec-table.json"), "utf8")) as {
       components: Array<Record<string, unknown>>;

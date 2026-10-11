@@ -8,7 +8,7 @@
   "summary": "Maltese landmarks",
   "components": [
     {"id":"root","component":"Column","children":["question","picture","choices"]},
-    {"id":"question","component":"Text","text":{"path":"/question"},"variant":"h3"},
+    {"id":"question","component":"Text","text":{"path":"/question"},"variant":"h4"},
     {"id":"picture","component":"Image","url":{"path":"/image"},"description":{"path":"/alt"},"variant":"mediumFeature"},
     {"id":"choices","component":"ChoiceCards","label":{"path":"/question"},"options":{"path":"/options"},"value":{"path":"/pick"},"reveal":{"path":"/reveal"},"variant":"mutuallyExclusive","columns":1,"autoSubmit":true,"action":{"event":{"name":"answer"}}}
   ],

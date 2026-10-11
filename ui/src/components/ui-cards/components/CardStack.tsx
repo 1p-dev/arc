@@ -69,6 +69,13 @@ function childId(child: ReactNode, i: number): string {
   return `card-${i}`;
 }
 
+/**
+ * The deepest pose the deck draws: each card past it lies under the last pose on its side, so a deck of any size is as
+ * wide as six (343 px at the tallest face), inside a 390 phone's 358 px column. Each deeper pose turned and shifted a
+ * little more without bound: ten flashcards spilled past the phone and twenty were 442 px (DECISIONS 88).
+ */
+const DEEPEST_POSE = 5;
+
 /** The deck geometry, the single source of truth: the deck shows it and the fan returns to it. Depth 0 is the top card. */
 function stackPose(depth: number): { r: number; x: number; y: number } {
   const known = [
@@ -78,9 +85,10 @@ function stackPose(depth: number): { r: number; x: number; y: number } {
     { r: 7, x: 24, y: 9 },
     { r: -9, x: -26, y: 14 },
   ];
-  if (depth < known.length) return known[depth];
-  const sign = depth % 2 ? 1 : -1;
-  return { r: sign * (9 + (depth - 4) * 2), x: sign * (26 + (depth - 4) * 2), y: 14 + (depth - 4) * 5 };
+  const at = depth > DEEPEST_POSE ? DEEPEST_POSE - 1 + (depth % 2) : depth;
+  if (at < known.length) return known[at];
+  const sign = at % 2 ? 1 : -1;
+  return { r: sign * (9 + (at - 4) * 2), x: sign * (26 + (at - 4) * 2), y: 14 + (at - 4) * 5 };
 }
 
 /**

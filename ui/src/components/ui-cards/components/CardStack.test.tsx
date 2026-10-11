@@ -40,6 +40,30 @@ describe("CardStack", () => {
     expect(bare.container.querySelector(".uc-deck-caption")?.textContent).toBe("3 cards");
   });
 
+  it("keeps a deck of any size inside a 390 phone at rest: the cards past the sixth lie under the last pose (DECISIONS 88)", () => {
+    // The stage holds the turned and shifted cards around the 240 px top card; jsdom measures no face, so the tallest
+    // (300 px) is assumed. A 390 phone's column is 358 px, less the chat's 16 px gutters.
+    const stage = (n: number) => {
+      const { container, unmount } = render(
+        <CardStack {...host("deck")}>
+          {Array.from({ length: n }, (_, i) => (
+            <div key={`c${i}`} id={`c${i}`}>
+              Card {i + 1}
+            </div>
+          ))}
+        </CardStack>,
+      );
+      const padding = (container.querySelector(".uc-deck-stage") as HTMLElement).style.padding.split(" ").map((part) => Number.parseFloat(part));
+      unmount();
+      return 240 + padding[1] + padding[3];
+    };
+    const six = stage(6);
+    expect(six).toBeLessThanOrEqual(358);
+    for (const n of [8, 10, 20, 57]) expect(stage(n), String(n)).toBe(six);
+    // A smaller deck is narrower: the poses are those it always drew.
+    expect(stage(3)).toBeLessThan(six);
+  });
+
   it("opens a dialog from the deck, closes on Escape and returns focus to the deck", async () => {
     render(
       <CardStack {...host("stack")} label="3 car sites" choose action={action}>

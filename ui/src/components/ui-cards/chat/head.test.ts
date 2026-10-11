@@ -2,6 +2,8 @@
  * The head the chat draws over a card composed from components (chat/head.ts, `cardHead`): the record's title and
  * summary, unless the card heads itself (planning/ui-cards/lanes/polish.md, recipes batches 1 and 2).
  */
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CardRecord } from "../host/cardRecord";
 import { cardHead } from "./head";
@@ -87,5 +89,14 @@ describe("cardHead", () => {
     expect(cardHead(card(deck("5 car sites in Germany"), "5 car sites in Germany", "5 results · Google search"))).toBeNull();
     expect(cardHead(card(deck(), "5 car sites in Germany", "5 results · Google search"))).toEqual({ title: "5 car sites in Germany", summary: null });
   });
-});
 
+  it("draws a quiz question's pace over it (DECISIONS 88): the question is the card's prompt, not its heading", () => {
+    // The quiz skill puts the pace in the title and the summary; the filled card reaches the chat without its recipe.
+    const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/pick-and-reveal.json"), "utf8")) as {
+      components: Spec;
+      data: Record<string, unknown>;
+    };
+    const filled = { title: "Question 2 of 5", summary: "Maltese landmarks · 1 right so far", spec: { components: recipe.components }, data: recipe.data };
+    expect(cardHead(filled)).toEqual({ title: "Question 2 of 5", summary: "Maltese landmarks · 1 right so far" });
+  });
+});
