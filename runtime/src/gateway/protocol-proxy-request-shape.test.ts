@@ -2,7 +2,8 @@ import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOp
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue, type ModelHandle } from "../../test/helpers/models.js";
 import { toModelDefinition } from "../catalog/curated-models.js";
-import { runProtocolProxyModel } from "./protocol-proxy-inference.js";
+import { ProtocolRequestError } from "./protocol-proxy-errors.js";
+import { PREFILL_REFUSAL, runProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { forcedToolChoiceRefused, narrowToolsForRefusedChoice, samplingParamRefused } from "./protocol-proxy-shared.js";
 
 // A proxied request to an adaptive Claude row is shaped from the row, as a chat
@@ -117,5 +118,52 @@ describe("what the proxies read from the row before they send (fixture)", () => 
     expect(samplingParamRefused(refusing, "temperature", 0.3)).toBe(true);
     expect(samplingParamRefused(refusing, "temperature", undefined)).toBe(false);
     expect(samplingParamRefused(asModel(fixtureModel("shape-budget")), "temperature", 0.3)).toBe(false);
+  });
+});
+
+describe("a proxied request that ends on an assistant turn (local-ai #8)", () => {
+  useFixtureCatalogue();
+
+  const stream = () => ({}) as AssistantMessageEventStream;
+  const run = (handle: ModelHandle, messages: Context["messages"]) =>
+    runProtocolProxyModel({
+      resolved: { id: handle.ref, model: asModel(handle), apiKey: API_KEY, stream },
+      context: { messages },
+      options: {},
+    });
+  const user = { role: "user" as const, content: "hello", timestamp: 1 };
+  const assistant = {
+    role: "assistant" as const,
+    content: [{ type: "text" as const, text: "The answer is" }],
+    api: "anthropic-messages" as const,
+    provider: "p",
+    model: "m",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop" as const,
+    timestamp: 2,
+  };
+
+  it("is refused with a 400 that names the prefill on an anthropic-messages row, before anything is sent", () => {
+    let error: unknown;
+    try {
+      run(fixtureModel("shape-always"), [user, assistant] as Context["messages"]);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ProtocolRequestError);
+    expect((error as ProtocolRequestError).status).toBe(400);
+    expect((error as ProtocolRequestError).message).toBe(PREFILL_REFUSAL);
+  });
+
+  it("is sent as built when it ends on a user turn, and on a row reached over another API", () => {
+    expect(() => run(fixtureModel("shape-always"), [user, assistant, user] as Context["messages"])).not.toThrow();
+    expect(() => run(fixtureModel("api-flagship"), [user, assistant] as Context["messages"])).not.toThrow();
   });
 });

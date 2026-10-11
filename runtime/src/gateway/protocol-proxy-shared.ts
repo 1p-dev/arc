@@ -20,6 +20,7 @@ import { estimateBase64DecodedBytes } from "../media/base64.js";
 import { DEFAULT_INPUT_IMAGE_MAX_BYTES, DEFAULT_INPUT_IMAGE_MIMES } from "../media/input-files.js";
 import { recordClientUsage } from "./client-usage-store.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import { resolveProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 import { recordUsageEvent, type UsageOutcome } from "./usage-db/store.js";
@@ -60,14 +61,7 @@ export type ImageBudget = {
   bytes: number;
 };
 
-export class ProtocolRequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ProtocolRequestError } from "./protocol-proxy-errors.js";
 
 export function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

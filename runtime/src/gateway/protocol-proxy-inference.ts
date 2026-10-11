@@ -18,6 +18,7 @@ import { isVoiceOnlyProvider } from "../canon/easy-voice.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 
@@ -184,19 +185,46 @@ export async function resolveProtocolProxyModel(params: {
   return resolved;
 }
 
+/** The refusal a proxy client gets for a request that ends on an assistant turn to an `anthropic-messages` row. */
+export const PREFILL_REFUSAL =
+  "This model does not accept a trailing assistant message (assistant prefill). End the request with a user message.";
+
+/**
+ * Refuse a request whose `messages` end on an assistant turn when the row is
+ * reached over the Anthropic Messages API (local-ai #8). Anthropic reads a
+ * trailing assistant message as a prefill, and every Claude row shipped
+ * refuses one with a 400; forwarded, the client got an opaque "upstream
+ * inference failed". The chat path drops such a turn, because there it is a
+ * transcript left dangling by an aborted run; a proxy client wrote the turn
+ * on purpose, so silently dropping it would change what they asked for. The
+ * answer is a 400 that says what to change.
+ */
+export function refuseTrailingAssistantPrefill(model: Pick<Model<Api>, "api">, context: Context): void {
+  if (model.api !== "anthropic-messages") {
+    return;
+  }
+  const last = context.messages.at(-1);
+  if (last?.role === "assistant") {
+    throw new ProtocolRequestError(400, PREFILL_REFUSAL);
+  }
+}
+
 /**
  * Runs a proxied request. A request to an adaptive Claude row is shaped from
  * the row as a chat turn's is (agents/pi-embedded-runner/anthropic-request-shape.ts):
  * the effort the caller asked for is sent as adaptive thinking rather than
  * pi-ai's budget, which that generation refuses; with none asked for, thinking
  * is left as the caller's request built it; and what the row says the model
- * refuses is stripped. Every other model is sent as the caller built it.
+ * refuses is stripped. Every other model is sent as the caller built it. A
+ * request to an `anthropic-messages` row that ends on an assistant turn is
+ * refused before anything is sent (refuseTrailingAssistantPrefill).
  */
 export function runProtocolProxyModel(params: {
   resolved: ProtocolProxyModel;
   context: Context;
   options?: Omit<ProviderStreamOptions, "apiKey">;
 }): AssistantMessageEventStream {
+  refuseTrailingAssistantPrefill(params.resolved.model, params.context);
   const options: ProviderStreamOptions & { thinkingEnabled?: boolean; effort?: string } = {
     ...params.options,
     apiKey: params.resolved.apiKey,
