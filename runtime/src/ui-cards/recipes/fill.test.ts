@@ -256,6 +256,55 @@ describe("the final actions of a fill", () => {
     expect(components.find((component) => component.id === "actions")?.children).toEqual(["approve"]);
   });
 
+  it("drop a pick whose list the data leaves out, whoever named its action, so the card is a display (ruling 68, lane cards-row-details-3)", () => {
+    // one-thing filled for a product with nowhere to buy it waited for a pick among no offers, with nothing to press.
+    const one = recipe("one-thing");
+    const { rows: _rows, ...noOffers } = one.data ?? {};
+    const offersOf = (outcome: ReturnType<typeof fillRecipe>) =>
+      outcome.ok ? (outcome.show.components as Recipe["components"]).find((component) => component.id === "offers") : undefined;
+    for (const [why, args] of [
+      ["the list left out", { recipe: "one-thing", data: noOffers }],
+      ["an empty list", { recipe: "one-thing", data: { ...noOffers, rows: [] } }],
+      ["the action named by the agent", { recipe: "one-thing", data: noOffers, finalActions: ["choose"] }],
+    ] as const) {
+      const { outcome, built } = filled(one, args);
+      expect(outcome.ok && outcome.show.finalActions, why).toEqual([]);
+      expect(outcome.ok && outcome.details.finalActions, why).toEqual([]);
+      expect(offersOf(outcome), why).toBeDefined();
+      expect(offersOf(outcome), why).not.toHaveProperty("action");
+      expect(built.ok && [built.record.finalActions, built.record.wait], why).toEqual([[], false]);
+    }
+    // With its offers the pick stays, and the recipe itself is untouched.
+    const kept = filled(one, { recipe: "one-thing", data: one.data });
+    expect(kept.built.ok && [kept.built.record.finalActions, kept.built.record.wait]).toEqual([["choose"], true]);
+    expect(offersOf(kept.outcome)).toHaveProperty("action");
+    expect(one.components.find((component) => component.id === "offers")).toHaveProperty("action");
+  });
+
+  it("keep a pick that has options anywhere the card draws it: time-slots with one day of entries waits, with none it is a display", () => {
+    const slots = recipe("time-slots");
+    const [week] = (slots.data?.weeks ?? []) as Array<{ name: string; badge: unknown; days: Array<{ name: string; entries: unknown[] }> }>;
+    const days = (entries: (index: number) => unknown[]) => ({ weeks: [{ ...week, days: (week?.days ?? []).map((day, index) => ({ ...day, entries: entries(index) })) }] });
+    const some = filled(slots, { recipe: "time-slots", data: days((index) => (index === 0 ? (week?.days[0]?.entries ?? []) : [])) });
+    expect(some.built.ok && [some.built.record.finalActions, some.built.record.wait]).toEqual([["choose"], true]);
+    const none = filled(slots, { recipe: "time-slots", data: days(() => []) });
+    expect(none.built.ok && [none.built.record.finalActions, none.built.record.wait]).toEqual([[], false]);
+  });
+
+  it("keep an action a Button answers, or a selector with literal options, whatever the data leaves out", () => {
+    // pick-one's Button submits its picker: the fill cannot tie a Button to a list, so it stays, and asks for its words.
+    const pickOne = recipe("pick-one");
+    expect(fillRecipe(pickOne, { recipe: "pick-one", data: { chooseLabel: "Book it" } })).toMatchObject({ ok: true, show: { finalActions: ["choose"] } });
+    const literal: Recipe = {
+      ...SCRATCH,
+      components: SCRATCH.components.map((component) => (component.id === "picks" ? { ...component, options: [{ value: "a", title: "A" }] } : component)),
+    };
+    const { weeks } = SCRATCH.data as { weeks: unknown };
+    expect(fillRecipe(literal, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({ ok: true, show: { finalActions: ["choose"] } });
+    // The scratch card's bound pick with no picks is dropped; its Button's own action was never final.
+    expect(fillRecipe(SCRATCH, { recipe: "scratch", data: { go: "Go", weeks } })).toMatchObject({ ok: true, show: { finalActions: [] } });
+  });
+
   it("ask no words of a Button they take out: pick-one shows its options without a chooseLabel, and needs one with its pick", () => {
     const pickOne = recipe("pick-one");
     const options = (pickOne.data as { options: unknown }).options;

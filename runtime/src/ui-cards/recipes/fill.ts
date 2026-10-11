@@ -20,7 +20,13 @@
  *   canon gives a Button no way to stand without one, and a row or column it
  *   leaves empty goes with it. The time-slots recipe kept its Approve and
  *   Suggest changes buttons under `finalActions: []` until the fill did this
- *   (lane cards-recipe-fixes, steering round 24).
+ *   (lane cards-recipe-fixes, steering round 24). A pick whose list the data
+ *   leaves out goes the same way, whoever named its action: a final action
+ *   that only selectors answer, none of them with an option to choose in the
+ *   data, is taken out, so the card is a display rather than one that waits
+ *   for an answer nobody can give (ruling 68's "leave out what you lack",
+ *   applied to actions: one-thing filled with no offers, lane
+ *   cards-row-details-3).
  * - The count of tabs: a Tabs that draws a tab per item of a list draws one
  *   per item the agent gives, up to the recipe's own number, so a week is one
  *   tab of a three-week recipe rather than a refusal; more than the recipe
@@ -146,17 +152,45 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   // names the declared ones, and those are the recipe's.
   const declared = new Set(recipe.components.map(eventNameOf));
   const dropped = kept && [...kept].every((name) => declared.has(name)) ? recipeFinal.filter((name) => !kept.has(name)) : [];
-  const components = tabsForData(withoutDroppedPicks(recipe.components, dropped), args.data);
+  // A final action left with nothing to choose from: the data gives none of its picks an option.
+  const unpickable = kept ? [...kept].filter((name) => declared.has(name) && nothingToPick(recipe.components, name, args.data)) : [];
+  const components = tabsForData(withoutDroppedPicks(recipe.components, [...dropped, ...unpickable]), args.data);
   const errors = checkFillData({ ...recipe, components }, args.data);
   if (errors.length > 0) {
     return { ok: false, errors };
   }
-  const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions };
+  const shownFinal =
+    unpickable.length > 0 && Array.isArray(finalActions)
+      ? finalActions.filter((name) => !(typeof name === "string" && unpickable.includes(name.trim())))
+      : finalActions;
+  const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions: shownFinal };
   return {
     ok: true,
     show: { ...card, data: withNeutralLabels(components, args.data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
     details: { recipe: recipe.name, ...card },
   };
+}
+
+/**
+ * Whether the data leaves a final action nothing to choose from: every component that answers with it is a selector
+ * whose options are bound, and no place the card draws one of them has an option in the data (a list missing or
+ * empty). A Button that answers with it, or a selector with literal options, can still be answered.
+ */
+function nothingToPick(components: readonly RecipeComponent[], name: string, data: unknown): boolean {
+  let carriers = 0;
+  let answerable = false;
+  walkCard(components, (component, scope) => {
+    if (answerable || eventNameOf(component) !== name) {
+      return;
+    }
+    carriers += 1;
+    const { options } = component;
+    answerable =
+      !actionIsOptional(component.component) ||
+      !isBinding(options) ||
+      expand(resolvePattern(options.path, scope), data).some(({ value }) => Array.isArray(value) && value.length > 0);
+  });
+  return carriers > 0 && !answerable;
 }
 
 /**

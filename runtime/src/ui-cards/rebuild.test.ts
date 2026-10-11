@@ -470,6 +470,22 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     expect(stays[0]).not.toHaveProperty("link");
   });
 
+  it("rebuilds a fill whose pick had nothing to choose from as the display it was shown, with or without the details kept (lane cards-row-details-3)", () => {
+    const one = getRecipe("one-thing")!;
+    const { rows: _rows, ...noOffers } = one.data ?? {};
+    const called = { recipe: "one-thing", title: "Arden Hybrid", data: noOffers };
+    const outcome = fillRecipe(one, called);
+    if (!outcome.ok) {
+      throw new Error(JSON.stringify(outcome.errors));
+    }
+    for (const details of [{ [FILL_DETAILS_KEY]: outcome.details }, undefined]) {
+      seq = 0;
+      const [card] = rebuildSessionCards({ entries: fillEntries(details, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
+      expect(card && [card.finalActions, card.wait], details ? "kept" : "filled again").toEqual([[], false]);
+      expect(card?.spec.components.find((component) => component.id === "offers"), details ? "kept" : "filled again").not.toHaveProperty("action");
+    }
+  });
+
   it("reads Details on a row's disclosure the call gave something to open and no words for, as the live call stored it (DECISIONS 79)", () => {
     // The fill gives the words to the rows with rules and none to the row without; the call's own data has none at all.
     const route = getRecipe("route-rows")!;
