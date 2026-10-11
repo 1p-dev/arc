@@ -812,7 +812,7 @@ describe("the chat mount", () => {
     const { container } = mount(gateway);
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     const foot = () => container.querySelector(".uc-foot") as HTMLElement;
-    expect(foot().querySelector(".uc-foot-text")?.textContent).toBe("Knew 6 of 8");
+    expect(foot().querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 6 of 8");
     await act(async () => {
       screen.getByRole("button", { name: "Start over" }).click();
     });
@@ -824,7 +824,7 @@ describe("the chat mount", () => {
     act(() => {
       gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 2, revision: 2 });
     });
-    await waitFor(() => expect(foot().querySelector(".uc-foot-text")?.textContent).toBe("8 to go"));
+    await waitFor(() => expect(foot().querySelector(".uc-foot-text > span")?.textContent).toBe("8 to go"));
     expect(screen.queryByText("Answered")).toBeNull();
     expect(within(foot()).queryAllByRole("button")).toHaveLength(0);
     expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(0);

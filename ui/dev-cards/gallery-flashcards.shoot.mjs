@@ -44,7 +44,7 @@ const opened = '.uc-fan-card[data-turn]';
 /** What a section shows: its footer's words and buttons, the deck's stage, and what its mount has been sent. */
 const readSection = (page, id) =>
   section(page, id).evaluate((s) => ({
-    foot: s.querySelector(".uc-foot-text")?.textContent ?? null,
+    foot: s.querySelector(".uc-foot-text > span")?.textContent ?? null,
     buttons: [...s.querySelectorAll(".uc-foot button")].map((b) => `${b.textContent?.trim()}${b.disabled ? " (disabled)" : ""}`),
     caption: s.querySelector(".uc-deck-caption")?.textContent ?? null,
     stage: s.querySelector(".uc-deck-stage") ? Math.round(s.querySelector(".uc-deck-stage").getBoundingClientRect().width) : null,

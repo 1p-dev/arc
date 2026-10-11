@@ -190,7 +190,7 @@ describe("the stack behind the top card (DECISIONS 93, fault 3)", () => {
 describe("the deck's answer (DECISIONS 93, the confusion)", () => {
   it("offers no answer while cards are left: not under the deck, not in the fan's bar", async () => {
     const { container } = deck({ value: { a: "knew", b: "not-yet" } });
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 1 to go");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 1 · Not yet 1 · 1 to go");
     expect(footButtons(container)).toEqual(["Start over"]);
     const dialog = await open(container);
     const bar = dialog.querySelector(".uc-overlay-bar") as HTMLElement;
@@ -199,7 +199,7 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
 
   it("shows the result once every card is marked, with the go-again on the misses that answers with the marks", () => {
     const { container, h } = deck({ value: { a: "knew", b: "not-yet", c: "knew" } });
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("Knew 2 of 3");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 2 of 3");
     expect(footButtons(container)).toEqual(["Start over", "Go again on the 1 I missed"]);
     fireEvent.click(within(foot(container)).getByRole("button", { name: "Go again on the 1 I missed" }));
     expect(h.onAction).toHaveBeenCalledWith(DONE.event);
@@ -207,7 +207,7 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
 
   it("says Done when nothing was missed", () => {
     const { container } = deck({ value: { a: "knew", b: "knew", c: "knew" } });
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("Knew 3 of 3");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 3 of 3");
     expect(within(foot(container)).getByRole("button", { name: "Done" })).toBeEnabled();
   });
 
@@ -228,13 +228,13 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
     fireEvent.click(await within(opened() as HTMLElement).findByRole("button", { name: "Not yet" }));
     expect(onChange).toHaveBeenLastCalledWith({ a: "knew", b: "knew", c: "not-yet" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("Knew 2 of 3");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 2 of 3");
     expect(document.activeElement).toBe(within(foot(container)).getByRole("button", { name: "Go again on the 1 I missed" }));
   });
 
   it("keeps an answered deck's result and its Done, the marks frozen", () => {
     const { container } = deck({ value: { a: "knew", b: "not-yet", c: "knew" }, answered: "done", readOnly: true });
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("Knew 2 of 3");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 2 of 3");
     expect(within(foot(container)).getByRole("button", { name: "Done" })).toBeDisabled();
     // No reopen lent by the host (another chat's card): nothing to start over with.
     expect(within(foot(container)).queryByRole("button", { name: "Start over" })).toBeNull();
@@ -244,7 +244,7 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
 describe("Start over (DECISIONS 93, the operator's addition)", () => {
   it("is not offered before a card is marked", () => {
     const { container } = deck();
-    expect(foot(container).querySelector(".uc-foot-text")?.textContent).toBe("3 to go");
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("3 to go");
     expect(footButtons(container)).toEqual([]);
   });
 
@@ -349,7 +349,7 @@ describe("flip-cards through the real surface", () => {
     const marks = Object.fromEntries(VALUES.map((value, i) => [value, i === 1 ? "not-yet" : "knew"]));
     const { container } = render(<UiSurface card={flashcards({ data: { ...recipe.data, marks } })} onAction={(press) => presses.push(press)} readOnly={false} live />);
     const button = await within(container).findByRole("button", { name: "Go again on the 1 I missed" });
-    expect(container.querySelector(".uc-foot-text")?.textContent).toBe(`Knew ${VALUES.length - 1} of ${VALUES.length}`);
+    expect(container.querySelector(".uc-foot-text > span")?.textContent).toBe(`Knew ${VALUES.length - 1} of ${VALUES.length}`);
     fireEvent.click(button);
     expect(presses).toEqual([expect.objectContaining({ name: "done", values: { marks } })]);
   });
@@ -358,7 +358,7 @@ describe("flip-cards through the real surface", () => {
     const marks = { manzana: "knew", pan: "not-yet", queso: "knew" };
     const { container } = render(<UiSurface card={flashcards({ state: "answered", data: { ...recipe.data, marks } })} onAction={() => {}} answered="done" live />);
     await within(container).findByRole("button", { name: "Open Spanish food words" });
-    expect(container.querySelector(".uc-foot-text")?.textContent).toBe(`Knew 2 · Not yet 1 · ${VALUES.length - 3} to go`);
+    expect(container.querySelector(".uc-foot-text > span")?.textContent).toBe(`Knew 2 · Not yet 1 · ${VALUES.length - 3} to go`);
     expect(within(foot(container)).getByRole("button", { name: "Done" })).toBeDisabled();
     // The fronts are the recipe's, the first not marked on top; the backs and marks frozen as the answer left them.
     expect(topCard(container)).toHaveTextContent("la leche");
@@ -376,7 +376,7 @@ describe("flip-cards through the real surface", () => {
     await act(async () => {
       rerender(<UiSurface card={{ ...answered, state: "open", round: 2, revision: 2 }} onAction={() => {}} readOnly={false} live />);
     });
-    await waitFor(() => expect(container.querySelector(".uc-foot-text")?.textContent).toBe(`${VALUES.length} to go`));
+    await waitFor(() => expect(container.querySelector(".uc-foot-text > span")?.textContent).toBe(`${VALUES.length} to go`));
     expect(topCard(container)).toHaveTextContent("la manzana");
     expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(0);
   });
