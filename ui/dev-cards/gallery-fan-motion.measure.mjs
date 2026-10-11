@@ -1,9 +1,9 @@
 /**
- * The fan's motion measured (planning/ui-cards DECISIONS 83, lane cards-fan-motion): the deck of the fanned-cards
- * recipe at 8, 12 and 20 cards (gallery-fan-motion.tsx), on a desktop and on a phone, through the fan's open, its
- * close and leafing between faces (a face opened to the reading surface and put back), each under a Chrome
- * performance trace. Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3417 --strictPort
- * --host 127.0.0.1`, with `recipe-cases.json` made by make-recipe-cases.mts), then:
+ * The fan's motion measured (planning/ui-cards DECISIONS 83, lane cards-fan-motion): the deck of a card stored from
+ * the fanned-cards recipe (retired since, DECISIONS 84) at 8, 12 and 20 cards (gallery-fan-motion.tsx), on a desktop
+ * and on a phone, through the fan's open, its close and leafing between faces (a face opened to the reading surface
+ * and put back), each under a Chrome performance trace. Run vite from `ui/` on a free port first
+ * (`VITE_NO_HTTPS=1 npx vite --port 3417 --strictPort --host 127.0.0.1`), then:
  *
  *   node ui/dev-cards/gallery-fan-motion.measure.mjs http://127.0.0.1:3417 .local/cards-shots/fan-motion/before
  *   node ui/dev-cards/gallery-fan-motion.measure.mjs http://127.0.0.1:3417 .local/cards-shots/fan-motion/before --shots

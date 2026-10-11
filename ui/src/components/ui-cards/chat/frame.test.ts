@@ -4,6 +4,8 @@
  * fixtures, each under the recipe name the migration kept): the question, a
  * confirm, a form and an input with a submit are framed; a list, a list that
  * waits, a deck, a compare, a plan and a display card are part of the reply.
+ * The deck is a card stored from the fanned-cards recipe before it was retired
+ * (DECISIONS 84, runtime/src/ui-cards/fixtures/retired-fanned-cards.json).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +18,8 @@ const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/re
 /** The runtime's one table of the recipes' old names (DECISIONS 75), which the store and the migration read the stored names by. */
 const RENAMES = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/renames.json"), "utf8")) as { renames: Record<string, string> }).renames;
 type Migrated = Pick<CardRecord, "spec" | "finalActions" | "recipe">;
+/** A card the last build with the fanned-cards recipe stored, as the store reads it back: the recipe retired, its name a label. */
+const RETIRED_FAN = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json"), "utf8")) as { record: CardRecord }).record;
 /**
  * The stored card a fixture is: its frozen components, under the name it was shown by, which the migration kept as its
  * recipe and the store sends as the name that recipe has now.
@@ -50,7 +54,6 @@ describe("which cards the chat frames", () => {
     ["findings", "linked-rows.findings"],
     ["flights to book", "route-rows.maximal"],
     ["flights to read", "route-rows.to-read"],
-    ["a deck", "fanned-cards.cars"],
     ["a compare with its pick", "spec-table.maximal"],
     ["a plan to approve", "time-slots.maximal"],
     ["a plan review", "plan-to-approve.maximal"],
@@ -62,9 +65,14 @@ describe("which cards the chat frames", () => {
     expect(cardFrame(migrated(file))).toBe("bare");
   });
 
-  it("leaves a deck that picks unframed: the stack is the card's surface", () => {
-    const deck = migrated("fanned-cards.cars");
-    expect(cardFrame({ ...deck, finalActions: ["choose"] })).toBe("bare");
+  it("leaves a deck in the reply with no frame, stored under the retired recipe's name or its old one, or picking: the stack is the card's surface", () => {
+    // The recipe is retired (DECISIONS 84); the card keeps its spec and the name it was shown under, which frames nothing.
+    expect(RETIRED_FAN.recipe).toEqual({ name: "fanned-cards", filled: true });
+    expect(RETIRED_FAN.spec.components.some((component) => component.component === "CardStack")).toBe(true);
+    expect(cardFrame(RETIRED_FAN)).toBe("bare");
+    expect(cardFrame({ ...RETIRED_FAN, recipe: { name: "deck" } })).toBe("bare");
+    expect(cardFrame({ ...RETIRED_FAN, recipe: undefined })).toBe("bare");
+    expect(cardFrame({ ...RETIRED_FAN, finalActions: ["choose"] })).toBe("bare");
   });
 
   it("frames an agent's own card by its shape: an input with a submit, a choice drawn as cards, buttons alone", () => {

@@ -166,6 +166,8 @@ function Harness({ children }: { children: ReactNode }) {
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; title?: string };
 const fixture = (file: string): Fixture => (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: Fixture }).expected;
+/** A deck with pictures: a card stored from the fanned-cards recipe before it was retired (DECISIONS 84), as the store reads it. */
+const RETIRED_FAN = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json"), "utf8")) as { record: Fixture }).record;
 
 const OLD = new Date(CHAT_LOADED_AT - 60_000);
 const NEW = new Date(CHAT_LOADED_AT + 60_000);
@@ -920,7 +922,7 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     // runtime still filled such a card again on a patch (before recipes), so the revision brought a new spec as well
     // as new data. The mount draws whatever spec a revision brings.
     const rows = fixture("linked-rows.items-minimal.json");
-    const pictured = fixture("fanned-cards.cars.json");
+    const pictured = RETIRED_FAN;
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Cars", spec: rows.spec, data: rows.data, finalActions: [], wait: false });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -932,7 +934,7 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     act(() => {
       gateway.emit("ui.cards.changed", changed({ state: "open", round: 1, revision: 2 }));
     });
-    expect(await screen.findByText("mobile.de")).toBeInTheDocument();
+    expect(await screen.findByText("Germany's largest car marketplace, with dealer and private listings.")).toBeInTheDocument();
     expect(screen.queryByText("Fiido X")).toBeNull();
     expect(mountNode?.querySelectorAll("img").length).toBeGreaterThan(0);
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);

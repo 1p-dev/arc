@@ -1,18 +1,30 @@
 /** @vitest-environment jsdom */
-// The deck as the items card drew it before recipes (runtime/src/ui-cards/recipes/fixtures/fanned-cards.cars.json),
-// through the real engine and registry: the stage hugs the turned cards, a face carries the item's
-// details, and a pick from the fan answers with the item's own value, never the card's list position.
-import fs from "node:fs";
-import path from "node:path";
+// A deck that picks, as an agent composes one (CardStack with `choose`, a face per item; the shape the items card drew
+// before recipes, whose fixture went with the fanned-cards recipe, DECISIONS 84), through the real engine and registry:
+// the stage hugs the turned cards, a face carries the item's details, and a pick from the fan answers with the item's
+// own value, never the card's list position.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import UiSurface from "./UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "./host/canon";
 import type { CardRecord, CardSpec } from "./host/cardRecord";
 
-const FIXTURES = path.resolve(__dirname, "../../../../runtime/src/ui-cards/recipes/fixtures");
-type Expected = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean };
-const deck = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "fanned-cards.cars.json"), "utf8")) as { expected: Expected }).expected;
+const car = (index: number, title: string, meta: string) => ({ value: `car-${index}`, title, meta, image: `https://images.example.com/cars/${index}.jpg`, alt: title });
+const deck: { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean } = {
+  spec: {
+    components: [
+      { id: "root", component: "Column", children: ["deck"] },
+      { id: "deck-image", component: "Image", url: { path: "image" }, description: { path: "alt" }, variant: "mediumFeature" },
+      { id: "deck-title", component: "Text", text: { path: "title" }, variant: "h4" },
+      { id: "deck-meta", component: "Text", text: { path: "meta" }, variant: "caption", maxLines: 2 },
+      { id: "deck-card", component: "Column", children: ["deck-image", "deck-title", "deck-meta"] },
+      { id: "deck", component: "CardStack", children: { componentId: "deck-card", path: "/items" }, choose: true, value: { path: "/selection" }, action: { event: { name: "choose" } } },
+    ],
+  } as CardSpec,
+  data: { items: [car(0, "mobile.de", "Germany's largest"), car(1, "AutoScout24", "Across Europe"), car(2, "Autohaus24", "Dealer prices"), car(3, "TheParking", "Meta-search")] },
+  finalActions: ["choose"],
+  wait: true,
+};
 
 function record(data: Record<string, unknown> = deck.data): CardRecord {
   return {

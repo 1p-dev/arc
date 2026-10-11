@@ -1,14 +1,15 @@
 /**
- * The fan's motion (planning/ui-cards DECISIONS 83, lane cards-fan-motion): the fanned-cards recipe's card drawn as the
- * chat draws it, with `?n=` cards (8, 12, 20; the recipe's five items repeated, each repeat a picture address of its
- * own so the page decodes as many pictures as it shows), in a stream that scrolls on its own container under a column
- * of replies, as the chat's does. The card record is the recipe's own build (`make-recipe-cases.mts`, written to
- * `./recipe-cases.json`, untracked). `?theme=dark` applies the app's theme class. Measured and shot by
- * `gallery-fan-motion.measure.mjs`. Served by `vite` from `ui/` at `/dev-cards/gallery-fan-motion.html`. Nothing here
- * ships.
+ * The fan's motion (planning/ui-cards DECISIONS 83, lane cards-fan-motion): a deck drawn as the chat draws it, with
+ * `?n=` cards (8, 12, 20; the card's five items repeated, each repeat a picture address of its own so the page decodes
+ * as many pictures as it shows), in a stream that scrolls on its own container under a column of replies, as the
+ * chat's does. The card is one stored from the fanned-cards recipe before the recipe was retired (DECISIONS 84,
+ * `runtime/src/ui-cards/fixtures/retired-fanned-cards.json`, as the store reads it back): the same components and data
+ * the recipe's own build drew here before, and what a deck composed with the ui-cards skill draws now. `?theme=dark`
+ * applies the app's theme class. Measured and shot by `gallery-fan-motion.measure.mjs`. Served by `vite` from `ui/` at
+ * `/dev-cards/gallery-fan-motion.html`. Nothing here ships.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
 import "../src/components/ui-cards/styles";
@@ -17,6 +18,7 @@ import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import retiredFan from "../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json";
 
 const PROSE =
   "prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed";
@@ -32,7 +34,7 @@ type Item = Record<string, unknown> & { title: string; value: string; image?: st
 /** A picture address of its own for the k-th repeat, so each face decodes its own bitmap. */
 const again = (url: string | undefined, k: number) => (url && k > 0 ? `${url}${url.includes("?") ? "&" : "?"}fan=${k}` : url);
 
-/** The recipe's record with `n` items: the five repeated, each repeat named and addressed apart. */
+/** The card's record with `n` items: the five repeated, each repeat named and addressed apart. */
 function withItems(record: CardRecord, count: number): CardRecord {
   const data = record.data as { items: Item[] };
   const base = data.items;
@@ -59,29 +61,16 @@ const EARLIER = [
   "If you want an electric car, the dealer sites have the better filters for range and charging.",
 ];
 
+const record = withItems(retiredFan.record as unknown as CardRecord, n);
+
 function Gallery() {
-  const [record, setRecord] = useState<CardRecord | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
   useEffect(() => {
-    fetch(params.get("cases") ?? "./recipe-cases.json")
-      .then((response) => response.json() as Promise<Array<{ id: string; record?: CardRecord }>>)
-      .then((all) => {
-        const found = all.find((c) => c.id === "fanned-cards")?.record;
-        if (!found) throw new Error("no fanned-cards case in recipe-cases.json");
-        setRecord(withItems(found, n));
-      })
-      .catch((error: unknown) => setFailed(String(error)));
-  }, []);
-  useEffect(() => {
-    if (!record) return;
     const ready = () => {
       document.querySelector("[data-ui-cards='mount']")?.scrollIntoView({ block: "center" });
       document.body.setAttribute("data-gallery-ready", "true");
     };
     void document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(ready)));
-  }, [record]);
-  if (failed) return <p role="alert">{failed}</p>;
-  if (!record) return null;
+  }, []);
   const framing = cardFrame(record);
   const head = cardHead(record);
   return (

@@ -31,7 +31,6 @@ const REPLY: Record<string, [string, string]> = {
   "one-tap": ["Which plan should I put it on?", "Pro has staging, which you'll want for the redesign."],
   fields: ["I need the account details and two keys. The keys go straight into Easy Vault.", "Once it's connected I'll check the webhook with a test event."],
   "linked-rows": ["Google's top hits are below.", "Want me to compare prices across them?"],
-  "fanned-cards": ["Google's top hits are below. Tap the stack to see them all.", "Want me to compare prices across them?"],
   sections: ["Tonight's menu, with the vegetarian and gluten-free dishes marked.", "The lamb shoulder is the one people come back for."],
   "spec-table": ["Side by side. Best in each row is in green.", "The Arden is the all-rounder; the Vela if you want speed."],
   "route-rows": ["Cheapest is the one-stop; the direct morning flight is the quickest.", "Prices change quickly; I'll hold off booking until you pick."],

@@ -301,7 +301,7 @@ describe("Card with a page through the real surface", () => {
   });
 });
 
-describe("a deck's face with a page (the fanned-cards recipe)", () => {
+describe("a deck's face with a page (a composed deck, as the retired fanned-cards recipe drew it)", () => {
   const items = [
     { title: "mobile.de", description: "Germany's largest car marketplace.", href: "https://www.mobile.de/" },
     { title: "AutoScout24", description: "Europe-wide listings.", href: "https://www.autoscout24.com/" },

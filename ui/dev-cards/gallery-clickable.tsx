@@ -13,8 +13,8 @@
  * - `choice`: the places recipe's rows to pick from: options of a choice, where a press picks the row and each row's
  *   own link stays a link; no row opens a page.
  * - `refused`: what the canon says to a page on a choice's option and on a card that holds an input.
- * - `deck`: the deck recipe's faces as Cards with a page: the closed deck and a fanned card keep their presses, the
- *   opened card opens its page.
+ * - `deck`: a deck's faces as Cards with a page (the card stored from the fanned-cards recipe before it was retired,
+ *   DECISIONS 84): the closed deck and a fanned card keep their presses, the opened card opens its page.
  *
  * `?theme=dark`, `?only=<section>,<section>`. Served by `vite` from `ui/` at `/dev-cards/gallery-clickable.html`;
  * `gallery-clickable.shoot.mjs --gallery` shoots it and records what each press opened. Nothing here ships.
@@ -30,9 +30,12 @@ import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardR
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import accommodation from "../../runtime/assets/ui-cards/recipes/tabbed-detail.json";
-import deck from "../../runtime/assets/ui-cards/recipes/fanned-cards.json";
 import places from "../../runtime/assets/ui-cards/recipes/rows-that-open.json";
 import products from "../../runtime/assets/ui-cards/recipes/product-tiles.json";
+import retiredFan from "../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json";
+
+/** The deck: a card stored from the retired fanned-cards recipe, its head, its components and the data it was shown with. */
+const deck = { title: retiredFan.record.title, summary: retiredFan.record.summary, components: retiredFan.details.fill.components, data: retiredFan.call.data };
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
@@ -168,15 +171,8 @@ const CASES: Case[] = [
     summary: deck.summary as string,
     before: "Google's top hits are below. Tap the stack to see them all.",
     after: "Want me to compare prices across them?",
-    components: (deck.components as Component[]).some((c) => c.component === "Card")
-      ? (deck.components as Component[])
-      : (deck.components as Component[]).flatMap((c) => (c.id === "item" ? [{ id: "item", component: "Card", child: "item-body", href: { path: "href" } }, { ...c, id: "item-body" }] : [c])),
-    data: {
-      items: (deck.data as { items: Array<Record<string, unknown>> }).items.map((item) => ({
-        ...item,
-        href: item.href ?? (item.links as Array<{ href: string }> | undefined)?.[0]?.href,
-      })),
-    },
+    components: deck.components as Component[],
+    data: deck.data as Record<string, unknown>,
   },
 ];
 

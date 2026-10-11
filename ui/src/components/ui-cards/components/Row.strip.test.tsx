@@ -154,9 +154,9 @@ describe("a Row of pictures only in a list row", () => {
     }
   });
 
-  it("still folds a deck face's small pictures into its count (the fanned-cards recipe's further pictures)", () => {
-    const { expected } = JSON.parse(fs.readFileSync(path.join(FIXTURES, "fanned-cards.demo.json"), "utf8")) as { expected: { spec: CardSpec; data: Record<string, unknown> } };
-    const { container } = draw(card(expected.spec, expected.data));
+  it("still folds a deck face's small pictures into its count (a card stored from the retired fanned-cards recipe, DECISIONS 84)", () => {
+    const { record } = JSON.parse(fs.readFileSync(path.resolve(FIXTURES, "../../fixtures/retired-fanned-cards.json"), "utf8")) as { record: { spec: CardSpec; data: Record<string, unknown> } };
+    const { container } = draw(card(record.spec, record.data));
     const strips = [...container.querySelectorAll(".uc-rcard-face .uc-row")].filter((row) => row.querySelector(':scope > .uc-figure[data-variant="smallFeature"]'));
     expect(strips.length).toBeGreaterThan(0);
     for (const strip of strips) for (const figure of strip.querySelectorAll(":scope > .uc-figure")) expect(matchesAny(figure, FOLDED)).toBe(true);

@@ -6,9 +6,9 @@
  *   node ui/dev-cards/gallery-clickable.shoot.mjs --recipes http://127.0.0.1:3398 <out> [--cases <url>]
  *   node ui/dev-cards/gallery-clickable.shoot.mjs --gallery http://127.0.0.1:3398 <out>
  *
- * `--recipes`: the recipes a page now opens from (products, accommodation, deck) through gallery-recipes.html, at
- * 1280 and 390, light and dark, at rest (the mount; for the deck also its opened front card), so the shots before and
- * after the lane can be compared pixel for pixel: nothing may move. `--gallery`: gallery-clickable.html at the same
+ * `--recipes`: the recipes a page now opens from (product-tiles, tabbed-detail; the deck's recipe was retired,
+ * DECISIONS 84, and its deck is the gallery's own case) through gallery-recipes.html, at 1280 and 390, light and dark,
+ * at rest (the mount), so the shots before and after the lane can be compared pixel for pixel: nothing may move. `--gallery`: gallery-clickable.html at the same
  * sizes, at rest, with the pointer over a card and with the keyboard's focus on one, and what each press opened (the
  * card's body, its picture, its inner link, a card in a choice, Enter on the card), written to result.json. Chrome is
  * the keyring-free launch (DECISIONS 34).
@@ -32,7 +32,7 @@ const out = path.resolve(positional[1] ?? ".local/cards-shots/clickable/shots");
 const widths = arg("--widths", "1280,390").split(",").map(Number);
 const themes = arg("--themes", "light,dark").split(",");
 const cases = arg("--cases", "");
-const only = arg("--only", "products,accommodation,deck");
+const only = arg("--only", "product-tiles,tabbed-detail");
 const chrome = process.env.CARDS_CHROME ?? "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -100,20 +100,6 @@ for (const theme of themes) {
         await mount.scrollIntoViewIfNeeded();
         await mount.screenshot({ path: path.join(out, `${id}-${key}.png`) });
         result[key][id] = await mount.evaluate((el) => ({ h: el.getBoundingClientRect().height, links: [...el.querySelectorAll("a")].map((a) => a.className) }));
-        if (id === "deck") {
-          // The opened front card (ruling 54), where a face's own link is live.
-          await mount.locator(".uc-deck").click();
-          await sleep(500);
-          const front = page.locator(".uc-fan-card").last();
-          await front.focus();
-          await page.keyboard.press("Enter");
-          await sleep(600);
-          await pictures(page);
-          await page.locator('.uc-fan-card[aria-pressed="true"]').screenshot({ path: path.join(out, `deck-opened-${key}.png`) });
-          await page.keyboard.press("Escape");
-          await page.keyboard.press("Escape");
-          await sleep(500);
-        }
       }
     } else {
       await page.goto(`${base}/dev-cards/gallery-clickable.html?theme=${theme}`, { waitUntil: "domcontentloaded", timeout: 120000 });
