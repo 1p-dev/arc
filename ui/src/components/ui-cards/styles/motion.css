@@ -22,6 +22,13 @@
   transition-duration: 0.15s;
   transition-timing-function: var(--uc-ease);
 }
+/* A row, tile or repeated item that opens its one link (DECISIONS 90) lifts as a card with a page does */
+.ui-card .uc-card[data-opens],
+.ui-card [data-opens] > .uc-card {
+  transition-property: box-shadow;
+  transition-duration: 0.15s;
+  transition-timing-function: var(--uc-ease);
+}
 
 /* ── A track's fades come and go as the row scrolls ──────────────────── */
 .ui-card .uc-track::before,

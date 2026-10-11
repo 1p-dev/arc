@@ -3060,3 +3060,15 @@
   font-size: 12.5px;
   color: var(--uc-muted-fg);
 }
+
+/* ── Added under DECISIONS 90 (lane cards-clickable-rows) ─────────────────
+ * A row, tile or repeated item with one link opens it from anywhere on it (components/row-link.ts). It is marked
+ * `data-opens` under the pointer or the keyboard's focus and wears the Card's pointer (DECISIONS 74); the lift and the
+ * ring are in surfaces.css, the timing in motion.css. Its link takes its own hover look while the row is under the
+ * pointer, which is all a row with no surface of its own (a plain row on a hairline, a strip's item) shows. */
+.ui-card [data-opens] {
+  cursor: pointer;
+}
+.ui-card [data-opens]:hover .uc-link {
+  text-decoration-color: currentColor;
+}

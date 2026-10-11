@@ -1,21 +1,27 @@
 /**
  * Row: children left to right, wrapping onto new lines when the container is
  * too narrow (buttons may wrap onto their own row on a phone). `justify` and
- * `align` are the standard A2UI names mapped to flexbox.
+ * `align` are the standard A2UI names mapped to flexbox. Children repeated
+ * over a list are items, each opening its one link (DECISIONS 90, row-link.ts).
  */
 import { ALIGN_CSS, JUSTIFY_CSS, alignOf, justifyOf, type Align, type Justify } from "./layout";
+import { useRowLinks } from "./row-link";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface RowProps {
   justify?: Justify;
   align?: Align;
+  /** Set by the host when the children are one component repeated per item: each opens its one link (DECISIONS 90). */
+  repeated?: boolean;
 }
 
-export default function Row({ children, justify, align, accessibility, weight, density }: ComponentProps<RowProps>) {
+export default function Row({ children, justify, align, repeated, accessibility, weight, density }: ComponentProps<RowProps>) {
+  const links = useRowLinks(repeated === true);
   const j = justifyOf(justify);
   const a = alignOf(align);
   return (
     <div
+      {...links}
       className="uc-row" data-view="Row"
       data-density={density}
       data-justify={j}

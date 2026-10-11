@@ -134,6 +134,9 @@ function drawRecords(value: unknown, keys: readonly string[], draw: (child: unkn
   });
 }
 
+/** Children declared as one component repeated per item (`{ componentId, path }`) rather than a list of ids. */
+const isTemplate = (value: unknown): boolean => typeof value === "object" && value !== null && !Array.isArray(value);
+
 const isEvent = (value: unknown): value is UiEvent =>
   typeof value === "object" && value !== null && typeof (value as { name?: unknown }).name === "string";
 
@@ -231,6 +234,8 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   const rendered: Record<string, unknown> = sanitise(impl, props);
   // A vault field captures under the <name> of its declared /__vault/<name> binding; its resolved value carries no path.
   if (impl.name === "VaultField") rendered.vaultName = vaultNameOf(declared?.value);
+  // A Row or Column whose children are one component repeated per item draws items, each opening its one link (DECISIONS 90).
+  if (impl.name === "Row" || impl.name === "Column") rendered.repeated = isTemplate(declared?.children);
   let children: ReactNode;
   for (const [name] of impl.refs) {
     const drawn = renderChild(props[name]);

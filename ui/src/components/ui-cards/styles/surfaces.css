@@ -58,6 +58,12 @@
 .ui-card .uc-card:has(> .uc-card-link):hover {
   box-shadow: var(--uc-sh-raised);
 }
+/* So does a row, tile or repeated item that opens its one link (DECISIONS 90, components/row-link.ts: marked
+   `data-opens` under the pointer); a row with no surface of its own has nothing to lift */
+.ui-card .uc-card[data-opens]:hover,
+.ui-card [data-opens] > .uc-card:hover {
+  box-shadow: var(--uc-sh-raised);
+}
 
 /* Chip: pills and the answer bubble in the chat (chat.css), a hairline ring; a button adds a whisper of contact shadow */
 .ui-card .uc-chip,
@@ -200,7 +206,10 @@
 .ui-card :is(.uc-checkbox, .uc-radio, .uc-slider [role="slider"]):focus-visible,
 .ui-card .uc-tabpanel:focus-visible,
 .ui-card .uc-track:has(.uc-track-item:focus-visible),
-.ui-card .uc-card-link:focus-visible {
+.ui-card .uc-card-link:focus-visible,
+.ui-card .uc-card[data-opens]:has(.uc-link:focus-visible),
+.ui-card [data-opens] > .uc-card:has(.uc-link:focus-visible),
+.ui-card [data-opens]:not(.uc-card):not(:has(> .uc-card)):has(.uc-link:focus-visible) {
   outline: 2px solid var(--uc-focus);
   outline-offset: 1px;
 }
@@ -215,6 +224,11 @@
   outline-offset: -2px;
 }
 .ui-card .uc-track-item:focus-visible {
+  outline: 0;
+}
+/* A row that opens its one link (DECISIONS 90) is ringed round its surface while the keyboard is on that link (above),
+   so the link draws no ring of its own */
+.ui-card [data-opens] .uc-link:focus-visible {
   outline: 0;
 }
 

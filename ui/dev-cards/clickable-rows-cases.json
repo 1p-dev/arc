@@ -1,0 +1,208 @@
+{
+  "about": "Cards for DECISIONS 90 (lane cards-clickable-rows): rows, tiles and repeated items with one link, which open it from anywhere on them, and the rows that stay as they were. Read by ui/src/components/ui-cards/components/row-links.test.tsx and drawn by gallery-clickable-rows.tsx. Pictures are served from images.example.com by the shooter; the pages are stubbed there too.",
+  "cases": [
+    {
+      "id": "official-sites",
+      "note": "the operator's case: four composed rows, each a name, a line, a sentence and one Official site link",
+      "title": "Chess engines worth knowing",
+      "before": "Four engines, all free to try.",
+      "after": "Stockfish is the one to beat; Leela plays the most human chess.",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["engines"] },
+        { "id": "engines", "component": "List", "children": { "componentId": "engine", "path": "/engines" } },
+        { "id": "engine", "component": "Card", "child": "engine-body" },
+        { "id": "engine-body", "component": "Column", "children": ["engine-name", "engine-line", "engine-sentence", "engine-link"] },
+        { "id": "engine-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "engine-line", "component": "Text", "text": { "path": "line" }, "variant": "caption" },
+        { "id": "engine-sentence", "component": "Text", "text": { "path": "sentence" } },
+        { "id": "engine-link", "component": "Link", "href": { "path": "href" }, "label": "Official site", "icon": "external-link" }
+      ],
+      "data": {
+        "engines": [
+          { "name": "Stockfish", "line": "Open source · CPU · UCI", "sentence": "The strongest engine on most rating lists, free and open source.", "href": "https://stockfishchess.org/" },
+          { "name": "Leela Chess Zero", "line": "Open source · neural network · GPU", "sentence": "Taught itself by playing millions of games, and plays the most human positional chess.", "href": "https://lczero.org/" },
+          { "name": "Komodo Dragon", "line": "Commercial · CPU · UCI", "sentence": "A strong commercial engine with personalities and a skill setting for training.", "href": "https://komodochess.com/" },
+          { "name": "Ethereal", "line": "Open source · CPU · UCI", "sentence": "A clean, well-commented engine that people writing their own often read first.", "href": "https://github.com/AndyGrant/Ethereal" }
+        ]
+      }
+    },
+    {
+      "id": "written-rows",
+      "note": "the same rows written out one by one rather than repeated from the data",
+      "title": "Two engines",
+      "before": "The two to start with.",
+      "after": "Both run in any chess GUI.",
+      "components": [
+        { "id": "root", "component": "List", "children": ["stockfish", "leela"] },
+        { "id": "stockfish", "component": "Card", "child": "stockfish-body" },
+        { "id": "stockfish-body", "component": "Column", "children": ["stockfish-name", "stockfish-sentence", "stockfish-link"] },
+        { "id": "stockfish-name", "component": "Text", "text": "Stockfish", "variant": "h4" },
+        { "id": "stockfish-sentence", "component": "Text", "text": "The strongest engine on most rating lists." },
+        { "id": "stockfish-link", "component": "Link", "href": "https://stockfishchess.org/", "label": "Official site" },
+        { "id": "leela", "component": "Card", "child": "leela-body" },
+        { "id": "leela-body", "component": "Column", "children": ["leela-name", "leela-sentence", "leela-link"] },
+        { "id": "leela-name", "component": "Text", "text": "Leela Chess Zero", "variant": "h4" },
+        { "id": "leela-sentence", "component": "Text", "text": "Plays the most human positional chess." },
+        { "id": "leela-link", "component": "Link", "href": "https://lczero.org/", "label": "Official site" }
+      ]
+    },
+    {
+      "id": "mixed",
+      "note": "a page in Easy (same tab), then rows that stay as they were: two links, none, and an address the link policy refuses",
+      "title": "Where to read more",
+      "before": "Some of these have more than one place to look.",
+      "after": "The chat is the one we had last week.",
+      "components": [
+        { "id": "root", "component": "List", "children": { "componentId": "source", "path": "/sources" } },
+        { "id": "source", "component": "Card", "child": "source-body" },
+        { "id": "source-body", "component": "Column", "children": ["source-name", "source-line", "source-links"] },
+        { "id": "source-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "source-line", "component": "Text", "text": { "path": "line" }, "variant": "caption" },
+        { "id": "source-links", "component": "Row", "children": { "componentId": "source-link", "path": "links" } },
+        { "id": "source-link", "component": "Link", "href": { "path": "href" }, "label": { "path": "label" } }
+      ],
+      "data": {
+        "sources": [
+          { "name": "Our opening prep chat", "line": "A chat in Easy", "links": [{ "label": "Open the chat", "href": "/chat/agent/main/aa/0ec54be2" }] },
+          { "name": "Stockfish", "line": "Two places to look", "links": [{ "label": "Official site", "href": "https://stockfishchess.org/" }, { "label": "Source code", "href": "https://github.com/official-stockfish/Stockfish" }] },
+          { "name": "A club night", "line": "Thursdays at seven, no link", "links": [] },
+          { "name": "An old mirror", "line": "Plain http, which a card never opens", "links": [{ "label": "Mirror", "href": "http://mirror.example/" }] }
+        ]
+      }
+    },
+    {
+      "id": "controls",
+      "note": "rows with a picture (the viewer), a disclosure, a button and one link: each keeps its own press",
+      "title": "Three cars to look at",
+      "before": "Three that fit the budget.",
+      "after": "The Kestrel is the cheapest to run.",
+      "finalActions": ["ask"],
+      "components": [
+        { "id": "root", "component": "List", "children": { "componentId": "car", "path": "/cars" } },
+        { "id": "car", "component": "Card", "child": "car-row" },
+        { "id": "car-row", "component": "Row", "children": ["car-image", "car-main"], "align": "start" },
+        { "id": "car-image", "component": "Image", "url": { "path": "image" }, "description": { "path": "name" }, "variant": "smallFeature" },
+        { "id": "car-main", "component": "Column", "children": ["car-name", "car-line", "car-more", "car-actions"], "weight": 1 },
+        { "id": "car-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "car-line", "component": "Text", "text": { "path": "line" }, "variant": "caption" },
+        { "id": "car-more", "component": "Disclosure", "summary": "Details", "child": "car-facts" },
+        { "id": "car-facts", "component": "FactList", "facts": { "path": "facts" } },
+        { "id": "car-actions", "component": "Row", "children": ["car-ask", "car-link"], "align": "center" },
+        { "id": "car-ask", "component": "Button", "label": "Ask about it", "variant": "borderless", "action": { "event": { "name": "ask", "context": { "car": { "path": "name" } } } } },
+        { "id": "car-link", "component": "Link", "href": { "path": "href" }, "label": "Official site", "icon": "external-link" }
+      ],
+      "data": {
+        "cars": [
+          { "name": "Kestrel EV", "line": "Electric · 410 km range", "image": "https://images.example.com/demo/kestrel-ev.png", "facts": [{ "label": "Price", "value": "£31,900" }, { "label": "Charging", "value": "10 to 80 % in 28 min" }], "href": "https://kestrel-ev.example/" },
+          { "name": "Vela Sport", "line": "Petrol · 6.1 l/100 km", "image": "https://images.example.com/demo/vela-sport.png", "facts": [{ "label": "Price", "value": "£27,450" }, { "label": "Boot", "value": "420 l" }], "href": "https://vela-sport.example/" },
+          { "name": "Arden Hybrid", "line": "Hybrid · 4.4 l/100 km", "image": "https://images.example.com/demo/arden-hybrid.png", "facts": [{ "label": "Price", "value": "£29,990" }, { "label": "Warranty", "value": "8 years" }], "href": "https://arden-hybrid.example/" }
+        ]
+      }
+    },
+    {
+      "id": "input-row",
+      "note": "a row that holds an input and one link: typing is the field's, the rest of the row opens the link",
+      "title": "Book a demo drive",
+      "before": "Tell them when suits you.",
+      "after": "They usually reply within a day.",
+      "finalActions": ["send"],
+      "components": [
+        { "id": "root", "component": "List", "children": ["dealer"] },
+        { "id": "dealer", "component": "Card", "child": "dealer-body" },
+        { "id": "dealer-body", "component": "Column", "children": ["dealer-name", "dealer-note", "dealer-link"] },
+        { "id": "dealer-name", "component": "Text", "text": "Kestrel, Islington", "variant": "h4" },
+        { "id": "dealer-note", "component": "TextField", "label": "When suits you", "value": { "path": "/when" } },
+        { "id": "dealer-link", "component": "Link", "href": "https://kestrel-ev.example/islington", "label": "Dealer's site" }
+      ],
+      "data": { "when": "" }
+    },
+    {
+      "id": "tiles",
+      "note": "a Grid of tiles, each with a picture and one link, and no page of its own",
+      "title": "Two to compare",
+      "before": "Both in stock near you.",
+      "after": "The Vela has the bigger boot.",
+      "components": [
+        { "id": "root", "component": "Grid", "columns": 2, "children": { "componentId": "tile", "path": "/cars" } },
+        { "id": "tile", "component": "Card", "child": "tile-body" },
+        { "id": "tile-body", "component": "Column", "children": ["tile-image", "tile-name", "tile-line", "tile-link"] },
+        { "id": "tile-image", "component": "Image", "url": { "path": "image" }, "description": { "path": "name" }, "variant": "largeFeature", "fit": "cover" },
+        { "id": "tile-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "tile-line", "component": "Text", "text": { "path": "line" }, "variant": "caption" },
+        { "id": "tile-link", "component": "Link", "href": { "path": "href" }, "label": "Official site" }
+      ],
+      "data": {
+        "cars": [
+          { "name": "Kestrel EV", "line": "From £31,900", "image": "https://images.example.com/demo/kestrel-ev.png", "href": "https://kestrel-ev.example/" },
+          { "name": "Vela Sport", "line": "From £27,450", "image": "https://images.example.com/demo/vela-sport.png", "href": "https://vela-sport.example/" }
+        ]
+      }
+    },
+    {
+      "id": "plain-rows",
+      "note": "a list of plain rows on hairlines, no surface: each opens its one link",
+      "title": "Where to play online",
+      "before": "Three sites with engine analysis built in.",
+      "after": "All three are free to start.",
+      "components": [
+        { "id": "root", "component": "List", "children": { "componentId": "site", "path": "/sites" } },
+        { "id": "site", "component": "Column", "children": ["site-name", "site-line", "site-link"] },
+        { "id": "site-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "site-line", "component": "Text", "text": { "path": "line" }, "variant": "caption" },
+        { "id": "site-link", "component": "Link", "href": { "path": "href" }, "label": { "path": "link" } }
+      ],
+      "data": {
+        "sites": [
+          { "name": "Lichess", "line": "Free, open source, no adverts", "href": "https://lichess.org/", "link": "lichess.org" },
+          { "name": "Chess.com", "line": "The largest, with lessons", "href": "https://www.chess.com/", "link": "chess.com" },
+          { "name": "Chess24", "line": "Broadcasts and commentary", "href": "https://chess24.example/", "link": "chess24" }
+        ]
+      }
+    },
+    {
+      "id": "strip",
+      "note": "a strip (a horizontal list) of small items, each a picture, a name and one link",
+      "title": "Recent cars",
+      "before": "The three you looked at.",
+      "after": "Tap one to go back to it.",
+      "components": [
+        { "id": "root", "component": "List", "direction": "horizontal", "children": { "componentId": "item", "path": "/cars" } },
+        { "id": "item", "component": "Column", "children": ["item-image", "item-name", "item-link"] },
+        { "id": "item-image", "component": "Image", "url": { "path": "image" }, "description": { "path": "name" }, "variant": "smallFeature" },
+        { "id": "item-name", "component": "Text", "text": { "path": "name" }, "variant": "caption" },
+        { "id": "item-link", "component": "Link", "href": { "path": "href" }, "label": "Site" }
+      ],
+      "data": {
+        "cars": [
+          { "name": "Kestrel EV", "image": "https://images.example.com/demo/kestrel-ev.png", "href": "https://kestrel-ev.example/" },
+          { "name": "Vela Sport", "image": "https://images.example.com/demo/vela-sport.png", "href": "https://vela-sport.example/" },
+          { "name": "Arden Hybrid", "image": "https://images.example.com/demo/arden-hybrid.png", "href": "https://arden-hybrid.example/" }
+        ]
+      }
+    },
+    {
+      "id": "repeated-column",
+      "note": "cards repeated in a Column (no List): each repeated card opens its link; the Column's own written children are not items",
+      "title": "Two engines",
+      "before": "Both are free.",
+      "after": "Stockfish needs no GPU.",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["heading", "engines", "closing", "closing-link"] },
+        { "id": "heading", "component": "Text", "text": "Engines", "variant": "h3" },
+        { "id": "engines", "component": "Column", "children": { "componentId": "engine", "path": "/engines" } },
+        { "id": "engine", "component": "Card", "child": "engine-body" },
+        { "id": "engine-body", "component": "Column", "children": ["engine-name", "engine-link"] },
+        { "id": "engine-name", "component": "Text", "text": { "path": "name" }, "variant": "h4" },
+        { "id": "engine-link", "component": "Link", "href": { "path": "href" }, "label": "Official site" },
+        { "id": "closing", "component": "Text", "text": "Rating lists change monthly." },
+        { "id": "closing-link", "component": "Link", "href": "https://computerchess.example/ratings", "label": "The ratings" }
+      ],
+      "data": {
+        "engines": [
+          { "name": "Stockfish", "href": "https://stockfishchess.org/" },
+          { "name": "Leela Chess Zero", "href": "https://lczero.org/" }
+        ]
+      }
+    }
+  ]
+}

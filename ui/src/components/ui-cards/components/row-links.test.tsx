@@ -1,0 +1,412 @@
+/**
+ * DECISIONS 90 (lane cards-clickable-rows): a row, tile or item of a List, a Grid, a strip or any repeated item that
+ * carries exactly one link and is not a pick opens that link from anywhere on it, through the link itself (so the same
+ * opener and the same rules as a Card's page: https in a new tab with no opener, a page in Easy in the same tab, the
+ * link policy's allow-list). Everything active inside keeps its own press; a row with two links or none, and a row of
+ * a choice, are as they were. The cards are drawn through the real surface from `ui/dev-cards/clickable-rows-cases.json`
+ * (the operator's chess-engines card and the edge cases; the gallery draws the same file through the canon's own
+ * validator, so a case the canon would refuse shows its errors there) and from the recipes' own samples.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import UiSurface from "../UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
+import type { CardRecord, CardSpec } from "../host/cardRecord";
+import { PicturesOpen } from "./Image";
+import Link from "./Link";
+import List from "./List";
+import { host } from "./test-host";
+
+type Data = Record<string, unknown>;
+type Case = { id: string; title: string; components: CardSpec["components"]; data?: Data; finalActions?: string[] };
+
+const UI = path.resolve(__dirname, "../../../..");
+const CASES = (JSON.parse(fs.readFileSync(path.join(UI, "dev-cards/clickable-rows-cases.json"), "utf8")) as { cases: Case[] }).cases;
+const recipe = (name: string) => JSON.parse(fs.readFileSync(path.join(UI, `../runtime/assets/ui-cards/recipes/${name}.json`), "utf8")) as Case;
+const css = (file: string) => fs.readFileSync(path.join(UI, `src/components/ui-cards/styles/${file}`), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+let serial = 0;
+/** The card record for a case: its components and its data as given. */
+function record(c: Case, data: Data = c.data ?? {}): CardRecord {
+  serial += 1;
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: `ui_rowlinks${String(serial).padStart(9, "0")}`,
+    sessionKey: "agent:main:aa:test",
+    projectId: null,
+    title: c.title,
+    spec: { components: c.components },
+    data,
+    finalActions: c.finalActions ?? [],
+    wait: (c.finalActions ?? []).length > 0,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-11T00:00:00.000Z",
+    updatedAt: "2026-10-11T00:00:00.000Z",
+    answeredEntryId: null,
+  };
+}
+
+const named = (id: string) => CASES.find((c) => c.id === id) as Case;
+
+/** A card drawn through the real surface inside something that would hear a click the row let through. */
+async function draw(c: Case, { data, opener = true, ready }: { data?: Data; opener?: boolean; ready?: string | RegExp } = {}) {
+  const openLink = vi.fn();
+  const onAction = vi.fn();
+  const around = vi.fn();
+  const view = render(
+    <div onClick={around}>
+      <UiSurface card={record(c, data)} onAction={onAction} openLink={opener ? openLink : undefined} readOnly={false} live />
+    </div>,
+  );
+  if (ready) await screen.findByText(ready);
+  else await screen.findAllByRole("link");
+  return { openLink, onAction, around, ...view };
+}
+
+const rowsOf = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('[data-view="List"] > li')];
+const ENGINES = ["https://stockfishchess.org/", "https://lczero.org/", "https://komodochess.com/", "https://github.com/AndyGrant/Ethereal"];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.getSelection()?.removeAllRanges();
+});
+
+describe("a row with one link opens it from anywhere on it (DECISIONS 90)", () => {
+  it("the operator's card: each of four rows opens its own Official site from its name, its line, its sentence and its surface", async () => {
+    const { openLink, around, container } = await draw(named("official-sites"));
+    fireEvent.click(screen.getByText("Stockfish"));
+    fireEvent.click(screen.getByText("Open source · neural network · GPU"));
+    fireEvent.click(screen.getByText(/personalities and a skill setting/));
+    fireEvent.click(container.querySelectorAll<HTMLElement>('[data-view="Card"]')[3] as HTMLElement);
+    expect(openLink.mock.calls).toEqual(ENGINES.map((href) => [href]));
+    // The row's press is its own: nothing around the card hears it, neither the click nor the one handed to the link.
+    expect(around).not.toHaveBeenCalled();
+  });
+
+  it("opens through the row's own link: https in a new tab with no opener, a page in Easy in this tab", async () => {
+    const { container } = await draw(named("mixed"), { opener: false });
+    const clicked: Array<{ href: string | null; target: string | null; rel: string | null }> = [];
+    for (const anchor of container.querySelectorAll("a")) {
+      anchor.addEventListener("click", (event) => {
+        clicked.push({ href: anchor.getAttribute("href"), target: anchor.getAttribute("target"), rel: anchor.getAttribute("rel") });
+        event.preventDefault(); // jsdom does not navigate; the browser follows the link here
+      });
+    }
+    fireEvent.click(screen.getByText("Our opening prep chat"));
+    expect(clicked).toEqual([{ href: "/chat/agent/main/aa/0ec54be2", target: null, rel: null }]);
+
+    const { container: engines } = await draw(named("official-sites"), { opener: false });
+    const anchor = within(engines).getAllByRole("link")[0] as HTMLAnchorElement;
+    let followed: MouseEvent | null = null;
+    anchor.addEventListener("click", (event) => {
+      followed = event;
+      event.preventDefault();
+    });
+    fireEvent.click(within(engines).getByText(/strongest engine on most rating lists/));
+    expect(followed).not.toBeNull();
+    expect(anchor).toHaveAttribute("href", ENGINES[0]);
+    expect(anchor).toHaveAttribute("target", "_blank");
+    expect(anchor).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("is one link to a screen reader, named as the link, and the row adds no role, name or tab stop of its own", async () => {
+    const { container } = await draw(named("official-sites"));
+    const links = screen.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["Official site", "Official site", "Official site", "Official site"]);
+    for (const row of rowsOf(container)) {
+      expect(row).not.toHaveAttribute("tabindex");
+      expect(row).not.toHaveAttribute("role");
+      expect(row).not.toHaveAttribute("aria-label");
+      expect(row.querySelector('[data-view="Card"]')).not.toHaveAttribute("tabindex");
+    }
+    // The keyboard reaches the row through its link: focusing it marks the row, which the stylesheet rings.
+    act(() => (links[1] as HTMLElement).focus());
+    expect(rowsOf(container)[1]).toHaveAttribute("data-opens");
+  });
+
+  it("opens nothing on Space, or on a key pressed on the row; Enter is the link's own", async () => {
+    const { openLink, container } = await draw(named("official-sites"));
+    const link = screen.getAllByRole("link")[0] as HTMLElement;
+    fireEvent.keyDown(link, { key: " " });
+    fireEvent.keyUp(link, { key: " " });
+    fireEvent.keyDown(rowsOf(container)[0] as HTMLElement, { key: "Enter" });
+    fireEvent.keyDown(rowsOf(container)[0] as HTMLElement, { key: " " });
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it("reads as clickable: under the pointer the row is marked, and a marked row wears the Card's cursor, lift and ring", async () => {
+    const { container } = await draw(named("official-sites"));
+    fireEvent.mouseOver(screen.getByText("Komodo Dragon"));
+    expect(rowsOf(container).map((row) => row.hasAttribute("data-opens"))).toEqual([false, false, true, false]);
+    const rule = (file: string, selector: RegExp, body: RegExp) =>
+      [...css(file).matchAll(/([^{}]+)\{([^}]*)\}/g)].some(([, head, inner]) => selector.test(head as string) && body.test(inner as string));
+    expect(rule("components.css", /\[data-opens\]/, /cursor:\s*pointer/)).toBe(true);
+    expect(rule("surfaces.css", /\[data-opens\][^,{]*:hover/, /box-shadow:\s*var\(--uc-sh-raised\)/)).toBe(true);
+    expect(rule("surfaces.css", /\[data-opens\][^,{]*:focus-visible/, /outline:\s*2px solid var\(--uc-focus\)/)).toBe(true);
+    expect(rule("motion.css", /\[data-opens\]/, /transition-property:[^;]*box-shadow/)).toBe(true);
+  });
+
+  it("keeps every press inside to itself: the picture opens the viewer, the disclosure its facts, the button its ask, the link opens once", async () => {
+    const { openLink, onAction, container } = await draw(named("controls"));
+    const row = rowsOf(container)[0] as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "View picture: Kestrel EV" }));
+    const viewer = await screen.findByRole("dialog");
+    fireEvent.click(viewer);
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.keyDown(viewer, { key: "Escape" });
+
+    const details = within(row).getByRole("button", { name: "Details" });
+    fireEvent.click(details);
+    expect(details).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(within(row).getByText("10 to 80 % in 28 min"));
+    fireEvent.click(within(row).getByRole("button", { name: "Ask about it" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(openLink).not.toHaveBeenCalled();
+
+    fireEvent.click(within(row).getByRole("link", { name: /Official site/ }));
+    expect(openLink.mock.calls).toEqual([["https://kestrel-ev.example/"]]);
+    fireEvent.click(within(row).getByText("Electric · 410 km range"));
+    expect(openLink.mock.calls).toEqual([["https://kestrel-ev.example/"], ["https://kestrel-ev.example/"]]);
+  });
+
+  it("leaves the field to the person typing and opens the link from the rest of the row", async () => {
+    const { openLink } = await draw(named("input-row"));
+    const field = screen.getByRole("textbox", { name: "When suits you" });
+    fireEvent.click(field);
+    fireEvent.change(field, { target: { value: "Saturday morning" } });
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Kestrel, Islington"));
+    expect(openLink.mock.calls).toEqual([["https://kestrel-ev.example/islington"]]);
+  });
+
+  it("leaves a row with two links, none, or an address the link policy refuses as it was", async () => {
+    const { openLink, around, container } = await draw(named("mixed"));
+    for (const words of ["Two places to look", "Thursdays at seven, no link", "Plain http, which a card never opens"]) {
+      fireEvent.mouseOver(screen.getByText(words));
+      fireEvent.click(screen.getByText(words));
+    }
+    expect(openLink).not.toHaveBeenCalled();
+    expect(around).toHaveBeenCalledTimes(3);
+    expect(rowsOf(container).slice(1).map((row) => row.hasAttribute("data-opens"))).toEqual([false, false, false]);
+    // The refused address is dropped before the view sees it, so that row carries no link at all.
+    expect(screen.queryByText("Mirror")).toBeNull();
+    expect(rowsOf(container)[3]?.querySelector("a")).toBeNull();
+  });
+
+  it("never opens an address the link policy refuses, however the row's link was written", async () => {
+    const hostile = ["javascript:alert(1)", "http://evil.example/", "//evil.example/", "/\\evil.example", "/..//evil.example", "data:text/html,<b>x</b>", "file:///etc/passwd"];
+    const plain = named("plain-rows");
+    const data = { sites: hostile.map((href, index) => ({ name: `Site ${index}`, line: `Row ${index}`, href, link: `Link ${index}` })) };
+    const { openLink, container } = await draw(plain, { data, ready: "Site 0" });
+    for (const [index] of hostile.entries()) {
+      fireEvent.mouseOver(screen.getByText(`Row ${index}`));
+      fireEvent.click(screen.getByText(`Row ${index}`));
+    }
+    expect(openLink).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("a")).toHaveLength(0);
+    expect(container.querySelector("[data-opens]")).toBeNull();
+  });
+
+  it("counts a link in a row's words as a link: with the row's Link that is two, and alone it opens nothing", async () => {
+    const card: Case = {
+      id: "words",
+      title: "Engines",
+      components: [
+        { id: "root", component: "List", children: ["both", "words-only"] },
+        { id: "both", component: "Column", children: ["both-text", "both-link"] },
+        { id: "both-text", component: "Text", text: "Stockfish, see [the forum](https://forum.example/) too" },
+        { id: "both-link", component: "Link", href: "https://stockfishchess.org/", label: "Official site" },
+        { id: "words-only", component: "Column", children: ["words-text"] },
+        { id: "words-text", component: "Text", text: "Leela, at [lczero.org](https://lczero.org/)" },
+      ] as CardSpec["components"],
+    };
+    const { openLink } = await draw(card, { ready: /see/ });
+    expect(screen.getByText(/Stockfish, see/).closest("li")?.querySelectorAll("a[href]")).toHaveLength(2);
+    expect(screen.getByText(/Leela, at/).closest("li")?.querySelectorAll("a[href]")).toHaveLength(1);
+    fireEvent.click(screen.getByText(/Stockfish, see/));
+    fireEvent.click(screen.getByText(/Leela, at/));
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it("opens rows written out one by one as it opens repeated ones", async () => {
+    const { openLink } = await draw(named("written-rows"));
+    fireEvent.click(screen.getByText("Plays the most human positional chess."));
+    expect(openLink.mock.calls).toEqual([["https://lczero.org/"]]);
+  });
+
+  it("opens a Grid's tile, a plain row on hairlines and a strip's item; the tile's picture still opens the viewer", async () => {
+    const tiles = await draw(named("tiles"));
+    fireEvent.click(screen.getByText("From £27,450"));
+    expect(tiles.openLink.mock.calls).toEqual([["https://vela-sport.example/"]]);
+    fireEvent.click(screen.getByRole("button", { name: "View picture: Kestrel EV" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(tiles.openLink).toHaveBeenCalledTimes(1);
+    tiles.unmount();
+
+    const plain = await draw(named("plain-rows"));
+    fireEvent.click(screen.getByText("The largest, with lessons"));
+    expect(plain.openLink.mock.calls).toEqual([["https://www.chess.com/"]]);
+    plain.unmount();
+
+    const strip = await draw(named("strip"));
+    fireEvent.click(screen.getByText("Arden Hybrid"));
+    expect(strip.openLink.mock.calls).toEqual([["https://arden-hybrid.example/"]]);
+  });
+
+  it("opens a card repeated in a Column; the Column's own written children are no items", async () => {
+    const { openLink, around } = await draw(named("repeated-column"));
+    fireEvent.click(screen.getByText("Leela Chess Zero"));
+    expect(openLink.mock.calls).toEqual([["https://lczero.org/"]]);
+    fireEvent.click(screen.getByText("Rating lists change monthly."));
+    fireEvent.click(screen.getByText("Engines"));
+    expect(openLink).toHaveBeenCalledTimes(1);
+    expect(around).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens nothing when the click ends a selection of the row's words", async () => {
+    const { openLink } = await draw(named("official-sites"));
+    const words = screen.getByText(/Taught itself by playing/);
+    const range = document.createRange();
+    range.selectNodeContents(words);
+    window.getSelection()?.addRange(range);
+    fireEvent.click(words);
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it("finds a link that arrives after the list was drawn, and lets a row whose link went open nothing", () => {
+    const openLink = vi.fn();
+    let setHref = (_href: string | null) => {};
+    function Item({ children }: { children?: ReactNode }) {
+      const [href, set] = useState<string | null>(null);
+      setHref = set;
+      return (
+        <div className="uc-column">
+          <p className="uc-text">Stockfish</p>
+          {href ? <Link {...host({ id: "site", openLink })} href={href} label="Official site" /> : null}
+          {children}
+        </div>
+      );
+    }
+    render(<List {...host({ id: "engines" })}>{[<Item key="a" />]}</List>);
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(openLink).not.toHaveBeenCalled();
+    // The link comes with an update to the item alone: the list is not drawn again.
+    act(() => setHref("https://stockfishchess.org/"));
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(openLink.mock.calls).toEqual([["https://stockfishchess.org/"]]);
+    act(() => setHref(null));
+    fireEvent.mouseOver(screen.getByText("Stockfish"));
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(openLink).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Stockfish").closest("li")).not.toHaveAttribute("data-opens");
+  });
+
+  it("keeps a Button's press when the rows are drawn inside it: the button is the press, not the row", async () => {
+    const inButton: Case = {
+      id: "in-button",
+      title: "Pick an engine",
+      finalActions: ["pick"],
+      components: [
+        { id: "root", component: "Button", child: "rows", action: { event: { name: "pick" } } },
+        { id: "rows", component: "List", children: ["row"] },
+        { id: "row", component: "Column", children: ["name", "site"] },
+        { id: "name", component: "Text", text: "Stockfish" },
+        { id: "site", component: "Link", href: "https://stockfishchess.org/", label: "Official site" },
+      ] as CardSpec["components"],
+    };
+    const { openLink, onAction } = await draw(inButton, { ready: "Stockfish" });
+    fireEvent.click(screen.getByText("Stockfish"));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it("is no link where a control around the list owns the press (a choice's row, a closed deck)", () => {
+    const openLink = vi.fn();
+    for (const scope of ["pointer", "off"] as const) {
+      const { unmount } = render(
+        <PicturesOpen value={scope}>
+          <List {...host({ id: "inside" })}>
+            {[
+              <div key="a" className="uc-column">
+                <p className="uc-text">Stockfish</p>
+                <Link {...host({ id: "site", openLink })} href="https://stockfishchess.org/" label="Official site" />
+              </div>,
+            ]}
+          </List>
+        </PicturesOpen>,
+      );
+      fireEvent.mouseOver(screen.getByText("Stockfish"));
+      fireEvent.click(screen.getByText("Stockfish"));
+      expect(screen.getByText("Stockfish").closest("li")).not.toHaveAttribute("data-opens");
+      unmount();
+    }
+    expect(openLink).not.toHaveBeenCalled();
+  });
+});
+
+describe("the recipes' rows (DECISIONS 90 with 67 and 74)", () => {
+  it("linked-rows: each result opens its one link; a result given a second link is left as it was", async () => {
+    const r = recipe("linked-rows");
+    const results = (r.data as { results: Data[] }).results;
+    const data = { ...r.data, results: results.map((item, index) => (index === 1 ? { ...item, links: [...(item.links as Data[]), { label: "Reviews", href: "https://reviews.example/mobile-de" }] } : item)) };
+    const { openLink, container } = await draw(r, { data, ready: "Autohaus24: new cars at dealer prices" });
+    const rows = rowsOf(container);
+    fireEvent.click(within(rows[0] as HTMLElement).getByText(results[0]?.description as string));
+    fireEvent.click(within(rows[1] as HTMLElement).getByText(results[1]?.description as string));
+    fireEvent.click(within(rows[2] as HTMLElement).getByText(results[2]?.title as string));
+    expect(openLink.mock.calls).toEqual([[(results[0]?.links as Data[])[0]?.href], [(results[2]?.links as Data[])[0]?.href]]);
+  });
+
+  it("rows-that-open: a press on a place picks it and opens nothing; its own link still opens", async () => {
+    const r = recipe("rows-that-open");
+    const { openLink } = await draw(r, { ready: "Ember & Rye" });
+    const rows = screen.getAllByRole("radio");
+    fireEvent.click(within(rows[1] as HTMLElement).getByText("Little Saffron"));
+    expect(rows[1]).toHaveAttribute("aria-checked", "true");
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(within(rows[0] as HTMLElement).getByRole("link", { name: /See the restaurant/ }));
+    expect(openLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("picture-tiles: a press on a stay picks it and opens nothing", async () => {
+    const { openLink } = await draw(recipe("picture-tiles"), { ready: "Hotel Isarblick" });
+    const tiles = screen.getAllByRole("radio");
+    fireEvent.click(within(tiles[1] as HTMLElement).getByText("Hotel Isarblick"));
+    expect(tiles[1]).toHaveAttribute("aria-checked", "true");
+    expect(openLink).not.toHaveBeenCalled();
+  });
+
+  it("route-rows: a press on a fare picks it; View fare opens that fare, the disclosure its rules, and nothing else opens", async () => {
+    const r = recipe("route-rows");
+    const { openLink } = await draw(r, { ready: "£142" });
+    const fares = screen.getAllByRole("radio");
+    fireEvent.click(within(fares[2] as HTMLElement).getByText("£176"));
+    expect(fares[2]).toHaveAttribute("aria-checked", "true");
+    expect(openLink).not.toHaveBeenCalled();
+    const rules = within(fares[0] as HTMLElement).getByRole("button", { name: "Fare rules" });
+    fireEvent.click(rules);
+    expect(rules).toHaveAttribute("aria-expanded", "true");
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(within(fares[0] as HTMLElement).getByRole("link", { name: /View fare/ }));
+    expect(openLink.mock.calls).toEqual([[(r.data as { flights: Data[] }).flights[0]?.href]]);
+  });
+
+  it("product-tiles: a product opens its page once, through the Card's own page, and its tile is not marked as a row", async () => {
+    const r = recipe("product-tiles");
+    const { openLink, container } = await draw(r, { ready: "Mac Studio, M5 Ultra" });
+    fireEvent.mouseOver(screen.getByText("Mac Studio, M5 Ultra"));
+    fireEvent.click(screen.getByText("Mac Studio, M5 Ultra"));
+    expect(openLink.mock.calls).toEqual([[(r.data as { products: Data[] }).products[0]?.href]]);
+    expect(container.querySelector("[data-opens]")).toBeNull();
+  });
+});
