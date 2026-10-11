@@ -15,6 +15,11 @@
  * picture is decoded, so a slow first frame never skips the start; the scrim
  * and the viewer's chrome follow the move (`--uc-lightbox-in`).
  *
+ * A picture is never shown smaller than the card drew it (DECISIONS 80, lane
+ * viewer-min): fitted at the larger of its own size and the size of the whole
+ * picture as its thumbnail draws it (object-fit and any transform included),
+ * capped by the screen, and the moves land on that size.
+ *
  * Pinch, the scroll wheel and a double click or double tap zoom, a
  * drag pans the zoomed picture (react-zoom-pan-pinch, the workspace viewer's
  * library, loaded with the first lightbox); the arrow buttons, the arrow keys
@@ -37,7 +42,7 @@
  * own images can use `Lightbox` the same way: give it the pictures, the index
  * and the element that opened it.
  */
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useHoldModal } from "@/lib/modal-open";
 import { createPortal } from "react-dom";
@@ -118,7 +123,10 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   useEffect(() => {
     if (pictures.length === 0) onClose();
   }, [pictures.length, onClose]);
-  const fit = natural ? fitRect(natural, viewport) : null;
+  // Never smaller than the card drew it (DECISIONS 80): the picture's own thumbnail (the opener, for the picture it
+  // opened on) is read once the picture's size is known, and again when the window changes.
+  const thumb = picture?.thumb ?? (index === first ? opener : null);
+  const fit = useMemo(() => (natural ? fitRect(natural, viewport, readThumbnail(thumb, natural)?.frame.picture) : null), [natural, viewport, thumb]);
 
   // The scroll under it is locked with its gutter kept, in the same commit as it opens and closes.
   useLayoutEffect(() => lockScroll(opener), [opener]);

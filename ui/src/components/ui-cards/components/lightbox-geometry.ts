@@ -7,17 +7,25 @@
  * Kept apart from the component so each can be tested.
  */
 
-export type LightboxPicture = { src: string; alt: string; caption?: string };
+/** A picture of the set, and the img the card draws it in (`thumb`): the viewer never shows it smaller than that (DECISIONS 80). */
+export type LightboxPicture = { src: string; alt: string; caption?: string; thumb?: Element };
 
 /** The room the picture is fitted into: the screen less the bar above and the caption line below. */
 const MARGIN = { top: 64, bottom: 72, side: 16 };
 
-/** The picture's rect fitted into the viewport at its own aspect ratio, in whole pixels. */
-export function fitRect(natural: { width: number; height: number }, viewport: { width: number; height: number }) {
+/**
+ * The picture's rect fitted into the viewport at its own aspect ratio, in whole pixels: its own size, or the size the
+ * card drew the whole picture at (`shown`) when that is larger, so a small picture drawn large never opens smaller
+ * than it was shown (DECISIONS 80); never larger than the room.
+ */
+export function fitRect(natural: Size, viewport: Size, shown?: Size | null) {
   const roomW = Math.max(1, viewport.width - 2 * MARGIN.side);
   const roomH = Math.max(1, viewport.height - MARGIN.top - MARGIN.bottom);
-  const ratio = natural.width > 0 && natural.height > 0 ? natural.width / natural.height : 16 / 9;
-  let width = Math.min(roomW, natural.width > 0 ? natural.width : roomW);
+  const known = natural.width > 0 && natural.height > 0;
+  const ratio = known ? natural.width / natural.height : 16 / 9;
+  // As the card scaled it; the larger scale where the card stretched it (`fill`).
+  const k = known && shown ? Math.max(1, shown.width / natural.width, shown.height / natural.height) : 1;
+  let width = Math.min(roomW, natural.width > 0 ? natural.width * k : roomW);
   let height = width / ratio;
   if (height > roomH) {
     height = roomH;
@@ -183,8 +191,8 @@ export function collectPictures(from: Element): { pictures: LightboxPicture[]; i
   const group = from.closest(".uc-card, .uc-rcard, .uc-choice, [data-ui-cards='surface']") ?? from.parentElement ?? from;
   const images = [...group.querySelectorAll<HTMLImageElement>("button.uc-img-open img.uc-img")];
   const own = from.querySelector<HTMLImageElement>("img.uc-img") ?? (from instanceof HTMLImageElement ? from : null);
-  const pictures = images.map((img) => ({ src: img.currentSrc || img.src, alt: img.alt, caption: img.closest("figure")?.querySelector("figcaption")?.textContent ?? undefined }));
+  const pictures = images.map((img) => ({ src: img.currentSrc || img.src, alt: img.alt, caption: img.closest("figure")?.querySelector("figcaption")?.textContent ?? undefined, thumb: img }));
   const index = Math.max(0, own ? images.indexOf(own) : 0);
-  if (pictures.length === 0 && own) return { pictures: [{ src: own.currentSrc || own.src, alt: own.alt }], index: 0 };
+  if (pictures.length === 0 && own) return { pictures: [{ src: own.currentSrc || own.src, alt: own.alt, thumb: own }], index: 0 };
   return { pictures, index };
 }

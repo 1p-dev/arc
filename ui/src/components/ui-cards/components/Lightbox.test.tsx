@@ -145,6 +145,23 @@ describe("the lightbox", () => {
     expect(fitRect({ width: 300, height: 200 }, { width: 1280, height: 900 })).toEqual({ left: 490, top: 346, width: 300, height: 200 });
   });
 
+  it("never fits a picture smaller than the card drew it, scaled as the card scaled it, and never larger than the room (DECISIONS 80)", () => {
+    const desk = { width: 1280, height: 900 };
+    // A 160 px square source drawn in a 355 px square product box: 355, not 160.
+    expect(fitRect({ width: 160, height: 160 }, desk, { width: 355, height: 355 })).toEqual({ left: 463, top: 269, width: 355, height: 355 });
+    // A 160 by 120 source covering that square box is drawn whole at 473 by 355: the viewer shows it at that scale.
+    expect(fitRect({ width: 160, height: 120 }, desk, { width: 1420 / 3, height: 355 })).toEqual({ left: 404, top: 269, width: 473, height: 355 });
+    // Stretched by the card (`fill`): the larger of the two scales, at the picture's own aspect.
+    expect(fitRect({ width: 160, height: 160 }, desk, { width: 355, height: 200 })).toMatchObject({ width: 355, height: 355 });
+    // Capped by the room, as before: on a phone the same picture is the screen's width less the sides.
+    expect(fitRect({ width: 160, height: 120 }, { width: 390, height: 844 }, { width: 1432 / 3, height: 358 })).toEqual({ left: 16, top: 284, width: 358, height: 269 });
+    // A picture larger than its drawing keeps the fit it had: its own size, or the room.
+    expect(fitRect({ width: 1200, height: 800 }, desk, { width: 684, height: 456 })).toEqual(fitRect({ width: 1200, height: 800 }, desk));
+    expect(fitRect({ width: 300, height: 200 }, desk, { width: 72, height: 48 })).toEqual(fitRect({ width: 300, height: 200 }, desk));
+    // Nothing drawn to read: its own size.
+    expect(fitRect({ width: 160, height: 160 }, desk, null)).toEqual(fitRect({ width: 160, height: 160 }, desk));
+  });
+
   it("draws a picture in its box as object-fit and object-position do", () => {
     const box = { left: 0, top: 0, width: 320, height: 180 };
     const natural = { width: 1200, height: 800 };
@@ -227,6 +244,8 @@ describe("the lightbox", () => {
     const found = collectPictures(buttons[2] as Element);
     expect(found.index).toBe(2);
     expect(found.pictures.map((p) => p.alt)).toEqual(["The room", "The view", "The bathroom"]);
+    // Each picture carries the img the card draws it in: the viewer sizes it from that drawing (DECISIONS 80).
+    expect(found.pictures.map((p) => p.thumb)).toEqual([...container.querySelectorAll("img.uc-img")]);
     act(() => undefined);
   });
 
