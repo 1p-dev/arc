@@ -27,7 +27,6 @@
  * `RECIPE_SHAPE_GROUPS` gives them.
  */
 
-import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
 import { RECIPE_SHAPE_GROUPS, recipeHints, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 
 /** The tool whose holders see this section. */
@@ -38,21 +37,6 @@ export const UI_UPDATE_TOOL = "ui_update";
 
 /** The on-demand skill that teaches building a card from components. */
 export const UI_CARDS_SKILL = "ui-cards";
-
-/**
- * Gather, think about the layout, then build (DECISIONS 57): the aim in the
- * operator's words, the data a reader of this kind of thing expects (a good
- * UI is that data shown well), the four things to think through, and the
- * model's own knowledge of how websites show this kind of thing does the
- * rest. No shapes or rules of our own: the 10 Gozo hotels squashed into small
- * tiles came from teaching a shape. The `ui-cards` skill opens "Building from
- * components" with the same sentence, pinned to this one by its parity test.
- */
-export const UI_CARDS_LAYOUT_LINE = [
-  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.",
-  "Let the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.",
-  "Design for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
-].join("\n\n");
 
 /**
  * The nano layer: every agent that holds `ui_show` carries exactly these bytes,
@@ -103,15 +87,15 @@ export const UI_CARDS_LAYOUT_LINE = [
  * data shaped like its sample is the quickest call and draws as designed;
  * adapting the components is for changing the layout.
  */
-/** The canon's component names, sorted, so the agent knows its options without the skill (the one owner is the canon). */
-export const UI_CARDS_COMPONENTS_LINE = `Components: ${[...COMPONENT_NAMES].toSorted().join(", ")}.`;
 
+/**
+ * The small prompt of the comparison rounds (ruling 82, steering rounds 28 and 30): one paragraph that keeps every
+ * rule a model cited in rounds 1 to 27 and the recipe sentence's instructions, then the recipes line. The kinds list
+ * (the hints carry the kinds), the layout paragraphs (the `ui-cards` skill only) and the components line are left out.
+ */
 export const UI_CARDS_NANO = [
   "## Cards",
-  `You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with \`${UI_SHOW_TOOL}\` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact from a set not yet shown shows the card of the whole set it came from, said first; one fact from a set already on a card in the chat is said in words. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no or a fact with no set behind it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.`,
-  UI_CARDS_LAYOUT_LINE,
-  `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (\`finalActions: []\`) or what you lack; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
-  UI_CARDS_COMPONENTS_LINE,
+  `When your answer is a set of things with fields, to look at, compare or choose from, whoever supplied them, you included, show it as a card with \`${UI_SHOW_TOOL}\`, as the best websites would: pictures where the data or your web tools have them; the deciding facts side by side; a price on its own line; a link to the real page; a button for the next step. Say the verdict or the pick first, then the card; never restate a card in words. A later question that needs a set already on a card shows that card again or updates it to mark the answer, and you say only what the card lacks; one fact from it is just said. Words alone are for a yes or no, a fact with no set behind it, or links alone, which go in your reply as a list. Fill the closest recipe with data shaped like its sample (\`finalActions: []\` when there is nothing to pick; leave out what you lack, never a placeholder); adapt its components only to change the layout; load the \`${UI_CARDS_SKILL}\` skill only when no recipe is close. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
 ].join("\n");
 
 /**
