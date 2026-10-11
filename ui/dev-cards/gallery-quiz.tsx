@@ -172,6 +172,24 @@ const CASES: Case[] = [
   { id: "deck-marked", note: "three cards marked: a dot on each, the counts, Done ready", cards: [{ ...flashcards, data: { ...flashcards.data, marks: { manzana: "knew", pan: "not-yet", queso: "knew" } } }] },
   { id: "deck-all", note: "every card marked", cards: [{ ...flashcards, data: { ...flashcards.data, marks: allMarked } }] },
   {
+    id: "deck-10",
+    note: "ten cards, the skill's default: within a 390 phone at rest, the cards past the sixth under the last pose",
+    cards: [
+      {
+        ...flashcards,
+        title: "Spanish: ten words",
+        summary: "10 cards · turn each over, then mark it",
+        data: {
+          topic: "Ten words",
+          cards: Array.from({ length: 10 }, (_, i) => {
+            const card = (flashcards.data.cards as Array<Record<string, unknown>>)[i % 8];
+            return { ...card, value: `${card.value}-${i}` };
+          }),
+        },
+      },
+    ],
+  },
+  {
     id: "deck-20",
     note: "twenty cards, for the turn's frames",
     cards: [

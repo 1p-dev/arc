@@ -30,7 +30,7 @@ const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
 const DEMO = `file://${path.resolve(here, "../../planning/ui-cards/demo/easy-cards-v2.html")}`;
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
-const SECTIONS = ["question", "question-plain", "right", "wrong", "multi", "closed", "answered", "round", "score", "score-perfect", "deck", "deck-marked", "deck-all"];
+const SECTIONS = ["question", "question-plain", "right", "wrong", "multi", "closed", "answered", "round", "score", "score-perfect", "deck", "deck-marked", "deck-all", "deck-10"];
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -79,6 +79,9 @@ try {
               marks: [...s.querySelectorAll(".uc-choice")].map((option) => option.getAttribute("data-reveal")),
               note: s.querySelector(".uc-reveal-inner")?.textContent ?? null,
               caption: s.querySelector(".uc-deck-caption")?.textContent ?? null,
+              stage: s.querySelector(".uc-deck-stage") ? Math.round(s.querySelector(".uc-deck-stage").getBoundingClientRect().width) : null,
+              head: s.querySelector(".uc-head")?.textContent ?? null,
+              frame: [...s.querySelectorAll(".uc-mount")].map((mount) => mount.classList.contains("uc-frame")),
             },
           ]),
         ),
