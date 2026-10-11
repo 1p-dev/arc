@@ -2,12 +2,12 @@
   "name": "rows-that-open",
   "hint": "picture, rating, detail under a picked row",
   "when": "A few places, venues or things to pick one of, as rows with a picture: the name, a meta line with the stars, a pill and the distance.",
-  "vary": "Fill: data shaped like the sample (rows: value, title, image, alt, meta, rating, reviews, badge, distance, href, hours, menu, map, phone); the link kept per row; a pick opens its detail. Rows to read: finalActions [] drops the pick.",
+  "vary": "Fill: data shaped like the sample (rows: value, title, image, alt, meta, rating, reviews, badge, distance, href, link, hours, menu, map, phone; chooseLabel, prompt); the link kept per row, its words in link, else See the page; a pick opens its detail; to read, finalActions [].",
   "title": "Dinner near Borough",
   "summary": "Tonight · 4 people · walking distance",
   "components": [
     {"id":"root","component":"Column","children":["places"]},
-    {"id":"places","component":"ChoiceCards","options":{"path":"/rows"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book a table","children":{"componentId":"place","path":"/rows"},"detail":{"componentId":"place-detail","path":"/rows"},"prompt":"Choose one to book"},
+    {"id":"places","component":"ChoiceCards","options":{"path":"/rows"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":{"path":"/chooseLabel"},"children":{"componentId":"place","path":"/rows"},"detail":{"componentId":"place-detail","path":"/rows"},"prompt":{"path":"/prompt"}},
     {"id":"place","component":"Row","children":["place-image","place-main"],"align":"start"},
     {"id":"place-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"smallFeature"},
     {"id":"place-main","component":"Column","children":["place-name","place-rated","place-line","place-link"],"weight":1},
@@ -19,7 +19,7 @@
     {"id":"place-badge","component":"Badge","label":{"path":"badge/label"},"tone":{"path":"badge/tone"}},
     {"id":"place-pin","component":"Icon","name":"map-pin"},
     {"id":"place-distance","component":"Text","text":{"path":"distance"},"variant":"caption"},
-    {"id":"place-link","component":"Link","href":{"path":"href"},"label":"See the restaurant","icon":"external-link"},
+    {"id":"place-link","component":"Link","href":{"path":"href"},"label":{"path":"link"},"icon":"external-link"},
     {"id":"place-detail","component":"Column","children":["place-hours","place-actions"]},
     {"id":"place-hours","component":"Text","text":{"path":"hours"},"variant":"caption"},
     {"id":"place-actions","component":"Row","children":["place-menu","place-map","place-call"],"align":"center"},
@@ -43,6 +43,7 @@
         },
         "distance": "0.4 mi",
         "href": "https://www.emberandrye.co.uk/",
+        "link": "See the restaurant",
         "hours": "Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00",
         "menu": "https://www.emberandrye.co.uk/menu",
         "map": "https://www.google.com/maps/search/?api=1&query=Ember+%26+Rye+Borough+London",
@@ -62,6 +63,7 @@
         },
         "distance": "0.7 mi",
         "href": "https://www.littlesaffron.co.uk/menus",
+        "link": "See the restaurant",
         "hours": "Every day 17:00 to 22:30",
         "menu": "https://www.littlesaffron.co.uk/menus",
         "map": "https://www.google.com/maps/search/?api=1&query=Little+Saffron+Borough+London",
@@ -81,12 +83,15 @@
         },
         "distance": "1.1 mi",
         "href": "https://www.harbournoodlebar.com/borough",
+        "link": "See the restaurant",
         "hours": "Mon to Fri 11:30 to 21:30",
         "menu": "https://www.harbournoodlebar.com/borough/menu",
         "map": "https://www.google.com/maps/search/?api=1&query=Harbour+Noodle+Bar+Borough+London",
         "phone": "tel:+44 20 7946 0789"
       }
-    ]
+    ],
+    "chooseLabel": "Book a table",
+    "prompt": "Choose one to book"
   },
   "finalActions": ["choose"]
 }

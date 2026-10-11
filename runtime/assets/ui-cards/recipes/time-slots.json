@@ -1,121 +1,130 @@
 {
   "name": "time-slots",
   "hint": "days of timed entries, to show or pick",
-  "when": "A plan by day and week to approve (posts, shifts, a trip): one tab per week, each day's entries as rows.",
-  "vary": "Fill: data shaped like the sample (weeks: name, badge, days); three weeks as it is, each day { name, items: [{ name, meta, description }] }; patch a week's badge as it moves.",
-  "title": "Autopilot",
-  "summary": "Next week's ideas are ready for you",
+  "when": "Days of timed entries, to show (a week's diary, a timetable, what is on) or to pick one (a class, a slot to book): a tile per week with its pill, each day's entries as tiles with the time. A tap answers; to show, finalActions [].",
+  "vary": "Fill: data shaped like the sample (weeks: name, badge, days); one to three weeks as it is, each day { name, entries: [{ value, title, meta, description, badge, tone }] }, meta the time; finalActions [] for a card to read.",
+  "title": "Swimming lessons",
+  "summary": "Marlow Leisure Centre · Stage 3, 30 minutes",
   "components": [
-    {"id":"root","component":"Column","children":["weeks","actions"]},
+    {"id":"root","component":"Column","children":["weeks"]},
     {"id":"weeks","component":"Tabs","tabs":[{"title":{"path":"/weeks/0/name"},"child":"week1","badge":{"path":"/weeks/0/badge"}},{"title":{"path":"/weeks/1/name"},"child":"week2","badge":{"path":"/weeks/1/badge"}},{"title":{"path":"/weeks/2/name"},"child":"week3","badge":{"path":"/weeks/2/badge"}}]},
     {"id":"week1","component":"Column","children":{"componentId":"day","path":"/weeks/0/days"}},
-    {"id":"day","component":"Column","children":["day-name","day-entries"]},
-    {"id":"day-name","component":"Text","text":{"path":"name"},"variant":"overline"},
-    {"id":"day-entries","component":"List","children":{"componentId":"entry","path":"items"}},
-    {"id":"entry","component":"Card","child":"entry-main"},
-    {"id":"entry-main","component":"Column","children":["entry-name","entry-meta","entry-description"]},
-    {"id":"entry-name","component":"Text","text":{"path":"name"},"variant":"h4"},
-    {"id":"entry-meta","component":"Text","text":{"path":"meta"},"variant":"caption"},
-    {"id":"entry-description","component":"Text","text":{"path":"description"}},
     {"id":"week2","component":"Column","children":{"componentId":"day","path":"/weeks/1/days"}},
     {"id":"week3","component":"Column","children":{"componentId":"day","path":"/weeks/2/days"}},
-    {"id":"actions","component":"Row","children":["revise","approve"],"justify":"end"},
-    {"id":"revise","component":"Button","label":"Suggest changes","action":{"event":{"name":"revise"}}},
-    {"id":"approve","component":"Button","label":"Approve & Generate","action":{"event":{"name":"approve"}},"variant":"primary"}
+    {"id":"day","component":"Column","children":["day-name","day-entries"]},
+    {"id":"day-name","component":"Text","text":{"path":"name"},"variant":"overline"},
+    {"id":"day-entries","component":"ChoiceCards","label":{"path":"name"},"options":{"path":"entries"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","autoSubmit":true,"action":{"event":{"name":"choose"}}}
   ],
   "data": {
     "weeks": [
       {
-        "name": "This week · Sep 21 to 27",
+        "name": "This week · Oct 13 to 19",
         "badge": {
-          "label": "Scheduled",
+          "label": "2 left",
+          "tone": "warning"
+        },
+        "days": [
+          {
+            "name": "Tue 14 Oct",
+            "entries": [
+              {
+                "value": "tue14-1600",
+                "title": "Stage 3",
+                "meta": "16:00 to 16:30",
+                "description": "Pool 2, with Sam.",
+                "badge": "1 space",
+                "tone": "warning"
+              }
+            ]
+          },
+          {
+            "name": "Thu 16 Oct",
+            "entries": [
+              {
+                "value": "thu16-1730",
+                "title": "Stage 3",
+                "meta": "17:30 to 18:00",
+                "description": "Pool 2, with Priya.",
+                "badge": "1 space",
+                "tone": "warning"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Next week · Oct 20 to 26",
+        "badge": {
+          "label": "Open",
           "tone": "success"
         },
         "days": [
           {
-            "name": "Mon 22 Sep",
-            "items": [
+            "name": "Mon 20 Oct",
+            "entries": [
               {
-                "name": "Lunchbox flapjacks",
-                "meta": "8:00 AM",
-                "description": "A five-ingredient bake for busy mornings."
+                "value": "mon20-1600",
+                "title": "Stage 3",
+                "meta": "16:00 to 16:30",
+                "description": "Pool 2, with Sam.",
+                "badge": "4 spaces",
+                "tone": "success"
+              },
+              {
+                "value": "mon20-1630",
+                "title": "Stage 3",
+                "meta": "16:30 to 17:00",
+                "description": "Pool 1, with Sam.",
+                "badge": "2 spaces",
+                "tone": "success"
               }
             ]
           },
           {
-            "name": "Tue 23 Sep",
-            "items": [
+            "name": "Wed 22 Oct",
+            "entries": [
               {
-                "name": "Two loaves, one price",
-                "meta": "12:00 PM",
-                "description": "Our sourdough deal for the first week back."
+                "value": "wed22-1700",
+                "title": "Stage 3",
+                "meta": "17:00 to 17:30",
+                "description": "Pool 2, with Priya.",
+                "badge": "3 spaces",
+                "tone": "success"
               }
             ]
           },
           {
-            "name": "Thu 25 Sep",
-            "items": [
+            "name": "Sat 25 Oct",
+            "entries": [
               {
-                "name": "Meet the early shift",
-                "meta": "5:30 AM",
-                "description": "Who turns the ovens on at half five."
+                "value": "sat25-0930",
+                "title": "Stage 3",
+                "meta": "09:30 to 10:00",
+                "description": "Pool 1, with Jo.",
+                "badge": "5 spaces",
+                "tone": "success"
               }
             ]
           }
         ]
       },
       {
-        "name": "Next week · Sep 28 to Oct 4",
+        "name": "Half term · Oct 27 to 31",
         "badge": {
-          "label": "Ready for you",
+          "label": "Crash course",
           "tone": "info"
         },
         "days": [
           {
-            "name": "Mon 29 Sep",
-            "items": [
+            "name": "Mon 27 to Fri 31 Oct",
+            "entries": [
               {
-                "name": "How we pour a flat white",
-                "meta": "8:00 AM",
-                "description": "Three steps to silky milk at home, from our head barista."
-              }
-            ]
-          },
-          {
-            "name": "Wed 1 Oct",
-            "items": [
-              {
-                "name": "Cardamom bun bake",
-                "meta": "10:30 AM",
-                "description": "Knots, proofing and a very busy oven at 5 am."
-              }
-            ]
-          },
-          {
-            "name": "Fri 3 Oct",
-            "items": [
-              {
-                "name": "Berry galette is back",
-                "meta": "3:00 PM",
-                "description": "Our late-summer galette returns for the weekend."
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "name": "Week after · Oct 5 to 11",
-        "badge": {
-          "label": "Planning",
-          "tone": "neutral"
-        },
-        "days": [
-          {
-            "name": "Mon 6 Oct",
-            "items": [
-              {
-                "name": "Theme picked on Monday",
-                "meta": "All day"
+                "value": "half-term-1000",
+                "title": "Stage 3 crash course",
+                "meta": "10:00 to 10:45",
+                "description": "Five mornings in a row, one booking.",
+                "badge": "New",
+                "tone": "info"
               }
             ]
           }
@@ -123,5 +132,5 @@
       }
     ]
   },
-  "finalActions": ["approve","revise"]
+  "finalActions": ["choose"]
 }

@@ -650,8 +650,10 @@ describe("a Stepper down the card (DECISIONS 67)", () => {
   });
 
   it("reads the progress recipe as its head, its checklist ticked off and its figures", () => {
+    // The recipe's sample is a snapshot part way through (lane cards-recipe-fixes): its time beside the pill.
     const text = projectCard(fromRecipe("progress")).text;
-    expect(text).toContain("\n▰▰▰▰▰▰▰▰▰▰ 100%\n✓ Read the old site\n✓ Copy 1,240 product photos\n✓ Rebuild the menu pages\n✓ Check every link\n");
+    expect(text).toContain("\nCopying the shop's product photos · Copying photos · As of 14:32\n");
+    expect(text).toContain("\n▰▰▰▰▱▱▱▱▱▱ 35%\n✓ Read the old site\n▸ Copy 1,240 product photos\n○ Rebuild the menu pages\n○ Check every link\n");
   });
 });
 
@@ -689,7 +691,7 @@ describe("a badge per tab (DECISIONS 67)", () => {
 
   it("reads the time-slots recipe's weeks with their pills", () => {
     const text = projectCard(fromRecipe("time-slots")).text;
-    for (const line of ["**This week · Sep 21 to 27** · Scheduled", "**Next week · Sep 28 to Oct 4** · Ready for you", "**Week after · Oct 5 to 11** · Planning"]) {
+    for (const line of ["**This week · Oct 13 to 19** · 2 left", "**Next week · Oct 20 to 26** · Open", "**Half term · Oct 27 to 31** · Crash course"]) {
       expect(text).toContain(`\n${line}\n`);
     }
   });

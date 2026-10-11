@@ -2,12 +2,12 @@
   "name": "route-rows",
   "hint": "mark, route, times, price",
   "when": "Journeys to choose and book or, with finalActions [], to look over (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, the rules to open.",
-  "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, href); a carrier's code draws its mark, a count of stops its dots; the link kept per row.",
+  "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, href; chooseLabel, prompt); a carrier's code draws its mark, a count of stops its dots; the link kept per row.",
   "title": "London → Munich · Fri 17 Oct",
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
   "components": [
     {"id":"root","component":"Column","children":["flights"]},
-    {"id":"flights","component":"ChoiceCards","options":{"path":"/flights"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"},"prompt":"Select a flight to book"},
+    {"id":"flights","component":"ChoiceCards","options":{"path":"/flights"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":{"path":"/chooseLabel"},"children":{"componentId":"flight","path":"/flights"},"prompt":{"path":"/prompt"}},
     {"id":"flight","component":"Column","children":["flight-row","flight-link"]},
     {"id":"flight-row","component":"Row","children":["flight-mark","flight-main","flight-side"],"align":"center"},
     {"id":"flight-mark","component":"Mark","code":{"path":"carrier"},"tone":{"path":"carrierTone"}},
@@ -111,7 +111,9 @@
         ],
         "href": "https://www.britishairways.com/en-gb/destinations/munich/flights-to-munich"
       }
-    ]
+    ],
+    "chooseLabel": "Book",
+    "prompt": "Select a flight to book"
   },
   "finalActions": ["choose"]
 }

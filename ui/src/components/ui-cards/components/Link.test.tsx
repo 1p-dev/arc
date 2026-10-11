@@ -26,6 +26,15 @@ describe("Link", () => {
     },
   );
 
+  it("draws nothing without an address, whatever its words: a bound link the item does not carry is not dead words", () => {
+    // The rows-that-open recipe's Menu and Call for a hotel with no menu or phone (lane cards-recipe-fixes).
+    for (const href of [undefined, "", "   "]) {
+      const { container, unmount } = render(<Link {...host()} href={href as unknown as string} label="Menu" icon="utensils" />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
   it("opens a page in Easy in the same tab, with no external icon", () => {
     render(<Link {...host()} href="/chat/agent/main/aa/0ec54be2" label="Open chat" />);
     const link = screen.getByRole("link", { name: "Open chat" });

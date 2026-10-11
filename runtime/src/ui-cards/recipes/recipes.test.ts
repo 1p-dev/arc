@@ -83,7 +83,9 @@ const RECIPE_SET = [
 ];
 
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
-const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist"]);
+// time-slots' pick is a ChoiceCards a template draws per day, its options bound under the day: the projection reads a
+// pick's options from the card's own data only, so the slots are the web card's (lane cards-recipe-fixes).
+const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist", "time-slots"]);
 
 /** Id prefixes the retired expanders used internally (DECISIONS 60), which an example to adapt should not carry. */
 const EXPANDER_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
@@ -254,11 +256,15 @@ describe("what each recipe is for", () => {
 });
 
 describe("a link to each item's own site (ruling 62)", () => {
-  /** The pickers that show things with a site, the list their row template draws, and the Link's words. */
+  /**
+   * The pickers that show things with a site, the list their row template draws, and the Link's words: the item's own
+   * `link` where a fixed label named a kind (steering round 24: "See the hotel" on restaurants, "See the restaurant" on
+   * hotels; a fill reads "See the page" where the data gives none), the recipe's where it names none.
+   */
   const PICKERS = [
-    { name: "route-rows", list: "flights", label: "View fare" },
-    { name: "picture-tiles", list: "stays", label: "See the hotel" },
-    { name: "rows-that-open", list: "rows", label: "See the restaurant" },
+    { name: "route-rows", list: "flights", label: "View fare" as unknown },
+    { name: "picture-tiles", list: "stays", label: { path: "link" } as unknown },
+    { name: "rows-that-open", list: "rows", label: { path: "link" } as unknown },
   ];
   const byId = (name: string) => new Map((getRecipe(name)?.components ?? []).map((component) => [component.id, component]));
   /** A component and everything under it, by id. */
@@ -285,13 +291,23 @@ describe("a link to each item's own site (ruling 62)", () => {
       expect(pick?.action).toEqual({ event: { name: PICK_ACTION } });
       // The picks are the rows the template draws (DECISIONS 68): one list, so a fill names each pick beside its row.
       expect(pick?.options).toEqual({ path: `/${list}` });
-      const items = (recipe?.data?.[list] ?? []) as Array<{ href?: unknown }>;
+      // The pick's words are the data's too: "Book a table" and "Choose one to book" on hotels, "Select a stay to book"
+      // on restaurants, "Select a flight to book" on trains; left out, the footer says Continue and Choose one.
+      expect(pick).toMatchObject({ chooseLabel: { path: "/chooseLabel" }, prompt: { path: "/prompt" } });
+      expect(recipe?.data).toMatchObject({ chooseLabel: expect.any(String), prompt: expect.any(String) });
+      const items = (recipe?.data?.[list] ?? []) as Array<{ href?: unknown; link?: unknown }>;
       expect(items.length).toBeGreaterThan(1);
       for (const item of items) {
         expect(item.href).toMatch(/^https:\/\/[^/]+\.[a-z]+\//);
         expect(item.href).not.toMatch(/example\.(com|org)/);
+        if (typeof label !== "string") {
+          expect(item.link).toMatch(/^See the /);
+        }
       }
       expect(recipe?.vary).toMatch(/link.*kept per/);
+      if (typeof label !== "string") {
+        expect(recipe?.vary).toMatch(/its words in link, else See the page/);
+      }
     });
   }
 
@@ -594,10 +610,13 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
   const CHROME: Readonly<Record<string, readonly string[]>> = { "method-card": ["Ingredients", "Method"], "one-thing": ["Pros", "Cons", "Where to buy", "Sources"] };
   /** A form's fields are its structure (which inputs, which secrets go to the vault and under which names): a fill prefills its answers. */
   const STRUCTURE = new Set(["fields"]);
-  /** The lists a recipe draws one place per item for (a tab, a column, a row of a table), and how many. */
+  /** The lists a recipe draws one place per item for (a column, a row of a table), and how many. */
   const FIXED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
-    "tabbed-detail": { stays: 3 },
     "spec-table": { products: 3 },
+  };
+  /** The lists a recipe draws a tab per item for, and its tabs: a fill draws one up to that many (lane cards-recipe-fixes). */
+  const TABBED: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+    "tabbed-detail": { stays: 3 },
     "plan-to-approve": { weeks: 2 },
     "time-slots": { weeks: 3 },
   };
@@ -659,7 +678,20 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
       ) as Array<[string, Array<Record<string, unknown>>]>;
       for (const [key, items] of lists) {
         const fixed = FIXED[recipe.name]?.[key];
-        if (fixed !== undefined) {
+        const tabbed = TABBED[recipe.name]?.[key];
+        if (tabbed !== undefined) {
+          it(`draws a tab for each of one to ${tabbed} ${key}, and refuses none or more`, () => {
+            expect(items).toHaveLength(tabbed);
+            expect(builds(recipe.name, { ...recipe.data, [key]: items.slice(0, 1) })).toEqual([]);
+            expect(builds(recipe.name, { ...recipe.data, [key]: items.slice(1) })).toEqual([]);
+            for (const count of [0, tabbed + 1]) {
+              const many = Array.from({ length: count }, (_, index) => items[index % items.length]);
+              expect(builds(recipe.name, { ...recipe.data, [key]: many })).toEqual([
+                expect.objectContaining({ path: `/data/${key}`, message: `this recipe draws one to ${tabbed} here, a tab each (got ${count})` }),
+              ]);
+            }
+          });
+        } else if (fixed !== undefined) {
           it(`draws exactly ${fixed} ${key}, one place each, and refuses another count`, () => {
             expect(items).toHaveLength(fixed);
             expect(builds(recipe.name, { ...recipe.data, [key]: items.slice(1) })).toEqual([
@@ -678,13 +710,13 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
     });
   }
 
-  it("names every fixed list above, so a recipe that starts drawing a list by place is seen here", () => {
+  it("names every fixed and tabbed list above, so a recipe that starts drawing a list by place is seen here", () => {
     for (const recipe of listRecipes()) {
-      const refused = Object.entries(recipe.data ?? {})
-        .filter(([, value]) => Array.isArray(value) && value.length > 1)
-        .filter(([key, value]) => checkFillData(recipe, { ...recipe.data, [key]: (value as unknown[]).slice(1) }).some((error) => /draws exactly/.test(error.message)))
-        .map(([key]) => key);
-      expect(refused, recipe.name).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
+      const lists = Object.entries(recipe.data ?? {}).filter(([, value]) => Array.isArray(value) && value.length > 1) as Array<[string, unknown[]]>;
+      const refused = (count: (items: unknown[]) => unknown[], message: RegExp) =>
+        lists.filter(([key, value]) => checkFillData(recipe, { ...recipe.data, [key]: count(value) }).some((error) => message.test(error.message))).map(([key]) => key);
+      expect(refused((items) => items.slice(1), /draws exactly/), recipe.name).toEqual(Object.keys(FIXED[recipe.name] ?? {}));
+      expect(refused((items) => [...items, ...items], /a tab each/), recipe.name).toEqual(Object.keys(TABBED[recipe.name] ?? {}));
     }
   });
 });

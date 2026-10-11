@@ -36,9 +36,9 @@ const REPLY: Record<string, [string, string]> = {
   "spec-table": ["Side by side. Best in each row is in green.", "The Arden is the all-rounder; the Vela if you want speed."],
   "route-rows": ["Cheapest is the one-stop; the direct morning flight is the quickest.", "Prices change quickly; I'll hold off booking until you pick."],
   "picture-tiles": ["Two well-rated options near the old town. The total is for all three nights.", "Both are a short walk from the station; the Lindenhof is on the quieter street."],
-  "time-slots": ["Next week's ideas are ready.", "Approve and I'll write the posts."],
+  "time-slots": ["Ella's Stage 3 lessons for the next three weeks. Tap a time to book it.", "Next week has the most spaces."],
   "plan-to-approve": ["Next week's ideas are ready. The week cards switch instantly; all three weeks came with the card.", "Approve and I'll write the posts."],
-  progress: ["On it. This card updates as I go; you can keep chatting.", "I'll tell you when the links are checked."],
+  progress: ["Here is where the move stood when you copied the log.", "The photos were about a third of the way."],
 };
 
 const builder = createCardBuilder({

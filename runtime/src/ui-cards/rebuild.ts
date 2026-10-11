@@ -2,8 +2,8 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
-import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill } from "./recipes/fill.js";
-import { getRecipe } from "./recipes/index.js";
+import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withPageLinkLabels } from "./recipes/fill.js";
+import { getRecipe, type RecipeComponent } from "./recipes/index.js";
 import { currentRecipeName } from "./recipes/renames.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from "./types.js";
@@ -164,7 +164,9 @@ function filledShowArgs(args: Record<string, unknown>, details: unknown): { name
   const kept = isPlainObject(details) ? details[FILL_DETAILS_KEY] : undefined;
   if (isPlainObject(kept) && typeof kept.recipe === "string" && typeof kept.title === "string" && Array.isArray(kept.components)) {
     const { recipe: name, ...card } = kept;
-    return { name: currentRecipeName(name), show: { ...card, data: args.data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
+    // The fill gave a page link with no words "See the page" (`withPageLinkLabels`); the call's data does not carry it.
+    const data = withPageLinkLabels(card.components as RecipeComponent[], args.data);
+    return { name: currentRecipeName(name), show: { ...card, data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
   }
   const recipe = typeof args.recipe === "string" ? getRecipe(currentRecipeName(args.recipe)) : undefined;
   const filled = recipe ? fillRecipe(recipe, args) : null;

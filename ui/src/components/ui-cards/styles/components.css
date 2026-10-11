@@ -2651,6 +2651,19 @@
   box-shadow: inset 0 0 0 1.5px var(--uc-info);
   color: var(--uc-info);
 }
+/* The spinner is for a live job only (DECISIONS 69): in a card whose state is not busy (a snapshot someone pasted, a
+   paused job) the current phase is a still dot in the same ring, never the spinner standing still (lane
+   cards-recipe-fixes, steering round 24). A busy card off screen or in a replay keeps its arc, stopped by motion.css. */
+.ui-card[data-ui-cards="surface"]:not(:has(.uc-badge[data-busy="true"])) .uc-steplist-item[data-state="current"] .uc-steplist-mark .uc-spin {
+  display: none;
+}
+.ui-card[data-ui-cards="surface"]:not(:has(.uc-badge[data-busy="true"])) .uc-steplist-item[data-state="current"] .uc-steplist-mark::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .ui-card .uc-steplist-item[data-state="todo"] {
   color: var(--uc-muted-fg);
 }

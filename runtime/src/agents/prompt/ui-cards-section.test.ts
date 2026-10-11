@@ -41,7 +41,7 @@ const NANO_SANDBOXED = [
 
 /** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each: a hotel, a release, a day), rows-that-open (picture, rating, detail under a picked row), product-tiles (square picture, price, page), linked-rows (a row per page: web results, articles, chats); route-rows (mark, route, times, price); spec-table (two to four, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (picture, serves, time, ingredients, steps), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (a set of pictures), fanned-cards (things to leaf through), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week, to approve).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (picture, rating, detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (mark, route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (picture, serves, time, ingredients, steps), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (a set of pictures), fanned-cards (things to leaf through), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week, to approve).";
 const SANDBOX_LINE =
   "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
@@ -167,7 +167,16 @@ describe("the recipe list", () => {
     // Lane cards-steering: "nothing under to read sounds like a timetable", "schedule sits under to ask, so it read as
     // a form" (DECISIONS 75). A kind name pigeonholes; a shape name with its hint generalises.
     expect(RECIPES_LINE).toContain("time-slots (days of timed entries, to show or pick)");
-    expect(RECIPES_LINE).toContain("tabbed-detail (a tab each: a hotel, a release, a day)");
+    // A hint names the kinds a recipe draws well, never a case it does not suit: "chats" in linked-rows' made nine
+    // chat links a card where a plain list was wanted, and "a release" in tabbed-detail's put a three-release
+    // changelog behind tabs, hiding two (steering round 24).
+    expect(RECIPES_LINE).toContain("linked-rows (a row per page: web results, articles)");
+    expect(RECIPES_LINE).not.toMatch(/\bchats\b|a release/);
+    // Sol put "compare the three best mid-range laptops" into product-tiles for its picture and price: the comparing is
+    // spec-table's, and product-tiles' hint reads as things to look over.
+    expect(RECIPES_LINE).toContain("spec-table (two to four compared, a row per spec)");
+    expect(RECIPES_LINE).toContain("product-tiles (products to look over, a picture each)");
+    expect(RECIPES_LINE).toContain("tabbed-detail (a tab each, in depth: hotels, venues)");
     const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
     expect(groups.at(-1)).not.toContain("time-slots");
     expect(RECIPES_LINE).not.toMatch(/to pick one:|to read:|to ask:/);
@@ -207,10 +216,13 @@ describe("buildUiCardsSection", () => {
     // its own adds 32 (after round 13). Rounds 22 and 23 grow the lines and the list with the shape of each recipe's
     // data (lane cards-steering, 3,597). The recipes named by the shape of the card, each with a hint of the kinds it
     // shows, take the list from 516 to 902 bytes (lane cards-recipe-shapes, DECISIONS 75: the nano may grow to about
-    // 4 KB for it, and the hints were tightened to keep it under).
+    // 4 KB for it, and the hints were tightened to keep it under). Taking "chats" out of linked-rows' hint and "a
+    // release" out of tabbed-detail's, which pulled nine chat links and a changelog into them, and saying spec-table
+    // compares where product-tiles is to look over, which drew a comparison of three laptops, add 11 (lane
+    // cards-recipe-fixes, steering round 24 and its verification).
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(902);
-    expect(Buffer.byteLength(section)).toBe(3983);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(913);
+    expect(Buffer.byteLength(section)).toBe(3994);
     expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4000);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });

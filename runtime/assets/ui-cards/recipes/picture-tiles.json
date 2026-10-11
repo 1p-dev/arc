@@ -2,7 +2,7 @@
   "name": "picture-tiles",
   "hint": "two to six to pick, a picture each",
   "when": "Two to six stays, products or offers as picture cards two-up: the price, the stars and a pill, to choose and book or, with finalActions [], to look over. To read each in depth, tabbed-detail; for more than six, linked-rows.",
-  "vary": "Fill: data shaped like the sample (stays: value, title, image, alt, area, price, priceNote, rating, badge, href); the link kept per card.",
+  "vary": "Fill: data shaped like the sample (stays: value, title, image, alt, area, price, priceNote, rating, badge, href, link; chooseLabel, prompt); the link kept per card, its words in link, else See the page.",
   "title": "Three nights in Munich",
   "summary": "Fri 17 to Mon 20 Oct · 1 room",
   "components": [
@@ -29,8 +29,12 @@
           "name": "choose"
         }
       },
-      "chooseLabel": "Book",
-      "prompt": "Select a stay to book",
+      "chooseLabel": {
+        "path": "/chooseLabel"
+      },
+      "prompt": {
+        "path": "/prompt"
+      },
       "children": {
         "componentId": "stay",
         "path": "/stays"
@@ -133,7 +137,9 @@
       "href": {
         "path": "href"
       },
-      "label": "See the hotel",
+      "label": {
+        "path": "link"
+      },
       "icon": "external-link"
     }
   ],
@@ -152,7 +158,8 @@
           "label": "Free cancellation",
           "tone": "success"
         },
-        "href": "https://www.lindenhof-muenchen.de/en/rooms"
+        "href": "https://www.lindenhof-muenchen.de/en/rooms",
+        "link": "See the hotel"
       },
       {
         "value": "isarblick",
@@ -167,9 +174,12 @@
           "label": "Breakfast included",
           "tone": "info"
         },
-        "href": "https://www.hotel-isarblick.de/en/"
+        "href": "https://www.hotel-isarblick.de/en/",
+        "link": "See the hotel"
       }
-    ]
+    ],
+    "chooseLabel": "Book",
+    "prompt": "Select a stay to book"
   },
   "finalActions": [
     "choose"

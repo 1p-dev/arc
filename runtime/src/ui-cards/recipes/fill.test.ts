@@ -20,7 +20,7 @@ import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json"
 import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
 import { createCardBuilder } from "../build.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
-import { checkFillData, describeSampleShape, fillRecipe, isRecipeFill, OPTION_LIST_FIELDS, sampleKeysLine } from "./fill.js";
+import { checkFillData, describeSampleShape, fillRecipe, isRecipeFill, OPTION_LIST_FIELDS, PAGE_LINK_LABEL, sampleKeysLine, withPageLinkLabels } from "./fill.js";
 import { getRecipe, listRecipes, type Recipe } from "./index.js";
 
 const builder = createCardBuilder({
@@ -208,11 +208,51 @@ describe("the final actions of a fill", () => {
     expect(pickOf("rows-that-open")).toMatchObject({ detail: { componentId: "place-detail", path: "/rows" } });
   });
 
-  it("keep a Button's action, which the canon requires: the button stays and its press is no longer final", () => {
-    const confirm = recipe("yes-or-no");
-    const { outcome, built } = filled(confirm, { recipe: "yes-or-no", data: confirm.data, finalActions: [] });
-    expect(outcome.ok && outcome.show.components).toEqual(confirm.components);
-    expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
+  it("take out a Button whose action the agent left out, which the canon gives no way to stand without one, and the row it leaves empty", () => {
+    // Steering round 24: the time-slots recipe kept its Approve and Suggest changes buttons under finalActions [], so
+    // both models took its parts and built the days themselves. An empty list makes a display card (DECISIONS 68).
+    for (const name of ["yes-or-no", "plan-to-approve", "checklist", "pick-one"]) {
+      const source = recipe(name);
+      const { outcome, built } = filled(source, { recipe: name, data: source.data, finalActions: [] });
+      expect(built.ok ? [] : built.errors, name).toEqual([]);
+      expect(built.ok && [built.record.finalActions, built.record.wait], name).toEqual([[], false]);
+      const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
+      expect(components.filter((component) => component.component === "Button"), name).toEqual([]);
+      expect(components.filter((component) => component.action !== undefined), name).toEqual([]);
+      // Nothing points at what left.
+      const ids = new Set(components.map((component) => component.id));
+      for (const component of components) {
+        for (const child of Array.isArray(component.children) ? component.children : []) {
+          expect(ids.has(child as string), `${name}: ${component.id} -> ${String(child)}`).toBe(true);
+        }
+      }
+      // The recipe itself is untouched.
+      expect(source.components.some((component) => component.component === "Button"), name).toBe(true);
+    }
+    // plan-to-approve's actions row held only the two buttons: it leaves with them, and the root no longer names it.
+    const plan = filled(recipe("plan-to-approve"), { recipe: "plan-to-approve", data: recipe("plan-to-approve").data, finalActions: [] }).outcome;
+    const planComponents = plan.ok ? (plan.show.components as Recipe["components"]) : [];
+    expect(planComponents.map((component) => component.id)).not.toContain("actions");
+    expect(planComponents.find((component) => component.id === "root")?.children).toEqual(["weeks"]);
+  });
+
+  it("keep a Button whose action stays final, and take out only the one left out", () => {
+    const plan = recipe("plan-to-approve");
+    const { outcome, built } = filled(plan, { recipe: "plan-to-approve", data: plan.data, finalActions: ["approve"] });
+    expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["approve"], true]);
+    const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
+    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual(["approve"]);
+    expect(components.find((component) => component.id === "actions")?.children).toEqual(["approve"]);
+  });
+
+  it("ask no words of a Button they take out: pick-one shows its options without a chooseLabel, and needs one with its pick", () => {
+    const pickOne = recipe("pick-one");
+    const options = (pickOne.data as { options: unknown }).options;
+    expect(fillRecipe(pickOne, { recipe: "pick-one", data: { options }, finalActions: [] }).ok).toBe(true);
+    expect(fillRecipe(pickOne, { recipe: "pick-one", data: { options } })).toEqual({
+      ok: false,
+      errors: [expect.objectContaining({ path: "/data/chooseLabel", message: "missing: the card's Button.label reads it" })],
+    });
   });
 
   it("are refused as any call's are when they name an action the card does not declare", () => {
@@ -263,14 +303,28 @@ describe("data not shaped like the sample", () => {
   });
 
   it("is refused for a list the card draws a fixed number of, with the count", () => {
-    const sample = SCRATCH.data?.weeks as unknown[];
-    expect(checkFillData(SCRATCH, { ...SCRATCH.data, weeks: [...sample, { name: "Three" }] })).toEqual([
+    // A column per product: exactly the recipe's number.
+    const table = recipe("spec-table");
+    const products = (table.data?.products ?? []) as unknown[];
+    expect(checkFillData(table, { ...table.data, products: products.slice(1) })).toEqual([
       expect.objectContaining({
-        path: "/data/weeks",
-        message: "this recipe draws exactly 2 here (got 3)",
-        hint: expect.stringMatching(/^send 2, or send the recipe's components adapted for another count\. scratch takes data shaped like its sample: /),
+        path: "/data/products",
+        message: "this recipe draws exactly 3 here (got 2)",
+        hint: expect.stringMatching(/^send 3, or send the recipe's components adapted for another count\. spec-table takes data shaped like its sample: /),
       }),
     ]);
+    // A tab per item: one up to the recipe's tabs, so none or one more is refused.
+    const sample = SCRATCH.data?.weeks as unknown[];
+    for (const weeks of [[...sample, { name: "Three" }], []]) {
+      expect(checkFillData(SCRATCH, { ...SCRATCH.data, weeks })).toEqual([
+        expect.objectContaining({
+          path: "/data/weeks",
+          message: `this recipe draws one to 2 here, a tab each (got ${weeks.length})`,
+          hint: expect.stringMatching(/^send one to 2, or send the recipe's components adapted for more\. scratch takes data shaped like its sample: /),
+        }),
+      ]);
+    }
+    expect(checkFillData(SCRATCH, { ...SCRATCH.data, weeks: sample.slice(0, 1) })).toEqual([]);
     // A list a template repeats over takes any number.
     expect(checkFillData(SCRATCH, { ...SCRATCH.data, picks: [{ value: "a", title: "A" }] })).toEqual([]);
   });
@@ -307,6 +361,161 @@ describe("data not shaped like the sample", () => {
   it("stops at eight, as every refusal does", () => {
     const results8 = Array.from({ length: 12 }, () => ({ nope: 1 }));
     expect(checkFillData(results, { results: results8 })).toHaveLength(8);
+  });
+});
+
+describe("the tabs of a fill", () => {
+  it("are one per item the agent gives, up to the recipe's: a tab and what only it draws leave with the item", () => {
+    const sample = SCRATCH.data?.weeks as unknown[];
+    const { outcome, built } = filled(SCRATCH, { recipe: "scratch", data: { ...SCRATCH.data, weeks: sample.slice(0, 1) } });
+    expect(built.ok ? [] : built.errors).toEqual([]);
+    const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
+    expect(components.find((component) => component.id === "tabs")?.tabs).toEqual([{ title: { path: "/weeks/0/name" }, child: "w1" }]);
+    expect(components.map((component) => component.id)).not.toContain("w2");
+    // The details keep the card as it was shown, so a rebuild draws one tab too; the recipe is untouched.
+    expect(outcome.ok && outcome.details.components).toEqual(components);
+    expect(SCRATCH.components.find((component) => component.id === "tabs")?.tabs).toHaveLength(2);
+  });
+
+  it("let tabbed-detail show one or two stays and plan-to-approve one week, as they are", () => {
+    const stays = recipe("tabbed-detail");
+    const list = (stays.data?.stays ?? []) as unknown[];
+    for (const count of [1, 2]) {
+      const { outcome, built } = filled(stays, { recipe: "tabbed-detail", data: { ...stays.data, stays: list.slice(0, count) } });
+      expect(built.ok ? [] : built.errors, String(count)).toEqual([]);
+      const ids = outcome.ok ? (outcome.show.components as Recipe["components"]).map((component) => component.id) : [];
+      expect(ids.filter((id) => id.startsWith("stay3")), String(count)).toEqual([]);
+      expect(ids.some((id) => id.startsWith("stay2")), String(count)).toBe(count === 2);
+    }
+    const plan = recipe("plan-to-approve");
+    const weeks = (plan.data?.weeks ?? []) as unknown[];
+    expect(filled(plan, { recipe: "plan-to-approve", data: { ...plan.data, weeks: weeks.slice(0, 1) } }).built.ok).toBe(true);
+  });
+});
+
+describe("the time-slots recipe (steering round 24)", () => {
+  const slots = recipe("time-slots");
+  const components = (outcome: ReturnType<typeof fillRecipe>) => (outcome.ok ? (outcome.show.components as Recipe["components"]) : []);
+
+  it("draws days of timed entries, not a plan to approve: a tile per week with its pill, each day's entries a pick with the time", () => {
+    // Its hint said "days of timed entries, to show or pick" while its body was the approval plan (Approve and
+    // Suggest changes, three week tabs of ideas): both models fetched it and composed the days themselves.
+    expect(slots.hint).toBe("days of timed entries, to show or pick");
+    expect(slots.components.some((component) => component.component === "Button")).toBe(false);
+    expect(slots.finalActions).toEqual(["choose"]);
+    const tabs = slots.components.find((component) => component.component === "Tabs");
+    expect((tabs?.tabs as Array<{ badge?: unknown }> | undefined)?.every((tab) => tab.badge !== undefined)).toBe(true);
+    const pick = slots.components.find((component) => component.component === "ChoiceCards");
+    expect(pick).toMatchObject({ options: { path: "entries" }, value: { path: "/selection" }, autoSubmit: true, action: { event: { name: "choose" } } });
+    expect(JSON.stringify(slots)).not.toMatch(/approve|revise|Suggest changes/i);
+    // Each entry is a pick: its value, its words and the time in meta.
+    const weeks = slots.data?.weeks as Array<{ days: Array<{ entries: Array<Record<string, unknown>> }> }>;
+    expect(Object.keys(weeks[0]?.days[0]?.entries[0] ?? {})).toEqual(["value", "title", "meta", "description", "badge", "tone"]);
+  });
+
+  it("is a card to read with finalActions []: nothing answers and it does not wait", () => {
+    const { outcome, built } = filled(slots, { recipe: "time-slots", data: slots.data, finalActions: [] });
+    expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([[], false]);
+    expect(components(outcome).filter((component) => component.action !== undefined)).toEqual([]);
+    expect(outcome.ok && outcome.details.finalActions).toEqual([]);
+  });
+
+  it("answers with the time picked as it is, and waits", () => {
+    const { built } = filled(slots, { recipe: "time-slots", data: slots.data });
+    expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["choose"], true]);
+  });
+
+  it("shows one week as one tile, a timetable or what is on, and refuses four", () => {
+    const weeks = (slots.data?.weeks ?? []) as unknown[];
+    const one = filled(slots, { recipe: "time-slots", title: "School week", data: { weeks: weeks.slice(1, 2) }, finalActions: [] });
+    expect(one.built.ok ? [] : one.built.errors).toEqual([]);
+    expect(components(one.outcome).find((component) => component.component === "Tabs")?.tabs).toHaveLength(1);
+    expect(components(one.outcome).map((component) => component.id)).not.toContain("week3");
+    expect(fillRecipe(slots, { recipe: "time-slots", data: { weeks: [...weeks, weeks[0]] } })).toEqual({
+      ok: false,
+      errors: [expect.objectContaining({ path: "/data/weeks", message: "this recipe draws one to 3 here, a tab each (got 4)" })],
+    });
+  });
+});
+
+describe("a link to the original page (ruling 62) in a fill", () => {
+  const stays = recipe("picture-tiles");
+  const sample = (stays.data?.stays ?? []) as Array<Record<string, unknown>>;
+  const withoutWords = sample.map(({ link: _link, ...rest }) => rest);
+  const linksOf = (data: unknown, list: string) => ((data as Record<string, Array<{ link?: unknown }>>)[list] ?? []).map((item) => item.link);
+
+  it("takes its words from the data where the data gives them", () => {
+    const words = sample.map((stay, index) => ({ ...stay, link: `Book room ${index + 1}` }));
+    const { outcome } = filled(stays, { recipe: "picture-tiles", data: { stays: words } });
+    expect(outcome.ok && linksOf(outcome.show.data, "stays")).toEqual(["Book room 1", "Book room 2"]);
+  });
+
+  it("reads See the page where the data gives the page and no words, never the kind the recipe was drawn for", () => {
+    // Steering round 24: Opus's restaurants read "See the hotel" and Sol's Gozo hotels "See the restaurant".
+    expect(PAGE_LINK_LABEL).toBe("See the page");
+    const data = { stays: [{ ...withoutWords[0] }, { ...withoutWords[1], link: "Rooms at the Isarblick" }] };
+    const { outcome, built } = filled(stays, { recipe: "picture-tiles", data });
+    expect(outcome.ok && linksOf(outcome.show.data, "stays")).toEqual(["See the page", "Rooms at the Isarblick"]);
+    expect(built.ok && linksOf(built.record.data, "stays")[0]).toBe("See the page");
+    // The agent's own data is not changed under it.
+    expect(data.stays[0]).not.toHaveProperty("link");
+    const hotels = recipe("rows-that-open");
+    const rows = ((hotels.data?.rows ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest);
+    const placed = filled(hotels, { recipe: "rows-that-open", data: { rows } }).outcome;
+    expect(placed.ok && linksOf(placed.show.data, "rows")).toEqual(rows.map(() => "See the page"));
+  });
+
+  it("adds no words where there is no page, and leaves every other link and value alone", () => {
+    const bare = withoutWords.map(({ href: _href, ...rest }) => rest);
+    expect(withPageLinkLabels(stays.components, { stays: bare })).toEqual({ stays: bare });
+    // A link whose words are the recipe's own (route-rows' "View fare") or a list of links (linked-rows) is not one.
+    for (const name of ["route-rows", "linked-rows", "one-thing"]) {
+      const source = recipe(name);
+      expect(withPageLinkLabels(source.components, source.data), name).toBe(source.data);
+    }
+    // The other recipes with a page and its words: product-tiles, tabbed-detail (by place) and sections (one page).
+    const products = recipe("product-tiles");
+    const items = ((products.data?.products ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest);
+    expect(linksOf(withPageLinkLabels(products.components, { products: items }), "products")).toEqual(items.map(() => "See the page"));
+    const detail = recipe("tabbed-detail");
+    const tabbed = { ...detail.data, stays: ((detail.data?.stays ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest) };
+    expect(linksOf(withPageLinkLabels(detail.components, tabbed), "stays")).toEqual(["See the page", "See the page", "See the page"]);
+    const menu = recipe("sections");
+    const { link: _menuLink, ...unworded } = menu.data ?? {};
+    expect((withPageLinkLabels(menu.components, unworded) as { link?: unknown }).link).toBe("See the page");
+    expect(withPageLinkLabels(stays.components, "not an object")).toBe("not an object");
+  });
+});
+
+describe("the sections recipe without prices (steering round 24)", () => {
+  it("fills rows under headings with only a name and a line: no price, picture or marks asked for", () => {
+    // Sol fetched sections for a changelog and left it, the recipe having come back as a menu with pictures and prices.
+    const sections = recipe("sections");
+    expect(sections.when).toMatch(/^Rows under headings: /);
+    expect(sections.when).toMatch(/a changelog/);
+    expect(sections.when).toMatch(/a picture, marks and a price only where they apply/);
+    const changelog = {
+      sections: [
+        { name: "2.4 · 8 Oct", items: [{ title: "Added", description: "Dark mode for the reader." }, { title: "Fixed" }] },
+        { name: "2.3 · 24 Sep", items: [{ title: "Changed", description: "Faster search." }] },
+      ],
+    };
+    const { outcome, built } = filled(sections, { recipe: "sections", title: "What's new", data: changelog });
+    expect(built.ok ? [] : built.errors).toEqual([]);
+    expect(outcome.ok && outcome.show.components).toEqual(sections.components);
+  });
+});
+
+describe("the progress recipe's snapshot (steering round 24)", () => {
+  it("says when a snapshot was taken in asOf, beside a pill that is not busy, and the fill checks it", () => {
+    // Opus kept busy: true for a pasted snapshot, so it pulsed as a live job, and had nowhere to say its age.
+    const status = recipe("progress");
+    expect(status.data).toMatchObject({ asOf: expect.any(String), state: { busy: false } });
+    expect(status.components.find((component) => component.id === "as-of")).toMatchObject({ component: "Text", text: { path: "/asOf" } });
+    expect(status.when).toMatch(/A job you run: state busy, moved on with ui_update; a snapshot you were given: not busy, and asOf says when it was taken\.$/);
+    expect(checkFillData(status, { ...status.data, asOf: { at: "14:32" } })).toEqual([expect.objectContaining({ path: "/data/asOf", message: "must be a text or a number, as in the sample" })]);
+    const { asOf: _asOf, ...live } = status.data ?? {};
+    expect(filled(status, { recipe: "progress", data: { ...live, state: { label: "Running", tone: "info", busy: true } } }).built.ok).toBe(true);
   });
 });
 

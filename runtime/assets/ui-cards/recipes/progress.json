@@ -1,16 +1,18 @@
 {
   "name": "progress",
   "hint": "phases, states, figures",
-  "when": "Progress on a job you are doing: a live pill, a bar over the phases ticked off as a checklist, figures as tiles; move it on with ui_update.",
-  "vary": "Fill: data shaped like the sample (title, description, state; steps: label; current, progress; stats: label, value, note, badge); patch /state, /current, /progress and /stats as you go.",
+  "when": "Progress on a job: a bar over the phases ticked off as a checklist, a pill for its state, figures as tiles. A job you run: state busy, moved on with ui_update; a snapshot you were given: not busy, and asOf says when it was taken.",
+  "vary": "Fill: data shaped like the sample (title, description, state, asOf; steps: label; current, progress; stats: label, value, note, badge); busy only while you run it, patching /state, /current, /progress, /stats and /asOf as you go.",
   "title": "Site move",
   "components": [
     {"id":"root","component":"Column","children":["head","progress","stats"]},
-    {"id":"head","component":"Row","children":["head-text","state"],"justify":"spaceBetween","align":"start"},
+    {"id":"head","component":"Row","children":["head-text","head-side"],"justify":"spaceBetween","align":"start"},
     {"id":"head-text","component":"Column","children":["title","description"],"weight":1},
     {"id":"title","component":"Text","text":{"path":"/title"},"variant":"h3"},
     {"id":"description","component":"Text","text":{"path":"/description"}},
+    {"id":"head-side","component":"Column","children":["state","as-of"],"align":"end"},
     {"id":"state","component":"Badge","label":{"path":"/state/label"},"tone":{"path":"/state/tone"},"busy":{"path":"/state/busy"}},
+    {"id":"as-of","component":"Text","text":{"path":"/asOf"},"variant":"caption"},
     {"id":"progress","component":"Stepper","steps":{"path":"/steps"},"current":{"path":"/current"},"progress":{"path":"/progress"},"direction":"vertical"},
     {"id":"stats","component":"Grid","children":{"componentId":"stat","path":"/stats"}},
     {"id":"stat","component":"Card","child":"stat-body"},
@@ -23,12 +25,13 @@
   ],
   "data": {
     "title": "Site move",
-    "description": "Finished at 14:32",
+    "description": "Copying the shop's product photos",
     "state": {
-      "label": "Done",
-      "tone": "success",
+      "label": "Copying photos",
+      "tone": "info",
       "busy": false
     },
+    "asOf": "As of 14:32",
     "steps": [
       {
         "label": "Read the old site"
@@ -43,12 +46,12 @@
         "label": "Check every link"
       }
     ],
-    "current": 4,
-    "progress": 1,
+    "current": 1,
+    "progress": 0.35,
     "stats": [
       {
         "label": "Photos",
-        "value": "1,240",
+        "value": "434",
         "note": "of 1,240",
         "badge": {
           "label": "",
@@ -57,7 +60,7 @@
       },
       {
         "label": "Pages",
-        "value": "86",
+        "value": "0",
         "note": "of 86",
         "badge": {
           "label": "",
@@ -66,7 +69,7 @@
       },
       {
         "label": "Links",
-        "value": "412",
+        "value": "0",
         "note": "checked",
         "badge": {
           "label": "",
@@ -75,10 +78,10 @@
       },
       {
         "label": "Broken",
-        "value": "3",
-        "note": "",
+        "value": "0",
+        "note": "so far",
         "badge": {
-          "label": "Fixing",
+          "label": "",
           "tone": "warning"
         }
       }

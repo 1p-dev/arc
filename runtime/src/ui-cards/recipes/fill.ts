@@ -5,7 +5,7 @@
  * recipe and rewrote its components (a Column of a Route, one caption with the
  * date, airline and price, and a link), so the operator saw none of the
  * layout the recipes were built to match. A fill keeps the layout: the
- * components are the recipe's, verbatim, and only the data is the agent's.
+ * components are the recipe's, and only the data is the agent's.
  *
  * What a fill takes, beside the data:
  *
@@ -16,7 +16,15 @@
  *   empty list makes a display card, and a show-me ask drops the pick: a
  *   selector whose action the recipe made final and the agent left out loses
  *   that action (the footer and its button), where the canon lets it go
- *   without one. A Button keeps its action, which the canon requires.
+ *   without one; a Button whose action it left out leaves the card, since the
+ *   canon gives a Button no way to stand without one, and a row or column it
+ *   leaves empty goes with it. The time-slots recipe kept its Approve and
+ *   Suggest changes buttons under `finalActions: []` until the fill did this
+ *   (lane cards-recipe-fixes, steering round 24).
+ * - The count of tabs: a Tabs that draws a tab per item of a list draws one
+ *   per item the agent gives, up to the recipe's own number, so a week is one
+ *   tab of a three-week recipe rather than a refusal; more than the recipe
+ *   draws is still refused, with the way to adapt it.
  *
  * The data is checked against the recipe's sample, which is the documented
  * shape: an object where the sample has one, a list where it has a list (any
@@ -25,8 +33,17 @@
  * have, since a key nothing reads draws nothing. A value left out draws
  * nothing, as the views already do, except what a card cannot do without: a
  * pick's value and title, a fact's label, a tab's title, a button's words.
- * Each refusal is at a JSON pointer into `data` with a hint naming the
- * sample's keys. The card is then built by `ui_show`'s own build, so the
+ * The check reads the card as the fill draws it, so a button the fill took out
+ * asks for no words. Each refusal is at a JSON pointer into `data` with a hint
+ * naming the sample's keys.
+ *
+ * One thing a fill adds to the data: a link to the original page (ruling 62)
+ * whose words the recipe binds to a `link` key beside its `href` reads "See the
+ * page" where the agent gives the page and no words for it. A fixed label named
+ * the kind the recipe was drawn for ("See the hotel" on restaurants, "See the
+ * restaurant" on hotels, steering round 24); the words are the data's, and the
+ * neutral ones stand in for them (`withPageLinkLabels`, which the transcript
+ * rebuild calls too). The card is then built by `ui_show`'s own build, so the
  * canon validator, the media checks and the stored record are a components
  * call's.
  *
@@ -41,6 +58,12 @@ import type { Recipe, RecipeComponent } from "./index.js";
 
 /** What the details of a filled card's `ui_show` result keep, so a rebuild draws the card as it was shown. */
 export const FILL_DETAILS_KEY = "fill";
+
+/** The key a recipe binds a page link's words to, beside the page's `href` (product-tiles, tabbed-detail, sections, ...). */
+export const PAGE_LINK_KEY = "link";
+
+/** The words of a link to the original page when the data gives the page and none of its own (ruling 62). */
+export const PAGE_LINK_LABEL = "See the page";
 
 /**
  * The option lists the canon checks field by field but does not table in
@@ -96,16 +119,15 @@ const isBinding = (value: unknown): value is { path: string } =>
 
 const own = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
 
+const eventNameOf = (component: RecipeComponent): unknown => (component.action as { event?: { name?: unknown } } | undefined)?.event?.name;
+
 /**
  * The recipe's card with the agent's head, final actions and data (see the
- * module note), or the data's refusals. The data is checked first; the build
+ * module note), or the data's refusals. The card is shaped first (the picks
+ * dropped, the tabs counted), then the data is checked against it; the build
  * that follows checks everything else.
  */
 export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillOutcome {
-  const errors = checkFillData(recipe, args.data);
-  if (errors.length > 0) {
-    return { ok: false, errors };
-  }
   const title = own(args.title) ?? recipe.title;
   const summary = own(args.summary) ?? (own(args.title) ? undefined : recipe.summary);
   const recipeFinal = recipe.finalActions ?? [];
@@ -113,23 +135,191 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   const kept = Array.isArray(finalActions) ? new Set(finalActions.filter((name): name is string => typeof name === "string").map((name) => name.trim())) : null;
   // A pick is dropped only for final actions the card declares: a name it does not is refused by the build, which
   // names the declared ones, and those are the recipe's.
-  const declared = new Set(recipe.components.map((component) => (component.action as { event?: { name?: unknown } } | undefined)?.event?.name));
+  const declared = new Set(recipe.components.map(eventNameOf));
   const dropped = kept && [...kept].every((name) => declared.has(name)) ? recipeFinal.filter((name) => !kept.has(name)) : [];
-  const components = recipe.components.map((component) => {
-    const event = (component.action as { event?: { name?: unknown } } | undefined)?.event;
-    if (dropped.length > 0 && typeof event?.name === "string" && dropped.includes(event.name) && actionIsOptional(component.component)) {
+  const components = tabsForData(withoutDroppedPicks(recipe.components, dropped), args.data);
+  const errors = checkFillData({ ...recipe, components }, args.data);
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions };
+  return {
+    ok: true,
+    show: { ...card, data: withPageLinkLabels(components, args.data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
+    details: { recipe: recipe.name, ...card },
+  };
+}
+
+/**
+ * The components without the picks the agent left out of its final actions: a selector loses its action (the canon
+ * lets it stand without one), a Button leaves the card (the canon does not), and what it leaves empty goes with it.
+ * The recipe's own array when nothing is dropped.
+ */
+function withoutDroppedPicks(components: readonly RecipeComponent[], dropped: readonly string[]): RecipeComponent[] {
+  if (dropped.length === 0) {
+    return components as RecipeComponent[];
+  }
+  const gone = new Set<string>();
+  const kept = components.map((component) => {
+    const name = eventNameOf(component);
+    if (typeof name !== "string" || !dropped.includes(name)) {
+      return component;
+    }
+    if (actionIsOptional(component.component)) {
       const rest: Record<string, unknown> = { ...component };
       delete rest.action;
       return rest as RecipeComponent;
     }
+    if (component.component === "Button" && component.id !== "root") {
+      gone.add(component.id);
+    }
     return component;
   });
-  const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions };
-  return {
-    ok: true,
-    show: { ...card, data: args.data, ...(args.wait !== undefined ? { wait: args.wait } : {}) },
-    details: { recipe: recipe.name, ...card },
-  };
+  return gone.size > 0 ? withoutComponents(kept, gone) : kept;
+}
+
+/**
+ * The components without `gone`: each reference to one taken out, a container whose children were all taken out
+ * and a component whose one child was taken out going with them (never the root), and what only they reached
+ * dropped as well.
+ */
+function withoutComponents(components: readonly RecipeComponent[], gone: Set<string>): RecipeComponent[] {
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const component of components) {
+      if (gone.has(component.id) || component.id === "root") {
+        continue;
+      }
+      const { children, child } = component;
+      const emptied = Array.isArray(children) && children.length > 0 && children.every((id) => typeof id === "string" && gone.has(id));
+      if (emptied || (typeof child === "string" && gone.has(child))) {
+        gone.add(component.id);
+        grew = true;
+      }
+    }
+  }
+  const rest = components
+    .filter((component) => !gone.has(component.id))
+    .map((component) => {
+      let next = component;
+      if (Array.isArray(component.children) && component.children.some((id) => typeof id === "string" && gone.has(id))) {
+        next = { ...next, children: component.children.filter((id) => !(typeof id === "string" && gone.has(id))) };
+      }
+      if (Array.isArray(component.tabs) && component.tabs.some((tab) => isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child))) {
+        next = { ...next, tabs: component.tabs.filter((tab) => !(isPlainObject(tab) && typeof tab.child === "string" && gone.has(tab.child))) };
+      }
+      return next;
+    });
+  return reachableOnly(rest);
+}
+
+/** The components the root still reaches; the input's own array when it reaches them all. */
+function reachableOnly(components: RecipeComponent[]): RecipeComponent[] {
+  const reached = new Set<string>();
+  walkCard(components, (component) => {
+    reached.add(component.id);
+  });
+  return reached.size === components.length ? components : components.filter((component) => reached.has(component.id));
+}
+
+/** The list and the item a tab draws, read off its own bound title or badge (`/weeks/1/name`): null when it reads none. */
+function tabItem(tab: unknown): { list: string[]; index: number } | null {
+  if (!isPlainObject(tab)) {
+    return null;
+  }
+  for (const value of Object.values(tab)) {
+    if (!isBinding(value) || !value.path.startsWith("/")) {
+      continue;
+    }
+    const segments = segmentsOf(value.path);
+    const at = segments.findIndex((segment) => /^\d+$/.test(segment));
+    if (at > 0) {
+      return { list: segments.slice(0, at), index: Number(segments[at]) };
+    }
+  }
+  return null;
+}
+
+/**
+ * The components with each Tabs drawing a tab per item the data gives: a tab whose item is past the end of the
+ * agent's list leaves (with what only it reached). A list that is missing, empty or not a list leaves the tabs as
+ * they are, for the check to refuse; the recipe's own array when nothing changes.
+ */
+function tabsForData(components: RecipeComponent[], data: unknown): RecipeComponent[] {
+  if (!isPlainObject(data)) {
+    return components;
+  }
+  let changed = false;
+  const next = components.map((component) => {
+    if (component.component !== "Tabs" || !Array.isArray(component.tabs)) {
+      return component;
+    }
+    const tabs = component.tabs.filter((tab) => {
+      const item = tabItem(tab);
+      const list = item ? valueAt(data, item.list) : undefined;
+      return !(item && Array.isArray(list) && list.length > 0 && item.index >= list.length);
+    });
+    if (tabs.length === component.tabs.length || tabs.length === 0) {
+      return component;
+    }
+    changed = true;
+    return { ...component, tabs };
+  });
+  return changed ? reachableOnly(next) : components;
+}
+
+/** The value at a path of segments in the data, or undefined. */
+function valueAt(data: unknown, segments: readonly string[]): unknown {
+  let current = data;
+  for (const segment of segments) {
+    if (Array.isArray(current) && /^\d+$/.test(segment)) {
+      current = current[Number(segment)];
+    } else if (isPlainObject(current) && Object.prototype.hasOwnProperty.call(current, segment)) {
+      current = current[segment];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+/**
+ * The data with "See the page" (`PAGE_LINK_LABEL`) as the words of every recipe link to a page that the data gives
+ * and gives no words for: a Link whose `label` is bound to a `link` key (`PAGE_LINK_KEY`) and whose `href` is bound
+ * too, wherever the card draws it. A copy when anything is added, else the data itself; data that is not an object
+ * is returned as it is. `fillRecipe` and the transcript rebuild both call it, so a rebuilt card reads as it was shown.
+ */
+export function withPageLinkLabels(components: readonly RecipeComponent[], data: unknown): unknown {
+  if (!isPlainObject(data)) {
+    return data;
+  }
+  const places: Array<{ href: string[]; label: string[] }> = [];
+  walkCard(components, (component, scope) => {
+    const { href, label } = component;
+    if (component.component !== "Link" || !isBinding(href) || !isBinding(label) || segmentsOf(label.path).at(-1) !== PAGE_LINK_KEY) {
+      return;
+    }
+    for (const { at } of expand(scope, data)) {
+      const resolve = (path: string) => (path.startsWith("/") ? segmentsOf(path) : [...at, ...segmentsOf(path)]);
+      places.push({ href: resolve(href.path), label: resolve(label.path) });
+    }
+  });
+  let out: Record<string, unknown> = data;
+  for (const place of places) {
+    const page = valueAt(out, place.href);
+    if (typeof page !== "string" || !page.trim() || present(valueAt(out, place.label))) {
+      continue;
+    }
+    if (out === data) {
+      out = structuredClone(data);
+    }
+    const holder = valueAt(out, place.label.slice(0, -1));
+    if (isPlainObject(holder)) {
+      holder[place.label.at(-1) as string] = PAGE_LINK_LABEL;
+    }
+  }
+  return out;
 }
 
 // ── The sample's shape ─────────────────────────────────────────────────────
@@ -231,6 +421,8 @@ type Pattern = string[];
 type Reads = {
   /** Lists the card draws a fixed number of (a tab, a column or a row per item): pattern key to the count. */
   fixed: Map<string, number>;
+  /** The fixed lists a Tabs draws a tab per item of, which a fill draws fewer of (`tabsForData`). */
+  tabbed: Set<string>;
   /** Values the card cannot draw without, by pattern, with what reads them. */
   required: Array<{ pattern: Pattern; reader: string }>;
   /** Record lists bound whole (a pick's options, a fact list): their pattern, reader, required fields and cap. */
@@ -252,22 +444,17 @@ function resolvePattern(path: string, scope: Pattern): Pattern {
 }
 
 const PROP_SPECS = COMPONENTS as Record<string, { props: Record<string, { kind: string; max?: number }> }>;
+const RECORD_SPECS = RECORD_FIELDS as Record<string, Record<string, { required?: boolean; kind: string }>>;
 
-/** Walk the recipe's components from the root, each under the template item it is drawn for, and note what they read. */
-function readsOf(components: readonly RecipeComponent[]): Reads {
+/**
+ * Walk the card from the root, each component once for each template item it is drawn under: its children and
+ * child props as the canon kinds them, a template child (`{ componentId, path }`) under the list's item, and the
+ * components a literal record list names (a tab's child). `visit` gets the component and the pattern of the item.
+ */
+function walkCard(components: readonly RecipeComponent[], visit: (component: RecipeComponent, scope: Pattern) => void): void {
   const byId = new Map(components.map((component) => [component.id, component]));
-  const reads: Reads = { fixed: new Map(), required: [], records: [] };
   const seen = new Set<string>();
-  const note = (pattern: Pattern) => {
-    // Each digit names one item of a list the card draws a fixed number of: the most named is the count.
-    pattern.forEach((segment, index) => {
-      if (/^\d+$/.test(segment)) {
-        const list = keyOf(pattern.slice(0, index));
-        reads.fixed.set(list, Math.max(reads.fixed.get(list) ?? 0, Number(segment) + 1));
-      }
-    });
-  };
-  const visit = (id: unknown, scope: Pattern, depth: number): void => {
+  const enter = (id: unknown, scope: Pattern, depth: number): void => {
     if (typeof id !== "string" || depth > 32) {
       return;
     }
@@ -277,6 +464,50 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
       return;
     }
     seen.add(at);
+    visit(component, scope);
+    for (const [prop, value] of Object.entries(component)) {
+      const kind = PROP_SPECS[component.component]?.props[prop]?.kind;
+      if (kind === "children" || kind === "child") {
+        if (Array.isArray(value)) {
+          for (const child of value) {
+            enter(child, scope, depth + 1);
+          }
+        } else if (isPlainObject(value) && typeof value.componentId === "string" && typeof value.path === "string") {
+          enter(value.componentId, [...resolvePattern(value.path, scope), "*"], depth + 1);
+        } else {
+          enter(value, scope, depth + 1);
+        }
+      } else if (Array.isArray(value)) {
+        const fields = RECORD_SPECS[`${component.component}.${prop}`] ?? {};
+        for (const record of value) {
+          for (const [field, inner] of isPlainObject(record) ? Object.entries(record) : []) {
+            if (fields[field]?.kind === "child") {
+              enter(inner, scope, depth + 1);
+            }
+          }
+        }
+      }
+    }
+  };
+  enter("root", [], 0);
+}
+
+/** Note what the card's components read, each under the template item it is drawn for. */
+function readsOf(components: readonly RecipeComponent[]): Reads {
+  const reads: Reads = { fixed: new Map(), tabbed: new Set(), required: [], records: [] };
+  const note = (pattern: Pattern, tab = false) => {
+    // Each digit names one item of a list the card draws a fixed number of: the most named is the count.
+    pattern.forEach((segment, index) => {
+      if (/^\d+$/.test(segment)) {
+        const list = keyOf(pattern.slice(0, index));
+        reads.fixed.set(list, Math.max(reads.fixed.get(list) ?? 0, Number(segment) + 1));
+        if (tab) {
+          reads.tabbed.add(list);
+        }
+      }
+    });
+  };
+  walkCard(components, (component, scope) => {
     const name = component.component;
     for (const [prop, value] of Object.entries(component)) {
       if (prop === "id" || prop === "component") {
@@ -288,16 +519,8 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
         continue;
       }
       if (spec?.kind === "children" || spec?.kind === "child") {
-        if (Array.isArray(value)) {
-          for (const child of value) {
-            visit(child, scope, depth + 1);
-          }
-        } else if (isPlainObject(value) && typeof value.componentId === "string" && typeof value.path === "string") {
-          const list = resolvePattern(value.path, scope);
-          note(list);
-          visit(value.componentId, [...list, "*"], depth + 1);
-        } else {
-          visit(value, scope, depth + 1);
+        if (isPlainObject(value) && typeof value.componentId === "string" && typeof value.path === "string") {
+          note(resolvePattern(value.path, scope));
         }
         continue;
       }
@@ -307,7 +530,7 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
         if (REQUIRED_BOUND_PROPS.has(reader)) {
           reads.required.push({ pattern, reader });
         }
-        const recordFields = (RECORD_FIELDS as Record<string, Record<string, { required?: boolean; kind: string }>>)[reader];
+        const recordFields = RECORD_SPECS[reader];
         const fields = recordFields
           ? Object.entries(recordFields)
               .filter(([, field]) => field.required && field.kind !== "child")
@@ -320,18 +543,16 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
         continue;
       }
       if (Array.isArray(value)) {
-        // A literal record list (Tabs.tabs): its records' bound fields, and the components they name.
-        const recordFields = (RECORD_FIELDS as Record<string, Record<string, { required?: boolean; kind: string }>>)[reader] ?? {};
+        // A literal record list (Tabs.tabs): its records' bound fields; the components they name are walked.
+        const recordFields = RECORD_SPECS[reader] ?? {};
         for (const record of value) {
           if (!isPlainObject(record)) {
             continue;
           }
           for (const [field, inner] of Object.entries(record)) {
-            if (recordFields[field]?.kind === "child") {
-              visit(inner, scope, depth + 1);
-            } else if (isBinding(inner)) {
+            if (recordFields[field]?.kind !== "child" && isBinding(inner)) {
               const pattern = resolvePattern(inner.path, scope);
-              note(pattern);
+              note(pattern, name === "Tabs");
               if (recordFields[field]?.required) {
                 reads.required.push({ pattern, reader: `${reader}.${field}` });
               }
@@ -340,8 +561,7 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
         }
       }
     }
-  };
-  visit("root", [], 0);
+  });
   return reads;
 }
 
@@ -388,7 +608,9 @@ function nearest(name: string, names: readonly string[]): string | undefined {
 /**
  * What is wrong with `data` as a fill of `recipe`, at JSON pointers into it
  * (`/data/flights/2/price`); empty when it is shaped like the sample. At most
- * eight, as every `ui_show` refusal.
+ * eight, as every `ui_show` refusal. What the card needs is read off
+ * `recipe.components`, a tab per item the data gives (`tabsForData`):
+ * `fillRecipe` passes its card without the picks it dropped.
  */
 export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
   const errors: LocatedError[] = [];
@@ -410,7 +632,8 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
     fail([], "data is empty: send the values to show");
     return errors;
   }
-  const reads = readsOf(recipe.components);
+  // The card as a fill draws it for this data: a tab per item given, so fewer than the recipe's tabs are not a fault.
+  const reads = readsOf(tabsForData(recipe.components, data));
   const walk = (value: unknown, shape: Shape, at: string[]): void => {
     if (errors.length >= 8 || shape.kind === "any") {
       return;
@@ -443,7 +666,12 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       }
       const fixed = reads.fixed.get(keyOf(at));
       if (fixed !== undefined && value.length !== fixed) {
-        fail(at, `this recipe draws exactly ${fixed} here (got ${value.length})`, `send ${fixed}, or send the recipe's components adapted for another count.`);
+        if (reads.tabbed.has(keyOf(at))) {
+          // A tab per item: the fill drew one for each item given, so this is none or more than the recipe's tabs.
+          fail(at, `this recipe draws one to ${fixed} here, a tab each (got ${value.length})`, `send one to ${fixed}, or send the recipe's components adapted for more.`);
+        } else {
+          fail(at, `this recipe draws exactly ${fixed} here (got ${value.length})`, `send ${fixed}, or send the recipe's components adapted for another count.`);
+        }
         return;
       }
       if (value.length > LIMITS.maxListItems) {

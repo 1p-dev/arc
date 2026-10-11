@@ -181,6 +181,14 @@ function statusCard(data: Record<string, unknown>, revision = 1): CardRecord {
 
 const RUNNING = { ...STATUS.data, description: "About 4 min left", state: { label: "Running", tone: "info", busy: true }, current: 2, progress: 0.5 };
 const SETTLED = { ...RUNNING, description: "Paused at 14:32", state: { label: "Paused", tone: "warning", busy: false } };
+const DONE = { ...STATUS.data, description: "Finished at 14:32", state: { label: "Done", tone: "success", busy: false }, current: 4, progress: 1 };
+
+/** The selector of components.css's rule that hides the step mark's spinner (`display: none`) in a card that is not busy. */
+function stillSelector(): string {
+  const rule = [...COMPONENTS_CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, selector, body]) => selector && /\.uc-steplist-mark \.uc-spin\s*$/.test(selector.trim()) && /display:\s*none/.test(body ?? ""));
+  expect(rule, "components.css hides the spinner of a card that is not busy").toBeDefined();
+  return rule![1].trim();
+}
 
 describe("the status card's current phase spins as the demo's does (DECISIONS 69)", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -225,8 +233,29 @@ describe("the status card's current phase spins as the demo's does (DECISIONS 69
     expect(arc().matches(stop)).toBe(true);
 
     // Done: no current phase, so no spinner at all.
-    rerender(<UiSurface card={statusCard(STATUS.data, 3)} onAction={() => {}} live />);
+    rerender(<UiSurface card={statusCard(DONE, 3)} onAction={() => {}} live />);
     await waitFor(() => expect(container.querySelector(".uc-spin")).toBeNull());
+  });
+
+  it("is a still dot, not the spinner, in a card that is not busy: a snapshot someone pasted, a paused job (steering round 24)", async () => {
+    // Opus drew a pasted snapshot of an import as a live job: the pill pulsed and the phase spun. The progress recipe
+    // says a snapshot is not busy and when it was taken (asOf); the phase then shows a still dot in its ring.
+    const still = stillSelector();
+    expect(COMPONENTS_CSS).toMatch(/\.uc-steplist-mark::after\s*\{[^}]*content:\s*"";[^}]*width:\s*8px;[^}]*height:\s*8px;[^}]*border-radius:\s*50%;[^}]*background:\s*currentColor;/);
+    const { container, rerender } = render(<UiSurface card={statusCard(STATUS.data)} onAction={() => {}} live />);
+    await screen.findByText("Check every link");
+    const spin = () => container.querySelector('[data-state="current"] .uc-steplist-mark .uc-spin') as HTMLElement;
+    // The recipe's own sample is a snapshot: not busy, its time beside the pill.
+    expect(container.querySelector('.uc-badge[data-busy="true"]')).toBeNull();
+    expect(screen.getByText(STATUS.data.asOf as string)).toBeInTheDocument();
+    expect(spin().matches(still)).toBe(true);
+    // A live job keeps the spinner; settled, the dot again.
+    rerender(<UiSurface card={statusCard(RUNNING, 2)} onAction={() => {}} live />);
+    await waitFor(() => expect(container.querySelector('.uc-badge[data-busy="true"]')).not.toBeNull());
+    expect(spin().matches(still)).toBe(false);
+    rerender(<UiSurface card={statusCard(SETTLED, 3)} onAction={() => {}} live />);
+    await waitFor(() => expect(container.querySelector('.uc-badge[data-busy="true"]')).toBeNull());
+    expect(spin().matches(still)).toBe(true);
   });
 
   it("stands still in a replay or an export, and while the tab is hidden, even when the card is busy", async () => {
@@ -235,6 +264,8 @@ describe("the status card's current phase spins as the demo's does (DECISIONS 69
     await screen.findByText("Check every link");
     const arc = () => container.querySelector('[data-state="current"] .uc-steplist-mark .uc-spin svg') as SVGElement;
     expect(arc().matches(stop)).toBe(true);
+    // Busy but not live: the arc stops where it is, it does not turn into the dot.
+    expect((arc().closest(".uc-spin") as HTMLElement).matches(stillSelector())).toBe(false);
     unmount();
 
     const live = render(<UiSurface card={statusCard(RUNNING)} onAction={() => {}} live />);

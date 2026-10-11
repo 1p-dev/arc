@@ -69,6 +69,7 @@ type UiCardsRuntime = import("../index.js").UiCardsRuntime;
 const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js");
 const { GATEWAY_CLIENT_NAMES } = await import("../../gateway/protocol/client-info.js");
 const { getRecipe } = await import("./index.js");
+const { withPageLinkLabels } = await import("./fill.js");
 
 const SESSION = "agent:main:main";
 const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
@@ -101,6 +102,8 @@ const ASKS = {
         ...(index < 3 ? { rating: 4.6 + index / 10 } : {}),
         ...(index === 1 ? { badge: { label: "Free cancellation", tone: "success" } } : {}),
         href: `https://www.example.com/porto/${index}`,
+        // The hostel's link has no words of its own: the fill gives it "See the page" (steering round 24).
+        ...(index < 3 ? { link: `Rooms at ${title}` } : {}),
       })),
     },
   },
@@ -233,11 +236,13 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
       const filled = await show("call-fill", { recipe: name, ...ask });
       expect(filled.error, JSON.stringify(filled)).toBeUndefined();
       expect(filled.status).toBe(recipe.finalActions ? "waiting" : "shown");
+      // A fill gives a page link with no words of its own "See the page"; the same card sent as components carries it.
+      const data = withPageLinkLabels(recipe.components, ask.data);
       const composed = await show("call-composed", {
         title: ask.title,
         summary: ask.summary,
         components: recipe.components,
-        data: ask.data,
+        data,
         ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
       });
       expect(composed.error, JSON.stringify(composed)).toBeUndefined();
@@ -246,7 +251,15 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
       const read = await getCard(filled.uiId);
       expect(read).not.toHaveProperty("recipe");
       expect(bare(read)).toEqual(bare(await getCard(composed.uiId)));
-      expect(read?.data).toEqual(ask.data);
+      expect(read?.data).toEqual(data);
+      if (name === "picture-tiles") {
+        expect((read?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual([
+          "Rooms at Torel Avantgarde",
+          "Rooms at Pestana Vintage",
+          "Rooms at The Yeatman",
+          "See the page",
+        ]);
+      }
       expect(read?.spec.components.map((component) => component.id)).toEqual(expect.arrayContaining(recipe.components.map((component) => component.id)));
     });
   }

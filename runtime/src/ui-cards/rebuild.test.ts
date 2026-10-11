@@ -454,6 +454,22 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     expect(rebuildSessionCards({ entries: fillEntries(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
   });
 
+  it("reads See the page on a page link the call gave no words for, as the live call stored it (steering round 24)", () => {
+    // The fill adds the neutral words to the data it stores; the call's own data, which the rebuild reads, has none.
+    const tiles = getRecipe("picture-tiles")!;
+    const stays = ((tiles.data?.stays ?? []) as Array<Record<string, unknown>>).map(({ link: _link, ...rest }) => rest);
+    const called = { recipe: "picture-tiles", title: "Dinner nearby", data: { stays }, finalActions: [] };
+    const outcome = fillRecipe(tiles, called);
+    if (!outcome.ok) {
+      throw new Error(JSON.stringify(outcome.errors));
+    }
+    seq = 0;
+    const [card] = rebuildSessionCards({ entries: fillEntries({ [FILL_DETAILS_KEY]: outcome.details }, called as typeof args), sessionKey: SESSION, agentId: "main", deps });
+    expect((card?.data as { stays?: Array<{ link?: unknown }> } | undefined)?.stays?.map((stay) => stay.link)).toEqual(["See the page", "See the page"]);
+    expect(card?.data).toEqual(outcome.show.data);
+    expect(stays[0]).not.toHaveProperty("link");
+  });
+
   it("is rebuilt under the recipe's name as it is now when the call named it by its old one (DECISIONS 75)", () => {
     // A chat from before the recipes were named by their shape: the call said "flights" and its result kept that name.
     const old = { ...args, recipe: "flights" };

@@ -1,6 +1,6 @@
 {
   "name": "linked-rows",
-  "hint": "a row per page: web results, articles, chats",
+  "hint": "a row per page: web results, articles",
   "when": "The last choice, for things whose picture does not matter (web results, sources, articles): rows with a picture, the site or meta line, a line or two and the link. Up to six hotels, places, products: picture-tiles, tabbed-detail, rows-that-open, product-tiles.",
   "vary": "Fill: data shaped like the sample (results: value, title, description, meta, image, alt, links); several pictures per row as an images strip.",
   "title": "5 car sites in Germany",

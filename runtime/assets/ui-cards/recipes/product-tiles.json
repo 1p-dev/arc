@@ -1,6 +1,6 @@
 {
   "name": "product-tiles",
-  "hint": "square picture, price, page",
+  "hint": "products to look over, a picture each",
   "when": "Products, gadgets, appliances or anything bought from a shop, to read: a card each with the picture, price, a rating, a pill, the specs a buyer compares and the link to the shop. Asked to compare two to four, fill spec-table instead.",
   "vary": "Fill: data shaped like the sample (products: name, image, alt, price, note, rating, reviews, badge, tone, facts, line, href, link). Leave out what you do not know (a rating, a pill, a fact, a note), never a placeholder.",
   "title": "Three top-spec desktops",

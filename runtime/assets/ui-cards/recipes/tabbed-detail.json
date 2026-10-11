@@ -1,8 +1,8 @@
 {
   "name": "tabbed-detail",
-  "hint": "a tab each: a hotel, a release, a day",
+  "hint": "a tab each, in depth: hotels, venues",
   "when": "A few stays (or places, venues, homes) to read in depth: one tab each with a big picture, a pill, the summary, facts, a note and the link. For many, linked-rows.",
-  "vary": "Fill: data shaped like the sample (eyebrow, heading, intro; stays: tab, image, alt, badge, tone, name, summary, facts, note, href, link; footer); three stays as it is, adapt the tabs for two to six or one.",
+  "vary": "Fill: data shaped like the sample (eyebrow, heading, intro; stays: tab, image, alt, badge, tone, name, summary, facts, note, href, link; footer); one to three stays as it is, adapt the tabs for four to six.",
   "title": "Gozo, with room to breathe",
   "components": [
     {"id":"root","component":"Column","children":["eyebrow","heading","intro","stays","footer"]},
