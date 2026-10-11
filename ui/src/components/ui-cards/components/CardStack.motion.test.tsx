@@ -152,6 +152,48 @@ describe("CardStack's motion (DECISIONS 83)", () => {
     });
   }
 
+  it("opens through a press (the fan built on the pointer-down, shown by the click) with the same one move from the deck", async () => {
+    // jsdom has no PointerEvent; React hands the handler a mouse event with the pointer's fields.
+    const hadPointer = "PointerEvent" in window;
+    if (!hadPointer) {
+      (window as unknown as { PointerEvent: unknown }).PointerEvent = class extends MouseEvent {
+        isPrimary = true;
+        pointerId = 1;
+      };
+    }
+    try {
+      const view = render(
+        <CardStack {...host("stack")} label="12 sites">
+          {faces(12)}
+        </CardStack>,
+      );
+      const deck = screen.getByRole("button", { name: "Open 12 sites" });
+      let from = started.length;
+      fireEvent.pointerDown(deck, { button: 0 });
+      // Built where the deck lies, and nothing moved: the fan's cards mount on their deck poses.
+      const built = [...document.querySelectorAll<HTMLElement>(".uc-overlay .uc-fan-card")];
+      expect(built).toHaveLength(12);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(fanMoves(from)).toEqual([]);
+      from = started.length;
+      fireEvent.pointerUp(deck, { button: 0 });
+      fireEvent.click(deck);
+      const dialog = await screen.findByRole("dialog", { name: "12 sites" });
+      const cards = [...dialog.querySelectorAll<HTMLElement>(".uc-fan-card")];
+      expect(cards).toEqual(built);
+      await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(13));
+      const open = fanMoves(from);
+      expectOneCompositorMove(open);
+      const deckCards = [...deck.querySelectorAll<HTMLElement>(".uc-rcard")];
+      cards.forEach((card, i) => expect(open.find((m) => m.element === card && m.properties.includes("transform"))?.from).toBe(deckCards[i].style.transform));
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+      view.unmount();
+    } finally {
+      if (!hadPointer) delete (window as unknown as { PointerEvent?: unknown }).PointerEvent;
+    }
+  });
+
   it("reads none of the deck's layout while the fan is open: only in the press that opens it", async () => {
     const view = render(
       <CardStack {...host("stack")} label="12 sites">

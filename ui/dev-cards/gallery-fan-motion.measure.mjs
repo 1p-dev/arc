@@ -35,6 +35,14 @@
  *   layouts, how many layouts and style recalcs ran inside script (forced: a read of layout inside a frame), and the
  *   compositor's own drawing per frame (in this software compositor that is where the scrim's backdrop blur runs).
  *
+ * `--starts` instead measures the open's start on a fresh page, as a person's first open of a deck is (lane
+ * cards-fan-motion-2): per run a new page, a press on the deck held for `--press-ms` (a mouse on the desktop, a touch on
+ * the phone), the fan's first frame, a close, and a second press the same way. For each open: `shown` is the frame that
+ * starts with the fan visible (its rAF callback, as above) and `painted` the frame after it, by when the main thread has
+ * drawn the fan's first frame; both from the pointer-down and from the click. A fan built ahead of the click and kept
+ * hidden (`visibility: hidden` on the overlay) is not shown until the click makes it visible. Medians in
+ * `starts.txt`, every run in `starts.json`. `--runs` is the number of fresh pages (default 5 here).
+ *
  * `--shots` instead writes the parity shots at 8 cards: the deck at rest, the fan landed, and a face opened, at 1280
  * and 390, light and dark, `<out>/shots/<width>-<theme>-<state>.png`. Chrome is the keyring-free launch the repo
  * requires (DECISIONS 34).
@@ -51,14 +59,16 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
-const valued = new Set(["--counts", "--profiles", "--runs", "--css"]);
+const valued = new Set(["--counts", "--profiles", "--runs", "--css", "--press-ms"]);
 const positional = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !valued.has(all[i - 1] ?? ""));
 const base = positional[0] ?? "http://127.0.0.1:3417";
 const out = path.resolve(positional[1] ?? ".local/cards-shots/fan-motion/run");
 const counts = arg("--counts", "8,12,20").split(",").map(Number);
 const profiles = arg("--profiles", "desktop,phone").split(",");
-const runs = Number(arg("--runs", "3"));
+const runs = Number(arg("--runs", process.argv.includes("--starts") ? "5" : "3"));
 const shots = process.argv.includes("--shots");
+const starts = process.argv.includes("--starts");
+const pressMs = Number(arg("--press-ms", "0"));
 // An experiment: a stylesheet laid over the page's own (`--css <file>`), to attribute a cost before changing the code.
 const extraCss = arg("--css", "") ? readFileSync(arg("--css", ""), "utf8") : "";
 // `--save-traces` keeps each full trace (`trace-<profile>-<n>-<move>-<time>.json`), to read in DevTools.
@@ -453,8 +463,92 @@ async function shootAll() {
   console.log(`shots in ${dir}`);
 }
 
+/**
+ * The open's start, armed before each press: the pointer-down, the click, the first frame that starts with the fan
+ * visible, and the frame after it. Strings and the overlay's own inline style only: no layout read.
+ */
+const START_RECORDER = () => {
+  window.__armStart = () => {
+    const s = { down: null, click: null, shown: null, painted: null };
+    window.__start = s;
+    addEventListener("pointerdown", () => (s.down ??= performance.now()), { capture: true, once: true });
+    addEventListener("click", () => (s.click ??= performance.now()), { capture: true, once: true });
+    const visible = () => {
+      const o = document.querySelector(".uc-overlay");
+      return o !== null && o.style.visibility !== "hidden" && o.querySelector(".uc-rcard") !== null;
+    };
+    const tick = () => {
+      if (s.shown === null) {
+        if (visible()) s.shown = performance.now();
+        requestAnimationFrame(tick);
+      } else if (s.painted === null) s.painted = performance.now();
+    };
+    requestAnimationFrame(tick);
+  };
+};
+
+/**
+ * A press on the deck held for `ms`: a mouse button on the desktop, a finger on the phone. The release is sent `ms`
+ * after the press whatever the page is doing, as a hand lets go: the press is not awaited first (CDP answers an input
+ * event once the page has handled it, so awaiting it would hold the button down for as long as the page works on it).
+ */
+async function pressDeck(page, cdp, profileName, ms) {
+  const box = await page.locator(".uc-deck").boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const touch = PROFILES[profileName].hasTouch;
+  if (!touch) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const down = touch
+    ? cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] })
+    : cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+  await sleep(ms);
+  const up = touch
+    ? cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    : cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 });
+  await Promise.all([down, up]);
+}
+
+async function oneStart(page, cdp, profileName) {
+  await page.evaluate(() => window.__armStart());
+  await pressDeck(page, cdp, profileName, pressMs);
+  const s = await page.waitForFunction(() => (window.__start.painted !== null ? window.__start : null), null, { timeout: 5000, polling: 50 }).then((h) => h.jsonValue());
+  const ms = (a, b) => (a === null || b === null ? null : Math.round(b - a));
+  return { pressToClick: ms(s.down, s.click), downShown: ms(s.down, s.shown), downPainted: ms(s.down, s.painted), clickShown: ms(s.click, s.shown), clickPainted: ms(s.click, s.painted) };
+}
+
+async function startsAll() {
+  const all = [];
+  const rows = [["profile", "n", "open", "press ms", "down→shown", "down→painted", "click→shown", "click→painted"]];
+  for (const profileName of profiles) {
+    for (const n of counts) {
+      const opens = [[], []];
+      for (let run = 0; run < runs; run += 1) {
+        const { context, page, cdp } = await openPage(profileName, n);
+        await page.evaluate(START_RECORDER);
+        for (const k of [0, 1]) {
+          opens[k].push(await oneStart(page, cdp, profileName));
+          await sleep(700);
+          await page.keyboard.press("Escape");
+          await sleep(1200);
+        }
+        await context.close();
+      }
+      all.push({ profile: profileName, n, pressMs, opens });
+      opens.forEach((list, k) => {
+        rows.push([profileName, n, k + 1, median(list.map((r) => r.pressToClick)), ...["downShown", "downPainted", "clickShown", "clickPainted"].map((key) => median(list.map((r) => r[key])))]);
+      });
+      console.log(profileName, n, opens.map((list, k) => `open ${k + 1}: ${list.map((r) => `${r.downShown}/${r.downPainted}`).join(" ")}`).join(" | "));
+    }
+  }
+  writeFileSync(path.join(out, "starts.json"), `${JSON.stringify(all, null, 1)}\n`);
+  const text = `${rows.map((r) => r.join("\t")).join("\n")}\n`;
+  writeFileSync(path.join(out, "starts.txt"), text);
+  console.log(text);
+}
+
 try {
   if (shots) await shootAll();
+  else if (starts) await startsAll();
   else await measureAll();
 } finally {
   await browser.close();

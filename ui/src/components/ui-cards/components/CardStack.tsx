@@ -1,5 +1,5 @@
-import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type PointerEvent as PointerPress, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { motion } from "framer-motion";
 
 import Button from "./Button";
@@ -157,6 +157,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const locked = readOnly || answered !== undefined;
 
   const [open, setOpen] = useState(false);
+  const openRef = useRef(false);
+  openRef.current = open;
+  // The fan built ahead of the click that shows it (`buildFan`): mounted and laid out, hidden until the click.
+  const [built, setBuilt] = useState(false);
   const [view, setView] = useState<"fan" | "grid">("fan");
   const [focus, setFocus] = useState<string | null>(null);
   const [centred, setCentred] = useState(false);
@@ -170,25 +174,30 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   centredRef.current = centred;
   const openFrames = useRef<number[]>([]);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRef = useRef<string | null>(null);
   focusRef.current = focus;
 
-  // The deck hugs its faces: measured once drawn, again once the fonts have come in, and at the press that opens the
-  // fan (`openDeck`). Not while the fan is open: the deck is hidden under it, and the read of layout would land in the
+  // The deck hugs its faces: measured once drawn, again whenever a face's height changes after that, and at the press
+  // that opens the fan (`measure`). A face changes after it is drawn when a font comes in or a picture takes its size or
+  // fails and leaves its row (a favicon that failed after the first measure kept the deck 3 px too tall until the first
+  // open, lane cards-fan-motion-2): an observer on each face's content sees it, and the deck takes the new height before
+  // that frame paints. Not while the fan is open: the deck is hidden under it, and the read of layout would land in the
   // fan's own frames, once per card on every state change of the open, the leafing and the close (DECISIONS 83).
   const [cardH, setCardH] = useState(CARD_H);
   useLayoutEffect(() => {
     if (open) return;
-    const measure = () => setCardH(tallestFace(deckBtn.current));
+    const deck = deckBtn.current;
+    const measure = () => setCardH(tallestFace(deck));
     measure();
-    let live = true;
-    void document.fonts?.ready.then(() => {
-      if (live) measure();
-    });
-    return () => {
-      live = false;
-    };
-  });
+    if (!deck || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => flushSync(measure));
+    // What tallestFace adds up: each face's content, and whatever the card holds beside its face (the Chosen tag).
+    for (const card of deck.querySelectorAll(".uc-rcard")) {
+      for (const part of card.children) observer.observe(part.classList.contains("uc-rcard-face") ? (part.firstElementChild ?? part) : part);
+    }
+    return () => observer.disconnect();
+  }, [open, items, chosen]);
 
   useEffect(() => {
     const f = () => setW(window.innerWidth);
@@ -208,12 +217,46 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     const width = column ? Math.round(column.getBoundingClientRect().width) : CARD_W;
     setOpenW(Math.max(CARD_W, Math.min(width, window.innerWidth - 24)));
   };
-  const openDeck = () => {
-    if (n === 0) return;
+  /**
+   * The fan's faces are built on the press's pointer-down, hidden, while the button is still held, so the click only
+   * has to show them (DECISIONS 83, lane cards-fan-motion-2): building every face (each card's own views) was most of
+   * the time from the click to the fan's first frame. A press that does not end in the click (released off the deck,
+   * a touch that became a scroll) drops what it built. Enter and Space have no pointer-down and build in the click.
+   * Not a transition: one interrupted by the click was thrown away and built again in it, so on a slow phone, whose
+   * build outlasts a tap, the click paid the whole build as before.
+   */
+  const buildFan = (e: PointerPress) => {
+    if (open || built || n === 0 || !e.isPrimary || e.button !== 0) return;
+    if (dropTimer.current) clearTimeout(dropTimer.current);
     measure();
     closing.current = false;
     setView("fan");
     setCentred(false);
+    setBuilt(true);
+    const end = (event: Event) => {
+      window.removeEventListener("pointerup", end, true);
+      window.removeEventListener("pointercancel", end, true);
+      const drop = () => {
+        dropTimer.current = null;
+        if (!openRef.current) setBuilt(false);
+      };
+      // A release on the deck is followed by the click that shows the fan; a release off it, or a touch that became a
+      // scroll, is not. A click that never comes (a long press) drops it a moment later.
+      if (event.type === "pointercancel" || !deckBtn.current?.contains(event.target as Node)) drop();
+      else dropTimer.current = setTimeout(drop, 1000);
+    };
+    window.addEventListener("pointerup", end, true);
+    window.addEventListener("pointercancel", end, true);
+  };
+  const openDeck = () => {
+    if (n === 0) return;
+    if (dropTimer.current) clearTimeout(dropTimer.current);
+    dropTimer.current = null;
+    measure();
+    closing.current = false;
+    setView("fan");
+    setCentred(false);
+    openRef.current = true;
     setOpen(true);
     const first = requestAnimationFrame(() => {
       const second = requestAnimationFrame(() => {
@@ -229,10 +272,14 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     openFrames.current = [];
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = null;
+    if (dropTimer.current) clearTimeout(dropTimer.current);
+    dropTimer.current = null;
     closing.current = false;
     setFocus(null);
     setCentred(false);
+    openRef.current = false;
     setOpen(false);
+    setBuilt(false);
   }, []);
   const close = useCallback(() => {
     if (!centredRef.current) {
@@ -387,7 +434,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   return (
     <div className="uc-stack" style={sized}>
       <div className="uc-deck-stage" style={{ padding: `${spill.top}px ${spill.right}px ${spill.bottom}px ${spill.left}px` }}>
-        <button ref={deckBtn} type="button" className="uc-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onClick={openDeck}>
+        <button ref={deckBtn} type="button" className="uc-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onPointerDown={buildFan} onClick={openDeck}>
           {ord.map((it, i) => {
             const s = stackPose(n - 1 - i);
             return (
@@ -419,9 +466,18 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           <b>{n} cards</b>
         )}
       </p>
-      {open && typeof document !== "undefined"
+      {(open || built) && typeof document !== "undefined"
         ? createPortal(
-            <div className="ui-card uc-overlay" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={overlay} data-view={view} style={sized}>
+            <div
+              className="ui-card uc-overlay"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              ref={overlay}
+              data-view={view}
+              // Built ahead of the click: laid out where the deck is, but neither drawn, nor hit, nor in the accessibility tree.
+              style={open ? sized : { ...sized, visibility: "hidden" }}
+            >
               <motion.div className="uc-overlay-scrim" onClick={() => (focus ? setFocus(null) : closeCurrent())} initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.22 }} />
               <motion.div className="uc-overlay-bar" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
                 <span className="uc-overlay-title" id={titleId}>
@@ -452,7 +508,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                     onClick={(e) => e.stopPropagation()}
                     initial={false}
                     animate={{ transform: centred ? poseTransform(centre.x, centre.y, 0) : poseTransform(deckRect?.left ?? 0, deckRect?.top ?? 0, 0) }}
-                    transition={t}
+                    // Travels to the centre and back; anything else is a jump to where the deck is now, measured at the
+                    // click (a deck that moved while it was pressed, under a streaming reply, is not slid to).
+                    transition={centred || closing.current ? t : { duration: 0 }}
                     onAnimationComplete={onAnchorSettled}
                   >
                     {ord.map((it, i) => {
