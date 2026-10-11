@@ -1,13 +1,14 @@
 /**
  * The components-a registry: the catalogue's name for each of the twenty
  * primitive components, the display primitives added under DECISIONS 61
- * (Route, Rating), DECISIONS 67 (Mark) and DECISIONS 86 (Table), for the host
- * to merge with registry-b (seam S8).
+ * (Route, Rating), DECISIONS 67 (Mark), DECISIONS 86 (Table) and DECISIONS 92
+ * (Chart), for the host to merge with registry-b (seam S8).
  */
 import type { FC } from "react";
 import Badge from "./Badge";
 import Button from "./Button";
 import Card from "./Card";
+import Chart from "./Chart";
 import CheckBox from "./CheckBox";
 import ChoicePicker from "./ChoicePicker";
 import Column from "./Column";
@@ -61,6 +62,7 @@ export const registryA: Readonly<Record<string, CardComponent>> = Object.freeze(
   Rating,
   Mark,
   Table,
+  Chart,
 });
 
 export default registryA;

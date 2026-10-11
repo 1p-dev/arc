@@ -30,10 +30,12 @@ const NAMES = [
   "Mark",
   // DECISIONS 86 (lane cards-table)
   "Table",
+  // DECISIONS 92 (lane cards-chart)
+  "Chart",
 ];
 
 describe("registry-a", () => {
-  it("maps exactly the twenty components-a names, and the ruling-61, ruling-67 and ruling-86 primitives, to components", () => {
+  it("maps exactly the twenty components-a names, and the ruling-61, ruling-67, ruling-86 and ruling-92 primitives, to components", () => {
     expect(Object.keys(REGISTRY_A).sort()).toEqual([...NAMES].sort());
     for (const name of NAMES) {
       const component = REGISTRY_A[name];

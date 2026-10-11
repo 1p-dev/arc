@@ -2996,7 +2996,9 @@
   white-space: normal;
   overflow-wrap: break-word;
 }
-.ui-card .uc-table caption {
+/* The line under a table or a chart (DECISIONS 92): where the figures come from, when they were true */
+.ui-card .uc-table caption,
+.ui-card .uc-chart-caption {
   caption-side: bottom;
   padding-top: 8px;
   text-align: start;
@@ -3192,4 +3194,59 @@
   .ui-card .uc-overlay-counts {
     display: none;
   }
+}
+
+/* ── Added under DECISIONS 92 (lane cards-chart) ──────────────────────────
+ * Chart: bars or a line drawn as plain SVG (Chart.tsx measures the room and lays them out). The marks in the brand
+ * colour, a highlighted bar's siblings fainter; the words at 12 px in the muted colour, a value in the text colour at
+ * 500 in tabular figures, a row's label in the text colour; gridlines the 5% hairline and the baseline the 10% one. A
+ * dot on a line carries a 2 px ring in the background, so it reads where it crosses the line. The caption is the
+ * table's (above). */
+.ui-card .uc-chart {
+  margin: 0;
+  min-width: 0;
+}
+.ui-card .uc-chart svg {
+  display: block;
+  overflow: visible;
+}
+.ui-card .uc-chart text {
+  font-size: 12px;
+  fill: var(--uc-muted-fg);
+}
+.ui-card .uc-chart :is(.uc-chart-value, .uc-chart-tick) {
+  font-variant-numeric: tabular-nums;
+}
+.ui-card .uc-chart :is(.uc-chart-value, .uc-chart-name) {
+  fill: var(--uc-fg);
+}
+.ui-card .uc-chart .uc-chart-value {
+  font-weight: 500;
+}
+.ui-card .uc-chart .uc-chart-value[data-dim] {
+  fill: var(--uc-muted-fg);
+}
+.ui-card .uc-chart-bar {
+  fill: var(--uc-brand);
+}
+.ui-card .uc-chart-bar[data-dim] {
+  fill-opacity: 0.35;
+}
+.ui-card .uc-chart-grid {
+  stroke: var(--uc-hair);
+}
+.ui-card .uc-chart-base {
+  stroke: var(--uc-hair-strong);
+}
+.ui-card .uc-chart-line {
+  fill: none;
+  stroke: var(--uc-brand);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ui-card .uc-chart-dot {
+  fill: var(--uc-brand);
+  stroke: var(--uc-bg);
+  stroke-width: 2px;
 }

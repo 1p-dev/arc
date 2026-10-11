@@ -24,10 +24,12 @@ export {
   RECORD_FIELDS,
   REOPEN_ACTION,
   VAULT_PATH_PATTERN,
+  chartValueText,
   isAllowedLinkHref,
   isAllowedMediaUrl,
   choiceRevealed,
   readChoiceReveal,
+  readChart,
   readDeckMarks,
   readMarkCode,
   readRouteStops,
@@ -35,6 +37,7 @@ export {
   readTable,
 } from "@canon/a2ui-chat-catalogue.mjs";
 export type {
+  ChartReading,
   ChoiceRevealReading,
   ComponentName,
   ComponentSpec,

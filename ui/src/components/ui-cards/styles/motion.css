@@ -173,3 +173,48 @@
     transition: none;
   }
 }
+
+/* ── Added under DECISIONS 92 (lane cards-chart) ─────────────────────────
+ * A chart in a card that arrives after load (chat/CardEntrance.tsx marks it `data-entrance="move"`) draws in with the
+ * card's own entrance: the bars grow from their baseline and the line draws along its length over 280 ms, then the
+ * dots and values arrive by 280 ms; transform, a stroke's offset and opacity only, once, and nothing held once done
+ * (`backwards`: the start before it runs, the chart's own look after). A chart at rest (a reload, a later mount) and
+ * every chart under reduced motion is drawn complete. */
+.ui-card [data-entrance="move"] .uc-chart-grow[data-axis="y"] {
+  animation: uc-chart-y 0.28s var(--uc-ease) backwards;
+}
+.ui-card [data-entrance="move"] .uc-chart-grow[data-axis="x"] {
+  animation: uc-chart-x 0.28s var(--uc-ease) backwards;
+}
+.ui-card [data-entrance="move"] .uc-chart-line {
+  stroke-dasharray: 1;
+  animation: uc-chart-draw 0.28s var(--uc-ease) backwards;
+}
+.ui-card [data-entrance="move"] .uc-chart-late {
+  animation: uc-chart-late 0.1s linear 0.18s backwards;
+}
+@keyframes uc-chart-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes uc-chart-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes uc-chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes uc-chart-late {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card :is(.uc-chart-grow, .uc-chart-line, .uc-chart-late) {
+    animation: none;
+  }
+}
