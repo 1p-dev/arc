@@ -764,3 +764,119 @@ describe("a card about one thing with a page (DECISIONS 74, lane cards-clickable
     }
   });
 });
+
+describe("a Table (DECISIONS 86)", () => {
+  const LEAGUE_COLUMNS = [
+    { label: "Pos", key: "pos" },
+    { label: "Team", key: "team" },
+    { label: "P", key: "played" },
+    { label: "GD", key: "gd", align: "end" },
+    { label: "Pts", key: "pts" },
+  ];
+  const LEAGUE = [
+    { pos: 1, team: { value: "Arsenal", mark: "ARS" }, played: 30, gd: "+45", pts: 72 },
+    { pos: 2, team: "Liverpool", played: 30, gd: "+38", pts: 70 },
+    { pos: 3, team: { value: "Aston Villa", tone: "success" }, played: 30, gd: "+19", pts: 61 },
+  ];
+
+  it("reads a table that fits a phone's 40 characters as aligned columns in a code block, figures to the end", () => {
+    const card = composed("Premier League", [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/standings" }, caption: "After 30 games" }], {
+      standings: LEAGUE,
+    });
+    expect(projectCard(card).text).toBe(
+      [
+        "**Premier League**",
+        "",
+        "```",
+        "Pos  Team          P   GD  Pts",
+        "──────────────────────────────",
+        "  1  ARS Arsenal  30  +45   72",
+        "  2  Liverpool    30  +38   70",
+        "  3  Aston Villa  30  +19   61",
+        "```",
+        "After 30 games",
+      ].join("\n"),
+    );
+    // Every line of the block fits the width it was drawn for.
+    for (const line of projectCard(card).text.split("```")[1].trim().split("\n")) {
+      expect(Array.from(line).length).toBeLessThanOrEqual(40);
+    }
+  });
+
+  it("reads a table too wide for 40 characters a row at a time: the row's name in bold, each other cell after its heading", () => {
+    const columns = [
+      { label: "Date", key: "date" },
+      { label: "Description", key: "desc", width: "fill" },
+      { label: "Amount", key: "amount", align: "end" },
+      { label: "Balance", key: "balance", align: "end" },
+    ];
+    const rows = [
+      { date: "3 Oct", desc: "Tesco Stores Sliema", amount: "−£42.10", balance: "£1,204.55" },
+      { date: "2 Oct", desc: { value: "Salary", tone: "success" }, amount: "+£2,850.00", balance: "£1,246.65" },
+      { date: "1 Oct", desc: "Rent", amount: null, balance: "£1,000.00" },
+    ];
+    const card = composed("October so far", [{ id: "root", component: "Table", columns, rows }]);
+    expect(projectCard(card).text).toBe(
+      [
+        "**October so far**",
+        "",
+        "**3 Oct**",
+        "Description: Tesco Stores Sliema · Amount: −£42.10 · Balance: £1,204.55",
+        "**2 Oct**",
+        "Description: Salary · Amount: +£2,850.00 · Balance: £1,246.65",
+        "**1 Oct**",
+        "Description: Rent · Balance: £1,000.00",
+      ].join("\n"),
+    );
+  });
+
+  it("keeps a row to one line when every row fits, and leaves the block for characters a monospace font cannot line up", () => {
+    const card = composed("Weather", [
+      {
+        id: "root",
+        component: "Table",
+        columns: [
+          { label: "City", key: "city" },
+          { label: "Temp", key: "t" },
+        ],
+        rows: [
+          { city: "東京", t: 18 },
+          { city: "Osaka", t: 20 },
+        ],
+      },
+    ]);
+    expect(projectCard(card).text).toBe("**Weather**\n\n**東京** · Temp: 18\n**Osaka** · Temp: 20");
+  });
+
+  it("names a row by its figures before the first text column, as the card heads a stacked row", () => {
+    const columns = [...LEAGUE_COLUMNS, { label: "Next", key: "next" }, { label: "Form", key: "form" }];
+    const rows = LEAGUE.map((row, i) => ({ ...row, next: ["Chelsea (h)", "Everton (a)", "Fulham (h)"][i], form: "WWDLW" }));
+    const lines = projectCard(composed("League", [{ id: "root", component: "Table", columns, rows }])).text.split("\n");
+    expect(lines.slice(2, 4)).toEqual(["**1 ARS Arsenal**", "P: 30 · GD: +45 · Pts: 72 · Next: Chelsea (h) · Form: WWDLW"]);
+  });
+
+  it("reads twenty rows and says the rest are on the card, as a list does", () => {
+    const rows = Array.from({ length: 25 }, (_, i) => ({ n: i + 1 }));
+    const text = projectCard(composed("Count", [{ id: "root", component: "Table", columns: [{ label: "N", key: "n" }], rows }])).text;
+    const lines = text.split("\n");
+    expect(lines.slice(2, 5)).toEqual(["```", " N", "──"]);
+    expect(lines.filter((line) => /^\s*\d+$/.test(line))).toHaveLength(20);
+    expect(lines.slice(-2)).toEqual(["```", "…"]);
+  });
+
+  it("keeps a table's lines whole inside a row, a template's items and a tab, and reads nothing for no rows", () => {
+    const division = composed(
+      "Two divisions",
+      [
+        { id: "root", component: "List", children: { componentId: "division", path: "/divisions" } },
+        { id: "division", component: "Row", children: ["name", "standings"] },
+        { id: "name", component: "Text", text: { path: "name" }, variant: "h3" },
+        { id: "standings", component: "Table", columns: [{ label: "Team", key: "team" }, { label: "Pts", key: "pts" }], rows: { path: "rows" } },
+      ],
+      { divisions: [{ name: "North", rows: [{ team: "Ayr", pts: 30 }] }, { name: "South", rows: [] }] },
+    );
+    expect(projectCard(division).text).toBe(["**Two divisions**", "", "**North**", "```", "Team  Pts", "─────────", "Ayr    30", "```", "**South**"].join("\n"));
+    const empty = composed("Nothing yet", [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/rows" } }], { rows: [] });
+    expect(projectCard(empty).text).toBe("**Nothing yet**");
+  });
+});

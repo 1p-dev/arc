@@ -335,10 +335,24 @@ const COMMON_PROPS = Object.freeze({ accessibility, weight });
 export const MARK_MAX_CHARS = 3;
 
 /**
- * The 33 components: the 13 standard ones Easy keeps (with its changes), the
+ * The most columns a Table takes (DECISIONS 86): a league's position, team and
+ * six figures. Past it a row is a record too wide to compare at a glance, even
+ * stacked on a phone; the refusal says to keep the columns that decide.
+ */
+const MAX_TABLE_COLUMNS = 8;
+/** The longest key a Table column reads its cells under. */
+const TABLE_KEY_MAX_CHARS = 40;
+/** A Table column's key: a field name in each row (`pts`, `2024`), never a path; the prototype's keys are refused apart. */
+const TABLE_KEY_PATTERN = new RegExp(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,${TABLE_KEY_MAX_CHARS - 1}}$`);
+/** Where a Table column's cells sit; a column whose cells are all numbers reads to the end when it names none. */
+const TABLE_ALIGNS = Object.freeze(["start", "end", "center"]);
+
+/**
+ * The 34 components: the 13 standard ones Easy keeps (with its changes), the
  * 10 of its own, the 7 added after the demo reviews, the 2 added because a
- * recipe could not be composed without them (DECISIONS 61), and the Mark the
- * demo's flights needed (DECISIONS 67). For each prop: its
+ * recipe could not be composed without them (DECISIONS 61), the Mark the
+ * demo's flights needed (DECISIONS 67) and the Table round 32 of the steering
+ * runs could not compose (DECISIONS 86). For each prop: its
  * kind, whether it is required, whether a `{ "path": ... }` binding may stand
  * in for the literal, its enum, and its cap (characters for a string, items
  * for a list). A standard prop keeps its standard name and enum.
@@ -743,6 +757,24 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
+  // ── Added under DECISIONS 86 (lane cards-table) ────────────────────────
+  Table: Object.freeze({
+    // Records with a figure per column (standings, scores, timetables by row, statements), never prose: a short
+    // heading per column, a row per record. Round 32 of the steering runs drew a league table and a scoreboard as
+    // strings because nothing here drew rows of records; spec-table is two to four things with a row per spec.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      // `[{ label, key, align?, width? }]`, literal: what each column is called and the key its cells sit under in
+      // each row. `checkTableColumns` refuses a binding inside one, which the engine would draw as written.
+      columns: p("object", { required: true, max: MAX_TABLE_COLUMNS }),
+      // A row per record, `{ <key>: cell }`, written or bound to the data; a cell is a short text or a number, or
+      // `{ value, tone?, mark? }` (a pill in a tone, a short code before it). `readTable` is the one reading.
+      rows: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
+      // A line under the rows: where the figures come from, when they were true.
+      caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
@@ -817,6 +849,62 @@ export function readMarkCode(value) {
   return characters.slice(0, MARK_MAX_CHARS).join("").trim();
 }
 
+/**
+ * One Table cell as the card draws it and a channel reads it (DECISIONS 86): its text on one line, whether it is a
+ * number (drawn in tabular figures, and its column read to the end), the tone of the pill it is drawn as, and the
+ * mark before it, read by `readMarkCode`. A cell is a short text, a number, or `{ value, tone?, mark? }`; anything
+ * else, an empty text and a missing value are no cell (null), drawn as nothing: a value nobody has is left out.
+ *
+ * @param {unknown} value
+ * @returns {{ text: string, numeric: boolean, tone?: string, mark?: string } | null}
+ */
+export function readTableCell(value) {
+  const record = isPlainObject(value) ? value : null;
+  const raw = record ? record.value : value;
+  const numeric = typeof raw === "number" && Number.isFinite(raw);
+  const text = numeric ? String(raw) : typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  const mark = record ? readMarkCode(record.mark) : "";
+  if (!text && !mark) {
+    return null;
+  }
+  const tone = record && TONES.includes(record.tone) ? record.tone : undefined;
+  return { text, numeric, ...(tone ? { tone } : {}), ...(mark ? { mark } : {}) };
+}
+
+/**
+ * A Table as the card draws it and a channel reads it: its columns (the heading on one line, the key, where the
+ * cells sit, whether the column takes the room left), each row's cells in column order through `readTableCell`, and
+ * `lead`, the last of the columns that name a row: the first column holding text, with any columns of figures before
+ * it (a league's position and its team: "1 Arsenal"), or the first column when every column is figures. On a phone a
+ * row that does not fit becomes a block headed by those columns, and a channel's line for the row starts with them.
+ * A column with no `align` whose cells are all numbers reads to the end. A row that is not a record is skipped (the
+ * gate refuses one; this reading draws what it can of a card stored before it).
+ *
+ * @param {unknown} columns
+ * @param {unknown} rows
+ */
+export function readTable(columns, rows) {
+  const cols = (Array.isArray(columns) ? columns : []).filter(
+    (column) => isPlainObject(column) && typeof column.key === "string" && typeof column.label === "string",
+  );
+  const cells = (Array.isArray(rows) ? rows : [])
+    .filter(isPlainObject)
+    .map((row) => cols.map((column) => readTableCell(Object.prototype.hasOwnProperty.call(row, column.key) ? row[column.key] : undefined)));
+  const filled = (index) => cells.some((row) => row[index] !== null);
+  const figures = cols.map((_column, index) => filled(index) && cells.every((row) => row[index] === null || row[index].numeric));
+  const named = figures.findIndex((figure, index) => !figure && filled(index));
+  return {
+    columns: cols.map((column, index) => ({
+      label: column.label.replace(/\s+/g, " ").trim(),
+      key: column.key,
+      align: TABLE_ALIGNS.includes(column.align) ? column.align : figures[index] ? "end" : "start",
+      fill: column.width === "fill",
+    })),
+    rows: cells,
+    lead: Math.max(0, named),
+  };
+}
+
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
 export const CHOICE_COMPONENT_NAMES = Object.freeze(["ChoiceCards", "ChoicePicker"]);
 
@@ -833,8 +921,11 @@ export const INPUT_COMPONENT_NAMES = Object.freeze([
   "ConfirmField",
 ]);
 
-/** The components that make a card a set of things to read or pick from; the chat draws them bare in the reply. */
-export const COLLECTION_COMPONENT_NAMES = Object.freeze(["List", "Grid", "CardStack", "Tabs", "ChoiceCards"]);
+/**
+ * The components that make a card a set of things to read or pick from; the chat draws them bare in the reply. A
+ * Table's rows are such a set (DECISIONS 86), and a pick under one is the pick under a display, as the compare's is.
+ */
+export const COLLECTION_COMPONENT_NAMES = Object.freeze(["List", "Grid", "CardStack", "Tabs", "ChoiceCards", "Table"]);
 
 // ── Small helpers ──────────────────────────────────────────────────────────
 
@@ -1744,14 +1835,203 @@ function checkFormSteps(value, at, ctx) {
   return checkRecordList(records, at, ctx, FORM_STEP_FIELDS, "a step", MAX_STEPS, 1);
 }
 
+/** A Table's column (DECISIONS 86): its heading, the key its cells sit under in each row, and two layout hints. */
+const TABLE_COLUMN_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  key: p("string", { required: true, max: TABLE_KEY_MAX_CHARS }),
+  align: p("enum", { enum: TABLE_ALIGNS }),
+  width: p("enum", { enum: ["auto", "fill"] }),
+});
+
+const TABLE_COLUMNS_EXAMPLE = '[{ "label": "Team", "key": "team" }, { "label": "Pts", "key": "pts" }]';
+const TABLE_ROW_EXAMPLE = '{ "team": "Arsenal", "pts": 72 }: each value under its column\'s key';
+const TABLE_ROWS_EXAMPLE = '[{ "team": "Arsenal", "pts": 72 }, { "team": "Chelsea", "pts": 63 }]';
+const TABLE_CELL_HINT = 'a short text or a number, or { "value": "Promoted", "tone": "success" } for a pill, { "value": "Lufthansa", "mark": "LH" } for a mark before it';
+
+/**
+ * `Table.columns`: one `{ label, key, align?, width? }` per column, written out. The prop is not a dynamic value the
+ * engine resolves, so a binding inside a column would draw as written and is refused; a key is a field name in each
+ * row, each column its own.
+ */
+function checkTableColumns(value, at, ctx) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "columns is a list of { label, key }, one per column", TABLE_COLUMNS_EXAMPLE);
+    return undefined;
+  }
+  for (const [i, column] of value.entries()) {
+    for (const field of isPlainObject(column) ? Object.keys(column) : []) {
+      if (isBinding(column[field]) || isCall(column[field])) {
+        ctx.fail(at + pointer(i, field), `a column's ${field} takes a literal here`, 'write it out, such as "label": "Pts"');
+        return undefined;
+      }
+    }
+  }
+  const out = checkRecordList(value, at, ctx, TABLE_COLUMN_FIELDS, "a column", MAX_TABLE_COLUMNS, 1);
+  if (out === undefined) {
+    return undefined;
+  }
+  const seen = new Map();
+  for (const [i, column] of out.entries()) {
+    if (!column.label.trim()) {
+      ctx.fail(at + pointer(i, "label"), "a column needs a heading", 'a word or two, such as "Pts" or "Balance"');
+      return undefined;
+    }
+    if (!TABLE_KEY_PATTERN.test(column.key) || PROTOTYPE_KEYS.has(column.key)) {
+      ctx.fail(at + pointer(i, "key"), `a column's key is the name its cells sit under in each row: letters, digits, _ or -, at most ${TABLE_KEY_MAX_CHARS}`, '"key": "pts"');
+      return undefined;
+    }
+    if (seen.has(column.key)) {
+      ctx.fail(at + pointer(i, "key"), `two columns read the key ${column.key} (also column ${seen.get(column.key)})`, "give each column a key of its own");
+      return undefined;
+    }
+    seen.set(column.key, i);
+  }
+  return out;
+}
+
+/**
+ * One Table cell, written or in the data: null or an empty text (nothing to draw), a short text, a number, or
+ * `{ value, tone?, mark? }`. The cell's text is held to a label's length: a sentence is prose, which a Table never
+ * holds. A binding inside a written cell would draw as written, so the whole rows bind instead.
+ */
+function checkTableCell(value, at, ctx) {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      ctx.fail(at, "a cell's number must be finite", TABLE_CELL_HINT);
+      return undefined;
+    }
+    return value;
+  }
+  if (typeof value === "string") {
+    const before = ctx.errors.length;
+    if (!checkString(value, at, LIMITS.maxLabelChars, ctx)) {
+      if (ctx.errors.length > before) {
+        ctx.errors[ctx.errors.length - 1].hint ??= "a cell holds a short value; a sentence goes in a list of rows, never a table";
+      }
+      return undefined;
+    }
+    return value;
+  }
+  if (isBinding(value) || isCall(value)) {
+    ctx.fail(at, "a cell takes a literal here", 'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data');
+    return undefined;
+  }
+  if (!isPlainObject(value)) {
+    ctx.fail(at, "a cell is a short text or a number", TABLE_CELL_HINT);
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "value" && key !== "tone" && key !== "mark") {
+      ctx.fail(at + pointer(key), `a cell has no ${key}`, TABLE_CELL_HINT);
+      return undefined;
+    }
+    if (isBinding(value[key]) || isCall(value[key])) {
+      ctx.fail(at + pointer(key), "a cell takes a literal here", 'bind the whole rows instead: "rows": { "path": "/rows" }, with the records in the data');
+      return undefined;
+    }
+  }
+  const cell = {};
+  if (typeof value.value === "number" ? !Number.isFinite(value.value) : typeof value.value !== "string") {
+    ctx.fail(at + pointer("value"), "a cell's value is a short text or a number", TABLE_CELL_HINT);
+    return undefined;
+  }
+  if (typeof value.value === "string" && !checkString(value.value, at + pointer("value"), LIMITS.maxLabelChars, ctx)) {
+    return undefined;
+  }
+  cell.value = value.value;
+  if (value.tone !== undefined) {
+    if (!TONES.includes(value.tone)) {
+      const hint = typeof value.tone === "string" ? nearest(value.tone, TONES) : null;
+      ctx.fail(at + pointer("tone"), `tone must be one of ${TONES.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+      return undefined;
+    }
+    cell.tone = value.tone;
+  }
+  if (value.mark !== undefined) {
+    const mark = typeof value.mark === "string" ? value.mark.trim() : "";
+    if (!mark || mark.length > MARK_MAX_CHARS || hasControlChars(mark)) {
+      ctx.fail(at + pointer("mark"), `a mark carries one to ${MARK_MAX_CHARS} characters`, PROP_HINTS["Mark.code"]);
+      return undefined;
+    }
+    cell.mark = mark;
+  }
+  return cell;
+}
+
+/**
+ * A Table's rows against its columns, normalised: each row a record holding a cell under a column's key. Written in
+ * the card (`written`), a row may also be a list of cells in column order, one per column, which is stored as the
+ * record it means (a small slip, ruling 16), and a key no column reads is refused as the typo it is. Bound to the data
+ * a row is a record and may carry more than the table shows (a link, an id). Either way a column whose key no row
+ * carries is a typo that would draw an empty column, and is refused; a cell left null is a value nobody has, drawn
+ * as nothing (a score before kick-off). Returns the rows, or undefined at the first error.
+ */
+function checkTableRows(rows, columns, at, ctx, written) {
+  const keys = columns.map((column) => column.key);
+  const out = [];
+  for (const [i, row] of rows.entries()) {
+    const rowAt = at + pointer(i);
+    let record = row;
+    if (Array.isArray(row) && written) {
+      if (row.length !== keys.length) {
+        ctx.fail(rowAt, `a row written as a list has one cell per column: ${keys.length} columns, ${row.length} cells`, `write it as ${TABLE_ROW_EXAMPLE}, leaving out what you do not have`);
+        return undefined;
+      }
+      record = Object.fromEntries(keys.map((key, index) => [key, row[index]]));
+    } else if (!isPlainObject(row)) {
+      ctx.fail(rowAt, "a row is a record of its cells, keyed by the columns' keys", TABLE_ROW_EXAMPLE);
+      return undefined;
+    }
+    const normalised = {};
+    for (const key of Object.keys(record)) {
+      if (!keys.includes(key)) {
+        if (written) {
+          const hint = nearest(key, keys);
+          ctx.fail(rowAt + pointer(key), `no column reads ${key}`, hint ? `did you mean ${hint}?` : `the columns' keys are ${keys.join(", ")}`);
+          return undefined;
+        }
+        continue;
+      }
+      const cell = checkTableCell(record[key], Array.isArray(row) ? rowAt + pointer(keys.indexOf(key)) : rowAt + pointer(key), ctx);
+      if (cell === undefined) {
+        return undefined;
+      }
+      normalised[key] = cell;
+    }
+    out.push(written ? normalised : row);
+  }
+  for (const [i, key] of keys.entries()) {
+    if (out.length > 0 && !out.some((row) => Object.prototype.hasOwnProperty.call(row, key))) {
+      // The keys the rows carry that no column reads: where a mistyped column key's cells are.
+      const carried = written ? [] : [...new Set(out.flatMap((row) => Object.keys(row)))].filter((name) => !keys.includes(name));
+      const hint = nearest(key, written ? [] : carried);
+      ctx.fail(
+        written ? at.replace(/\/rows$/, "") + pointer("columns", i, "key") : at,
+        `no row has the key ${key}, so its column would be empty`,
+        hint
+          ? `did you mean ${hint}?`
+          : written
+            ? "leave the column out, or put each row's value under its key (null where nobody has one)"
+            : `leave the column out, or give its key as the rows carry it${carried.length ? ` (${carried.slice(0, 8).join(", ")})` : ""}`,
+      );
+      return undefined;
+    }
+  }
+  return out;
+}
+
 /**
  * The record-list props, field by field: what each record of `Tabs.tabs`,
  * `ChoiceCards.options`, `Stepper.steps`, `FactList.facts` and
- * `FormFlow.steps` may hold. A `child` field names another component of the
- * card, which the renderer resolves and draws in place (a tab's panel); a
- * field with `fields` is a record of its own (a tab's badge); the other
- * fields take a literal or a `{ path }` binding like any dynamic value, but a
- * form step's title, which is written out.
+ * `FormFlow.steps` may hold, and each column of `Table.columns`. A `child`
+ * field names another component of the card, which the renderer resolves and
+ * draws in place (a tab's panel); a field with `fields` is a record of its own
+ * (a tab's badge); the other fields take a literal or a `{ path }` binding like
+ * any dynamic value, but a form step's title and a table's column, which are
+ * written out.
  */
 export const RECORD_FIELDS = Object.freeze({
   "ChoiceCards.options": CHOICE_CARD_FIELDS,
@@ -1759,6 +2039,7 @@ export const RECORD_FIELDS = Object.freeze({
   "FactList.facts": FACT_FIELDS,
   "Tabs.tabs": TAB_FIELDS,
   "FormFlow.steps": FORM_STEP_FIELDS,
+  "Table.columns": TABLE_COLUMN_FIELDS,
 });
 
 /** A Route's start or end: what it is called (a time, a place) and what goes under it. */
@@ -1808,6 +2089,19 @@ const OBJECT_SHAPES = Object.freeze({
   "FactList.facts": (value, at, ctx) => checkRecordList(value, at, ctx, FACT_FIELDS, "a fact", LIMITS.maxListItems, 1),
   "Tabs.tabs": (value, at, ctx) => checkRecordList(value, at, ctx, TAB_FIELDS, "a tab", MAX_TABS, 1),
   "FormFlow.steps": checkFormSteps,
+  "Table.columns": checkTableColumns,
+  // A Table's written rows: the list here; each row against the columns once both are read (`checkTableLiterals`).
+  "Table.rows": (value, at, ctx) => {
+    if (!Array.isArray(value)) {
+      ctx.fail(at, "rows is a list of records, one per row", `${TABLE_ROWS_EXAMPLE}, or { "path": "/rows" } over them in the data`);
+      return undefined;
+    }
+    if (value.length < 1 || value.length > LIMITS.maxListItems) {
+      ctx.fail(at, `between 1 and ${LIMITS.maxListItems} rows (got ${value.length})`);
+      return undefined;
+    }
+    return value;
+  },
   "KeyValueField.value": (value, at, ctx) => {
     if (!isPlainObject(value)) {
       ctx.fail(at, "a key-value value is an object of strings", '{ "host": "example.com" }');
@@ -1937,6 +2231,22 @@ function checkStepperLiterals(out, propAt, ctx) {
     ctx.fail(propAt("progress"), `progress is a share from 0 to 1 (got ${progress})`, hint);
     return false;
   }
+  return true;
+}
+
+/**
+ * A Table's written rows (DECISIONS 86), each against the columns: stored as records keyed by the columns' keys.
+ * Bound rows are the data's, held to the same rules by `checkBoundLists` when the card is shown or patched.
+ */
+function checkTableLiterals(out, propAt, ctx) {
+  if (!Array.isArray(out.rows) || !Array.isArray(out.columns)) {
+    return true;
+  }
+  const rows = checkTableRows(out.rows, out.columns, propAt("rows"), ctx, true);
+  if (rows === undefined) {
+    return false;
+  }
+  out.rows = rows;
   return true;
 }
 
@@ -2117,6 +2427,11 @@ function checkProps(component, spec, ctx, actions, generated) {
       `one title per step: ${out.children.length} ${out.children.length === 1 ? "step" : "steps"}, ${out.steps.length} ${out.steps.length === 1 ? "title" : "titles"}`,
       "steps[i] names children[i]; give each step its { \"title\": ... }, in order",
     );
+    failed = true;
+  }
+
+  // A Table's written rows against its columns (DECISIONS 86), a row written as a list stored as its record.
+  if (!failed && name === "Table" && !checkTableLiterals(out, propAt, ctx)) {
     failed = true;
   }
 
@@ -2754,6 +3069,13 @@ export function countRenderedNodes(card, data) {
         }
       }
     }
+    // A Table's rows (DECISIONS 86), each a node it draws, written or bound, up to the rows' cap.
+    if (component.component === "Table") {
+      const rows = isBinding(component.rows) ? resolvePath(component.rows.path, model, scope) : component.rows;
+      if (Array.isArray(rows)) {
+        total += Math.min(rows.length, listCap("Table", "rows"));
+      }
+    }
   };
   count("root", "", 1, new Set());
   return total;
@@ -2777,6 +3099,9 @@ const LIST_CAP_HINTS = Object.freeze({
   Stepper: `group the steps into phases, at most ${MAX_STEPS}, or show them as a List of rows`,
   FactList: "split the facts by group: a FactList under each heading",
   Tabs: "fold the rest into fewer tabs, or show the views as sections (a heading each) instead of tabs",
+  // A Table's two caps (DECISIONS 86), by prop: a refusal, never a cut.
+  "Table.rows": "split the rows by group, a Table under each heading (a month, a division), or show the ones that matter and say in the summary how many more there are",
+  "Table.columns": "keep the columns that decide and leave the rest out, or split the table in two under headings",
 });
 
 /** A list a component repeats one component over (a template child), with no hint of its own above. */
@@ -2820,6 +3145,9 @@ function listSize(name, prop, value) {
 }
 
 function listCapHint(name, prop) {
+  if (Object.prototype.hasOwnProperty.call(LIST_CAP_HINTS, `${name}.${prop}`)) {
+    return LIST_CAP_HINTS[`${name}.${prop}`];
+  }
   if (Object.prototype.hasOwnProperty.call(LIST_CAP_HINTS, name)) {
     return LIST_CAP_HINTS[name];
   }
@@ -2843,10 +3171,12 @@ function literalListHint(name, prop, value) {
  * the view drew what it could, so a list past the cap lost its tail without a
  * word (steering round 32: 5 of 17 packing items). Now it is refused, at a
  * JSON pointer into the data (`/data/items`), with the count, the cap and what
- * to do instead; each list once, at its first reader. `validateCardStructure`
- * runs it when the input carries data, and `ui_show`, `ui_update` and a
- * recipe's fill run it on the data they are given. At most eight errors;
- * never throws.
+ * to do instead; each list once, at its first reader. A Table's rows in the
+ * data are also held to the shape it draws, as written rows are (DECISIONS
+ * 86): a record per row, a cell under a column's key one it draws, and every
+ * column's key carried by some row. `validateCardStructure` runs it when the
+ * input carries data, and `ui_show`, `ui_update` and a recipe's fill run it on
+ * the data they are given. At most eight errors; never throws.
  *
  * @param {unknown} card
  * @param {unknown} data
@@ -2918,6 +3248,25 @@ export function checkBoundLists(card, data) {
         const count = cap === undefined ? undefined : listSize(name, prop, resolvePath(value.path, model, scope));
         if (count !== undefined && count > cap) {
           refuse(name, prop, value.path.startsWith("/") ? value.path : `${scope}/${value.path}`, cap, count);
+        }
+      }
+    }
+    // A Table's rows in the data (DECISIONS 86): records under its columns' keys, each cell one it draws, as written
+    // rows are held. The rows' count is the loop's above; a list refused there is not read again.
+    if (name === "Table" && isBinding(component.rows) && Array.isArray(component.columns)) {
+      const listPointer = component.rows.path.startsWith("/") ? component.rows.path : `${scope}/${component.rows.path}`;
+      const rows = resolvePath(component.rows.path, model, scope);
+      if (!refused.has(listPointer) && rows !== undefined && errors.length < MAX_ERRORS) {
+        const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+        const columns = component.columns.filter((column) => isPlainObject(column) && typeof column.key === "string");
+        if (!Array.isArray(rows)) {
+          shape.fail(`/data${listPointer}`, "a Table's rows are a list of records, one per row", TABLE_ROWS_EXAMPLE);
+        } else {
+          checkTableRows(rows, columns, `/data${listPointer}`, shape, false);
+        }
+        if (shape.errors.length > 0) {
+          refused.add(listPointer);
+          errors.push({ ...shape.errors[0], hint: shape.errors[0].hint ?? TABLE_CELL_HINT });
         }
       }
     }

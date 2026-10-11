@@ -4,8 +4,10 @@ import {
   readMarkCode,
   readRouteStops,
   readStepProgress,
+  readTable,
   VAULT_PATH_PATTERN,
 } from "../../canon/a2ui-chat-catalogue.mjs";
+import type { TableCell, TableColumn } from "../../canon/a2ui-chat-catalogue.mjs";
 import { truncateUtf16Safe } from "../../utils.js";
 import { readDataPath } from "../spec-fields.js";
 import type { A2UIComponent, CardRecord } from "../types.js";
@@ -47,7 +49,12 @@ export { CARD_MARKS };
  * checklist, a mark and a step a line, under its bar as cells and a share
  * (DECISIONS 67); one across the card is a card's chrome and stays silent.
  * A form whose steps have titles reads step by step, each title leading its
- * step's block, as the web card's head names the step showing.
+ * step's block, as the web card's head names the step showing. A Table
+ * (DECISIONS 86) reads as a monospace block when it fits in
+ * `TABLE_TEXT_WIDTH` characters, its figures aligned as the card aligns them;
+ * otherwise a row a line, the row's name first and each other cell after its
+ * heading ("**1 Arsenal** · P: 30 · Pts: 72"), a row too long for a line
+ * split under its name.
  */
 
 export type CardButtonStyle = "primary" | "danger" | "success";
@@ -327,6 +334,110 @@ function stepperLines(component: A2UIComponent, data: Record<string, unknown>, s
   return lines;
 }
 
+/**
+ * How wide a Table's text may run on a channel (DECISIONS 86): a phone's message bubble in a monospace font. A table
+ * that fits reads as aligned columns in a code block; one that does not reads a row at a time, labelled.
+ */
+const TABLE_TEXT_WIDTH = 40;
+
+/**
+ * Characters a monospace font draws one column wide: letters of the alphabetic scripts, digits, punctuation, symbols
+ * and spaces. A wide character (CJK, an emoji), a combining mark or a backtick (which would close the block) puts the
+ * table in the labelled lines instead, where nothing needs to line up.
+ */
+const MONOSPACE_NARROW = /^(?:(?![`\p{Extended_Pictographic}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Common}])*$/u;
+
+/** A cell as words: its mark, then its text ("ARS Arsenal"); a pill is its text, as a Badge reads. */
+function tableCellText(cell: TableCell | null): string {
+  return cell ? [cell.mark, cell.text].filter(Boolean).join(" ") : "";
+}
+
+/**
+ * How many columns a monospace font draws `text` in: its code points, which is right for the characters
+ * MONOSPACE_NARROW lets into a block (no combining mark, no emoji, nothing wide).
+ */
+function monospaceColumns(text: string): number {
+  return Array.from(text).length;
+}
+
+/** A cell's text padded to `width` where its column sits. */
+function padCell(text: string, width: number, align: TableColumn["align"]): string {
+  const room = width - monospaceColumns(text);
+  if (align === "end") {
+    return `${" ".repeat(room)}${text}`;
+  }
+  if (align === "center") {
+    const before = Math.floor(room / 2);
+    return `${" ".repeat(before)}${text}${" ".repeat(room - before)}`;
+  }
+  return `${text}${" ".repeat(room)}`;
+}
+
+/**
+ * The table as aligned columns, the headings over a rule, when every line fits in TABLE_TEXT_WIDTH: two spaces
+ * between columns, or one when two do not fit. Undefined when it does not fit or a character would not line up.
+ */
+function monospaceTable(columns: TableColumn[], rows: Array<Array<TableCell | null>>): string[] | undefined {
+  const lines = [columns.map((column) => column.label), ...rows.map((row) => row.map(tableCellText))];
+  if (!lines.every((line) => line.every((text) => MONOSPACE_NARROW.test(text)))) {
+    return undefined;
+  }
+  const widths = columns.map((_column, index) => Math.max(...lines.map((line) => monospaceColumns(line[index] ?? ""))));
+  const content = widths.reduce((sum, width) => sum + width, 0);
+  const gap = [2, 1].find((space) => content + space * (columns.length - 1) <= TABLE_TEXT_WIDTH);
+  if (gap === undefined) {
+    return undefined;
+  }
+  const draw = (line: string[]) =>
+    line
+      .map((text, index) => padCell(text, widths[index] ?? 0, columns[index]?.align ?? "start"))
+      .join(" ".repeat(gap))
+      .trimEnd();
+  const [head = [], ...body] = lines;
+  return [draw(head), "─".repeat(content + gap * (columns.length - 1)), ...body.map(draw)];
+}
+
+/**
+ * A Table as a channel reads it: aligned columns in a code block when they fit a phone's width, else a row a line,
+ * its name (the columns up to `lead`) in bold and each other cell after its heading, an empty cell left out. When a
+ * row's line would run past TABLE_TEXT_WIDTH, every row's name goes on a line of its own with its cells under it, so
+ * the rows read alike. Rows past MAX_LIST_ITEMS are the card's, said with "…"; the caption closes it.
+ */
+function tableLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
+  const table = readTable(component.columns, resolveValue(component.rows, data, scope));
+  if (table.columns.length === 0 || table.rows.length === 0) {
+    return [];
+  }
+  const rows = table.rows.slice(0, MAX_LIST_ITEMS);
+  const caption = resolveText(component.caption, data, scope)?.trim();
+  const tail = [...(table.rows.length > MAX_LIST_ITEMS ? ["…"] : []), ...(caption ? [oneLine(caption)] : [])];
+  const aligned = monospaceTable(table.columns, rows);
+  if (aligned) {
+    return ["```", ...aligned, "```", ...tail];
+  }
+  const read = rows.map((row) => {
+    const name = row
+      .slice(0, table.lead + 1)
+      .map(tableCellText)
+      .filter(Boolean)
+      .join(" ");
+    const cells = row.flatMap((cell, index) => {
+      const text = index > table.lead ? tableCellText(cell) : "";
+      return text ? [`${table.columns[index]?.label ?? ""}: ${text}`] : [];
+    });
+    return { name, cells: cells.join(" · ") };
+  });
+  const oneLineEach = read.every(({ name, cells }) => [name, cells].filter(Boolean).join(" · ").length <= TABLE_TEXT_WIDTH);
+  const lines = read.flatMap(({ name, cells }) => {
+    const lead = name ? `**${name}**` : "";
+    if (oneLineEach || !lead || !cells) {
+      return [[lead, cells].filter(Boolean).join(" · ")].filter(Boolean);
+    }
+    return [lead, cells];
+  });
+  return [...lines, ...tail];
+}
+
 function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   if (variant === "primary") {
     return "primary";
@@ -437,6 +548,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     // A bound code is cut to the canon's cap, as the card cuts it.
     const code = readMarkCode(resolveValue(component.code, data, scope));
     return code ? [code] : [];
+  }
+  if (kind === "Table") {
+    return tableLines(component, data, scope);
   }
   if (kind === "FactList") {
     const facts = resolveValue(component.facts, data, scope);
@@ -557,7 +671,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       // A table's row reads as its label and its cells: "Battery: 18 h · 15 h · 16 h".
       return [`${oneLine(parts[0])}: ${joinParts(parts.slice(1))}`];
     }
-    return kind === "Row" && parts.length > 1 ? [joinParts(parts)] : parts;
+    // A Row's words read as one line, unless it holds a Table, whose lines are its own.
+    const block = children.some((id) => typeof id === "string" && holdsBlock(walk.byId.get(id), walk.byId, isTable));
+    return kind === "Row" && parts.length > 1 && !block ? [joinParts(parts)] : parts;
   }
   if (isPlainObject(children) && typeof children.componentId === "string" && typeof children.path === "string") {
     const items = readBound(children.path, data, scope);
@@ -569,7 +685,7 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     // product-tiles recipe draws a Card per product from its data, DECISIONS 68); any other item is one bullet.
     // A table's rows drawn from the data (the spec-table's, a row per spec) read as the same rows listed by id: a line
     // each, its label first, no bullet.
-    const block = holdsFactList(child, walk.byId) || isTableRow(child, walk.byId);
+    const block = holdsBlock(child, walk.byId) || isTableRow(child, walk.byId);
     const lines: string[] = [];
     for (const item of items.slice(0, MAX_LIST_ITEMS)) {
       const parts = renderComponent(walk, child, isPlainObject(item) ? item : undefined, depth + 1);
@@ -597,16 +713,25 @@ function isTableRow(component: A2UIComponent | undefined, byId: ReadonlyMap<stri
   return cells.every((cell) => cell?.component === "Text") && cells[0]?.variant === "caption";
 }
 
-/** Whether a component, or one it draws by id, is a fact list. */
-function holdsFactList(component: A2UIComponent | undefined, byId: ReadonlyMap<string, A2UIComponent>, depth = 0): boolean {
+/** A component whose lines are a block of their own: a fact a line, a table's rows (DECISIONS 86). */
+const isTable = (name: string) => name === "Table";
+const isBlock = (name: string) => name === "FactList" || isTable(name);
+
+/** Whether a component, or one it draws by id, is one `is` names (a fact list or a table): its lines are never joined into one. */
+function holdsBlock(
+  component: A2UIComponent | undefined,
+  byId: ReadonlyMap<string, A2UIComponent>,
+  is: (name: string) => boolean = isBlock,
+  depth = 0,
+): boolean {
   if (!component || depth > MAX_DEPTH) {
     return false;
   }
-  if (component.component === "FactList") {
+  if (is(component.component)) {
     return true;
   }
   const ids = [...(Array.isArray(component.children) ? component.children : []), ...(typeof component.child === "string" ? [component.child] : [])];
-  return ids.some((id) => typeof id === "string" && holdsFactList(byId.get(id), byId, depth + 1));
+  return ids.some((id) => typeof id === "string" && holdsBlock(byId.get(id), byId, is, depth + 1));
 }
 
 /** The card's readable text: its title, its summary, then what its components show, bounded. */

@@ -113,6 +113,8 @@ describe("every capped list a component reads", () => {
         "Segmented.options",
         "SortableList.value",
         "Stepper.steps",
+        // DECISIONS 86: a Table's rows; their shape against the columns is held in a2ui-chat-catalogue.ruling-86.test.ts.
+        "Table.rows",
       ].toSorted(),
     );
   });

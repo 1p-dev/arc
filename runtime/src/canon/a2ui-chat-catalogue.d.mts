@@ -135,7 +135,8 @@ export type ComponentName =
   | "Segmented"
   | "Route"
   | "Rating"
-  | "Mark";
+  | "Mark"
+  | "Table";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
 
@@ -158,6 +159,30 @@ export const MARK_MAX_CHARS: 3;
  * MARK_MAX_CHARS characters (grapheme clusters). Empty when there is nothing to draw.
  */
 export function readMarkCode(value: unknown): string;
+
+/** One Table cell as the card draws it and a channel reads it (DECISIONS 86); null when there is nothing to draw. */
+export interface TableCell {
+  text: string;
+  numeric: boolean;
+  tone?: Tone;
+  mark?: string;
+}
+
+export function readTableCell(value: unknown): TableCell | null;
+
+/** A Table's column as `readTable` reads it: the heading, the key, where its cells sit, whether it takes the room left. */
+export interface TableColumn {
+  label: string;
+  key: string;
+  align: "start" | "end" | "center";
+  fill: boolean;
+}
+
+/**
+ * A Table as the card draws it and a channel reads it: the columns, each row's cells in column order, and `lead`,
+ * the index of the last column that names a row (the first column holding text, with any figures before it).
+ */
+export function readTable(columns: unknown, rows: unknown): { columns: TableColumn[]; rows: Array<Array<TableCell | null>>; lead: number };
 
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {

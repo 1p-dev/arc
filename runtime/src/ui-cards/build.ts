@@ -283,12 +283,13 @@ export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
 
 /**
- * What `ui_update` says when a patch makes a list longer than the component that draws it takes (the canon's
- * `checkBoundLists`): the card is left as it was, and each error names the list, its count, the cap and what to show
- * instead.
+ * What `ui_update` says when a patch makes a list longer than the component that draws it takes, or puts in it what
+ * the component cannot draw (a Table's row that is no record, a cell it cannot show; DECISIONS 86), as the canon's
+ * `checkBoundLists` finds: the card is left as it was, and each error names the place, what is wrong and what to
+ * show instead.
  */
 export const UI_UPDATE_LIST_MESSAGE =
-  "A list in the patched card would be longer than the component that draws it takes, so the card is unchanged. Each error gives the count, the most it takes and what to show instead: patch within it, or show a new card laid out that way.";
+  "A list in the patched card would be longer than the component that draws it takes, or hold what it cannot draw, so the card is unchanged. Each error says what is wrong there and what to show instead: patch within it, or show a new card laid out that way.";
 
 /**
  * Whether a patch wrote the list at `pointer` (a pointer into the data model, `/items`): set it, wrote an item into
