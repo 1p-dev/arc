@@ -1064,21 +1064,20 @@ export function readChart(chart) {
 
 /**
  * A Chart's value as the card writes it on a bar and a channel in its list: the figures in `locale` (the reader's on
- * the card; a channel has none and passes its own), at most two decimals, and the unit: a currency sign before them
- * ("£1,204", "-£42.1"), "%" straight after ("62%"), any other unit after a space ("12.5 kg", "40 votes").
+ * the card; a channel has none and passes its own), at most two decimals, and the unit: a currency sign before them,
+ * pence and cents written out ("£1,204", "-£42.10"), "%" straight after ("62%"), any other unit after a space
+ * ("12.5 kg", "40 votes").
  *
  * @param {number} value
  * @param {unknown} unit
  * @param {string} [locale]
  */
 export function chartValueText(value, unit, locale) {
-  const figures = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(Math.abs(value));
-  const sign = value < 0 ? "-" : "";
   const text = chartText(unit);
-  if (/^\p{Sc}+$/u.test(text)) {
-    return `${sign}${text}${figures}`;
-  }
-  return `${sign}${figures}${text === "%" ? "%" : text ? ` ${text}` : ""}`;
+  const money = /^\p{Sc}+$/u.test(text);
+  const figures = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: money && !Number.isInteger(value) ? 2 : 0 }).format(Math.abs(value));
+  const sign = value < 0 ? "-" : "";
+  return money ? `${sign}${text}${figures}` : `${sign}${figures}${text === "%" ? "%" : text ? ` ${text}` : ""}`;
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */

@@ -218,13 +218,15 @@ describe("Chart: the one reading the card and the channels share", () => {
     expect(readChart(null)).toEqual({ kind: "bar", points: [], mark: -1 });
   });
 
-  it("writes a value with its unit: a currency sign before, a percentage straight after, any other unit after a space", () => {
-    expect(chartValueText(1204.5, "£", "en-GB")).toBe("£1,204.5");
+  it("writes a value with its unit: a currency sign before with its pence written out, a percentage straight after, any other unit after a space", () => {
+    expect(chartValueText(1204.5, "£", "en-GB")).toBe("£1,204.50");
+    expect(chartValueText(1204, "£", "en-GB")).toBe("£1,204");
+    expect(chartValueText(12.5, "%", "en-GB")).toBe("12.5%");
     expect(chartValueText(-42.125, "€", "en-GB")).toBe("-€42.13");
     expect(chartValueText(62, "%", "en-GB")).toBe("62%");
     expect(chartValueText(12.5, " kg ", "en-GB")).toBe("12.5 kg");
     expect(chartValueText(40, "votes", "en-GB")).toBe("40 votes");
     expect(chartValueText(1234567, undefined, "en-GB")).toBe("1,234,567");
-    expect(chartValueText(1234.5, "€", "de-DE")).toBe("€1.234,5");
+    expect(chartValueText(1234.5, "€", "de-DE")).toBe("€1.234,50");
   });
 });

@@ -461,7 +461,7 @@ function chartRows(count: number, top: number): number[] {
 
 /**
  * A Chart as a channel reads it (DECISIONS 92): its values as a short list, a `Label: value` line each with the unit
- * where the card writes it ("Groceries: £412.5"), the highest in bold, then the caption. A line longer than
+ * where the card writes it ("Groceries: £412.50"), the highest in bold, then the caption. A line longer than
  * MAX_LIST_ITEMS reads as that many points spread along it, the first, the last and the highest among them.
  */
 function chartLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {

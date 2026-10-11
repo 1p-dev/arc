@@ -964,7 +964,7 @@ describe("a Chart (DECISIONS 92)", () => {
     ], { spending: SPENDING });
     expect(projectCard(card)).toMatchObject({ kind: "display" });
     expect(projectCard(card).text).toBe(
-      ["**September's spending**", "", "**Rent: £1,100**", "Groceries: £412.5", "Eating out: £186", "Transport: £94", "From the current account"].join("\n"),
+      ["**September's spending**", "", "**Rent: £1,100**", "Groceries: £412.50", "Eating out: £186", "Transport: £94", "From the current account"].join("\n"),
     );
   });
 

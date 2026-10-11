@@ -90,7 +90,7 @@ describe("Chart: bars", () => {
     const { figure, texts } = draw({ kind: "bar", points: SPENDING, unit: "£" });
     expect(figure.getAttribute("data-layout")).toBe("columns");
     expect(figure.querySelectorAll("path.uc-chart-bar")).toHaveLength(6);
-    expect(texts("text.uc-chart-value")).toEqual(["£1,100", "£412.5", "£186", "£94", "£158", "£120"]);
+    expect(texts("text.uc-chart-value")).toEqual(["£1,100", "£412.50", "£186", "£94", "£158", "£120"]);
     expect(texts("text:not([class])")).toEqual(SPENDING.map((point) => point.label));
     // The tallest bar reaches the top of the plot; each stands on the one baseline.
     const base = Number(figure.querySelector("line.uc-chart-base")?.getAttribute("y1"));
