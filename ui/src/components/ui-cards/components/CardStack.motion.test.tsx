@@ -382,6 +382,11 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       }
     }
     expect(scrims.some(({ selector, body }) => /\[data-blur\]/.test(selector) && /backdrop-filter\s*:\s*blur\(14px\) saturate\(1\.1\)/.test(body))).toBe(true);
+    // The blur leaves in about 80 ms (the operator's decision): the close's cards wait for it, so it stays short.
+    const leaving = scrims.find(({ selector, body }) => !/\[data-blur\]/.test(selector) && /(^|[;\s])transition\s*:/.test(body) && !/transition\s*:\s*none/.test(body));
+    const seconds = [...(leaving?.body.matchAll(/(\d*\.?\d+)(m?s)\b/g) ?? [])].map(([, value, unit]) => (unit === "ms" ? Number(value) / 1000 : Number(value)));
+    expect(seconds.length).toBeGreaterThan(0);
+    expect(Math.max(...seconds)).toBeLessThanOrEqual(0.08);
     // Under reduced motion the blur comes and goes with the tint, at once: no transition in either state.
     const reduced = [...css.matchAll(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/g)].map(([, block]) => block).join("\n");
     const still = [...reduced.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector, body]) => /\.uc-overlay-scrim/.test(selector) && /transition\s*:\s*none/.test(body));
