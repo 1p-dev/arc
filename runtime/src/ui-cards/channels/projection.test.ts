@@ -949,3 +949,70 @@ describe("the quiz skill's cards on a channel (DECISIONS 88)", () => {
     }
   });
 });
+
+describe("a Chart (DECISIONS 92)", () => {
+  const SPENDING = [
+    { label: "Rent", value: 1100 },
+    { label: "Groceries", value: 412.5 },
+    { label: "Eating out", value: 186 },
+    { label: "Transport", value: 94 },
+  ];
+
+  it("reads bars as a short list, a value each with its unit, the highest in bold, then the caption", () => {
+    const card = composed("September's spending", [
+      { id: "root", component: "Chart", kind: "bar", points: { path: "/spending" }, unit: "£", highlight: "Groceries", caption: "From the current account" },
+    ], { spending: SPENDING });
+    expect(projectCard(card)).toMatchObject({ kind: "display" });
+    expect(projectCard(card).text).toBe(
+      ["**September's spending**", "", "**Rent: £1,100**", "Groceries: £412.5", "Eating out: £186", "Transport: £94", "From the current account"].join("\n"),
+    );
+  });
+
+  it("writes a percentage straight after its figures and any other unit after a space; a tie marks the first", () => {
+    const poll = composed("Where for lunch", [
+      { id: "root", component: "Chart", kind: "bar", unit: "votes", points: [{ label: "Thai", value: 4 }, { label: "Pizza", value: 6 }, { label: "Sushi", value: 6 }] },
+    ]);
+    expect(projectCard(poll).text.split("\n").slice(2)).toEqual(["Thai: 4 votes", "**Pizza: 6 votes**", "Sushi: 6 votes"]);
+    const scores = composed("Scores", [{ id: "root", component: "Chart", kind: "line", unit: "%", points: [{ label: "S1", value: 55 }, { label: "S2", value: 71.25 }] }]);
+    expect(projectCard(scores).text.split("\n").slice(2)).toEqual(["S1: 55%", "**S2: 71.25%**"]);
+  });
+
+  it("reads a line's second value after its own, with that line's name", () => {
+    const card = composed("Your scores", [
+      {
+        id: "root",
+        component: "Chart",
+        kind: "line",
+        unit: "%",
+        series: ["You", "Class average"],
+        points: [{ label: "Session 1", value: 55, compare: 60 }, { label: "Session 2", value: 72, compare: 61 }],
+      },
+    ]);
+    expect(projectCard(card).text.split("\n").slice(2)).toEqual(["Session 1: 55% (Class average 60%)", "**Session 2: 72%** (Class average 61%)"]);
+  });
+
+  it("reads a long line as twenty points spread along it, the first, the last and the highest among them", () => {
+    const days = Array.from({ length: 60 }, (_, i) => ({ label: `Day ${i + 1}`, value: i === 37 ? 999 : i }));
+    const lines = projectCard(composed("Visits", [{ id: "root", component: "Chart", kind: "line", points: days }])).text.split("\n").slice(2);
+    expect(lines).toHaveLength(20);
+    expect(lines[0]).toBe("Day 1: 0");
+    expect(lines.at(-1)).toBe("Day 60: 59");
+    expect(lines).toContain("**Day 38: 999**");
+    const order = lines.map((line) => Number(/Day (\d+)/.exec(line)?.[1]));
+    expect(order).toEqual([...order].toSorted((a, b) => a - b));
+  });
+
+  it("keeps a chart's lines whole inside a row and a template's items, and reads nothing for no points", () => {
+    const subjects = composed(
+      "By subject",
+      [
+        { id: "root", component: "List", children: { componentId: "subject", path: "/subjects" } },
+        { id: "subject", component: "Row", children: ["name", "scores"] },
+        { id: "name", component: "Text", text: { path: "name" }, variant: "h3" },
+        { id: "scores", component: "Chart", kind: "bar", points: { path: "scores" } },
+      ],
+      { subjects: [{ name: "Maths", scores: [{ label: "Algebra", value: 8 }, { label: "Geometry", value: 6 }] }, { name: "History", scores: [] }] },
+    );
+    expect(projectCard(subjects).text).toBe(["**By subject**", "", "**Maths**", "**Algebra: 8**", "Geometry: 6", "**History**"].join("\n"));
+  });
+});

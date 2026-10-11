@@ -1,6 +1,8 @@
 import {
+  chartValueText,
   CHOICE_COMPONENT_NAMES,
   RATING_DEFAULT_SCALE,
+  readChart,
   readChoiceReveal,
   readMarkCode,
   readRouteStops,
@@ -55,7 +57,8 @@ export { CARD_MARKS };
  * `TABLE_TEXT_WIDTH` characters, its figures aligned as the card aligns them;
  * otherwise a row a line, the row's name first and each other cell after its
  * heading ("**1 Arsenal** · P: 30 · Pts: 72"), a row too long for a line
- * split under its name.
+ * split under its name. A Chart (DECISIONS 92) reads as its values, a
+ * `Label: value` line each with the highest in bold, then its caption.
  */
 
 export type CardButtonStyle = "primary" | "danger" | "success";
@@ -439,6 +442,51 @@ function tableLines(component: A2UIComponent, data: Record<string, unknown>, sco
   return [...lines, ...tail];
 }
 
+/** A channel has no reader's locale; a chart's figures read in the one the ratings use. */
+const CHART_LOCALE = "en-GB";
+
+/**
+ * The points of a long line a channel lists: MAX_LIST_ITEMS of them spread evenly from the first to the last, the
+ * highest among them, so the list reads as the line's shape. Every point of a shorter line, and of any bar chart.
+ */
+function chartRows(count: number, top: number): number[] {
+  if (count <= MAX_LIST_ITEMS) {
+    return Array.from({ length: count }, (_, index) => index);
+  }
+  const step = (count - 1) / (MAX_LIST_ITEMS - 2);
+  const rows = new Set(Array.from({ length: MAX_LIST_ITEMS - 1 }, (_, index) => Math.round(index * step)));
+  rows.add(top);
+  return [...rows].toSorted((a, b) => a - b);
+}
+
+/**
+ * A Chart as a channel reads it (DECISIONS 92): its values as a short list, a `Label: value` line each with the unit
+ * where the card writes it ("Groceries: £412.5"), the highest in bold, a line's second value after it with that
+ * line's name ("Session 3: 62% (Class average 58%)"), then the caption. A line longer than MAX_LIST_ITEMS reads as
+ * that many points spread along it, the first, the last and the highest among them.
+ */
+function chartLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
+  const chart = readChart({
+    kind: component.kind,
+    points: resolveValue(component.points, data, scope),
+    highlight: resolveValue(component.highlight, data, scope),
+    series: component.series,
+  });
+  if (chart.points.length === 0) {
+    return [];
+  }
+  const unit = resolveText(component.unit, data, scope);
+  const value = (figure: number) => chartValueText(figure, unit, CHART_LOCALE);
+  const lines = chartRows(chart.points.length, chart.top).map((index) => {
+    const point = chart.points[index];
+    const second = chart.names && point.compare !== undefined ? ` (${chart.names[1]} ${value(point.compare)})` : "";
+    const line = `${point.label}: ${value(point.value)}`;
+    return index === chart.top ? `**${line}**${second}` : `${line}${second}`;
+  });
+  const caption = resolveText(component.caption, data, scope)?.trim();
+  return caption ? [...lines, oneLine(caption)] : lines;
+}
+
 function buttonStyle(variant: unknown): CardButtonStyle | undefined {
   if (variant === "primary") {
     return "primary";
@@ -552,6 +600,9 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
   }
   if (kind === "Table") {
     return tableLines(component, data, scope);
+  }
+  if (kind === "Chart") {
+    return chartLines(component, data, scope);
   }
   if (kind === "FactList") {
     const facts = resolveValue(component.facts, data, scope);
@@ -672,8 +723,8 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       // A table's row reads as its label and its cells: "Battery: 18 h · 15 h · 16 h".
       return [`${oneLine(parts[0])}: ${joinParts(parts.slice(1))}`];
     }
-    // A Row's words read as one line, unless it holds a Table, whose lines are its own.
-    const block = children.some((id) => typeof id === "string" && holdsBlock(walk.byId.get(id), walk.byId, isTable));
+    // A Row's words read as one line, unless it holds a Table or a Chart, whose lines are their own.
+    const block = children.some((id) => typeof id === "string" && holdsBlock(walk.byId.get(id), walk.byId, ownLines));
     return kind === "Row" && parts.length > 1 && !block ? [joinParts(parts)] : parts;
   }
   if (isPlainObject(children) && typeof children.componentId === "string" && typeof children.path === "string") {
@@ -714,9 +765,9 @@ function isTableRow(component: A2UIComponent | undefined, byId: ReadonlyMap<stri
   return cells.every((cell) => cell?.component === "Text") && cells[0]?.variant === "caption";
 }
 
-/** A component whose lines are a block of their own: a fact a line, a table's rows (DECISIONS 86). */
-const isTable = (name: string) => name === "Table";
-const isBlock = (name: string) => name === "FactList" || isTable(name);
+/** A component whose lines are a block of their own: a fact a line, a table's rows (DECISIONS 86), a chart's values (DECISIONS 92). */
+const ownLines = (name: string) => name === "Table" || name === "Chart";
+const isBlock = (name: string) => name === "FactList" || ownLines(name);
 
 /** Whether a component, or one it draws by id, is one `is` names (a fact list or a table): its lines are never joined into one. */
 function holdsBlock(

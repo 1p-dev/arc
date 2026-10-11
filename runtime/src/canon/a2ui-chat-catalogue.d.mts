@@ -136,7 +136,8 @@ export type ComponentName =
   | "Route"
   | "Rating"
   | "Mark"
-  | "Table";
+  | "Table"
+  | "Chart";
 
 export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
 
@@ -220,6 +221,37 @@ export function checkQuestionPicks(card: unknown, data: unknown): { ok: true } |
  * a component over, with how many of its items fit, else at `/components`. Run after `checkBoundLists`.
  */
 export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+
+/** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
+export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
+
+/** One Chart point as `readChart` reads it: its label on one line, its value, and on a line the second line's value. */
+export interface ChartPoint {
+  label: string;
+  value: number;
+  compare?: number;
+}
+
+/** A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved. */
+export interface ChartReading {
+  kind: "bar" | "line";
+  points: ChartPoint[];
+  /** The index of the highest value, the first of a tie; -1 with no points. */
+  top: number;
+  /** The index of the highlighted point, or -1. */
+  mark: number;
+  /** The two lines' names when a second line is drawn, else null. */
+  names: [string, string] | null;
+}
+
+export function readChart(chart: { kind?: unknown; points?: unknown; highlight?: unknown; series?: unknown } | null | undefined): ChartReading;
+
+/**
+ * A Chart's value as written on a bar and in a channel's list: the figures in `locale`, at most two decimals, a
+ * currency sign before them, "%" straight after, any other unit after a space.
+ */
+export function chartValueText(value: number, unit: unknown, locale?: string): string;
+
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {
   label: string;

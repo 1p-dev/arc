@@ -347,12 +347,26 @@ const TABLE_KEY_PATTERN = new RegExp(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,${TABLE_KEY_M
 /** Where a Table column's cells sit; a column whose cells are all numbers reads to the end when it names none. */
 const TABLE_ALIGNS = Object.freeze(["start", "end", "center"]);
 
+/** A Chart's two kinds (DECISIONS 92): bars for categories with a value each, a line for a series over ordered points. */
+const CHART_KINDS = Object.freeze(["bar", "line"]);
 /**
- * The 34 components: the 13 standard ones Easy keeps (with its changes), the
+ * The most points a Chart draws, by kind (DECISIONS 92): a dozen bars still read at a glance at a phone's width with
+ * a value on each; a line is a trend, two months by day or five years by month. Past either it is a Table's rows, or a
+ * coarser step. A refusal, never a cut, written in the card or bound to the data (lanes/choice-cap.md).
+ */
+export const CHART_MAX_POINTS = Object.freeze({ bar: 12, line: 60 });
+/** A Chart point's label: a category or a moment ("Groceries", "Week 3", "12 Oct"), short enough to sit by its bar. */
+const CHART_LABEL_MAX_CHARS = 40;
+/** A Chart's unit: a currency sign before the figures ("£"), anything else after them ("%", "kg", "votes"). */
+const CHART_UNIT_MAX_CHARS = 12;
+
+/**
+ * The 35 components: the 13 standard ones Easy keeps (with its changes), the
  * 10 of its own, the 7 added after the demo reviews, the 2 added because a
  * recipe could not be composed without them (DECISIONS 61), the Mark the
- * demo's flights needed (DECISIONS 67) and the Table round 32 of the steering
- * runs could not compose (DECISIONS 86). For each prop: its
+ * demo's flights needed (DECISIONS 67), the Table round 32 of the steering
+ * runs could not compose (DECISIONS 86) and the Chart that figures in tiles
+ * could not draw (DECISIONS 92). For each prop: its
  * kind, whether it is required, whether a `{ "path": ... }` binding may stand
  * in for the literal, its enum, and its cap (characters for a string, items
  * for a list). A standard prop keeps its standard name and enum.
@@ -785,6 +799,27 @@ export const COMPONENTS = Object.freeze({
     }),
     children: "none",
   }),
+  // ── Added under DECISIONS 92 (lane cards-chart) ────────────────────────
+  Chart: Object.freeze({
+    // A few values to compare at a glance (bars: spending by category, votes, scores by topic) or a trend over ordered
+    // points (a line: a price over weeks, quiz scores over sessions), drawn as plain SVG. A Table when the exact
+    // figures matter more than the shape. No pie or donut: a bar does the job more readably.
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      kind: p("enum", { required: true, enum: CHART_KINDS }),
+      // `[{ label, value, compare? }]`, written or bound whole; at most CHART_MAX_POINTS of the kind, which the props
+      // check holds (`checkChartLiterals`) and `checkBoundLists` holds in the data. `readChart` is the one reading.
+      points: p("object", { required: true, bindable: true, max: CHART_MAX_POINTS.line }),
+      unit: p("string", { bindable: true, max: CHART_UNIT_MAX_CHARS }),
+      // The label of the point the story is about (this month, the latest score): drawn in the full colour, its value marked.
+      highlight: p("string", { bindable: true, max: CHART_LABEL_MAX_CHARS }),
+      // A line's two names, `[main, compare]`, when its points carry `compare`: the second line and the legend.
+      series: p("object", { max: 2 }),
+      // A line under the chart: where the figures come from, when they were true.
+      caption: p("string", { bindable: true, max: LIMITS.maxFieldLabelChars }),
+    }),
+    children: "none",
+  }),
 });
 
 export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
@@ -995,6 +1030,62 @@ export function choiceRevealed(card, data) {
     const read = readChoiceReveal(reveal, resolvePath(component.value.path, model, ""));
     return read !== null && read.verdict !== "none";
   });
+}
+
+/** One line of a chart's text: whitespace folded, a finite number written as its digits; empty for anything else. */
+function chartText(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
+  return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+}
+
+/**
+ * A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved: the
+ * kind, each point's label on one line with its value and, on a line, its `compare`; `top`, the index of the highest
+ * value (the first of a tie), which a channel marks; `mark`, the index of the highlighted point (the first labelled
+ * so), or -1; and `names`, the two lines' names when a second line is drawn, else null. A point with no label or no
+ * finite value is skipped: the gate refuses one, so only a card stored before it can hold one. Every point it is
+ * given is read: the gate holds the cap, nothing cuts here.
+ *
+ * @param {{ kind?: unknown, points?: unknown, highlight?: unknown, series?: unknown }} chart
+ * @returns {{ kind: "bar" | "line", points: Array<{ label: string, value: number, compare?: number }>, top: number, mark: number, names: [string, string] | null }}
+ */
+export function readChart(chart) {
+  const line = chart?.kind === "line";
+  const points = [];
+  for (const point of Array.isArray(chart?.points) ? chart.points : []) {
+    const label = isPlainObject(point) ? chartText(point.label) : "";
+    if (!label || typeof point.value !== "number" || !Number.isFinite(point.value)) {
+      continue;
+    }
+    const compare = line && typeof point.compare === "number" && Number.isFinite(point.compare) ? point.compare : undefined;
+    points.push(compare === undefined ? { label, value: point.value } : { label, value: point.value, compare });
+  }
+  const top = points.reduce((best, point, index) => (best < 0 || point.value > points[best].value ? index : best), -1);
+  const marked = chartText(chart?.highlight);
+  const series = Array.isArray(chart?.series) ? chart.series.map(chartText) : [];
+  const names = points.some((point) => point.compare !== undefined) && series.length === 2 && series.every(Boolean) ? [series[0], series[1]] : null;
+  return { kind: line ? "line" : "bar", points, top, mark: marked ? points.findIndex((point) => point.label === marked) : -1, names };
+}
+
+/**
+ * A Chart's value as the card writes it on a bar and a channel in its list: the figures in `locale` (the reader's on
+ * the card; a channel has none and passes its own), at most two decimals, and the unit: a currency sign before them
+ * ("£1,204", "-£42.1"), "%" straight after ("62%"), any other unit after a space ("12.5 kg", "40 votes").
+ *
+ * @param {number} value
+ * @param {unknown} unit
+ * @param {string} [locale]
+ */
+export function chartValueText(value, unit, locale) {
+  const figures = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(Math.abs(value));
+  const sign = value < 0 ? "-" : "";
+  const text = chartText(unit);
+  if (/^\p{Sc}+$/u.test(text)) {
+    return `${sign}${text}${figures}`;
+  }
+  return `${sign}${figures}${text === "%" ? "%" : text ? ` ${text}` : ""}`;
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
@@ -2115,6 +2206,99 @@ function checkTableRows(rows, columns, at, ctx, written) {
   return out;
 }
 
+/** A Chart's point (DECISIONS 92): a short label, its value, and on a line the second line's value at that point. */
+const CHART_POINT_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: CHART_LABEL_MAX_CHARS }),
+  value: p("number", { required: true }),
+  compare: p("number"),
+});
+
+const CHART_POINT_HINT = '{ "label": "Groceries", "value": 420 }: a short label and a number, the unit in unit';
+const CHART_POINTS_EXAMPLE = '[{ "label": "Groceries", "value": 420 }, { "label": "Rent", "value": 1100 }]';
+const CHART_SERIES_HINT = '"series": ["You", "Class average"]: the line of value, then the line of compare';
+
+/**
+ * One Chart point, written in the card or read from the data (`written` false): a record of a label (a short text, or
+ * a number such as a year, stored as its digits) and a finite value, and on a line (`line`) `compare`, the second
+ * line's value at that point. Written, a key it does not take is refused with the nearest, and a binding inside it
+ * too, since it would draw as written (the whole list binds); in the data a point may carry more (an id, a date),
+ * which the chart leaves alone. Returns the point as stored, or undefined at the first error.
+ */
+function checkChartPoint(point, at, ctx, line, written) {
+  if (!isPlainObject(point)) {
+    ctx.fail(at, "a point is { label, value }", CHART_POINT_HINT);
+    return undefined;
+  }
+  for (const key of Object.keys(point)) {
+    if (!written) {
+      break;
+    }
+    if (!Object.prototype.hasOwnProperty.call(CHART_POINT_FIELDS, key)) {
+      const hint = nearest(key, Object.keys(CHART_POINT_FIELDS));
+      ctx.fail(at + pointer(key), `a point has no ${key}`, hint ? `did you mean ${hint}?` : CHART_POINT_HINT);
+      return undefined;
+    }
+    if (isBinding(point[key]) || isCall(point[key])) {
+      ctx.fail(at + pointer(key), "a point takes a literal here", 'bind the whole points instead: "points": { "path": "/points" }, with the records in the data');
+      return undefined;
+    }
+  }
+  const label = typeof point.label === "number" && Number.isFinite(point.label) ? String(point.label) : point.label;
+  if (typeof label !== "string" || !label.trim()) {
+    ctx.fail(at + pointer("label"), "a point needs a label", 'a category or a moment, such as "Groceries" or "Week 3"');
+    return undefined;
+  }
+  if (!checkString(label, at + pointer("label"), CHART_LABEL_MAX_CHARS, ctx)) {
+    ctx.errors[ctx.errors.length - 1].hint ??= "a short label by its bar or under its point; the longer name goes in the caption";
+    return undefined;
+  }
+  if (typeof point.value !== "number" || !Number.isFinite(point.value)) {
+    ctx.fail(at + pointer("value"), "a point's value is a number", 'a number such as 420, not "£420": the unit goes in unit');
+    return undefined;
+  }
+  const out = { label, value: point.value };
+  if (point.compare !== undefined) {
+    if (!line) {
+      ctx.fail(at + pointer("compare"), "only a line chart draws a second series", "a bar chart compares its own bars; two sets of figures side by side are a Table");
+      return undefined;
+    }
+    if (typeof point.compare !== "number" || !Number.isFinite(point.compare)) {
+      ctx.fail(at + pointer("compare"), "compare is a number: the second line's value at this point", CHART_SERIES_HINT);
+      return undefined;
+    }
+    out.compare = point.compare;
+  }
+  return out;
+}
+
+/**
+ * A Chart's points against its kind, written in the card or bound in the data: at most the kind's CHART_MAX_POINTS
+ * (a refusal with the way out, never a cut), each a point `checkChartPoint` takes, and on a bar chart each bar its own
+ * label. `refuse` reports an over-long list the way the caller reports a cap. Returns the points, or undefined.
+ */
+function checkChartPoints(points, kind, at, ctx, written, refuse) {
+  const cap = CHART_MAX_POINTS[kind];
+  if (points.length > cap) {
+    refuse(cap);
+    return undefined;
+  }
+  const out = [];
+  const labels = new Map();
+  for (const [i, point] of points.entries()) {
+    const checked = checkChartPoint(point, at + pointer(i), ctx, kind === "line", written);
+    if (checked === undefined) {
+      return undefined;
+    }
+    if (kind === "bar" && labels.has(checked.label)) {
+      ctx.fail(at + pointer(i, "label"), `two bars are labelled ${checked.label} (also point ${labels.get(checked.label)})`, "give each bar a label of its own");
+      return undefined;
+    }
+    labels.set(checked.label, i);
+    out.push(checked);
+  }
+  return out;
+}
+
 /**
  * The record-list props, field by field: what each record of `Tabs.tabs`,
  * `ChoiceCards.options`, `Stepper.steps`, `FactList.facts` and
@@ -2122,8 +2306,8 @@ function checkTableRows(rows, columns, at, ctx, written) {
  * field names another component of the card, which the renderer resolves and
  * draws in place (a tab's panel); a field with `fields` is a record of its own
  * (a tab's badge); the other fields take a literal or a `{ path }` binding like
- * any dynamic value, but a form step's title and a table's column, which are
- * written out.
+ * any dynamic value, but a form step's title, a table's column and a chart's
+ * point, which are written out (or the whole list bound).
  */
 export const RECORD_FIELDS = Object.freeze({
   "ChoiceCards.options": CHOICE_CARD_FIELDS,
@@ -2132,6 +2316,7 @@ export const RECORD_FIELDS = Object.freeze({
   "Tabs.tabs": TAB_FIELDS,
   "FormFlow.steps": FORM_STEP_FIELDS,
   "Table.columns": TABLE_COLUMN_FIELDS,
+  "Chart.points": CHART_POINT_FIELDS,
 });
 
 /** A Route's start or end: what it is called (a time, a place) and what goes under it. */
@@ -2290,6 +2475,22 @@ const OBJECT_SHAPES = Object.freeze({
     }
     return value;
   },
+  // A Chart's written points: the list here; each point and the kind's cap once the kind is read (`checkChartLiterals`).
+  "Chart.points": (value, at, ctx) => {
+    if (!Array.isArray(value) || value.length < 1) {
+      ctx.fail(at, "points is a list of { label, value }, one per bar or per point of the line", `${CHART_POINTS_EXAMPLE}, or { "path": "/points" } over them in the data`);
+      return undefined;
+    }
+    return value;
+  },
+  "Chart.series": (value, at, ctx) => {
+    const names = checkStringList(value, at, ctx, 2, CHART_LABEL_MAX_CHARS);
+    if (names !== undefined && (names.length !== 2 || names.some((name) => !name.trim()))) {
+      ctx.fail(at, "series is the two lines' names", CHART_SERIES_HINT);
+      return undefined;
+    }
+    return names;
+  },
   "KeyValueField.value": (value, at, ctx) => {
     if (!isPlainObject(value)) {
       ctx.fail(at, "a key-value value is an object of strings", '{ "host": "example.com" }');
@@ -2335,6 +2536,9 @@ const PROP_HINTS = Object.freeze({
   "Rating.scale": `leave it out for ${RATING_DEFAULT_SCALE} stars; ${RATING_MAX_SCALE} for a score out of ${RATING_MAX_SCALE}`,
   "Stepper.progress": "a share from 0 to 1, such as 0.75 for 3 of 4 steps done",
   "Card.href": 'the page the card is about: "https://..." or a path in Easy such as /chat/..., or { "path": "href" } per item',
+  "Chart.kind": '"bar" for categories with a value each, "line" for a series over ordered points such as weeks',
+  "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
+  "Chart.series": CHART_SERIES_HINT,
 });
 
 /**
@@ -2437,6 +2641,50 @@ function checkTableLiterals(out, propAt, ctx) {
     return false;
   }
   out.rows = rows;
+  return true;
+}
+
+/**
+ * A Chart's literals (DECISIONS 92): its written points against its kind (the kind's cap, each point, a bar's own
+ * label), a written highlight naming one of them, and `series` exactly when a line's points carry `compare`: a second
+ * line needs its name for the legend, and a name for a line not drawn is a slip. Bound points are the data's, held to
+ * the same rules by `checkBoundLists` when the card is shown or patched.
+ */
+function checkChartLiterals(out, propAt, ctx) {
+  if (!CHART_KINDS.includes(out.kind)) {
+    // No kind: the required check below says so, and the points wait for it.
+    return true;
+  }
+  const line = out.kind === "line";
+  if (out.series !== undefined && !line) {
+    ctx.fail(propAt("series"), "series names a line chart's two lines", "a bar chart has one series; leave series out");
+    return false;
+  }
+  if (!Array.isArray(out.points)) {
+    return true;
+  }
+  const points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
+    ctx.fail(propAt("points"), `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`, listCapHint("Chart", "points", out)),
+  );
+  if (points === undefined) {
+    return false;
+  }
+  out.points = points;
+  const marked = chartText(out.highlight);
+  if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
+    const hint = nearest(marked, points.map((point) => point.label));
+    ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
+    return false;
+  }
+  const compared = points.some((point) => point.compare !== undefined);
+  if (compared && out.series === undefined) {
+    ctx.fail(propAt("series"), "a second line needs its name for the legend", CHART_SERIES_HINT);
+    return false;
+  }
+  if (!compared && out.series !== undefined) {
+    ctx.fail(propAt("series"), "series names two lines, and no point carries compare", "give each point its compare, or leave series out");
+    return false;
+  }
   return true;
 }
 
@@ -2633,6 +2881,11 @@ function checkProps(component, spec, ctx, actions, generated) {
 
   // A Table's written rows against its columns (DECISIONS 86), a row written as a list stored as its record.
   if (!failed && name === "Table" && !checkTableLiterals(out, propAt, ctx)) {
+    failed = true;
+  }
+
+  // A Chart's written points against its kind, its highlight and its series (DECISIONS 92).
+  if (!failed && name === "Chart" && !checkChartLiterals(out, propAt, ctx)) {
     failed = true;
   }
 
@@ -3376,11 +3629,13 @@ function renderedNodes(card, data, onList) {
         }
       }
     }
-    // A Table's rows (DECISIONS 86), each a node it draws, written or bound, up to the rows' cap.
-    if (component.component === "Table") {
-      const rows = isBinding(component.rows) ? resolvePath(component.rows.path, model, scope) : component.rows;
-      if (Array.isArray(rows)) {
-        total += Math.min(rows.length, listCap("Table", "rows"));
+    // A Table's rows (DECISIONS 86), each a node it draws, written or bound, up to the rows' cap; a Chart's points
+    // likewise (DECISIONS 92), a bar or a point each, up to its kind's cap.
+    if (component.component === "Table" || component.component === "Chart") {
+      const prop = component.component === "Table" ? "rows" : "points";
+      const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
+      if (Array.isArray(list)) {
+        total += Math.min(list.length, listCap(component.component, prop, component));
       }
     }
   };
@@ -3409,6 +3664,9 @@ const LIST_CAP_HINTS = Object.freeze({
   // A Table's two caps (DECISIONS 86), by prop: a refusal, never a cut.
   "Table.rows": "split the rows by group, a Table under each heading (a month, a division), or show the ones that matter and say in the summary how many more there are",
   "Table.columns": "keep the columns that decide and leave the rest out, or split the table in two under headings",
+  // A Chart's points (DECISIONS 92), by the kind whose cap was passed.
+  "Chart.bar": "keep the bars that matter and sum the rest into one, or show every row in a Table",
+  "Chart.line": "take a coarser step (a week a point rather than a day), or split the series into two charts",
 });
 
 /** A list a component repeats one component over (a template child), with no hint of its own above. */
@@ -3430,15 +3688,20 @@ const LIST_WALK_VISITS = LIMITS.maxRenderedNodes * 25;
  * FactList.facts, Segmented.options, ...), and for a template child
  * (`{ componentId, path }`) `maxListItems`, except a ChoiceCards' row template
  * and row detail, which draw one per option and so take what its options
- * take. Undefined for a prop that reads no capped list.
+ * take, and a Chart's points, which take what its kind takes
+ * (`CHART_MAX_POINTS`, read off `component`). Undefined for a prop that reads
+ * no capped list.
  */
-function listCap(name, prop) {
+function listCap(name, prop, component) {
   const spec = Object.prototype.hasOwnProperty.call(COMPONENTS, name) ? COMPONENTS[name].props[prop] : undefined;
   if (!spec) {
     return undefined;
   }
   if (spec.kind === "children") {
     return name === "ChoiceCards" ? COMPONENTS.ChoiceCards.props.options.max : LIMITS.maxListItems;
+  }
+  if (name === "Chart" && prop === "points" && component?.kind === "bar") {
+    return CHART_MAX_POINTS.bar;
   }
   return spec.kind === "object" && typeof spec.max === "number" ? spec.max : undefined;
 }
@@ -3451,7 +3714,10 @@ function listSize(name, prop, value) {
   return name === "KeyValueField" && prop === "value" && isPlainObject(value) ? Object.keys(value).length : undefined;
 }
 
-function listCapHint(name, prop) {
+function listCapHint(name, prop, component) {
+  if (name === "Chart") {
+    return LIST_CAP_HINTS[component?.kind === "bar" ? "Chart.bar" : "Chart.line"];
+  }
   if (Object.prototype.hasOwnProperty.call(LIST_CAP_HINTS, `${name}.${prop}`)) {
     return LIST_CAP_HINTS[`${name}.${prop}`];
   }
@@ -3481,9 +3747,9 @@ function literalListHint(name, prop, value) {
  * to do instead; each list once, at its first reader. A Table's rows in the
  * data are also held to the shape it draws, as written rows are (DECISIONS
  * 86): a record per row, a cell under a column's key one it draws, and every
- * column's key carried by some row. A question's reveal is held to its options where either is in the data, and each
- * card of a deck that is marked to a value of its own, the key its mark is written under (DECISIONS 88).
- * `validateCardStructure` runs it when the
+ * column's key carried by some row; a Chart's points to its kind's cap and the point it draws (DECISIONS 92). A
+ * question's reveal is held to its options where either is in the data, and each card of a deck that is marked to a
+ * value of its own, the key its mark is written under (DECISIONS 88). `validateCardStructure` runs it when the
  * input carries data, and `ui_show`, `ui_update` and a recipe's fill run it on
  * the data they are given. At most eight errors; never throws.
  *
@@ -3503,13 +3769,18 @@ export function checkBoundLists(card, data) {
   const errors = [];
   const refused = new Set();
   let visits = 0;
-  const refuse = (name, prop, listPointer, cap, count) => {
+  const refuse = (name, prop, listPointer, cap, count, component) => {
     if (refused.has(listPointer) || errors.length >= MAX_ERRORS) {
       return;
     }
     refused.add(listPointer);
-    const what = COMPONENTS[name].props[prop].kind === "children" ? `a ${name} repeats a component for` : `a ${name}.${prop} takes`;
-    errors.push({ path: `/data${listPointer}`, message: `at most ${cap} here, the most ${what} (got ${count})`, hint: listCapHint(name, prop) });
+    const what =
+      COMPONENTS[name].props[prop].kind === "children"
+        ? `a ${name} repeats a component for`
+        : name === "Chart" && CHART_KINDS.includes(component.kind)
+          ? `a ${component.kind} Chart draws`
+          : `a ${name}.${prop} takes`;
+    errors.push({ path: `/data${listPointer}`, message: `at most ${cap} here, the most ${what} (got ${count})`, hint: listCapHint(name, prop, component) });
   };
   const visit = (id, scope, depth, trail) => {
     const component = byId.get(id);
@@ -3553,10 +3824,10 @@ export function checkBoundLists(card, data) {
           }
         }
       } else if (isBinding(value)) {
-        const cap = listCap(name, prop);
+        const cap = listCap(name, prop, component);
         const count = cap === undefined ? undefined : listSize(name, prop, resolvePath(value.path, model, scope));
         if (count !== undefined && count > cap) {
-          refuse(name, prop, value.path.startsWith("/") ? value.path : `${scope}/${value.path}`, cap, count);
+          refuse(name, prop, value.path.startsWith("/") ? value.path : `${scope}/${value.path}`, cap, count, component);
         }
       }
     }
@@ -3591,6 +3862,32 @@ export function checkBoundLists(card, data) {
       const error = deckKeysInData(component.children, scope, model, refused);
       if (error) {
         errors.push(error);
+      }
+    }
+    // A Chart's points in the data (DECISIONS 92): each a point it draws, as written points are held, and a line's
+    // second series named exactly when its points carry it. The count is the loop's above; a list refused there is
+    // not read again.
+    if (name === "Chart" && isBinding(component.points) && CHART_KINDS.includes(component.kind)) {
+      const listPointer = component.points.path.startsWith("/") ? component.points.path : `${scope}/${component.points.path}`;
+      const points = resolvePath(component.points.path, model, scope);
+      if (!refused.has(listPointer) && points !== undefined && errors.length < MAX_ERRORS) {
+        const at = `/data${listPointer}`;
+        const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+        const read = Array.isArray(points) ? checkChartPoints(points, component.kind, at, shape, false, () => {}) : undefined;
+        if (!Array.isArray(points)) {
+          shape.fail(at, "a Chart's points are a list of { label, value }, one per bar or per point of the line", CHART_POINTS_EXAMPLE);
+        } else if (read !== undefined) {
+          const compared = read.some((point) => point.compare !== undefined);
+          if (compared && component.series === undefined) {
+            shape.fail(at, "a second line needs its name for the legend: give the Chart series", CHART_SERIES_HINT);
+          } else if (!compared && component.series !== undefined) {
+            shape.fail(at, "the Chart's series names two lines, and no point carries compare", "give each point its compare, or leave series out");
+          }
+        }
+        if (shape.errors.length > 0) {
+          refused.add(listPointer);
+          errors.push({ ...shape.errors[0], hint: shape.errors[0].hint ?? CHART_POINT_HINT });
+        }
       }
     }
     // A tab's panel, as countRenderedNodes reads it.

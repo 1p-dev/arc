@@ -115,6 +115,8 @@ describe("every capped list a component reads", () => {
         "Stepper.steps",
         // DECISIONS 86: a Table's rows; their shape against the columns is held in a2ui-chat-catalogue.ruling-86.test.ts.
         "Table.rows",
+        // DECISIONS 92: a Chart's points, at the line's cap here (no kind); the bar's and the shape in a2ui-chat-catalogue.ruling-92.test.ts.
+        "Chart.points",
       ].toSorted(),
     );
   });

@@ -142,7 +142,7 @@ describe("the exports seam S1 names", () => {
     expect(COLLECTION_COMPONENT_NAMES).toContain("ChoiceCards");
   });
 
-  it("names the 23 catalogue components, the seven additions and the ones a recipe could not be composed without, the Mark and the Table among them", () => {
+  it("names the 23 catalogue components, the seven additions and the ones a recipe could not be composed without, the Mark, the Table and the Chart among them", () => {
     const standard = ["Text", "Icon", "Row", "Column", "List", "Card", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
     const easy = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
     const added = ["Disclosure", "SortableList", "CardStack", "Tabs", "Image", "AudioPlayer", "Segmented"];
@@ -152,8 +152,10 @@ describe("the exports seam S1 names", () => {
     const ruling67 = ["Mark"];
     // DECISIONS 86; its rules are in a2ui-chat-catalogue.ruling-86.test.ts.
     const ruling86 = ["Table"];
-    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added, ...ruling61, ...ruling67, ...ruling86].toSorted());
-    expect(COMPONENT_NAMES).toHaveLength(34);
+    // DECISIONS 92; its rules are in a2ui-chat-catalogue.ruling-92.test.ts.
+    const ruling92 = ["Chart"];
+    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted());
+    expect(COMPONENT_NAMES).toHaveLength(35);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
       expect(["none", "single", "list"]).toContain(spec.children);
