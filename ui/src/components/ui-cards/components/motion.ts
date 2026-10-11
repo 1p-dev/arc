@@ -47,6 +47,16 @@ export function springTiming(transition: { visualDuration: number; bounce: numbe
 }
 
 /**
+ * A Web Animation timed from the moment it was asked for, as Motion times the moves it hands to the browser (its start
+ * time set to the call, not left to the first frame drawn): the first frame is already a frame in, and the move ends
+ * when Motion's ended.
+ */
+export function fromNow(move: Animation): Animation {
+  move.startTime = performance.now();
+  return move;
+}
+
+/**
  * A number moved on the main thread, for what the compositor cannot draw: a height or a width written as whole pixels
  * every frame, a label's roll, the viewer's pose. It is what `animate(from, to, options)` ran beneath its subject and
  * sequence layers: Motion's value animation on Motion's frame loop, the same frames; `stop()` leaves it where it is,

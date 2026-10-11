@@ -3,7 +3,7 @@ import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, us
 import Button from "./Button";
 import { FormDraftContext, type FormField, FormFlowContext, type FormFlowApi, FormHeldContext, RevealScope } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
-import { SPRING_STEP, springTiming, useReduce } from "./motion";
+import { SPRING_STEP, fromNow, springTiming, useReduce } from "./motion";
 import { Measured } from "./shared-b";
 import { InlineMarkdown } from "./Text";
 
@@ -133,7 +133,7 @@ function FormStep({
       return;
     }
     let live = true;
-    const slide = el.animate(keyframes, still ? { duration: 120, easing: "ease-out" } : springTiming(SPRING_STEP));
+    const slide = fromNow(el.animate(keyframes, still ? { duration: 120, easing: "ease-out" } : springTiming(SPRING_STEP)));
     if (!active) {
       slide.finished.then(
         () => live && setLeaving(false),

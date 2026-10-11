@@ -21,6 +21,7 @@ import { host as hostB } from "./test-host-b";
 /** A Web Animation as far as the cards use one: it runs until the test finishes it, and can be stopped where it is. */
 class FakeAnimation {
   playState: "running" | "finished" | "idle" = "running";
+  startTime: number | null = null;
   finished: Promise<void>;
   commitStyles = vi.fn();
   private done!: () => void;
@@ -130,9 +131,13 @@ describe("a tab's panel", () => {
     draw();
     const tabs = screen.getAllByRole("tab");
     let from = started.length;
+    const pressed = performance.now();
     fireEvent.mouseDown(tabs[2], { button: 0 });
     const right = movesOn(from, body("Plan three"));
     expect(right).toHaveLength(1);
+    // Timed from the press, as Motion timed it, not from the first frame drawn.
+    expect(right[0].animation.startTime).toBeGreaterThanOrEqual(pressed);
+    expect(right[0].animation.startTime).toBeLessThanOrEqual(performance.now());
     expect(right[0].keyframes).toEqual({ opacity: [0, 1], transform: ["translateX(10px)", "none"] });
     expect(right[0].options).toEqual({ duration: 160, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
     expect(EASE_CSS).toBe("cubic-bezier(0.22, 1, 0.36, 1)");
@@ -176,9 +181,14 @@ describe("a form's steps", () => {
   it("slide on the compositor with the step spring, each drawn where its slide ends, the leaving one hidden once it has run", async () => {
     draw();
     const from = started.length;
+    const pressed = performance.now();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     const [arriving] = movesOn(from, step("Review"));
     const [leaving] = movesOn(from, first());
+    for (const slide of [arriving, leaving]) {
+      expect(slide.animation.startTime).toBeGreaterThanOrEqual(pressed);
+      expect(slide.animation.startTime).toBeLessThanOrEqual(performance.now());
+    }
     const timing = springTiming(SPRING_STEP);
     expect(arriving.keyframes).toEqual({ opacity: ["0", "1"], transform: ["translateX(110%)", "none"] });
     expect(arriving.options).toEqual(timing);

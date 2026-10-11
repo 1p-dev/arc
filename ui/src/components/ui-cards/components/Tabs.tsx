@@ -49,7 +49,7 @@ import { keepInPlace } from "@/lib/keep-in-place";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import Badge from "./Badge";
 import { RevealScope } from "./form-context-b";
-import { EASE_CSS, useReduce } from "./motion";
+import { EASE_CSS, fromNow, useReduce } from "./motion";
 import { useTrack } from "./track";
 import { weightStyle, type ComponentProps, type Tone } from "./types";
 
@@ -137,7 +137,7 @@ export default function Tabs({ id, tabs, children, accessibility, weight, densit
     if (typeof body?.animate !== "function") return;
     const fade: PropertyIndexedKeyframes = { opacity: [0, 1] };
     if (!still.current) fade.transform = [`translateX(${direction.current * 10}px)`, "none"];
-    const move = body.animate(fade, { duration: 160, easing: EASE_CSS });
+    const move = fromNow(body.animate(fade, { duration: 160, easing: EASE_CSS }));
     return () => move.cancel();
   }, [index]);
   return (
