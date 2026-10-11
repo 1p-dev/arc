@@ -212,6 +212,9 @@ for (const [width, height] of SIZES) {
     });
     await step(2);
     const atRest = await page.evaluate(() => window.__vm.viewer(window.__vmThumb));
+    // The scrim's blur arrives once the picture has landed (DECISIONS 87), as a CSS transition on the browser's own
+    // clock, which the paused page clock does not hold: real time for it to finish before the viewer is shot at rest.
+    await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(dir, "open.png") });
 
     // The second picture of the pair, with the arrow key: sized from its own drawing in the card.
@@ -225,6 +228,7 @@ for (const [width, height] of SIZES) {
       await settle();
       await step(10);
       next = await page.evaluate(() => window.__vm.viewer(window.__vmThumb));
+      await page.waitForTimeout(300);
       await page.screenshot({ path: path.join(dir, "next.png") });
       await page.keyboard.press("ArrowLeft");
       await settle();
@@ -239,8 +243,11 @@ for (const [width, height] of SIZES) {
       window.__vm.phase = "close";
     });
     await page.keyboard.press("Escape");
+    // The scrim's blur leaves before the picture moves back (DECISIONS 87): its transition runs on the browser's own
+    // clock, so it is waited for in real time before the paused page clock is stepped through the move.
+    for (let k = 0; k < 50 && (await page.evaluate(() => (document.querySelector(".uc-lightbox-scrim")?.getAnimations().length ?? 0) > 0)); k += 1) await page.waitForTimeout(20);
     let gone = 0;
-    for (let k = 0; k < 40 && gone < 3; k += 1) {
+    for (let k = 0; k < 60 && gone < 3; k += 1) {
       await step();
       if (!(await page.evaluate(() => Boolean(document.querySelector(".uc-lightbox"))))) gone += 1;
     }

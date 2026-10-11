@@ -17,7 +17,10 @@
  * thumbnail, for the drawn rect and the shown window. A finished move's swap runs in a microtask after the frame (still
  * before the paint), so the frame a move lands in reads as one more frame with the viewer. After each step the region
  * around the thumbnail is shot, and the thumbnail's box in it is compared with the same box at rest, before the open
- * (`diff`, pixels that differ, pixelmatch threshold 0.05).
+ * (`diff`, pixels that differ, pixelmatch threshold 0.05). Each frame also records whether the scrim draws its backdrop
+ * blur (its computed backdrop filter); `blurWhileMoving` counts the frames the picture is off its rest (a transform on
+ * the figure) over a blur, which DECISIONS 87 rules out (lane cards-scrim). The page's clock is paused but CSS
+ * transitions run on the browser's own clock, so the blur's arrival and leaving take real time between the steps.
  *
  * Writes `<width>/<case>/{rest,open-NNN,close-NNN,after}.png`, `frames.json`, `frames.txt` (the same frames as a
  * table) and `summary.json` in the out directory.
@@ -195,6 +198,7 @@ const RECORDER = (opener) => {
       lightbox: Boolean(lightbox),
       shown: lightbox?.getAttribute("data-shown") === "true",
       scrim: scrim ? Math.round(parseFloat(getComputedStyle(scrim).opacity) * 1000) / 1000 : null,
+      blur: scrim ? getComputedStyle(scrim).backdropFilter !== "none" : false,
       figureTransform: figure ? getComputedStyle(figure).transform : null,
       figureClip: figure ? getComputedStyle(figure).clipPath : null,
       thumb,
@@ -304,11 +308,15 @@ for (const [width, height] of SIZES) {
     // Frames where the thumbnail's own picture and the moving picture both show while they differ: a double, or the
     // thumbnail shown before the moving picture has landed on it.
     const both = frames.filter((f) => f.thumb?.visible && f.figure?.visible && f.figure.opacity > 0 && f.delta && Math.max(f.delta.picture, f.delta.shown) > 0.5);
+    const moving = frames.filter((f) => f.figureTransform && f.figureTransform !== "none");
+    const blurWhileMoving = moving.filter((f) => f.blur).length;
     summary.runs[`${width}/${name}`] = {
       thumb: thumbBox,
       errors,
       open: { firstVisible: opening[0] ?? null },
       bothShowingOffPose: both.length,
+      movingFrames: moving.length,
+      blurWhileMoving,
       close: { lastWithViewer: lastWith, firstWithout },
       shots: shots.map(({ phase, file, frames: at, diff }) => ({ phase, file, frame: at, diff })),
       afterDiff: differs(after),
@@ -318,6 +326,8 @@ for (const [width, height] of SIZES) {
       JSON.stringify({
         openFirst: opening[0] ? { delta: opening[0].delta, fit: opening[0].figure.fit, thumbVisible: opening[0].thumb?.visible } : null,
         bothShowingOffPose: both.length,
+        movingFrames: moving.length,
+        blurWhileMoving,
         closeLast: lastWith ? { delta: lastWith.delta, fit: lastWith.figure?.fit, thumbFit: lastWith.thumb?.fit } : null,
         closeDiffs: shots.filter((s) => s.phase === "close").map((s) => s.diff),
         afterDiff: differs(after),

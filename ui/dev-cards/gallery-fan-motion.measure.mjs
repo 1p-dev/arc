@@ -35,6 +35,13 @@
  *   layouts, how many layouts and style recalcs ran inside script (forced: a read of layout inside a frame), and the
  *   compositor's own drawing per frame (in this software compositor that is where the scrim's backdrop blur runs).
  *
+ * The scrim's backdrop blur is recorded apart from the fan's move (DECISIONS 87, lane cards-scrim): per frame, whether
+ * the scrim draws a blur (its computed backdrop filter is not `none`) and whether the blur's own transition runs. The
+ * blur's transition is not the fan moving: `blurInMove` counts the frames of the move drawn over a blur (every frame
+ * when the blur is always on), and `blurMs`, `blurFrames` and `blurDropped` the blur's own arrival or leaving (after
+ * the open lands, before the close moves), with its dropped frames counted as the move's are. A move is settled once
+ * neither the fan nor the blur has changed for 12 frames.
+ *
  * `--starts` instead measures the open's start on a fresh page, as a person's first open of a deck is (lane
  * cards-fan-motion-2): per run a new page, a press on the deck held for `--press-ms` (a mouse on the desktop, a touch on
  * the phone), the fan's first frame, a close, and a second press the same way. For each open: `shown` is the frame that
@@ -136,8 +143,15 @@ const RECORDER = () => {
     // no long-animation-frame entries in this browser
   }
   // A move on the compositor (a transform or opacity Motion handed to the browser) writes no inline style per frame:
-  // it shows as a running animation on an element of the overlay.
-  const running = () => document.getAnimations().some((a) => a.playState === "running" && a.effect?.target?.closest?.(".uc-overlay"));
+  // it shows as a running animation on an element of the overlay. The scrim's blur transition is not the fan moving.
+  const isBlur = (a) => String(a.transitionProperty ?? "").includes("backdrop-filter");
+  const running = () => document.getAnimations().some((a) => a.playState === "running" && !isBlur(a) && a.effect?.target?.closest?.(".uc-overlay"));
+  const blurring = () => document.getAnimations().some((a) => a.playState === "running" && isBlur(a));
+  // Whether the scrim draws a blur in this frame (a style read of one element; no layout).
+  const blurOn = () => {
+    const scrim = document.querySelector(".uc-overlay-scrim");
+    return scrim ? getComputedStyle(scrim).backdropFilter !== "none" : false;
+  };
   // The pose of a card, from the transform Motion wrote: translate (or translateX and translateY) and rotate (absent is 0).
   const pose = (t) => {
     const num = (re) => Number((t.match(re) ?? [])[1] ?? 0);
@@ -158,7 +172,7 @@ const RECORDER = () => {
         });
         state.firstOff = Math.round(off * 10) / 10;
       }
-      state.frames.push({ t: now, cb: performance.now(), moved: s !== state.last || running(), present: s.length > 0 });
+      state.frames.push({ t: now, cb: performance.now(), moved: s !== state.last || running(), present: s.length > 0, blur: blurOn(), blurring: blurring() });
       state.last = s;
     }
     requestAnimationFrame(tick);
@@ -185,7 +199,7 @@ async function settle(page) {
         const began = performance.now();
         const check = () => {
           const frames = window.__fan.frames;
-          const lastMoved = frames.findLastIndex((f) => f.moved);
+          const lastMoved = frames.findLastIndex((f) => f.moved || f.blurring);
           if ((lastMoved >= 0 && frames.length - 1 - lastMoved >= 12) || performance.now() - began > 3000) {
             window.__fan.on = false;
             resolve({ frames, loaf: window.__fan.loaf, firstOff: window.__fan.firstOff });
@@ -305,6 +319,14 @@ async function measure(page, name, press, traced) {
     worst = Math.max(worst, dt);
     if (dt > 25) dropped += Math.round(dt / 16.667) - 1;
   }
+  // The blur's own arrival or leaving: the frames its transition runs in, and the frames it dropped.
+  const blurIdx = frames.flatMap((f, i) => (f.blurring ? [i] : []));
+  const blurSpan = blurIdx.length ? frames.slice(blurIdx[0], blurIdx[blurIdx.length - 1] + 2) : [];
+  let blurDropped = 0;
+  for (let i = 1; i < blurSpan.length; i += 1) {
+    const dt = blurSpan[i].t - blurSpan[i - 1].t;
+    if (dt > 25) blurDropped += Math.round(dt / 16.667) - 1;
+  }
   const endPerf = lastMoved ? lastMoved.cb + 17 : startPerf + 500;
   const found = analyse(trace, markName, startPerf, endPerf);
   const frameCount = Math.max(1, inMove.length);
@@ -315,12 +337,16 @@ async function measure(page, name, press, traced) {
     traced,
     shown: shown ? Math.round(shown.cb - startPerf) : null,
     hold: shown && first ? Math.round(first.cb - shown.cb) : null,
-    frameLog: frames.map((f) => [Math.round((f.t - startPerf) * 10) / 10, Math.round((f.cb - startPerf) * 10) / 10, f.moved ? 1 : 0]),
+    frameLog: frames.map((f) => [Math.round((f.t - startPerf) * 10) / 10, Math.round((f.cb - startPerf) * 10) / 10, f.moved ? 1 : 0, f.blur ? 1 : 0, f.blurring ? 1 : 0]),
     start: first ? Math.round(first.cb - startPerf) : null,
     moveMs: first ? Math.round(lastMoved.t - first.t) : 0,
     frames: inMove.length,
     dropped,
     worstFrame: Math.round(worst * 10) / 10,
+    blurInMove: inMove.filter((f) => f.blur).length,
+    blurFrames: blurSpan.length ? blurSpan.length - 1 : 0,
+    blurMs: blurSpan.length ? Math.round(blurSpan[blurSpan.length - 1].t - blurSpan[0].t) : 0,
+    blurDropped,
     firstOff,
     longFrames: loaf.filter((e) => e.t >= startPerf - 5).map((e) => Math.round(e.dur)),
     loafForcedMs: Math.round(loaf.filter((e) => e.t >= startPerf - 5).reduce((s, e) => s + e.forced, 0) * 10) / 10,
@@ -396,7 +422,7 @@ const median = (values) => {
 
 /** One table: per profile, count and move, the median over runs (and over both faces for leafing). */
 function summarise(all) {
-  const rows = [["profile", "n", "move", "first frame off deck (px or deg)", "shown ms", "hold ms", "start ms", "move ms", "frames", "dropped", "worst ms", "long frames", "forced ms", "long tasks (traced)", "forced layouts (traced)", "style/f", "layout/f", "prepaint/f", "paint/f", "paints/f", "layerize/f", "commit/f", "script/f", "raster/f", "draw/f", "compositor drawn", "compositor dropped"]];
+  const rows = [["profile", "n", "move", "first frame off deck (px or deg)", "shown ms", "hold ms", "start ms", "move ms", "frames", "dropped", "worst ms", "long frames", "forced ms", "long tasks (traced)", "forced layouts (traced)", "style/f", "layout/f", "prepaint/f", "paint/f", "paints/f", "layerize/f", "commit/f", "script/f", "raster/f", "draw/f", "compositor drawn", "compositor dropped", "blur in move", "blur ms", "blur frames", "blur dropped"]];
   for (const entry of all) {
     for (const name of ["open", "face", "back", "close"]) {
       const all = entry.runs.flatMap((moves) => moves.filter((m) => m.name === name));
@@ -431,6 +457,10 @@ function summarise(all) {
         median(traced.map((m) => m.drawPerFrame)),
         median(list.map((m) => m.compositor?.draw)),
         median(list.map((m) => m.compositor?.dropped)),
+        median(list.map((m) => m.blurInMove)),
+        median(list.map((m) => m.blurMs)),
+        median(list.map((m) => m.blurFrames)),
+        median(list.map((m) => m.blurDropped)),
       ]);
     }
   }
