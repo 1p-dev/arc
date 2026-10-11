@@ -1,6 +1,7 @@
 import type { InteractiveReply } from "../../interactive/payload.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { UiResponseAcceptance } from "../accept.js";
+import { answerData } from "../build.js";
 import { parseUiResponseMarkers } from "../compose.js";
 import { onUiCardsChanged } from "../events.js";
 import type { UiInstancesStore } from "../store.js";
@@ -13,6 +14,7 @@ import {
   cardPressAt,
   type CardProjection,
   projectCard,
+  revealLine,
   settledCardText,
 } from "./projection.js";
 
@@ -232,21 +234,28 @@ export function createCardChannels(params: {
     return CARD_MARKS.closed;
   };
 
+  /**
+   * A settled message: the card as it reads now, then how it settled. A question that shows its answer (DECISIONS 88)
+   * ends with its reveal line, the pick marked right or wrong and the note, in place of the mark and the answer's
+   * words; a press still pending reads its own values, which reach the card's data only when the answer lands.
+   */
   const settleRow = async (
     host: CardChannelHost,
     card: CardRecord,
     row: CardDelivery,
     label?: string,
+    values?: Record<string, unknown>,
   ): Promise<void> => {
     if (!deliveries.settle(row)) {
       return;
     }
     const answered = card.state === "answered" || card.state === "pending";
-    const text = settledCardText(
-      projectionFor(host, card, row.channel).text,
-      answered ? CARD_MARKS.answered : CARD_MARKS.closed,
-      answered ? (label ?? row.answerLabel) : undefined,
-    );
+    const shown = values ? { ...card, data: answerData(card.data, values) } : card;
+    const projected = projectionFor(host, shown, row.channel).text;
+    const line = revealLine(shown);
+    const text = line
+      ? `${projected}\n\n${line}`
+      : settledCardText(projected, answered ? CARD_MARKS.answered : CARD_MARKS.closed, answered ? (label ?? row.answerLabel) : undefined);
     try {
       await host.editMessage({
         channel: row.channel,
@@ -467,11 +476,12 @@ export function createCardChannels(params: {
       return { kind: "closed", uiId, mark };
     }
     host.info?.(`ui-cards: answered ${uiId} from a ${press.channel} press`);
-    await tell(`${CARD_MARKS.answered} ${chosen.label}`);
+    // A question tells the presser at once whether the pick was right, and why (DECISIONS 88).
+    await tell(revealLine({ ...card, data: answerData(card.data, chosen.values) }) ?? `${CARD_MARKS.answered} ${chosen.label}`);
     const now = store.get(uiId) ?? card;
     for (const row of deliveries.forCard(uiId)) {
       if (!row.settled) {
-        await settleRow(host, now, row, chosen.label);
+        await settleRow(host, now, row, chosen.label, chosen.values);
       }
     }
     return { kind: "answered", uiId, label: chosen.label };

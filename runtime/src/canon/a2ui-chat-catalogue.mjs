@@ -549,6 +549,10 @@ export const COMPONENTS = Object.freeze({
       // `options`, bound to each option as the row template is, unfolding under
       // the picked row and closing when another is picked. Rows only, one pick.
       detail: p("children"),
+      // A question's answer (DECISIONS 88, the quiz skill): `{ answer, note? }`, the right option's value (a list with
+      // multipleSelection) and one line on why, drawn on the card once the person picks and never before; the agent
+      // keeps the score. Literal or bound whole; `checkChoiceReveal` and `checkBoundLists` hold it to the options.
+      reveal: p("object", { bindable: true }),
     }),
     children: "list",
   }),
@@ -669,8 +673,14 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       children: childList,
+      // The other side of each card (DECISIONS 88, flashcards): `{ componentId, path }` over the faces' own list, the
+      // side a press turns the opened card to. With an action and `value` bound, the person marks each card knew it or
+      // not yet (`checkDeckBacks`).
+      back: p("children"),
       choose: p("boolean", { bindable: true }),
-      value: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      // With `choose`, the chosen card's value (a string); on a deck that turns over, the person's marks, knew or
+      // not-yet by each card's value (`readDeckMarks`), carried by the deck's action. Never written in the card.
+      value: p("object", { bindable: true }),
       action: p("action"),
       label: fieldLabel,
     }),
@@ -903,6 +913,88 @@ export function readTable(columns, rows) {
     rows: cells,
     lead: Math.max(0, named),
   };
+}
+
+/**
+ * What a person says of a card on a deck that turns over (DECISIONS 88): the words of the two buttons under its back,
+ * as the deck's answer carries them, `{ <card value>: "knew" | "not-yet" }`. A card with no mark was not reached.
+ */
+export const DECK_MARKS = Object.freeze(["knew", "not-yet"]);
+
+/**
+ * A deck's marks as the answer carries them, or null: a record of at least one card's value to a mark in
+ * `DECK_MARKS`, with no key that reaches the prototype. One reading for the deck, the answer's line in the chat and
+ * the door.
+ *
+ * @param {unknown} value
+ * @returns {Record<string, "knew" | "not-yet"> | null}
+ */
+export function readDeckMarks(value) {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 0) {
+    return null;
+  }
+  const marks = {};
+  for (const key of keys) {
+    if (PROTOTYPE_KEYS.has(key) || !DECK_MARKS.includes(value[key])) {
+      return null;
+    }
+    marks[key] = value[key];
+  }
+  return marks;
+}
+
+/**
+ * A question's reveal against the person's pick (DECISIONS 88), as the card draws it and a channel reads it: the right
+ * answer as a list, the note, what was picked (a string from the web, a list from a channel) and the verdict: `none`
+ * with nothing picked, `right` when the picks are the answers as a set, else `wrong`. Null when the reveal does not
+ * read (no answer, an empty one, a binding the caller has not resolved).
+ *
+ * @param {unknown} reveal
+ * @param {unknown} value
+ * @returns {{ answer: string[], note?: string, picked: string[], verdict: "right" | "wrong" | "none" } | null}
+ */
+export function readChoiceReveal(reveal, value) {
+  if (!isPlainObject(reveal)) {
+    return null;
+  }
+  const raw = reveal.answer;
+  const answer = typeof raw === "string" ? [raw] : Array.isArray(raw) ? raw : null;
+  if (!answer || answer.length === 0 || !answer.every((item) => typeof item === "string" && item !== "")) {
+    return null;
+  }
+  const picked = typeof value === "string" ? (value ? [value] : []) : Array.isArray(value) ? value.filter((item) => typeof item === "string" && item !== "") : [];
+  const right = new Set(answer);
+  const chosen = new Set(picked);
+  const same = chosen.size === right.size && [...chosen].every((item) => right.has(item));
+  const note = typeof reveal.note === "string" && reveal.note.trim() ? reveal.note : undefined;
+  return { answer: [...answer], ...(note ? { note } : {}), picked, verdict: picked.length === 0 ? "none" : same ? "right" : "wrong" };
+}
+
+/**
+ * Whether a card holds a question whose answer has been shown (DECISIONS 88): a ChoiceCards with an action, a reveal
+ * that reads (written, or bound to an absolute path) and a pick at its absolute `value` path. Such a question is
+ * settled: the person cannot change the pick once the answer is in view; asking it again is a new card.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {boolean}
+ */
+export function choiceRevealed(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const model = isPlainObject(data) ? data : {};
+  const absolute = (value) => isBinding(value) && value.path.startsWith("/");
+  return components.some((component) => {
+    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.action === undefined || !absolute(component.value)) {
+      return false;
+    }
+    const reveal = isBinding(component.reveal) ? (absolute(component.reveal) ? resolvePath(component.reveal.path, model, "") : undefined) : component.reveal;
+    const read = readChoiceReveal(reveal, resolvePath(component.value.path, model, ""));
+    return read !== null && read.verdict !== "none";
+  });
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
@@ -2074,6 +2166,88 @@ function routeEnd(prop) {
   };
 }
 
+/** A reveal's fields (DECISIONS 88). */
+const REVEAL_FIELDS = Object.freeze(["answer", "note"]);
+const REVEAL_SHAPE = "a reveal is { answer, note? }";
+
+/**
+ * `ChoiceCards.reveal`, written in the card or bound in the data: `{ answer, note? }`. The answer is the right option's
+ * value, or a list of one to MAX_CHOICE_CARDS of them, each once; the note one line on why, as long as a field's
+ * label. A field may not bind on its own (the engine resolves a bound prop, never a field inside a literal one), so the
+ * whole reveal binds, as a Route's end does. Returns the reveal, or undefined at the first error.
+ */
+function checkRevealShape(value, at, ctx) {
+  if (!isPlainObject(value)) {
+    ctx.fail(at, `${REVEAL_SHAPE}: the right option's value and one line on why`, PROP_HINTS["ChoiceCards.reveal"]);
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (PROTOTYPE_KEYS.has(key)) {
+      ctx.fail(at + pointer(key), `${key} is not a reveal field`, REVEAL_SHAPE);
+      return undefined;
+    }
+    if (!REVEAL_FIELDS.includes(key)) {
+      const hint = nearest(key, REVEAL_FIELDS);
+      ctx.fail(at + pointer(key), `a reveal has no ${key}`, hint ? `did you mean ${hint}?` : REVEAL_SHAPE);
+      return undefined;
+    }
+    if (isBinding(value[key]) || isCall(value[key])) {
+      ctx.fail(at + pointer(key), "bind the whole reveal", '"reveal": { "path": "/reveal" }');
+      return undefined;
+    }
+  }
+  const answerAt = at + pointer("answer");
+  const answerOf = (item, itemAt) => {
+    if (!checkString(item, itemAt, LIMITS.maxLabelChars, ctx)) {
+      return false;
+    }
+    if (!item.trim()) {
+      ctx.fail(itemAt, "an answer is the right option's value, never empty");
+      return false;
+    }
+    return true;
+  };
+  const { answer } = value;
+  let out;
+  if (answer === undefined) {
+    ctx.fail(answerAt, "a reveal needs answer: the right option's value", PROP_HINTS["ChoiceCards.reveal"]);
+    return undefined;
+  }
+  if (typeof answer === "string") {
+    if (!answerOf(answer, answerAt)) {
+      return undefined;
+    }
+    out = { answer };
+  } else if (Array.isArray(answer)) {
+    if (answer.length < 1 || answer.length > MAX_CHOICE_CARDS) {
+      ctx.fail(answerAt, `between 1 and ${MAX_CHOICE_CARDS} answers (got ${answer.length})`);
+      return undefined;
+    }
+    const seen = new Set();
+    for (const [i, item] of answer.entries()) {
+      if (!answerOf(item, answerAt + pointer(i))) {
+        return undefined;
+      }
+      if (seen.has(item)) {
+        ctx.fail(answerAt + pointer(i), `"${item}" is given twice`);
+        return undefined;
+      }
+      seen.add(item);
+    }
+    out = { answer: [...answer] };
+  } else {
+    ctx.fail(answerAt, "an answer is the right option's value, or a list of them with multipleSelection");
+    return undefined;
+  }
+  if (value.note !== undefined) {
+    if (!checkString(value.note, at + pointer("note"), LIMITS.maxFieldLabelChars, ctx)) {
+      return undefined;
+    }
+    out.note = value.note;
+  }
+  return out;
+}
+
 /**
  * The structured ("object") props, each with its own shape. A `{ path }`
  * binding stands in for any of them that the spec marks bindable; the
@@ -2085,6 +2259,20 @@ const OBJECT_SHAPES = Object.freeze({
   "ChoiceCards.options": (value, at, ctx) => checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>
     typeof value === "string" ? (checkString(value, at, LIMITS.maxLabelChars, ctx) ? value : undefined) : checkStringList(value, at, ctx, MAX_CHOICE_CARDS),
+  "ChoiceCards.reveal": checkRevealShape,
+  // A deck's value: the chosen card's, a string as before; the marks a deck that turns over is given are the person's,
+  // so a record written in the card is refused.
+  "CardStack.value": (value, at, ctx) => {
+    if (typeof value === "string" || isCall(value)) {
+      return checkDynamic(value, "string", at, ctx, 0, { max: LIMITS.maxLabelChars });
+    }
+    if (isPlainObject(value)) {
+      ctx.fail(at, "the marks are the person's: bind value", '"value": { "path": "/marks" }');
+      return undefined;
+    }
+    ctx.fail(at, "expected a string");
+    return undefined;
+  },
   "Stepper.steps": (value, at, ctx) => checkRecordList(value, at, ctx, STEP_FIELDS, "a step", MAX_STEPS, 1),
   "FactList.facts": (value, at, ctx) => checkRecordList(value, at, ctx, FACT_FIELDS, "a fact", LIMITS.maxListItems, 1),
   "Tabs.tabs": (value, at, ctx) => checkRecordList(value, at, ctx, TAB_FIELDS, "a tab", MAX_TABS, 1),
@@ -2136,6 +2324,8 @@ const PROP_HINTS = Object.freeze({
   "Mark.code": `one to ${MARK_MAX_CHARS} characters: a carrier's code ("BA") or initials ("JS"); a name goes in a Text beside it`,
   "Mark.image": "the https address of a logo, drawn in place of the letters once it loads; leave it out for the letters",
   "ChoiceCards.detail": '{ "componentId": "place-detail", "path": "/rows" }: one component repeated per option, as the rows are',
+  "ChoiceCards.reveal": '{ "answer": "canberra", "note": "Chosen in 1908 as a compromise between Sydney and Melbourne." }',
+  "CardStack.back": '{ "componentId": "back", "path": "/cards" }',
   "Route.from": '{ "label": "07:15", "sublabel": "LHR" }: where the journey starts',
   "Route.to": '{ "label": "10:05", "sublabel": "MUC" }: where it ends',
   "Route.stops": 'a count such as 1, or a short label such as "Direct"',
@@ -2430,6 +2620,17 @@ function checkProps(component, spec, ctx, actions, generated) {
     failed = true;
   }
 
+  // A written reveal's two slips (ruling 16, DECISIONS 88): one answer in a list on a single pick, a lone answer on a
+  // multi-pick. Whether the answers are options, and one per pick, is the graph pass's (`checkChoiceReveal`).
+  if (!failed && name === "ChoiceCards" && isPlainObject(out.reveal) && !isBinding(out.reveal)) {
+    const several = out.variant === "multipleSelection";
+    if (several && typeof out.reveal.answer === "string") {
+      out.reveal = { ...out.reveal, answer: [out.reveal.answer] };
+    } else if (!several && Array.isArray(out.reveal.answer) && out.reveal.answer.length === 1) {
+      out.reveal = { ...out.reveal, answer: out.reveal.answer[0] };
+    }
+  }
+
   // A Table's written rows against its columns (DECISIONS 86), a row written as a list stored as its record.
   if (!failed && name === "Table" && !checkTableLiterals(out, propAt, ctx)) {
     failed = true;
@@ -2503,9 +2704,12 @@ function childReferences(component) {
   } else if (isPlainObject(component.children)) {
     refs.push({ id: component.children.componentId, at: base + pointer("children", "componentId"), template: true });
   }
-  // A choice's row detail (DECISIONS 67) is a template too.
+  // A choice's row detail (DECISIONS 67) is a template too, and so is a deck's back (DECISIONS 88).
   if (isPlainObject(component.detail)) {
     refs.push({ id: component.detail.componentId, at: base + pointer("detail", "componentId"), template: true });
+  }
+  if (isPlainObject(component.back)) {
+    refs.push({ id: component.back.componentId, at: base + pointer("back", "componentId"), template: true });
   }
   if (Array.isArray(component.tabs)) {
     component.tabs.forEach((tab, i) => refs.push({ id: tab.child, at: base + pointer("tabs", i, "child") }));
@@ -2709,18 +2913,21 @@ function validate(input, ctx) {
     }
   }
   checkChoiceAnswers(all, byId, parents, ctx);
+  checkDeckBacks(all, ctx);
   checkCardLinks(all, byId, parents, ctx);
   if (ctx.errors.length > 0) {
     return undefined;
   }
-  // A list in the data past the cap of the component that reads it, as a written one is refused above.
+  // A list in the data past the cap of the component that reads it, as a written one is refused above; and a question
+  // whose pick the data already holds (DECISIONS 88).
   if (input.data !== undefined) {
-    const lists = checkBoundLists({ components: all }, input.data);
-    if (!lists.ok) {
-      for (const error of lists.errors) {
-        ctx.fail(error.path, error.message, error.hint);
+    for (const checked of [checkBoundLists({ components: all }, input.data), checkUnpickedQuestions({ components: all }, input.data)]) {
+      if (!checked.ok) {
+        for (const error of checked.errors) {
+          ctx.fail(error.path, error.message, error.hint);
+        }
+        return undefined;
       }
-      return undefined;
     }
   }
 
@@ -2737,8 +2944,9 @@ function validate(input, ctx) {
 
 /**
  * What a person answers through, besides a one-tap choice itself: an input, a
- * choice, a segmented control, a deck that picks. A card holding one keeps the
- * footer (DECISIONS 67): a tap on the choice would answer before it is set.
+ * choice, a segmented control, a deck that picks, a deck that is marked card by
+ * card (DECISIONS 88). A card holding one keeps the footer (DECISIONS 67): a tap
+ * on the choice would answer before it is set.
  */
 function answersThrough(component) {
   const name = component.component;
@@ -2746,8 +2954,84 @@ function answersThrough(component) {
     INPUT_COMPONENT_NAMES.includes(name) ||
     CHOICE_COMPONENT_NAMES.includes(name) ||
     name === "Segmented" ||
-    (name === "CardStack" && component.choose !== undefined && component.choose !== false)
+    (name === "CardStack" && ((component.choose !== undefined && component.choose !== false) || (component.back !== undefined && isBinding(component.value))))
   );
+}
+
+/**
+ * A question's reveal (DECISIONS 88): it follows an answer, so the choice needs its action; it marks the pick on the
+ * options, so not under a table's columns, where a press already answers, nor beside a row's detail, which opens under
+ * the pick as the note does; it is measured against the person's pick, so `value` is bound; a written answer is one of
+ * the written options; and one pick has one right answer. A bound reveal, or bound options, are held in the data by
+ * `checkBoundLists`. Each wrong use is refused at its prop with the way to write it.
+ */
+function checkChoiceReveal(component, at, ctx) {
+  if (component.action === undefined) {
+    ctx.fail(at("reveal"), "a reveal follows an answer: give the choice an action", '"action": { "event": { "name": "answer" } }');
+    return false;
+  }
+  if (component.layout === "columns") {
+    ctx.fail(at("layout"), "a question that shows its answer draws its options to tap, not buttons under a table's columns", "leave layout out");
+    return false;
+  }
+  if (component.detail !== undefined) {
+    ctx.fail(at("detail"), "a row's detail and a reveal both open under the pick: a question has the reveal", "leave detail out; the reveal's note says why");
+    return false;
+  }
+  if (!isBinding(component.value)) {
+    ctx.fail(at("value"), "the pick a reveal is measured against is the person's: bind value", '"value": { "path": "/pick" }');
+    return false;
+  }
+  const reveal = component.reveal;
+  if (!isPlainObject(reveal) || isBinding(reveal)) {
+    return true;
+  }
+  const several = Array.isArray(reveal.answer);
+  const answers = several ? reveal.answer : [reveal.answer];
+  if (Array.isArray(component.options)) {
+    const values = component.options.map((option) => option.value);
+    const missing = answers.findIndex((answer) => !values.includes(answer));
+    if (missing >= 0) {
+      ctx.fail(at("reveal") + pointer("answer", ...(several ? [missing] : [])), `"${answers[missing]}" is not one of the options`, `one of: ${values.join(", ")}`);
+      return false;
+    }
+  }
+  if (component.variant !== "multipleSelection" && answers.length > 1) {
+    ctx.fail(at("reveal") + pointer("answer"), REVEAL_ONE_PICK, '"variant": "multipleSelection", with no autoSubmit');
+    return false;
+  }
+  return true;
+}
+
+const REVEAL_ONE_PICK = "one pick has one right answer; several right need variant multipleSelection";
+
+/**
+ * A deck that turns over (DECISIONS 88): its back is one component repeated per card over the faces' own list, so a
+ * card's back is that card's; and it marks each card, so it picks none. Each wrong use is refused at its prop.
+ */
+function checkDeckBacks(all, ctx) {
+  for (const component of all) {
+    if (component.component !== "CardStack" || component.back === undefined) {
+      continue;
+    }
+    const at = (...parts) => pointer("components", component.index, ...parts);
+    const { back, children } = component;
+    if (!isPlainObject(back)) {
+      ctx.fail(at("back"), "a card's back is one component repeated per card, over the same list as its children", PROP_HINTS["CardStack.back"]);
+      continue;
+    }
+    if (!isPlainObject(children)) {
+      ctx.fail(at("children"), "a deck that turns over draws its faces from a list, one component per card, as its backs", `"children": { "componentId": "front", "path": "${back.path}" }`);
+      continue;
+    }
+    if (children.path !== back.path) {
+      ctx.fail(at("back", "path"), "a card's back reads the same list as its face", `"path": "${children.path}"`);
+      continue;
+    }
+    if (component.choose !== undefined && component.choose !== false) {
+      ctx.fail(at("choose"), "a deck that turns over marks each card; it picks none", "leave choose out: the deck's action answers with the marks");
+    }
+  }
 }
 
 /**
@@ -2794,6 +3078,9 @@ function checkChoiceAnswers(all, byId, parents, ctx) {
     }
     const columns = component.layout === "columns";
     const at = (prop) => pointer("components", component.index, prop);
+    if (component.reveal !== undefined && !checkChoiceReveal(component, at, ctx)) {
+      continue;
+    }
     if (columns && (component.children !== undefined || component.detail !== undefined)) {
       const prop = component.children !== undefined ? "children" : "detail";
       ctx.fail(at(prop), 'layout "columns" draws a button under each column, not rows', `leave ${prop} out; the table above draws each option`);
@@ -2870,6 +3157,7 @@ function findDescendant(id, test, byId, depth = 0) {
 /** What a card with a page may not sit inside, where a press on it already means something (DECISIONS 74). */
 const PRESS_OWNERS = Object.freeze({
   choice: ["a card in a choice is one of its options: a press picks it, so it opens no page", "leave href out and put a Link to the page inside the option"],
+  flip: ["a card on a deck that turns over is turned by a press, so it opens no page", "leave href out and put a Link on the card's back"],
   Button: ["a card inside a Button is the Button's press, so it opens no page", "leave href out, or draw the card beside the Button"],
   SortableList: ["a card in a list to reorder is dragged, so it opens no page", "leave href out and put a Link to the page inside it"],
   FormFlow: ["a card in a form opens no page: a press would leave the form half filled", "leave href out and put a Link to the page in the card"],
@@ -2890,8 +3178,13 @@ function checkCardLinks(all, byId, parents, ctx) {
       continue;
     }
     const at = pointer("components", component.index, "href");
-    const owner = ["choice", "Button", "SortableList", "FormFlow"].find((kind) =>
-      hasAncestorWhere(component.id, (parent) => (kind === "choice" ? isChoiceSystem(parent) : parent.component === kind), byId, parents),
+    const owner = ["choice", "flip", "Button", "SortableList", "FormFlow"].find((kind) =>
+      hasAncestorWhere(
+        component.id,
+        (parent) => (kind === "choice" ? isChoiceSystem(parent) : kind === "flip" ? parent.component === "CardStack" && parent.back !== undefined : parent.component === kind),
+        byId,
+        parents,
+      ),
     );
     if (owner) {
       ctx.fail(at, ...PRESS_OWNERS[owner]);
@@ -3046,9 +3339,10 @@ export function countRenderedNodes(card, data) {
         }
       }
     }
-    // A template child, and a choice's row detail (DECISIONS 67), each drawn once per item of its list, up to the
-    // list's cap (`listCap`, the rule `checkBoundLists` holds the data to: a ChoiceCards' rows at its options' cap).
-    for (const prop of ["children", "detail"]) {
+    // A template child, a choice's row detail (DECISIONS 67) and a deck's backs (DECISIONS 88), each drawn once per item
+    // of its list, up to the list's cap (`listCap`, the rule `checkBoundLists` holds the data to: a ChoiceCards' rows at
+    // its options' cap).
+    for (const prop of ["children", "detail", "back"]) {
       const template = isPlainObject(component[prop]) ? component[prop] : null;
       if (!template || typeof template.componentId !== "string" || typeof template.path !== "string") {
         continue;
@@ -3174,7 +3468,9 @@ function literalListHint(name, prop, value) {
  * to do instead; each list once, at its first reader. A Table's rows in the
  * data are also held to the shape it draws, as written rows are (DECISIONS
  * 86): a record per row, a cell under a column's key one it draws, and every
- * column's key carried by some row. `validateCardStructure` runs it when the
+ * column's key carried by some row. A question's reveal is held to its options where either is in the data, and each
+ * card of a deck that is marked to a value of its own, the key its mark is written under (DECISIONS 88).
+ * `validateCardStructure` runs it when the
  * input carries data, and `ui_show`, `ui_update` and a recipe's fill run it on
  * the data they are given. At most eight errors; never throws.
  *
@@ -3270,6 +3566,20 @@ export function checkBoundLists(card, data) {
         }
       }
     }
+    // A question's reveal against its options (DECISIONS 88), where either is in the data.
+    if (name === "ChoiceCards" && component.reveal !== undefined && errors.length < MAX_ERRORS) {
+      const error = revealInData(component, scope, model, refused);
+      if (error) {
+        errors.push(error);
+      }
+    }
+    // A deck that is marked card by card (DECISIONS 88): each card's value is the key its mark is written under.
+    if (name === "CardStack" && isPlainObject(component.back) && isBinding(component.value) && isPlainObject(component.children) && errors.length < MAX_ERRORS) {
+      const error = deckKeysInData(component.children, scope, model, refused);
+      if (error) {
+        errors.push(error);
+      }
+    }
     // A tab's panel, as countRenderedNodes reads it.
     if (Array.isArray(component.tabs)) {
       for (const tab of component.tabs) {
@@ -3280,5 +3590,128 @@ export function checkBoundLists(card, data) {
     }
   };
   visit("root", "", 1, new Set());
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+/** A binding's pointer into the data, a relative one under the template item it is read for. */
+function dataPointer(path, scope) {
+  return path.startsWith("/") ? path : `${scope}/${path}`;
+}
+
+/**
+ * A question's reveal against its options where either sits in the data (DECISIONS 88): a bound reveal is held to the
+ * reveal's shape at its pointer, and its answers to the options' values and to one for one pick; a written reveal over
+ * bound options is refused at the options when they lack its answer. Both written is the validator's. A bound reveal
+ * not in the data yet is nothing to check, and options already refused for their count are not read again.
+ */
+function revealInData(component, scope, model, refused) {
+  const revealBound = isBinding(component.reveal);
+  const optionsBound = isBinding(component.options);
+  if (!revealBound && !optionsBound) {
+    return undefined;
+  }
+  const revealPointer = revealBound ? dataPointer(component.reveal.path, scope) : "";
+  const optionsPointer = optionsBound ? dataPointer(component.options.path, scope) : "";
+  let reveal = revealBound ? resolvePath(component.reveal.path, model, scope) : component.reveal;
+  if (reveal === undefined || (optionsBound && refused.has(optionsPointer))) {
+    return undefined;
+  }
+  if (revealBound) {
+    const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+    reveal = checkRevealShape(reveal, `/data${revealPointer}`, shape);
+    if (reveal === undefined) {
+      refused.add(revealPointer);
+      return { ...shape.errors[0], hint: shape.errors[0].hint ?? PROP_HINTS["ChoiceCards.reveal"] };
+    }
+  }
+  if (!isPlainObject(reveal)) {
+    return undefined;
+  }
+  const several = Array.isArray(reveal.answer);
+  const answers = several ? reveal.answer : [reveal.answer];
+  const options = optionsBound ? resolvePath(component.options.path, model, scope) : component.options;
+  if (Array.isArray(options)) {
+    const values = options.filter(isPlainObject).map((option) => option.value).filter((value) => typeof value === "string");
+    const missing = answers.findIndex((answer) => !values.includes(answer));
+    if (missing >= 0) {
+      const hint = `one of: ${values.join(", ")}`;
+      return revealBound
+        ? { path: `/data${revealPointer}/answer${several ? `/${missing}` : ""}`, message: `"${answers[missing]}" is not one of the options`, hint }
+        : { path: `/data${optionsPointer}`, message: `no option has the value "${answers[missing]}", the reveal's answer`, hint };
+    }
+  }
+  if (revealBound && component.variant !== "multipleSelection" && answers.length > 1) {
+    return { path: `/data${revealPointer}/answer`, message: REVEAL_ONE_PICK, hint: '"variant": "multipleSelection", with no autoSubmit' };
+  }
+  return undefined;
+}
+
+/**
+ * The key a card's mark is written under on a deck that is marked (DECISIONS 88): its `value`, else its `id`, as the
+ * deck reports a card (`deckPicks` in the UI's binding); undefined when that is not a short string the marks can carry.
+ */
+function deckCardKey(card) {
+  if (!isPlainObject(card)) {
+    return undefined;
+  }
+  const key = typeof card.value === "string" && card.value !== "" ? card.value : card.id;
+  return typeof key === "string" && key.trim() && key.length <= LIMITS.maxLabelChars && !hasControlChars(key) && !PROTOTYPE_KEYS.has(key) ? key : undefined;
+}
+
+/** Each card of a marked deck's list with a key of its own, refused at the first that has none or another's. */
+function deckKeysInData(faces, scope, model, refused) {
+  if (typeof faces.path !== "string") {
+    return undefined;
+  }
+  const listPointer = dataPointer(faces.path, scope);
+  const cards = resolvePath(faces.path, model, scope);
+  if (!Array.isArray(cards) || refused.has(listPointer)) {
+    return undefined;
+  }
+  const hint = 'a short word unique to the card, such as "manzana"; the answer gives each card\'s mark under it';
+  const seen = new Map();
+  for (const [i, card] of cards.entries()) {
+    const key = deckCardKey(card);
+    const path = `/data${listPointer}/${i}/value`;
+    if (key === undefined) {
+      return { path, message: "each card needs a value, the key its mark is written under", hint };
+    }
+    if (seen.has(key)) {
+      return { path, message: `"${key}" is card ${seen.get(key)}'s value too: each card needs its own, the key its mark is written under`, hint };
+    }
+    seen.set(key, i);
+  }
+  return undefined;
+}
+
+/**
+ * A question starts unpicked (DECISIONS 88): a ChoiceCards with a reveal whose `value` binds an absolute path finds
+ * nothing there in the data it is shown with (or an empty pick), since the reveal is drawn once there is a pick and a
+ * seeded one would show the answer before the person chose. `validateCardStructure` runs it on the data it is given and
+ * the door on the data `ui_show` is given; `ui_update` may set the pick (a typed answer closing the question), so
+ * `checkBoundLists` does not run it. At most eight errors; never throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkUnpickedQuestions(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const model = isPlainObject(data) ? data : {};
+  const errors = [];
+  for (const component of components) {
+    if (errors.length >= MAX_ERRORS) {
+      break;
+    }
+    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.reveal === undefined || !isBinding(component.value) || !component.value.path.startsWith("/")) {
+      continue;
+    }
+    const path = component.value.path;
+    const seeded = resolvePath(path, model, "");
+    if (seeded === undefined || seeded === null || seeded === "" || (Array.isArray(seeded) && seeded.length === 0)) {
+      continue;
+    }
+    errors.push({ path: `/data${path}`, message: `a question starts unpicked: leave ${path} out of the data`, hint: "the person's tap writes it, and the answer is shown once it does" });
+  }
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
 }

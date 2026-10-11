@@ -31,8 +31,11 @@ import {
   RECIPE_SHAPE_GROUPS,
   recipeHints,
   recipeNames,
+  recipeProblems,
+  recipesOfSkill,
   resetRecipes,
   resolveBundledRecipesDir,
+  SANDBOX_RECIPES,
 } from "./index.js";
 import { RECIPE_RENAMES, RETIRED_RECIPES, retiredRecipe } from "./renames.js";
 
@@ -57,16 +60,18 @@ const builder = createCardBuilder({
  * The set: the first twenty, the approved, demo-matched shapes (ruling 60) and the accommodation card (ruling 58),
  * then products (lane cards-products, after chat 0e3ee21c's desktops), each named by the shape of its card since
  * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
- * cards-retire-fan).
+ * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list.
  */
 const RECIPE_SET = [
   "checklist",
   "fields",
   "figures",
+  "flip-cards",
   "linked-rows",
   "method-card",
   "one-tap",
   "one-thing",
+  "pick-and-reveal",
   "pick-one",
   "picture-tiles",
   "pictures",
@@ -75,6 +80,7 @@ const RECIPE_SET = [
   "progress",
   "route-rows",
   "rows-that-open",
+  "score-review",
   "sections",
   "spec-table",
   "tabbed-detail",
@@ -82,10 +88,17 @@ const RECIPE_SET = [
   "yes-or-no",
 ];
 
+/** The recipes a skill owns (DECISIONS 88): listed in its text, never in the nano's Recipes line. */
+const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = { quiz: ["flip-cards", "pick-and-reveal", "score-review"] };
+const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
+/** What the nano lists: every recipe no skill owns. */
+const NANO_SET = RECIPE_SET.filter((name) => !OWNED.has(name));
+
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
 // time-slots' pick is a ChoiceCards a template draws per day, its options bound under the day: the projection reads a
 // pick's options from the card's own data only, so the slots are the web card's (lane cards-recipe-fixes).
-const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist", "time-slots"]);
+// flip-cards: the marks are taken on the web card only, so a deck to turn over is a link with its fronts (DECISIONS 88).
+const SHOWN_AS_LINK = new Set(["fields", "plan-to-approve", "checklist", "time-slots", "flip-cards"]);
 
 /** Id prefixes the retired expanders used internally (DECISIONS 60), which an example to adapt should not carry. */
 const EXPANDER_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
@@ -189,10 +202,38 @@ describe("what each recipe is for", () => {
       // A hint names what the card shows, never the recipes.
       expect(recipe.hint, recipe.name).not.toMatch(/recipe/i);
     }
-    expect(recipeHints()).toEqual(listRecipes().map((recipe) => ({ name: recipe.name, hint: recipe.hint })));
+    expect(recipeHints()).toEqual(listRecipes().filter((recipe) => !recipe.skill).map((recipe) => ({ name: recipe.name, hint: recipe.hint })));
   });
 
-  it("is grouped by the shape of its data, every recipe in one group: a picture, facts and a page first, the asking ones last", () => {
+  it("belongs to a skill when a skill teaches it: such a recipe is listed in that skill's text, never in the nano's line, and filled like any other (DECISIONS 88)", () => {
+    expect(Object.fromEntries(Object.keys(SKILL_RECIPES).map((skill) => [skill, recipesOfSkill(skill).map((recipe) => recipe.name)]))).toEqual(SKILL_RECIPES);
+    expect(recipeHints().map((recipe) => recipe.name)).toEqual(NANO_SET);
+    expect(recipesOfSkill("no-such-skill")).toEqual([]);
+    for (const recipe of listRecipes().filter((each) => each.skill)) {
+      // The skill it names is a bundled skill, so the recipe is reached by loading it.
+      expect(fs.existsSync(path.join(resolveBundledRecipesDir(), "..", "..", "skills", recipe.skill as string, "SKILL.md")), recipe.name).toBe(true);
+      // A sandboxed agent cannot load a skill, so it is never offered one of its recipes.
+      expect(SANDBOX_RECIPES, recipe.name).not.toContain(recipe.name);
+      // ui_show fetches and fills it as any other.
+      expect(getRecipe(recipe.name)?.name).toBe(recipe.name);
+    }
+  });
+
+  it("refuses a skill that is not a lower-case slug", () => {
+    const good = { name: "hello", hint: "a greeting", when: "A greeting.", vary: "The words.", title: "Hello", components: [{ id: "root", component: "Text", text: "Hi" }] };
+    expect(recipeProblems({ ...good, skill: "quiz" }, "hello")).toEqual([]);
+    for (const skill of ["Quiz", "", "../quiz", "quiz/notes", 7, "x".repeat(65)]) {
+      expect(recipeProblems({ ...good, skill }, "hello"), String(skill)).toEqual(["/skill: must be a lower-case slug"]);
+    }
+  });
+
+  it("is never named question or deck: one is an old name of one-tap, the other retired", () => {
+    for (const name of ["question", "deck"]) {
+      expect(RECIPE_SET, name).not.toContain(name);
+    }
+  });
+
+  it("is grouped by the shape of its data, every recipe no skill owns in one group and a skill's in none: a picture, facts and a page first, the asking ones last", () => {
     expect(RECIPE_SHAPE_GROUPS).toEqual([
       ["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"],
       ["route-rows"],
@@ -205,8 +246,11 @@ describe("what each recipe is for", () => {
       ["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"],
     ]);
     const grouped = RECIPE_SHAPE_GROUPS.flat();
-    expect(grouped.toSorted()).toEqual(RECIPE_SET);
+    expect(grouped.toSorted()).toEqual(NANO_SET);
     expect(new Set(grouped).size).toBe(grouped.length);
+    for (const name of OWNED) {
+      expect(grouped, name).not.toContain(name);
+    }
   });
 
   it("has no retired recipe: fanned-cards and its old name deck are neither a recipe nor an old name, and the recipe to use instead is in the set", () => {
@@ -233,8 +277,9 @@ describe("what each recipe is for", () => {
   });
 
   it("is named by the shape of its card, its old kind name read through the one table", () => {
-    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(RECIPE_SET.length);
-    expect(Object.values(RECIPE_RENAMES).toSorted()).toEqual(RECIPE_SET);
+    // The skill's recipes were named by their shape from the start, so they have no old name (DECISIONS 88).
+    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(NANO_SET.length);
+    expect(Object.values(RECIPE_RENAMES).toSorted()).toEqual(NANO_SET);
     for (const old of Object.keys(RECIPE_RENAMES)) {
       expect(RECIPE_SET, old).not.toContain(old);
       // The set knows a recipe only by its name now; an old name is read through renames.ts where one can arrive.
@@ -393,7 +438,7 @@ describe("pictures and links an agent can copy (lane cards-sample-pictures)", ()
     /(^|\.)(example\.(com|org|net)|placehold\.(co|it)|placeholder\.com|dummyimage\.com|picsum\.photos|placekitten\.com|placebear\.com|loremflickr\.com|lorempixel\.com|fakeimg\.pl|placeimg\.com|source\.unsplash\.com)$|\.(example|test|invalid|localhost|local)$|^localhost$/;
 
   /** The recipes that show pictures, so a recipe that stops carrying them, or a walk that stops finding them, is seen. */
-  const PICTURED = ["linked-rows", "method-card", "one-thing", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
+  const PICTURED = ["flip-cards", "linked-rows", "method-card", "one-thing", "pick-and-reveal", "picture-tiles", "pictures", "product-tiles", "rows-that-open", "sections", "spec-table", "tabbed-detail"];
 
   const lastSegment = (path: string) => path.split("/").filter(Boolean).at(-1) ?? "";
 
@@ -716,7 +761,9 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
           });
         } else {
           it(`takes any number of ${key}: one, and one more than the sample`, () => {
-            const [first] = items;
+            // A question's one option is the one its reveal names, which a reveal must find among them (DECISIONS 88).
+            const answer = (recipe.data?.reveal as { answer?: unknown } | undefined)?.answer;
+            const first = items.find((item) => item.value === answer) ?? items[0];
             const more = { ...first, ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}) };
             expect(builds(recipe.name, { ...recipe.data, [key]: [first] })).toEqual([]);
             expect(builds(recipe.name, { ...recipe.data, [key]: [...items, more] })).toEqual([]);

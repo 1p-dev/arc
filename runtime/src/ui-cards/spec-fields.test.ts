@@ -47,6 +47,40 @@ describe("collectDeclaredFields", () => {
   });
 });
 
+describe("the quiz skill's cards (DECISIONS 88)", () => {
+  it("never lists a question's reveal as a field: it is the agent's answer key, not something a press writes", () => {
+    const question: CardSpec = {
+      components: [
+        {
+          id: "root",
+          component: "ChoiceCards",
+          options: { path: "/options" },
+          value: { path: "/pick" },
+          reveal: { path: "/reveal" },
+          action: { event: { name: "answer" } },
+        },
+      ],
+    };
+    const fields = collectDeclaredFields(question, { options: [{ value: "kotor" }, { value: "valletta" }], reveal: { answer: "valletta" } });
+    expect([...fields.keys()]).toEqual(["pick"]);
+    expect(fields.get("pick")).toEqual({ key: "pick", options: ["kotor", "valletta"] });
+  });
+
+  it("gives a deck that turns over and is marked its cards' values as the keys its marks may carry", () => {
+    const deck = (props: Record<string, unknown>): CardSpec => ({
+      components: [
+        { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" }, value: { path: "/marks" }, ...props },
+        { id: "front", component: "Text", text: { path: "front" } },
+        { id: "back", component: "Text", text: { path: "back" } },
+      ],
+    });
+    const cards = [{ value: "manzana" }, { id: "pan" }, { value: "", id: "queso" }];
+    expect(collectDeclaredFields(deck({}), { cards }).get("marks")).toEqual({ key: "marks", options: ["manzana", "pan", "queso"], marks: true });
+    // A deck that picks one keeps its value a plain field; one with no back takes no marks.
+    expect(collectDeclaredFields(deck({ back: undefined }), { cards }).get("marks")).toEqual({ key: "marks" });
+  });
+});
+
 describe("collectDeclaredActions", () => {
   it("finds every action name under an action prop, nested or not", () => {
     expect([...collectDeclaredActions(spec)].toSorted()).toEqual(["cancel", "choose"]);

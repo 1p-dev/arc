@@ -374,6 +374,63 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
   });
 });
 
+describe("a question whose answer has been shown (DECISIONS 88)", () => {
+  const QUIZ_UI_ID = "ui_quizquizquizquizquiz";
+  const builder = createCardBuilder({
+    validate: validateCardStructure,
+    validateDataModel,
+    limits: CANON_LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  });
+
+  /** The pick-and-reveal recipe as filled with its sample, with or without its reveal. */
+  function question(withReveal: boolean): CardRecord {
+    const recipe = getRecipe("pick-and-reveal")!;
+    const components = recipe.components.map((component) => {
+      if (component.component !== "ChoiceCards" || withReveal) {
+        return component;
+      }
+      const { reveal: _reveal, ...rest } = component;
+      return rest as typeof component;
+    });
+    const built = builder.build(
+      { title: recipe.title, components, data: recipe.data, finalActions: recipe.finalActions },
+      { sessionKey: SESSION },
+      { uiId: QUIZ_UI_ID, at: new Date(T0).toISOString() },
+    );
+    if (!built.ok) {
+      throw new Error(JSON.stringify(built.errors));
+    }
+    return built.record;
+  }
+
+  function answered(record: CardRecord) {
+    store.create(record);
+    const tap = { uiId: QUIZ_UI_ID, round: 1, revision: 1, action: "answer", values: { pick: "kotor" }, idempotencyKey: "tap-1" };
+    expect(accept(input(tap)).ok).toBe(true);
+    store.transition(QUIZ_UI_ID, "pending", "answered", { answeredEntryId: "entry-1", pendingSince: null, data: { ...record.data, pick: "kotor" } });
+  }
+
+  const reopen = () => accept(input({ uiId: QUIZ_UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: "reopen-1" }));
+
+  it("refuses the change of mind: the person has seen the answer, so the question is settled", () => {
+    answered(question(true));
+    expect(reopen()).toMatchObject({
+      ok: false,
+      reason: "not_answered",
+      message: "This question's answer has been shown, so it cannot be changed.",
+      details: { uiId: QUIZ_UI_ID, state: "answered" },
+    });
+    expect(store.get(QUIZ_UI_ID)).toMatchObject({ state: "answered", round: 1, revision: 1, answeredEntryId: "entry-1" });
+  });
+
+  it("still reopens the same question with no reveal", () => {
+    answered(question(false));
+    expect(reopen()).toMatchObject({ ok: true, reopened: true });
+    expect(store.get(QUIZ_UI_ID)).toMatchObject({ state: "open", round: 2, revision: 2 });
+  });
+});
+
 describe("reopen: the operator's change of mind", () => {
   const answeredData = { plan: "pro", seats: 3 };
 

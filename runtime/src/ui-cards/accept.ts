@@ -1,3 +1,4 @@
+import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
 import { answerData, reopenedNumbers } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
@@ -41,7 +42,10 @@ export type UiResponseRefusalReason =
   | "stale_round"
   | "stale_revision"
   | "not_open"
-  /** A reopen on a card that has no answer to change: open, being answered, or closed. */
+  /**
+   * A reopen on a card that has no answer to change: open, being answered, or closed; or a question whose answer has
+   * been shown, which is settled once the person has seen it (DECISIONS 88).
+   */
   | "not_answered"
   | "rate_limited"
   /** A vault field's capture could not be taken: its ticket or staged value (lane vault-field, `vault-promote.ts`). */
@@ -157,6 +161,9 @@ function jsonType(value: unknown): string {
   return typeof value;
 }
 
+/** Keys that reach `Object.prototype` when a record is merged into the data model. */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 function isPrimitive(value: unknown): boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
@@ -206,6 +213,14 @@ function checkValues(
       }
       if (!entries.every(([, inner]) => isPrimitive(inner))) {
         return { path: `/values/${key}`, message: `"${key}" must map names to strings, numbers or booleans` };
+      }
+      if (field.marks) {
+        // A deck's marks (DECISIONS 88): a card of this deck to the person's word for it, nothing else.
+        const wrong = entries.find(([card, mark]) => PROTOTYPE_KEYS.has(card) || !field.options?.includes(card) || !(DECK_MARKS as readonly unknown[]).includes(mark));
+        if (wrong) {
+          return { path: `/values/${key}`, message: `"${wrong[0]}": ${JSON.stringify(wrong[1])} is not a mark on a card of this deck (${DECK_MARKS.join(" or ")})` };
+        }
+        continue;
       }
     } else if (typeof value !== "boolean") {
       return { path: `/values/${key}`, message: `"${key}" has an unsupported value` };
@@ -260,6 +275,10 @@ export function createUiResponseAcceptor(params: {
             ? "This card is being answered already."
             : "This card is closed.";
       return refuse("not_answered", why, { ...details, state: card.state });
+    }
+    if (choiceRevealed(card.spec, card.data)) {
+      // The person has seen the answer: a question asked again is a new card (DECISIONS 88).
+      return refuse("not_answered", "This question's answer has been shown, so it cannot be changed.", { ...details, state: card.state });
     }
     const before = { round: card.round, revision: card.revision, answeredEntryId: card.answeredEntryId };
     const previousPressKey = store.lockInfo(card.uiId)?.pressKey ?? null;

@@ -1,6 +1,7 @@
 import {
   CHOICE_COMPONENT_NAMES,
   RATING_DEFAULT_SCALE,
+  readChoiceReveal,
   readMarkCode,
   readRouteStops,
   readStepProgress,
@@ -989,6 +990,40 @@ export function cardAnswerLabel(
     }
   }
   return finalButtons(card).find((button) => button.action === answer.action)?.label;
+}
+
+/**
+ * A question's reveal as a settled message ends (DECISIONS 88): what the web card marks once there is a pick, in
+ * symbols and the options' own titles, then the note. Right: `✓ <title>`; wrong: `✗ <picked> · ✓ <right>`; nothing
+ * picked (closed): `✓ <right>`; several are joined by ", ". Read from the first choice that answers (it has an action)
+ * and has a reveal, written or bound to an absolute path, against its pick in the card's data; undefined when there is
+ * none or it does not read. The projection of a waiting card never calls it, so a channel sees no answer before the
+ * pick.
+ */
+export function revealLine(card: CardProjectionInput): string | undefined {
+  for (const component of card.spec.components ?? []) {
+    if (component.component !== "ChoiceCards" || actionNameOf(component) === undefined || component.reveal === undefined) {
+      continue;
+    }
+    const revealPath = boundPath(component.reveal);
+    if (revealPath !== undefined && !revealPath.startsWith("/")) {
+      continue;
+    }
+    const valuePath = boundPath(component.value);
+    const read = readChoiceReveal(
+      revealPath !== undefined ? readDataPath(card.data, revealPath) : component.reveal,
+      valuePath?.startsWith("/") ? readDataPath(card.data, valuePath) : undefined,
+    );
+    if (!read) {
+      continue;
+    }
+    const options = optionsOf(component, card.data, undefined);
+    const titles = (values: string[]) =>
+      values.map((value) => bounded(options.find((option) => option.value === value)?.label ?? oneLine(value), CARD_BUTTON_LABEL_MAX_CHARS)).join(", ");
+    const head = read.verdict === "wrong" ? `✗ ${titles(read.picked)} · ✓ ${titles(read.answer)}` : `✓ ${titles(read.answer)}`;
+    return read.note ? `${head}\n${oneLine(read.note)}` : head;
+  }
+  return undefined;
 }
 
 /** A projected message once its card is answered or closed: the text, then the mark. */

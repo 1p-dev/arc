@@ -184,6 +184,31 @@ export interface TableColumn {
  */
 export function readTable(columns: unknown, rows: unknown): { columns: TableColumn[]; rows: Array<Array<TableCell | null>>; lead: number };
 
+/** What a person says of a card on a deck that turns over (DECISIONS 88): the words of the two buttons under its back. */
+export type DeckMark = "knew" | "not-yet";
+export const DECK_MARKS: readonly ["knew", "not-yet"];
+/**
+ * A deck's marks as its answer carries them, `{ <card value>: mark }` with at least one card, or null for anything
+ * else (a prototype key, a word that is no mark, an empty record).
+ */
+export function readDeckMarks(value: unknown): Record<string, DeckMark> | null;
+/** A question's reveal against the pick (DECISIONS 88): the answer as a list, the note, what was picked, the verdict. */
+export interface ChoiceRevealReading {
+  answer: string[];
+  note?: string;
+  picked: string[];
+  verdict: "right" | "wrong" | "none";
+}
+/** Null when the reveal does not read; the pick is a string (the web) or a list (a channel). */
+export function readChoiceReveal(reveal: unknown, value: unknown): ChoiceRevealReading | null;
+/** Whether a card holds a question with an action whose answer has been shown: a reveal that reads and a pick, by absolute paths. */
+export function choiceRevealed(card: unknown, data: unknown): boolean;
+/**
+ * A question starts unpicked: a ChoiceCards with a reveal whose `value` binds an absolute path finds nothing there in
+ * the data it is shown with, else it is refused at `/data<path>`. Not part of `checkBoundLists`, so `ui_update` may
+ * set the pick.
+ */
+export function checkUnpickedQuestions(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {
   label: string;
@@ -296,7 +321,9 @@ export function countRenderedNodes(card: unknown, data: unknown): number;
  * `Stepper.steps`, `FactList.facts`, ...) and a list a component is repeated
  * over (at most `maxListItems`; a ChoiceCards' rows at its options' cap).
  * Refused at a pointer into the data (`/data/items`) with the count, the cap
- * and what to do instead; each list once. At most eight; never throws.
+ * and what to do instead; each list once. A Table's rows are held to its
+ * columns, a question's reveal to its options, and a marked deck's cards to a
+ * value each (DECISIONS 86, 88). At most eight; never throws.
  */
 export function checkBoundLists(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 

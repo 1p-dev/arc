@@ -1,0 +1,49 @@
+{
+  "name": "score-review",
+  "skill": "quiz",
+  "hint": "a round's score, the misses, a retry",
+  "when": "The end of a quiz, a set of flashcards or a lesson, run by the quiz skill: the score with its change since last time, each miss with the right answer, their pick and a line on why, and buttons to retry the misses or go on.",
+  "vary": "Fill: data shaped like the sample (stats: label, value, change, changeLabel; missesTitle; misses: question, facts, note; retryLabel, moreLabel); facts are the answer and their pick, each with a tone. Nothing missed: leave misses out and pass finalActions [\"more\"].",
+  "title": "4 of 5 on Maltese landmarks",
+  "summary": "One better than last time",
+  "components": [
+    {"id":"root","component":"Column","children":["stats","misses-title","misses","actions"]},
+    {"id":"stats","component":"Grid","children":{"componentId":"stat","path":"/stats"}},
+    {"id":"stat","component":"Card","child":"stat-body"},
+    {"id":"stat-body","component":"Column","children":["stat-label","stat-value","stat-change"]},
+    {"id":"stat-label","component":"Text","text":{"path":"label"},"variant":"overline"},
+    {"id":"stat-value","component":"Text","text":{"path":"value"},"variant":"h2"},
+    {"id":"stat-change","component":"Row","children":["stat-change-badge","stat-change-label"]},
+    {"id":"stat-change-badge","component":"Badge","label":{"path":"change/label"},"tone":{"path":"change/tone"}},
+    {"id":"stat-change-label","component":"Text","text":{"path":"changeLabel"},"variant":"caption"},
+    {"id":"misses-title","component":"Text","text":{"path":"/missesTitle"},"variant":"h4"},
+    {"id":"misses","component":"Column","children":{"componentId":"miss","path":"/misses"}},
+    {"id":"miss","component":"Column","children":["miss-question","miss-facts","miss-note"]},
+    {"id":"miss-question","component":"Text","text":{"path":"question"},"variant":"body"},
+    {"id":"miss-facts","component":"FactList","facts":{"path":"facts"},"columns":2},
+    {"id":"miss-note","component":"Text","text":{"path":"note"},"variant":"caption"},
+    {"id":"actions","component":"Row","children":["retry","more"]},
+    {"id":"retry","component":"Button","label":{"path":"/retryLabel"},"variant":"primary","action":{"event":{"name":"retry"}}},
+    {"id":"more","component":"Button","label":{"path":"/moreLabel"},"action":{"event":{"name":"more"}}}
+  ],
+  "data": {
+    "stats": [
+      {"label": "Score", "value": "4 of 5", "change": {"label": "+1", "tone": "success"}, "changeLabel": "since 4 Oct"},
+      {"label": "To go over", "value": "1"}
+    ],
+    "missesTitle": "The one you missed",
+    "misses": [
+      {
+        "question": "Which city's harbour is this?",
+        "facts": [
+          {"label": "Answer", "value": "Valletta", "tone": "success", "icon": "check"},
+          {"label": "You said", "value": "Kotor", "tone": "danger", "icon": "x"}
+        ],
+        "note": "The Grand Harbour, between Valletta and the Three Cities."
+      }
+    ],
+    "retryLabel": "Retry the one I missed",
+    "moreLabel": "Five more"
+  },
+  "finalActions": ["retry", "more"]
+}

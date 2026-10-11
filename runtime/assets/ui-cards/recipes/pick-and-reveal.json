@@ -1,0 +1,31 @@
+{
+  "name": "pick-and-reveal",
+  "skill": "quiz",
+  "hint": "one quiz question, right or wrong shown",
+  "when": "One question of a quiz, run by the quiz skill: three or four options with one right, a picture only when the picture is the question. The tap answers, and the card marks the pick right or wrong and shows the note at once. One card per question.",
+  "vary": "Fill: data shaped like the sample (question, image, alt; options: value, title; reveal); reveal: answer, the right option's value, and note, one line on why; image only when it is the question. Several right: adapt it (multipleSelection, no autoSubmit), answer a list.",
+  "title": "Question 1 of 5",
+  "summary": "Maltese landmarks",
+  "components": [
+    {"id":"root","component":"Column","children":["question","picture","choices"]},
+    {"id":"question","component":"Text","text":{"path":"/question"},"variant":"h3"},
+    {"id":"picture","component":"Image","url":{"path":"/image"},"description":{"path":"/alt"},"variant":"mediumFeature"},
+    {"id":"choices","component":"ChoiceCards","label":{"path":"/question"},"options":{"path":"/options"},"value":{"path":"/pick"},"reveal":{"path":"/reveal"},"variant":"mutuallyExclusive","columns":1,"autoSubmit":true,"action":{"event":{"name":"answer"}}}
+  ],
+  "data": {
+    "question": "Which city's harbour is this?",
+    "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8a/Entering_the_Grand_Harbour%3B_Valletta%2C_Malta.jpg/960px-Entering_the_Grand_Harbour%3B_Valletta%2C_Malta.jpg",
+    "alt": "A walled city of honey-coloured stone above a deep natural harbour",
+    "options": [
+      {"value": "dubrovnik", "title": "Dubrovnik"},
+      {"value": "kotor", "title": "Kotor"},
+      {"value": "valletta", "title": "Valletta"},
+      {"value": "rhodes", "title": "Rhodes"}
+    ],
+    "reveal": {
+      "answer": "valletta",
+      "note": "The Grand Harbour, with Valletta on one side and the Three Cities on the other."
+    }
+  },
+  "finalActions": ["answer"]
+}

@@ -2,7 +2,7 @@
  * The a2ui recipes (planning/ui-cards DECISIONS 60): finished A2UI cards an
  * agent starts from. Each is one file under `assets/ui-cards/recipes/`:
  *
- *   { name, hint, when, vary, title, summary?, components, data?, finalActions? }
+ *   { name, skill?, hint, when, vary, title, summary?, components, data?, finalActions? }
  *
  * `name` is the shape of the card (picture-tiles, route-rows, yes-or-no), not
  * the kind of thing it shows, and `hint` names the kinds in a few words
@@ -17,6 +17,12 @@
  * literal); `finalActions` are the actions that answer a card that waits.
  * A recipe is sent back to the agent as it is (`ui_show { recipe }`) and the
  * agent sends its own components: nothing here expands or fills anything.
+ *
+ * `skill` names the bundled skill a recipe belongs to (DECISIONS 88: the quiz
+ * skill's question, flashcards and score). Such a recipe is a step of what that
+ * skill teaches, so the nano leaves it out of its Recipes line
+ * (`recipeHints`) and the skill lists it in its own text (`recipesOfSkill`);
+ * `ui_show` fetches and fills it as any other.
  *
  * The directory is found through the canon's bundled-content resolver
  * (`<runtime package root>/assets/ui-cards/recipes`), never by adjacency and
@@ -42,6 +48,8 @@ export const RECIPE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
  * The recipes a sandboxed agent may start from: the ones that ask (a
  * confirmation, a form, a short list, a question). A jailed agent asks; it
  * does not lay out results (planning/ui-cards/lanes/retire-user-prompt.md).
+ * A skill's recipes are never among them: a sandboxed agent cannot load the
+ * skill that runs them.
  */
 export const SANDBOX_RECIPES: readonly string[] = Object.freeze(["fields", "one-tap", "pick-one", "yes-or-no"]);
 
@@ -56,8 +64,13 @@ export const RECIPE_HINT_MAX_CHARS = 49;
 
 export type RecipeComponent = { id: string; component: string; [prop: string]: unknown };
 
+/** A recipe's skill: a bundled skill's name, a lower-case slug. */
+export const RECIPE_SKILL_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
+
 export type Recipe = {
   name: string;
+  /** The bundled skill this recipe is a step of (DECISIONS 88): listed in its text, not in the nano. */
+  skill?: string;
   hint: string;
   when: string;
   vary: string;
@@ -68,7 +81,7 @@ export type Recipe = {
   finalActions?: string[];
 };
 
-const KEYS = new Set(["name", "hint", "when", "vary", "title", "summary", "components", "data", "finalActions"]);
+const KEYS = new Set(["name", "skill", "hint", "when", "vary", "title", "summary", "components", "data", "finalActions"]);
 
 export class RecipeLoadError extends Error {
   readonly file: string;
@@ -107,6 +120,9 @@ export function recipeProblems(value: unknown, expectedName: string): string[] {
   }
   if (typeof value.name !== "string" || !RECIPE_NAME_PATTERN.test(value.name)) {
     problems.push("/name: must be a lower-case slug");
+  }
+  if (value.skill !== undefined && (typeof value.skill !== "string" || !RECIPE_SKILL_PATTERN.test(value.skill))) {
+    problems.push("/skill: must be a lower-case slug");
   }
   if (!oneLine(value.hint) || value.hint.length > RECIPE_HINT_MAX_CHARS) {
     problems.push(`/hint: must be one line of at most ${RECIPE_HINT_MAX_CHARS} characters`);
@@ -219,7 +235,8 @@ export const PICK_ACTION = "choose";
  * the recipes that ask last. The grouping is the one lane cards-steering tried under the old names in round 23; the
  * fanned cards beside the pictures were retired (DECISIONS 84: no call in four rounds while every photo ask went to
  * pictures). The one owner of the order: a recipe in the set and in no group is listed after them all, in a group
- * of its own, so a new one still reaches the list; `recipes.test.ts` pins that every recipe has its place.
+ * of its own, so a new one still reaches the list; `recipes.test.ts` pins that every recipe has its place. A skill's
+ * recipes are in no group: the nano does not list them (DECISIONS 88).
  */
 export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze([
   Object.freeze(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]),
@@ -233,9 +250,19 @@ export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze
   Object.freeze(["pick-one", "one-tap", "yes-or-no", "fields", "plan-to-approve"]),
 ]);
 
-/** Every recipe's name and hint, in name order: what the nano lists, grouped (`renderRecipeList`). */
+/**
+ * The name and hint of every recipe no skill owns, in name order: what the nano lists, grouped (`renderRecipeList`).
+ * A skill's recipes are listed in that skill's text instead (DECISIONS 88).
+ */
 export function recipeHints(): Array<{ name: string; hint: string }> {
-  return listRecipes().map((recipe) => ({ name: recipe.name, hint: recipe.hint }));
+  return listRecipes()
+    .filter((recipe) => recipe.skill === undefined)
+    .map((recipe) => ({ name: recipe.name, hint: recipe.hint }));
+}
+
+/** The recipes `skill` owns, in name order: what that skill's text lists. */
+export function recipesOfSkill(skill: string): Recipe[] {
+  return listRecipes().filter((recipe) => recipe.skill === skill);
 }
 
 /** A recipe by name, a copy the caller may change, or undefined for a name that is not one. */

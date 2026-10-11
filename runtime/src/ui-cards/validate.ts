@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { A2UI_VERSION, checkBoundLists } from "../canon/a2ui-chat-catalogue.mjs";
+import { A2UI_VERSION, checkBoundLists, checkUnpickedQuestions } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
@@ -280,6 +280,12 @@ export function createCardValidator(params: {
       const lists = checkBoundLists(card, dataModel);
       if (!lists.ok) {
         return take(lists.errors);
+      }
+      // A question starts unpicked (DECISIONS 88): the structure is validated without its data, so the door holds the
+      // data to the canon's rule here; `ui_update` may still set the pick.
+      const unpicked = checkUnpickedQuestions(card, dataModel);
+      if (!unpicked.ok) {
+        return take(unpicked.errors);
       }
       // Every picture and sound the card can draw (seam S10, the media lane's).
       const media = checkCardMedia(card, dataModel);

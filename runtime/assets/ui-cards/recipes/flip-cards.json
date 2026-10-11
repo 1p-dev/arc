@@ -1,0 +1,33 @@
+{
+  "name": "flip-cards",
+  "skill": "quiz",
+  "hint": "flashcards to turn over, knew it or not",
+  "when": "Flashcards to learn or revise pairs (words and meanings, terms, dates, formulae, a picture to name), run by the quiz skill: the person turns each card over, marks Knew it or Not yet, then presses Done. Six to twenty cards.",
+  "vary": "Fill: data shaped like the sample (topic; cards: value, front, hint, image, alt, back, example); a short unique value per card, the cue on the front, the answer on the back. The answer gives marks by value, knew or not-yet; a card with none was not reached.",
+  "title": "Spanish: food words",
+  "summary": "8 cards · turn each over, then mark it",
+  "components": [
+    {"id":"root","component":"CardStack","label":{"path":"/topic"},"children":{"componentId":"front","path":"/cards"},"back":{"componentId":"back","path":"/cards"},"value":{"path":"/marks"},"action":{"event":{"name":"done"}}},
+    {"id":"front","component":"Column","children":["front-picture","front-text","front-hint"]},
+    {"id":"front-picture","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"mediumFeature"},
+    {"id":"front-text","component":"Text","text":{"path":"front"},"variant":"h2"},
+    {"id":"front-hint","component":"Text","text":{"path":"hint"},"variant":"caption"},
+    {"id":"back","component":"Column","children":["back-text","back-example"]},
+    {"id":"back-text","component":"Text","text":{"path":"back"},"variant":"h3"},
+    {"id":"back-example","component":"Text","text":{"path":"example"},"variant":"caption"}
+  ],
+  "data": {
+    "topic": "Spanish food words",
+    "cards": [
+      {"value": "manzana", "front": "la manzana", "hint": "fruit", "image": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Red_Apple.jpg/960px-Red_Apple.jpg", "alt": "A red apple", "back": "the apple", "example": "Me como una manzana."},
+      {"value": "pan", "front": "el pan", "back": "the bread", "example": "El pan está caliente."},
+      {"value": "queso", "front": "el queso", "back": "the cheese", "example": "Este queso es de Manchego."},
+      {"value": "leche", "front": "la leche", "back": "the milk", "example": "¿Quieres leche en el café?"},
+      {"value": "agua", "front": "el agua", "hint": "a feminine noun that takes el", "back": "the water", "example": "Un vaso de agua, por favor."},
+      {"value": "pescado", "front": "el pescado", "hint": "on the plate, not in the sea", "back": "the fish", "example": "Hoy cenamos pescado."},
+      {"value": "arroz", "front": "el arroz", "back": "the rice", "example": "La paella lleva arroz."},
+      {"value": "naranja", "front": "la naranja", "hint": "fruit", "back": "the orange", "example": "Un zumo de naranja."}
+    ]
+  },
+  "finalActions": ["done"]
+}

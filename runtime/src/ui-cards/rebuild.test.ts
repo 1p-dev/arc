@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
-import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
+import { CATALOGUE_ID, CATALOGUE_VERSION, choiceRevealed, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
 import { type CardBuildDeps, createCardBuilder } from "./build.js";
@@ -539,6 +539,46 @@ describe("a card filled from a recipe (DECISIONS 68)", () => {
     const data = (card as CardRecord).data;
     expect((data.flights as Array<{ price: string }>)[0]?.price).toBe("£139");
     expect(data.selection).toBe("f2");
+  });
+});
+
+describe("a quiz question filled from its recipe (DECISIONS 88)", () => {
+  const QUIZ = "ui_quizquizquizquizquiz";
+  const question = getRecipe("pick-and-reveal")!;
+  const called = { recipe: "pick-and-reveal", title: "Question 1 of 5", summary: "Maltese landmarks", data: question.data };
+  const filled = fillRecipe(question, called);
+  if (!filled.ok) {
+    throw new Error(JSON.stringify(filled.errors));
+  }
+
+  it("is rebuilt from the call, the result and the tap as the live path left it: the pick beside the reveal, answered", () => {
+    seq = 0;
+    const entries = [
+      entry({ id: "qa", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tq", name: "ui_show", arguments: called }] } }),
+      entry({
+        id: "qr",
+        parentId: "qa",
+        message: {
+          role: "toolResult",
+          toolCallId: "tq",
+          toolName: "ui_show",
+          content: [{ type: "text", text: JSON.stringify({ uiId: QUIZ, status: "waiting", actions: [], final: ["answer"], message: "Card shown." }) }],
+          details: { [FILL_DETAILS_KEY]: filled.ok && filled.details },
+        },
+      }),
+      userEntry("u1", "qr", `Question 1 of 5: answer\npick: kotor\n\n${buildUiResponseMarker(QUIZ, { action: "answer", round: 1, revision: 1, values: { pick: "kotor" } })}`, {
+        provenance: { kind: "external_user", sourceChannel: "webchat" },
+      }),
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+    const live = createCardBuilder(deps).build(filled.ok ? filled.show : {}, { sessionKey: SESSION, agentId: "main" }, { uiId: QUIZ, at: "2026-10-07T12:00:02.000Z" });
+    if (!live.ok) {
+      throw new Error(JSON.stringify(live.errors));
+    }
+    expect(card).toMatchObject({ state: "answered", answeredEntryId: "u1", round: 1, revision: 1, spec: live.record.spec, recipe: { name: "pick-and-reveal", filled: true } });
+    expect(card?.data).toEqual({ ...live.record.data, pick: "kotor" });
+    expect(card?.data.reveal).toEqual(question.data?.reveal);
+    expect(choiceRevealed(card?.spec, card?.data)).toBe(true);
   });
 });
 

@@ -256,6 +256,22 @@ describe("the final actions of a fill", () => {
     expect(components.find((component) => component.id === "actions")?.children).toEqual(["approve"]);
   });
 
+  it("take out score-review's retry for a perfect round: finalActions [\"more\"] keeps one button and no misses (DECISIONS 88)", () => {
+    const source = recipe("score-review");
+    const data = { stats: [{ label: "Score", value: "5 of 5" }], moreLabel: "Five more" };
+    const { outcome, built } = filled(source, { recipe: "score-review", data, finalActions: ["more"] });
+    expect(built.ok ? [] : built.errors).toEqual([]);
+    expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["more"], true]);
+    const components = outcome.ok ? (outcome.show.components as Recipe["components"]) : [];
+    expect(components.filter((component) => component.component === "Button").map((button) => button.id)).toEqual(["more"]);
+    expect(components.find((component) => component.id === "actions")?.children).toEqual(["more"]);
+    // Its words are not asked for once it has gone; the one left needs its own.
+    expect(fillRecipe(source, { recipe: "score-review", data: { stats: data.stats }, finalActions: ["more"] })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/moreLabel" }],
+    });
+  });
+
   it("drop a pick whose list the data leaves out, whoever named its action, so the card is a display (ruling 68, lane cards-row-details-3)", () => {
     // one-thing filled for a product with nowhere to buy it waited for a pick among no offers, with nothing to press.
     const one = recipe("one-thing");

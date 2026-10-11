@@ -20,9 +20,20 @@ import type { CardSpec } from "./types.js";
 export type DeclaredField = {
   /** The data path as the renderer binds it, without the leading slash. */
   key: string;
-  /** The values the field may take, when the component lists them. */
+  /** The values the field may take, when the component lists them; for marks, the cards a mark may be written under. */
   options?: string[];
+  /**
+   * A deck that turns over (DECISIONS 88): the field takes the person's marks, a record of a card's value (one of
+   * `options`) to a mark in the canon's `DECK_MARKS`.
+   */
+  marks?: true;
 };
+
+/**
+ * Props that bind the data but are never a field a press writes: a question's reveal (DECISIONS 88) is the agent's
+ * answer key, so a press that carries it is refused as not a field of the card.
+ */
+const NOT_FIELDS: ReadonlySet<string> = new Set(["reveal"]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -55,7 +66,7 @@ export function readDataPath(data: Record<string, unknown>, path: string): unkno
   return current;
 }
 
-function optionValues(raw: unknown, data: Record<string, unknown>): string[] | undefined {
+function optionValues(raw: unknown, data: Record<string, unknown>, nonEmpty = false): string[] | undefined {
   const bound = readBinding(raw);
   const list = bound ? readDataPath(data, bound) : raw;
   if (!Array.isArray(list)) {
@@ -65,13 +76,26 @@ function optionValues(raw: unknown, data: Record<string, unknown>): string[] | u
   for (const item of list) {
     if (typeof item === "string") {
       values.push(item);
-    } else if (isPlainObject(item) && typeof item.value === "string") {
+    } else if (isPlainObject(item) && typeof item.value === "string" && (!nonEmpty || item.value !== "")) {
       values.push(item.value);
     } else if (isPlainObject(item) && typeof item.id === "string") {
       values.push(item.id);
     }
   }
   return values;
+}
+
+/**
+ * The cards of a deck that turns over and is marked (DECISIONS 88): a CardStack with a `back` and its `value` bound
+ * reports each card by its item's `value`, else its `id` (the UI's `deckPicks`, the canon's check of the data), so
+ * these are the keys its marks may carry. Undefined for any other component.
+ */
+function deckCardValues(component: Record<string, unknown>, data: Record<string, unknown>): string[] | undefined {
+  const faces = component.children;
+  if (component.component !== "CardStack" || component.back === undefined || !readBinding(component.value) || !isPlainObject(faces) || typeof faces.path !== "string" || !faces.path.startsWith("/")) {
+    return undefined;
+  }
+  return optionValues({ path: faces.path }, data, true) ?? [];
 }
 
 /**
@@ -109,11 +133,12 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
     if (!isPlainObject(component)) {
       continue;
     }
-    const options = optionValues(component.options ?? component.items, data);
+    const cards = deckCardValues(component, data);
+    const options = cards ?? optionValues(component.options ?? component.items, data);
     for (const [prop, value] of Object.entries(component)) {
       // `options` and `items` bound to the model are the choices a field
-      // offers, not a field the press writes.
-      if (prop === "id" || prop === "component" || prop === "options" || prop === "items") {
+      // offers, not a field the press writes; a reveal is the agent's.
+      if (prop === "id" || prop === "component" || prop === "options" || prop === "items" || NOT_FIELDS.has(prop)) {
         continue;
       }
       const path = readBinding(value);
@@ -130,6 +155,9 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
       // `value`-like prop; a Text bound to the same path lists none.
       if (options && VALUE_PROPS.has(prop)) {
         existing.options = options;
+        if (cards) {
+          existing.marks = true;
+        }
       }
       fields.set(key, existing);
     }

@@ -22,6 +22,7 @@ import {
   cardAnswerLabel,
   cardPressAt,
   projectCard,
+  revealLine,
   settledCardText,
 } from "./projection.js";
 import { CARD_CHOICE_VALUE_MAX_BYTES, cardChoiceValue, parseCardChoiceValue } from "./values.js";
@@ -878,5 +879,73 @@ describe("a Table (DECISIONS 86)", () => {
     expect(projectCard(division).text).toBe(["**Two divisions**", "", "**North**", "```", "Team  Pts", "─────────", "Ayr    30", "```", "**South**"].join("\n"));
     const empty = composed("Nothing yet", [{ id: "root", component: "Table", columns: LEAGUE_COLUMNS, rows: { path: "/rows" } }], { rows: [] });
     expect(projectCard(empty).text).toBe("**Nothing yet**");
+  });
+});
+
+describe("the quiz skill's cards on a channel (DECISIONS 88)", () => {
+  const NOTE = "The Grand Harbour, with Valletta on one side and the Three Cities on the other.";
+  const question = (data: Record<string, unknown> = {}): CardProjectionInput => {
+    const card = fromRecipe("pick-and-reveal");
+    return { ...card, data: { ...card.data, ...data } };
+  };
+
+  it("asks a question as native buttons, the answer nowhere in the message before the pick", () => {
+    const projection = projectCard(question());
+    expect(projection).toMatchObject({ kind: "buttons", text: "**Question 1 of 5**\nMaltese landmarks\n\n**Which city's harbour is this?**" });
+    if (projection.kind !== "buttons") {
+      return;
+    }
+    expect(projection.buttons.map((button) => button.label)).toEqual(["Dubrovnik", "Kotor", "Valletta", "Rhodes"]);
+    expect(projection.text).not.toMatch(/Valletta|Grand Harbour|✓|✗/);
+    for (const button of projection.buttons) {
+      expect(button.value).toMatch(/^crd:ui_[a-z2-7]{20}:1:\d$/);
+    }
+    // Each button answers with the pick as a channel sends it, a list of one.
+    expect(projection.presses[1]).toEqual({ action: "answer", values: { pick: ["kotor"] }, label: "Kotor" });
+    expect(revealLine(question())).toBe(`✓ Valletta\n${NOTE}`);
+  });
+
+  it("reads the reveal against the pick: right, wrong, nothing picked, several right, as the web card marks it", () => {
+    expect(revealLine(question({ pick: ["valletta"] }))).toBe(`✓ Valletta\n${NOTE}`);
+    expect(revealLine(question({ pick: "kotor" }))).toBe(`✗ Kotor · ✓ Valletta\n${NOTE}`);
+    expect(revealLine(question({ pick: [], reveal: { answer: "valletta" } }))).toBe("✓ Valletta");
+    const multi = question({ reveal: { answer: ["kotor", "valletta"], note: "Both walled ports." }, pick: ["valletta", "rhodes"] });
+    expect(revealLine(multi)).toBe("✗ Valletta, Rhodes · ✓ Kotor, Valletta\nBoth walled ports.");
+    expect(revealLine({ ...multi, data: { ...multi.data, pick: ["valletta", "kotor"] } })).toBe("✓ Kotor, Valletta\nBoth walled ports.");
+    // A title is one bounded line, and a pick that is no option reads as itself.
+    const long = question({ options: [{ value: "a", title: `Line one\n${"x".repeat(90)}` }, { value: "valletta", title: "Valletta" }], pick: "zz" });
+    expect(revealLine(long)?.split("\n")[0]).toMatch(/^✗ zz · ✓ Valletta$/);
+    expect(revealLine(question({ options: [{ value: "valletta", title: `Long\n${"x".repeat(90)}` }] }))?.split("\n")[0]?.length).toBeLessThanOrEqual(CARD_BUTTON_LABEL_MAX_CHARS + 2);
+  });
+
+  it("has no line for a card without a reveal, a reveal that does not read, or a choice that answers nothing", () => {
+    expect(revealLine(fromRecipe("one-tap"))).toBeUndefined();
+    expect(revealLine(question({ reveal: { answer: "" } }))).toBeUndefined();
+    const card = question({ pick: "kotor" });
+    const silent = { ...card, spec: { ...card.spec, components: card.spec.components.map((component) => (component.component === "ChoiceCards" ? { ...component, action: undefined } : component)) } };
+    expect(revealLine(silent)).toBeUndefined();
+  });
+
+  it("sends flashcards as a link with their fronts, no back's word anywhere: the marks are the web card's", () => {
+    const projection = projectCard(fromRecipe("flip-cards"));
+    expect(projection).toMatchObject({ kind: "link", reason: "form" });
+    for (const front of ["la manzana", "el pan", "la naranja"]) {
+      expect(projection.text).toContain(front);
+    }
+    for (const back of ["the apple", "the bread", "Me como una manzana.", "the orange"]) {
+      expect(projection.text, back).not.toContain(back);
+    }
+  });
+
+  it("sends the score as its figures, each miss's facts, and its two buttons", () => {
+    const projection = projectCard(fromRecipe("score-review"));
+    expect(projection).toMatchObject({ kind: "buttons" });
+    if (projection.kind !== "buttons") {
+      return;
+    }
+    expect(projection.buttons.map((button) => button.label)).toEqual(["Retry the one I missed", "Five more"]);
+    for (const line of ["Answer: Valletta", "You said: Kotor", "The Grand Harbour, between Valletta and the Three Cities.", "4 of 5"]) {
+      expect(projection.text).toContain(line);
+    }
   });
 });
