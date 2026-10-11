@@ -77,6 +77,8 @@ export type UiCardsCanon = {
   RESERVED_ACTIONS: readonly string[];
   LINK_PROTOCOLS: readonly string[];
   MEDIA_PROTOCOLS: readonly string[];
+  /** The most points a Chart draws, by kind (DECISIONS 92): the component line prints only the line's, the larger. */
+  CHART_MAX_POINTS: Readonly<{ bar: number; line: number }>;
 };
 
 type ToolSchema = {
@@ -353,6 +355,8 @@ export function renderUiCardsSkill(sources: UiCardsSkillSources): string {
     "reserved_icons.families": listPhrase(iconFamilies(canon.RESERVED_ICONS)),
     "link.protocols": canon.LINK_PROTOCOLS.map((protocol) => `\`${protocol}\``).join(" or "),
     "media.protocols": canon.MEDIA_PROTOCOLS.map((protocol) => `\`${protocol}\``).join(" or "),
+    "chart.max_bars": String(canon.CHART_MAX_POINTS.bar),
+    "chart.max_points": String(canon.CHART_MAX_POINTS.line),
     limits: renderLimits(canon.LIMITS, notes.limits),
   };
 

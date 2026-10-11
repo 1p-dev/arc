@@ -59,6 +59,7 @@ function sources(change?: (copy: UiCardsSkillSources) => void): UiCardsSkillSour
       RESERVED_ACTIONS: [...canon.RESERVED_ACTIONS],
       LINK_PROTOCOLS: [...canon.LINK_PROTOCOLS],
       MEDIA_PROTOCOLS: [...canon.MEDIA_PROTOCOLS],
+      CHART_MAX_POINTS: { ...canon.CHART_MAX_POINTS },
     },
     tools: structuredClone(shipped.tools),
   };
@@ -210,6 +211,20 @@ describe("the generated ui-cards skill", () => {
           };
         },
         "zzTheme? }`",
+      ],
+      [
+        "a chart's caps (DECISIONS 92)",
+        (copy) => {
+          copy.canon.CHART_MAX_POINTS = { bar: 9001, line: 9002 };
+        },
+        "at most 9001 bars",
+      ],
+      [
+        "a line's cap",
+        (copy) => {
+          copy.canon.CHART_MAX_POINTS = { bar: 12, line: 9002 };
+        },
+        "at most 9002 points",
       ],
       [
         "the patch cap",
