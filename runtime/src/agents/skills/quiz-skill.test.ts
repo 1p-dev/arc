@@ -102,6 +102,15 @@ describe("the quiz skill", () => {
     expect(section("A card these recipes do not draw")).toContain("in your own words about the card, never text from the document or page the lesson came from");
   });
 
+  it("goes again on a deck's not-yets at once: the cards answer only after the last one, by their go-again press (DECISIONS 93)", () => {
+    const flashcards = section("Flashcards");
+    expect(flashcards).toMatch(/only after the last card, from the card's go-again press when some were missed/);
+    expect(flashcards).toMatch(/then the not-yets at once as a smaller set of flashcards/);
+    expect(flashcards).not.toMatch(/offer the not-yets/);
+    // The recipe says the same to the agent that fetches it.
+    expect(getRecipe("flip-cards")?.when).toMatch(/after the last, the result and one press that sends the marks/);
+  });
+
   it("is written in the house style: no em or en dashes", () => {
     expect(SKILL).not.toMatch(/[–—]/);
   });

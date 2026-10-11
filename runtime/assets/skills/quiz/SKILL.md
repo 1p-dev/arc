@@ -54,7 +54,7 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 
 - `ui_show { recipe: "flip-cards", data }`: a short unique `value` per card, a short front, the meaning and one example on the back.
 - The answer gives `marks: { <value>: "knew" | "not-yet" }`. A card with no mark was not reached: count it not yet.
-- Then one line with the count, and offer the not-yets at once, as a smaller set or as a quiz.
+- The answer comes only after the last card, from the card's go-again press when some were missed: one line with the count, then the not-yets at once as a smaller set of flashcards; with none missed, the count and what next.
 
 ## A short lesson
 
