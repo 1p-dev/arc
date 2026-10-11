@@ -11,7 +11,7 @@ type SubagentRunRequest = {
   agentId?: string;
 };
 
-type SubagentBackend = {
+export type SubagentBackend = {
   kind: "plugin-runtime" | "loopback-gateway";
   run: (request: SubagentRunRequest) => Promise<{ runId: string }>;
   waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{

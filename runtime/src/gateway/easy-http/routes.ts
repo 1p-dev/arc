@@ -48,6 +48,7 @@ import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { isValidAgentId } from "../../routing/session-key.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
@@ -90,6 +91,11 @@ export function installEasyHttpRoutes(): void {
   const api = {
     registerHttpRoute: registerCoreHttpRoute,
     logger: log,
+    // host-site's post bridge and owner notices land turns through
+    // `runtime.subagent`; the recorder carried no runtime from chunk 23 to
+    // local-ai #4, and every interactive mount's `__post__` answered 503.
+    // The same factory the registrations installer hands out.
+    runtime: createPluginRuntime(),
   };
   configureProjectAvatarStorage(stateDir);
   registerEasyAdminCompatibilityRoute(api);

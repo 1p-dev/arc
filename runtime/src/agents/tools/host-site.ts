@@ -37,6 +37,7 @@ import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
+  type SubagentBackend,
 } from "../../gateway/loopback/subagent-backend.js";
 import {
   AgentProtectedPathError,
@@ -870,12 +871,6 @@ export async function tryServeMountedSitePost(
     injectedMessage = `[[e:web-page-reply mount=${mount.id}]]\n${text}${dataBlock}`;
   }
 
-  const api = g().__hostSiteApi;
-  if (!api?.runtime?.subagent?.run) {
-    jsonError(res, 503, "not_ready", "host-site API not initialised");
-    return true;
-  }
-
   // HTTP route handlers run outside a runtime request scope, so the
   // in-process subagent backend will throw "subagent methods are only
   // available during a runtime request". Same pattern injectMessageIntoSession
@@ -890,12 +885,13 @@ export async function tryServeMountedSitePost(
     idempotencyKey,
   };
 
-  let backend = createPluginSubagentBackend(api);
+  let backend: SubagentBackend | undefined;
   try {
+    backend = await openOwnerSessionBackend();
     try {
       await backend.run(runRequest);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) {
+      if (backend.kind !== "plugin-runtime" || !shouldFallbackToLoopbackSubagent(err)) {
         throw err;
       }
       await backend.close().catch(() => undefined);
@@ -905,12 +901,31 @@ export async function tryServeMountedSitePost(
     jsonOk(res, { kind, injected: true });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    api.logger?.warn?.(`[hosting] post inject failed for mount ${mount.id}: ${msg}`);
+    warnHosting(`[hosting] post inject failed for mount ${mount.id}: ${msg}`);
     jsonError(res, 502, "inject_failed", msg);
   } finally {
-    await backend.close().catch(() => undefined);
+    await backend?.close().catch(() => undefined);
   }
   return true;
+}
+
+/**
+ * The backend that lands a turn in a mount's owner session: the in-process
+ * subagent runtime when the api captured at boot carries one, else the
+ * loopback gateway connection straight away. The post bridge used to answer
+ * 503 "host-site API not initialised" whenever the api had no runtime, and
+ * since the HTTP routes became core registrations (plugin-migration chunk 23)
+ * the api they passed was a recorder with no runtime at all, so every
+ * interactive mount's `__post__` failed that way from v0.3.255 on (local-ai
+ * #4). The loopback is the path that always worked from a route handler
+ * anyway: a handler has no request scope, which the in-process backend needs.
+ */
+async function openOwnerSessionBackend(): Promise<SubagentBackend> {
+  const api = g().__hostSiteApi;
+  if (api?.runtime?.subagent?.run) {
+    return createPluginSubagentBackend(api);
+  }
+  return await createLoopbackGatewaySubagentBackend();
 }
 
 // ── Managed-app supervisor wiring ──────────────────────────────────────────
@@ -985,8 +1000,7 @@ async function setAppUrlBinding(id: string, urlBinding: AppUrlBinding): Promise<
 
 /** Inject a plain notice into the owning chat session (best-effort). */
 async function injectOwnerNotice(ownerSessionKey: string | undefined, text: string): Promise<void> {
-  const api = g().__hostSiteApi;
-  if (!api?.runtime?.subagent?.run || !ownerSessionKey) {
+  if (!ownerSessionKey) {
     return;
   }
   const runRequest = {
@@ -995,12 +1009,13 @@ async function injectOwnerNotice(ownerSessionKey: string | undefined, text: stri
     deliver: false,
     idempotencyKey: `host_app_notice_${crypto.randomBytes(8).toString("hex")}`,
   };
-  let backend = createPluginSubagentBackend(api);
+  let backend: SubagentBackend | undefined;
   try {
+    backend = await openOwnerSessionBackend();
     try {
       await backend.run(runRequest);
     } catch (err) {
-      if (!shouldFallbackToLoopbackSubagent(err)) {
+      if (backend.kind !== "plugin-runtime" || !shouldFallbackToLoopbackSubagent(err)) {
         throw err;
       }
       await backend.close().catch(() => undefined);
@@ -1008,9 +1023,9 @@ async function injectOwnerNotice(ownerSessionKey: string | undefined, text: stri
       await backend.run(runRequest);
     }
   } catch (err) {
-    api.logger?.warn?.(`[hosting] owner notice failed: ${err instanceof Error ? err.message : String(err)}`);
+    warnHosting(`[hosting] owner notice failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
-    await backend.close().catch(() => undefined);
+    await backend?.close().catch(() => undefined);
   }
 }
 
