@@ -318,8 +318,12 @@ describe("Memory Space and contact-list backup", () => {
     const result = await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
     expect(result.applied).toBeGreaterThanOrEqual(2);
     const restoredMemoryRoot = nodePath.join(targetWorkspaceRoot, "memories", "research");
-    expect(nodeFs.readFileSync(nodePath.join(restoredMemoryRoot, "memory", "concepts", "portable.md"), "utf-8"))
-      .toBe("durable\n");
+    const restoredPortable = nodePath.join(restoredMemoryRoot, "memory", "concepts", "portable.md");
+    expect(nodeFs.readFileSync(restoredPortable, "utf-8")).toBe("durable\n");
+    if (process.platform !== "win32") {
+      // Fold reads the Space from its own container: a file that kept the staging's 0o600 was listed but never read.
+      expect(nodeFs.statSync(restoredPortable).mode & 0o777).toBe(0o644);
+    }
     expect(nodeFs.existsSync(nodePath.join(restoredMemoryRoot, ".cache", "index.bin"))).toBe(false);
     expect(getMemorySystem("research")).toMatchObject({
       fold_project: null,
