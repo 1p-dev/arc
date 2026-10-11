@@ -54,8 +54,9 @@ A card of several things (stays, places, products, people) takes the shapes the 
 - **Strip**: a thing's other pictures, three to six, go in a strip under its name: a `List` with `direction: "horizontal"` of `Image`s with `variant: "smallFeature"`, repeated from the item's own list of pictures.
 - **Pictures**: products, places, stays, food, venues and travel carry a picture per item; take it from the fetched page's preview when you have one, never invent one; a status, a list of articles or a set of figures needs none.
 - **One thing** shown on its own may have one large picture above its facts (`variant: "header"`); its other pictures still go in a strip.
+- **Long lists**: a `ChoiceCards` holds no more options than its `≤N`. For a longer list (a packing list, a long checklist) use a list of rows with a tick each (a `ChoicePicker` with `displayStyle: "checkbox"`), sections (a heading per group with its rows under it), or a pick split by group (a `ChoiceCards` per day or kind).
 
-`*` required, `a|b` the values allowed, `≤N` the most items. Every component also takes {{components.common}}.
+`*` required, `a|b` the values allowed, `≤N` the most items, written in the card or bound to `data`: a longer list is refused, never cut. Every component also takes {{components.common}}.
 
 {{components.list}}
 
