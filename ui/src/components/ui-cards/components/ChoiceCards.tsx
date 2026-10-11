@@ -1,5 +1,6 @@
-import { Children, useState, type ReactNode } from "react";
+import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { readChoiceReveal } from "../host/canon";
 import Button from "./Button";
 import { useFormField } from "./form-context-b";
 import Image, { PicturesOpen } from "./Image";
@@ -78,6 +79,12 @@ export type ChoiceCardsProps = {
   detail?: ReactNode;
   /** The common share of a Row (the compare's pick under its option columns). */
   weight?: number;
+  /**
+   * A question's answer (DECISIONS 88, the canon's `reveal`): `{ answer, note? }`, the right option's value (a list with
+   * multipleSelection) and one line on why. Drawn once the person picks, never before: the tap marks the pick right or
+   * wrong in the same frame and the note unfolds under the options, while the answer goes to the agent.
+   */
+  reveal?: unknown;
 } & CardState;
 
 /**
@@ -101,6 +108,36 @@ function RowDetail({ open, hold, children }: { open: boolean; hold: boolean; chi
       <div ref={inner} className="uc-detail-inner">
         {children}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A question's answer under its options (DECISIONS 88): the right title in bold and the note, unfolding with the row
+ * detail's 270 ms bounce-0 spring when the answer arrives (`grow`), at rest when the card is drawn with it. Its words
+ * are said to a screen reader through a polite region that exists before they are put in it.
+ */
+function RevealNote({ grow, verdict, said, children }: { grow: boolean; verdict: string; said: string; children: ReactNode }) {
+  const [open, setOpen] = useState(!grow);
+  useLayoutEffect(() => {
+    if (!open) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration);
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setSpoken(said));
+    return () => cancelAnimationFrame(frame);
+  }, [said]);
+  return (
+    <div ref={box} className="uc-reveal" data-collapsed={collapsed ? "true" : undefined}>
+      <div ref={inner} className="uc-reveal-inner" data-reveal={verdict} aria-hidden="true">
+        <ChromeIcon name={verdict === "wrong" ? "circle-alert" : "circle-check"} size="sm" className="uc-reveal-icon" />
+        <span className="uc-reveal-text">{children}</span>
+      </div>
+      <span role="status" className="uc-sr">
+        {spoken}
+      </span>
     </div>
   );
 }
@@ -175,13 +212,25 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   });
   // While its answer is on its way a one-tap question takes no second pick; the pick's ring is the feedback, no spinner.
   const answering = oneTap && sending !== undefined && sending === action.event.name;
-  const locked = Boolean(readOnly) || answered !== undefined || formLocked || answering;
+  const lockedBefore = Boolean(readOnly) || answered !== undefined || formLocked || answering;
   // A row's detail: open under the one row picked, unless the person folded it by pressing that row again, and folded
   // once the card is answered, as the demo folds it (DECISIONS 69); a reopen shows it again on the picked row.
   const details = Children.toArray(props.detail);
   const [folded, setFolded] = useState<string | null>(null);
   const settled = answered !== undefined;
   const opened = !multiple && !settled && sel[0] !== undefined && sel[0] !== folded ? sel[0] : null;
+
+  // A question's answer (DECISIONS 88), shown once the person has picked: as the pick is sent, and on a card that is
+  // answered or closed. Never before, and never from a flag of its own, so a reset hides it and unlocks the choice.
+  const read = props.reveal === undefined ? null : readChoiceReveal(props.reveal, multiple ? sel : (sel[0] ?? ""));
+  const shown = read !== null && (settled || (action !== undefined && sending === action.event.name && read.verdict !== "none"));
+  // Drawn with the card (a reload, a remount): at rest; arriving on the tap: the note unfolds and the marks fade in.
+  const shownAtMount = useRef(shown);
+  if (!shown) shownAtMount.current = false;
+  const grow = shown && !shownAtMount.current;
+  const titleOf = (v: string) => options.find((o) => o.value === v)?.title ?? v;
+  const verdictOf = (v: string) => (!read ? undefined : read.answer.includes(v) ? "right" : read.picked.includes(v) ? "wrong" : "other");
+  const locked = lockedBefore || shown;
 
   const emit = (next: string[]) => {
     if (!controlled) setInner(next);
@@ -211,6 +260,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   const ids = options.map((o) => o.value);
   const bind = useRovingGroup(ids, sel[0] ?? null, locked, pick);
   const titles = sel.map((v) => options.find((o) => o.value === v)?.title ?? v);
+
 
   let words: string;
   if (titles.length) {
@@ -289,6 +339,17 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
           const selected = sel.includes(o.value);
           const slot = slots[index];
           const b = bind(o.value);
+          // Once the answer is shown: the right option ticked, a wrong pick crossed, the rest muted (DECISIONS 88).
+          const verdict = shown ? verdictOf(o.value) : undefined;
+          const mark =
+            verdict === "right" || (verdict === "wrong" && selected) ? (
+              <>
+                <span className="uc-reveal-mark uc-round" data-reveal={verdict} data-enter={grow ? "" : undefined} aria-hidden="true">
+                  <ChromeIcon name={verdict === "right" ? "check" : "x"} size="sm" />
+                </span>
+                <span className="uc-sr">{verdict === "right" ? ", the right answer" : ", your answer, not right"}</span>
+              </>
+            ) : null;
           const badge = o.badge ? (
             <span className="uc-badge" data-tone={o.tone && o.tone !== "neutral" ? o.tone : undefined}>
               {o.badge}
@@ -309,6 +370,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               className="uc-choice uc-sel"
               data-layout={rows ? "row" : undefined}
               data-density={density === "compact" ? "compact" : undefined}
+              data-reveal={verdict}
               tabIndex={b.tabIndex}
               ref={b.ref}
               onKeyDown={(event) => {
@@ -332,6 +394,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                   ) : null}
                   <span className="uc-choice-slot">{slot}</span>
                   {rows && details[index] !== undefined ? <RowDetail open={opened === o.value} hold={settled}>{details[index]}</RowDetail> : null}
+                  {mark}
                 </>
               ) : rows ? (
                 <>
@@ -351,6 +414,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                     {details[index] !== undefined ? <RowDetail open={opened === o.value} hold={settled}>{details[index]}</RowDetail> : null}
                   </span>
                   {o.price ? <Price text={o.price} /> : null}
+                  {mark}
                 </>
               ) : (
                 <>
@@ -377,6 +441,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
                   {o.price ? <Price text={o.price} /> : null}
                   {o.description ? <span className="uc-choice-desc">{o.description}</span> : null}
                   {pictured && badge ? <span className="uc-choice-meta">{badge}</span> : null}
+                  {mark}
                 </>
               )}
             </div>
@@ -384,6 +449,21 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
         })}
       </div>
       </PicturesOpen>
+      {shown && read ? (
+        <RevealNote
+          grow={grow}
+          verdict={read.verdict}
+          said={[
+            read.verdict === "right" ? `Right. ${read.answer.map(titleOf).join(", ")}.` : `${read.verdict === "wrong" ? "Not right. " : ""}The answer is ${read.answer.map(titleOf).join(", ")}.`,
+            read.note ?? "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          <b>{read.answer.map(titleOf).join(", ")}</b>
+          {read.note ? <span className="uc-reveal-note">{read.note}</span> : null}
+        </RevealNote>
+      ) : null}
       {action && !oneTap ? (
         <div className="uc-foot">
           <span className="uc-foot-text">

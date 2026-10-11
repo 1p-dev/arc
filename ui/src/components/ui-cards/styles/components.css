@@ -1349,20 +1349,20 @@
 .ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box {
   border-radius: 8px;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
   position: absolute;
   top: 16px;
   right: 16px;
   margin: 0;
   gap: 0;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   display: block;
   width: 0;
   height: 0;
   overflow: hidden;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
   content: "1 / " counter(uc-pictures);
   display: inline-flex;
   align-items: center;
@@ -1375,7 +1375,7 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 64px;
 }
 /* A pill at the start of a row card is its number (a step's): a 22px circle, so every row's text starts at one edge */
@@ -1876,7 +1876,7 @@
   flex-direction: column;
   color: var(--uc-fg);
 }
-.ui-card .uc-rcard[aria-pressed="true"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) {
   height: auto;
   bottom: auto;
   min-height: var(--uc-card-h, 300px);
@@ -1887,24 +1887,24 @@
 /* The opened card is the reading surface (DECISIONS 54): the chat column's width at real size (CardStack.tsx sets
    it), the picture as wide as the card, the whole text at the reply's sizes, and the item's links as buttons; on a
    face, a preview, the links are not shown */
-.ui-card .uc-rcard:not([aria-pressed="true"]) .uc-rcard-face .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-link) {
   display: none;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-figure[data-variant="mediumFeature"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-figure[data-variant="mediumFeature"] {
   max-width: none;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-text[data-variant="h4"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-text[data-variant="h4"] {
   font-size: 16px;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face .uc-text[data-variant="body"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-text[data-variant="body"] {
   font-size: 14px;
   line-height: 1.5;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-row:has(> .uc-link) {
   gap: 8px;
   margin-top: 6px;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-row:has(> .uc-link) > .uc-link {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-row:has(> .uc-link) > .uc-link {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
@@ -1934,7 +1934,7 @@
 .ui-card .uc-rcard-face .uc-img-box {
   border-radius: 13px;
 }
-.ui-card .uc-rcard[aria-pressed="true"] .uc-rcard-face {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face {
   overflow: visible;
   gap: 6px;
   padding: 10px 10px 6px;
@@ -1948,7 +1948,7 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.ui-card :is(.uc-rcard[aria-pressed="true"], .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
+.ui-card :is(.uc-rcard:is([aria-pressed="true"], [data-turn]), .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
   display: block;
   -webkit-line-clamp: unset;
   overflow: visible;
@@ -3076,4 +3076,93 @@
 }
 .ui-card [data-opens]:hover .uc-link {
   text-decoration-color: currentColor;
+}
+
+/* ── Added under DECISIONS 88 (lane cards-quiz) ──────────────────────────
+ * A question's answer, once the person has picked (ChoiceCards.tsx): the right option takes the success ring and a
+ * tick at its end, a wrong pick the danger ring and a cross, the rest stay muted by colour as any answered choice (the
+ * ring's 180 ms and the marks' 120 ms fade are in motion.css). Under the options a quiet row unfolds (reveal.ts's
+ * measured spring): the icon, the right title in bold, the note muted under it. */
+.ui-card .uc-choice.uc-sel[data-reveal="right"] {
+  color: var(--uc-fg);
+  box-shadow: var(--uc-sh-raised), 0 0 0 2px var(--uc-success);
+}
+.ui-card .uc-choice.uc-sel[data-reveal="wrong"] {
+  box-shadow: var(--uc-sh-raised), 0 0 0 2px var(--uc-danger);
+}
+.ui-card .uc-reveal-mark {
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  color: var(--uc-on-tone);
+  background: var(--uc-success);
+}
+.ui-card .uc-reveal-mark[data-reveal="wrong"] {
+  background: var(--uc-danger);
+}
+.ui-card .uc-choice:not([data-layout="row"]) > .uc-reveal-mark {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.ui-card .uc-reveal {
+  overflow: hidden;
+}
+.ui-card .uc-reveal[data-collapsed="true"] {
+  visibility: hidden;
+}
+.ui-card .uc-reveal-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ui-card .uc-reveal-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-reveal-inner[data-reveal="wrong"] .uc-reveal-icon {
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-reveal-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-card .uc-reveal-note {
+  color: var(--uc-muted-fg);
+}
+
+/* A deck that turns over (CardStack.tsx): the opened card's one side in a box the turn rotates (transform only, nothing
+ * on it at rest), a dot on each marked face (success for knew it, muted for not yet), the counts in the fan's bar. */
+.ui-card .uc-rcard-turn {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.ui-card .uc-rcard-dot {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 10px;
+  height: 10px;
+  background: var(--uc-muted-fg);
+  box-shadow: 0 0 0 2px var(--uc-surface);
+}
+.ui-card .uc-rcard-dot[data-mark="knew"] {
+  background: var(--uc-success);
+}
+.ui-card .uc-overlay-count {
+  font-size: 12.5px;
+  color: var(--uc-scrim-fg-muted);
+  white-space: nowrap;
 }

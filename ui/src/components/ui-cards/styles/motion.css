@@ -150,3 +150,26 @@
     transition: none;
   }
 }
+
+/* ── Added under DECISIONS 88 (lane cards-quiz) ──────────────────────────
+ * A question's answer arriving on the tap (ChoiceCards.tsx): the rings move in 180 ms, and the tick and the cross fade
+ * in over 120 ms (`data-enter`); a card drawn with its answer has none of it, and reduced motion none at all. */
+.ui-card .uc-choice.uc-sel[data-reveal] {
+  transition-duration: 0.18s;
+}
+.ui-card .uc-reveal-mark[data-enter] {
+  animation: uc-reveal-in 0.12s var(--uc-ease);
+}
+@keyframes uc-reveal-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-card .uc-reveal-mark[data-enter] {
+    animation: none;
+  }
+  .ui-card .uc-choice.uc-sel[data-reveal] {
+    transition: none;
+  }
+}

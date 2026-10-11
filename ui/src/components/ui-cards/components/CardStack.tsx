@@ -1,8 +1,9 @@
 import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type PointerEvent as PointerPress, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { motion } from "framer-motion";
+import { animate, motion } from "framer-motion";
 
-import Button from "./Button";
+import { DECK_MARKS } from "../host/canon";
+import Button, { PlainButton } from "./Button";
 import { Listing } from "./Card";
 import { CardSummaryContext } from "./card-summary";
 import { PicturesOpen } from "./Image";
@@ -15,14 +16,21 @@ import Segmented from "./Segmented";
 export type CardStackProps = {
   /** Whether a focused card offers Choose. */
   choose?: boolean;
-  /** The chosen child's component id. */
-  value?: string | null;
-  onChange?: (id: string) => void;
-  /** Emitted on Choose with the chosen id as `value` in its context. */
+  /** With choose, the chosen child's component id; on a deck that turns over, the person's marks by card (DECISIONS 88). */
+  value?: string | Record<string, string> | null;
+  onChange?: (value: string | Record<string, string>) => void;
+  /** Emitted on Choose with the chosen id as `value` in its context; on a deck that turns over, Done. */
   action?: ActionRef;
   /** The stack's name: the deck button's label and the fan's title ("5 car sites in Germany"). */
   label?: string;
+  /** The other side of each card, in the children's order (DECISIONS 88): the deck turns over, card by card. */
+  back?: ReactNode;
 } & CardState;
+
+const [KNEW, NOT_YET] = DECK_MARKS;
+
+/** A turn's quarter: 150 ms, the eye's perspective in the transform itself, as `poseTransform` keeps its pose in one string. */
+const quarter = (from: number, to: number) => [`perspective(900px) rotateY(${from}deg)`, `perspective(900px) rotateY(${to}deg)`];
 
 type Item = { id: string; node: ReactNode };
 
@@ -155,8 +163,27 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const n = items.length;
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string | null>(null);
-  const chosen = controlled ? (props.value ?? null) : inner;
+  const chosen = controlled ? (typeof props.value === "string" ? props.value : null) : inner;
   const locked = readOnly || answered !== undefined;
+  // A deck that turns over (DECISIONS 88): each card's back, one face mounted at a time; with an action the person marks
+  // each card knew it or not yet, and Done answers with the marks. Turning stays once the card is answered; marking goes.
+  const backs = useMemo(() => Children.toArray(props.back), [props.back]);
+  const flip = backs.length > 0 && !choose;
+  const marking = flip && action !== undefined && props.onChange !== undefined && !locked;
+  const marks: Record<string, string> = flip && props.value && typeof props.value === "object" ? props.value : {};
+  const tally = (mark: string) => items.filter((it) => marks[it.id] === mark).length;
+  const knew = tally(KNEW);
+  const notYet = tally(NOT_YET);
+  const counts = `Knew ${knew} · Not yet ${notYet}`;
+  const [turned, setTurned] = useState(false);
+  const turnedRef = useRef(false);
+  turnedRef.current = turned;
+  const flipBox = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  const toDone = useRef(false);
+  /** The first card after `from` (in the deck's order, wrapping) with no mark in `given`. */
+  const unmarked = (given: Record<string, string>, from = -1): string | undefined =>
+    items.map((_, i) => items[(from + 1 + i) % n]).find((it) => !given[it.id])?.id;
 
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
@@ -272,6 +299,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     closing.current = false;
     setView("fan");
     setCentred(false);
+    // A deck that turns over opens straight onto the first card not marked yet, in the one move to the fan.
+    if (flip) {
+      setTurned(false);
+      setFocus(unmarked(marks) ?? items[0].id);
+    }
     openRef.current = true;
     setOpen(true);
     const first = requestAnimationFrame(() => {
@@ -369,8 +401,14 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         e.preventDefault();
         // On its way out: nothing else moves until the cards have gone back.
         if (closing.current) return;
-        if (focusRef.current) setFocus(null);
-        else closeCurrent();
+        if (focusRef.current) {
+          setFocus(null);
+          setTurned(false);
+        } else closeCurrent();
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && turnedRef.current && markRef.current) {
+        // A turned card is marked from the keyboard: Not yet on the left, Knew it on the right, as the buttons sit.
+        e.preventDefault();
+        markRef.current(e.key === "ArrowRight" ? KNEW : NOT_YET);
       } else if (e.key === "Tab" && overlay.current) {
         const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]')).filter((node) => !node.closest("[inert]"));
         if (!nodes.length) return;
@@ -385,7 +423,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       }
     };
     window.addEventListener("keydown", k);
-    const top = items[items.length - 1]?.id;
+    const top = focusRef.current ?? items[items.length - 1]?.id;
     const t = setTimeout(() => {
       const first = top ? cardRefs.current[top] : null;
       if (first && overlay.current?.contains(document.activeElement) !== true) first.focus({ preventScroll: true });
@@ -397,12 +435,50 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, closeCurrent]);
 
-  // Focus returns to the deck when the fan has gone.
+  // Focus returns to the deck when the fan has gone, or to Done once the last card has been marked.
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (wasOpen.current && !open) deckBtn.current?.focus({ preventScroll: true });
+    if (wasOpen.current && !open) (toDone.current ? foot.current?.querySelector("button") : deckBtn.current)?.focus({ preventScroll: true });
+    toDone.current = false;
     wasOpen.current = open;
   }, [open]);
+
+  /**
+   * Turns the opened card over: two quarter-turns of the card, its face and its height swapped while it is edge-on, so one
+   * face is ever in the page; transform only, nothing left on it at rest. Under reduced motion the face swaps at once.
+   */
+  const turnCard = async () => {
+    const el = flipBox.current;
+    if (reduce || !el) {
+      setTurned((was) => !was);
+      return;
+    }
+    await animate(el, { transform: quarter(0, 90) }, { duration: 0.15, ease: "easeIn" });
+    flushSync(() => setTurned((was) => !was));
+    await animate(el, { transform: quarter(-90, 0) }, { duration: 0.15, ease: "easeOut" });
+    el.style.transform = "";
+  };
+  /** A mark on the opened card: it goes back to the fan with its dot as the next unmarked card opens; after the last, Done. */
+  const markCard = (mark: string) => {
+    const id = focusRef.current;
+    if (!marking || !id) return;
+    const next = { ...marks, [id]: mark };
+    props.onChange?.(next);
+    setTurned(false);
+    const following = unmarked(next, items.findIndex((it) => it.id === id));
+    if (following) setFocus(following);
+    else {
+      toDone.current = true;
+      close();
+    }
+  };
+  const markRef = useRef<((mark: string) => void) | null>(null);
+  markRef.current = marking ? markCard : null;
+  const finish = () => {
+    if (!action) return;
+    if (open) closeNow();
+    props.onAction(action.event);
+  };
 
   const orderFor = (c: string | null): Item[] => (c && items.some((it) => it.id === c) ? [...items.filter((it) => it.id !== c), items.find((it) => it.id === c)!] : items);
   const pickCard = (it: Item) => {
@@ -448,7 +524,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // opened card holds (its links, its page) is that control's, not the fan's.
   const pressCard = (cardId: string) => {
     const toggle = () => {
-      if (!closing.current) setFocus(focus === cardId ? null : cardId);
+      if (closing.current) return;
+      // The opened card of a deck that turns over is turned by its press; another card opens it.
+      if (flip && focus === cardId) void turnCard();
+      else {
+        setTurned(false);
+        setFocus(focus === cardId ? null : cardId);
+      }
     };
     return {
       onClick: (e: Press) => {
@@ -464,10 +546,28 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     };
   };
 
-  // A card's face: on the deck never opened; in the fan or the grid, opened when it is the focused card.
+  /** A card's name to a screen reader: its place, and on a deck that is marked, its mark; the opened one says it turns. */
+  const label_ = (it: Item, i = items.indexOf(it)) =>
+    `Card ${i + 1} of ${n}${marks[it.id] ? `, ${marks[it.id] === KNEW ? "knew it" : "not yet"}` : ""}${flip && focus === it.id ? ", press to turn over" : ""}`;
+
+  // A card's face: on the deck never opened; in the fan or the grid, opened when it is the focused card. A deck that turns
+  // over draws one side of the opened card, the back once it is turned, its words said politely as it turns.
   const face = (it: Item, focused = false) => (
     <>
-      <FaceBody node={it.node} opened={focused} />
+      {flip && focused ? (
+        <div ref={flipBox} className="uc-rcard-turn" aria-live="polite">
+          <FaceBody node={turned ? backs[items.indexOf(it)] : it.node} opened />
+        </div>
+      ) : (
+        <FaceBody node={it.node} opened={focused} />
+      )}
+      {marks[it.id] ? <span className="uc-rcard-dot uc-round" data-mark={marks[it.id]} aria-hidden="true" /> : null}
+      {focused && turned && marking ? (
+        <div className="uc-rcard-actions">
+          <PlainButton label="Not yet" onClick={(e) => (e.stopPropagation(), markCard(NOT_YET))} />
+          <PlainButton label="Knew it" variant="primary" onClick={(e) => (e.stopPropagation(), markCard(KNEW))} />
+        </div>
+      ) : null}
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
           <ChromeIcon name="check" size="sm" />
@@ -511,7 +611,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         </button>
       </div>
       <p className="uc-deck-caption" style={{ width: CARD_W + spill.left + spill.right }}>
-        {chosenItem ? (
+        {knew + notYet > 0 ? (
+          <>
+            <b>{counts}</b> · {n - knew - notYet} to go
+          </>
+        ) : chosenItem ? (
           <>
             <b>Chosen:</b> card {items.indexOf(chosenItem) + 1} of {n}
           </>
@@ -524,6 +628,17 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           <b>{n} cards</b>
         )}
       </p>
+      {flip && action ? (
+        // Done answers with the marks: the selection footer of a deck that is marked (DECISIONS 28, 88).
+        <div className="uc-foot" ref={foot}>
+          <span className="uc-foot-text">
+            <span>{knew + notYet > 0 ? counts : `${n} to go`}</span>
+          </span>
+          <span className="uc-foot-actions">
+            <Button {...childHost(props, "done")} variant="primary" label="Done" busy={busy} readOnly={!marking || knew + notYet === 0} action={action} onAction={finish} />
+          </span>
+        </div>
+      ) : null}
       {(open || built) && typeof document !== "undefined"
         ? createPortal(
             <div
@@ -550,6 +665,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                   {label ?? `${n} cards`}
                 </span>
                 <span className="uc-overlay-tools">
+                  {flip ? (
+                    <span className="uc-overlay-count uc-tnum">
+                      {focus ? `${items.findIndex((it) => it.id === focus) + 1} / ${n} · ` : ""}
+                      {counts}
+                    </span>
+                  ) : null}
+                  {flip && action ? <PlainButton label="Done" variant="primary" disabled={!marking || knew + notYet === 0} onClick={finish} /> : null}
                   <Segmented
                     label="View"
                     value={view}
@@ -592,8 +714,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                           className="uc-rcard uc-fan-card"
                           role="button"
                           tabIndex={covered ? -1 : 0}
-                          aria-pressed={focused ? "true" : "false"}
-                          aria-label={`Card ${items.indexOf(it) + 1} of ${n}`}
+                          aria-pressed={(flip ? focused && turned : focused) ? "true" : "false"}
+                          data-turn={flip && focused ? (turned ? "back" : "front") : undefined}
+                          aria-label={label_(it)}
                           aria-hidden={covered ? "true" : undefined}
                           {...(covered ? { inert: "" } : {})}
                           ref={(el) => {
@@ -631,8 +754,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                         className="uc-rcard"
                         role="button"
                         tabIndex={0}
-                        aria-pressed={focused ? "true" : "false"}
-                        aria-label={`Card ${i + 1} of ${n}`}
+                        aria-pressed={(flip ? focused && turned : focused) ? "true" : "false"}
+                        data-turn={flip && focused ? (turned ? "back" : "front") : undefined}
+                        aria-label={label_(it, i)}
                         ref={(el) => {
                           cardRefs.current[it.id] = el;
                         }}

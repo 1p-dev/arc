@@ -5,6 +5,7 @@
 // input writes back through `onChange`, an undeclared event reaches the host
 // as the component sent it, the host's bindings reach every component, and an
 // unknown component is reported, never thrown.
+import { Children, isValidElement } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentProps, UiEvent } from "../components/contract";
@@ -18,6 +19,7 @@ const catalogue: Catalogue = {
   Button: { props: { child: { kind: "child" }, label: { kind: "string", bindable: true }, action: { kind: "action", required: true } }, children: "single" },
   Field: { props: { value: { kind: "string", bindable: true } }, children: "none" },
   Probe: { props: {}, children: "none" },
+  CardStack: { props: { children: { kind: "children", required: true }, back: { kind: "children" }, value: { kind: "object", bindable: true } }, children: "list" },
 };
 
 const Text = ({ text }: ComponentProps<{ text?: string }>) => <p data-view="Text">{typeof text === "string" ? text : ""}</p>;
@@ -37,7 +39,17 @@ const Probe = ({ id, readOnly, density, live, onAction }: ComponentProps<Record<
   </button>
 );
 
-const views = buildViews(catalogue, { Text, Column, Button, Field, Probe });
+/** A deck that reports the marks it was handed, by its cards' keys, and marks every card with one press. */
+const Deck = ({ children, value, onChange }: ComponentProps<{ value?: unknown }>) => {
+  const keys = Children.toArray(children).map((child) => (isValidElement(child) ? String(child.key).replace(/^\.\$/, "") : ""));
+  return (
+    <button type="button" data-view="Deck" data-keys={keys.join("|")} data-value={JSON.stringify(value)} onClick={() => onChange?.(Object.fromEntries(keys.map((key, i) => [key, i === 0 ? "not-yet" : "knew"])))}>
+      deck
+    </button>
+  );
+};
+
+const views = buildViews(catalogue, { Text, Column, Button, Field, Probe, CardStack: Deck });
 const SURFACE = "s";
 
 function messages(components: WireComponent[], data: Record<string, unknown>): A2uiMessage[] {
@@ -187,6 +199,27 @@ describe("the binding over the node layer", () => {
     expect(surface?.dataModel.get("/name")).toBe("Grace");
     expect(screen.getByText("Grace")).toBeInTheDocument();
     expect((screen.getByLabelText("field") as HTMLInputElement).value).toBe("Grace");
+  });
+
+  it("maps a deck's marks from its cards' instances to their values and back, key by key (DECISIONS 88)", () => {
+    const { surface } = mount(
+      [
+        { id: "root", component: "CardStack", children: { componentId: "face", path: "/cards" }, back: { componentId: "face", path: "/cards" }, value: { path: "/marks" } },
+        { id: "face", component: "Text", text: { path: "value" } },
+      ],
+      { cards: [{ value: "manzana" }, { value: "pan" }], marks: { pan: "knew" } },
+    );
+    const deck = document.querySelector<HTMLElement>('[data-view="Deck"]') as HTMLElement;
+    const [first, second] = (deck.getAttribute("data-keys") ?? "").split("|");
+    expect(first).not.toBe("manzana");
+    // In: the data model's record, keyed by each card's value, reaches the deck keyed by the card it drew.
+    expect(JSON.parse(deck.getAttribute("data-value") ?? "null")).toEqual({ [second]: "knew" });
+    // Out: the deck's record, keyed by the cards it drew, is written keyed by each card's value.
+    act(() => {
+      fireEvent.click(deck);
+    });
+    expect(surface?.dataModel.get("/marks")).toEqual({ manzana: "not-yet", pan: "knew" });
+    expect(JSON.parse(deck.getAttribute("data-value") ?? "null")).toEqual({ [first]: "not-yet", [second]: "knew" });
   });
 
   it("gives a literal value no onChange: the field draws read-only and the data model stays untouched", () => {

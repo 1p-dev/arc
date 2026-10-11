@@ -19,6 +19,7 @@ import { Check, RotateCcw, X } from "lucide-react";
 import { useAuiState } from "@assistant-ui/store";
 import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
+import { deckMarkCounts } from "./quiz";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
 import { VAULT_VALUE_PREFIX } from "./vaultCapture";
@@ -126,6 +127,12 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
   for (const [key, value] of Object.entries(entry.values)) {
     // A field left empty says nothing: "Your name:" with no name is noise on a one-line answer.
     if (value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0)) continue;
+    // A deck's marks (DECISIONS 88) read as the counts the deck showed, never a card and a word for each.
+    const marks = deckMarkCounts(value);
+    if (marks) {
+      parts.push(`Knew ${marks.knew} · Not yet ${marks.notYet}`);
+      continue;
+    }
     const field = record ? fieldFor(record, key) : null;
     // A vault field says only that a secret went: the browser's preview of the press holds its ticket id there, the
     // runtime's row the vault reference, and the line must read the same for both.

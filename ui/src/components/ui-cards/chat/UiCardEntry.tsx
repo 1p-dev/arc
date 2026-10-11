@@ -37,6 +37,7 @@ import { cardHead, withHeadLine } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
+import { questionRevealed } from "./quiz";
 import { lastCardAction, lastCardSecrets } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
@@ -368,7 +369,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 <LazyAnsweredTag
                   id="answered"
                   text={tag === "closed" ? "Closed" : "Answered"}
-                  reopenable={tag === "answered"}
+                  reopenable={tag === "answered" && !questionRevealed(record?.spec, record?.data)}
                   onAction={(event) => send({ ...event, values: {} }, true)}
                   readOnly={!owner}
                   density={density}

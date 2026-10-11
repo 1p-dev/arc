@@ -14,6 +14,7 @@ export {
   COLLECTION_COMPONENT_NAMES,
   COMPONENTS,
   COMPONENT_NAMES,
+  DECK_MARKS,
   DISMISS_ACTION,
   ICONS,
   INPUT_COMPONENT_NAMES,
@@ -25,9 +26,23 @@ export {
   VAULT_PATH_PATTERN,
   isAllowedLinkHref,
   isAllowedMediaUrl,
+  choiceRevealed,
+  readChoiceReveal,
+  readDeckMarks,
   readMarkCode,
   readRouteStops,
   readStepProgress,
   readTable,
 } from "@canon/a2ui-chat-catalogue.mjs";
-export type { ComponentName, ComponentSpec, PropKind, PropSpec, RecordFieldSpec, RouteEnd, TableCell, TableColumn } from "@canon/a2ui-chat-catalogue.mjs";
+export type {
+  ChoiceRevealReading,
+  ComponentName,
+  ComponentSpec,
+  DeckMark,
+  PropKind,
+  PropSpec,
+  RecordFieldSpec,
+  RouteEnd,
+  TableCell,
+  TableColumn,
+} from "@canon/a2ui-chat-catalogue.mjs";

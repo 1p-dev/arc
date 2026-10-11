@@ -606,6 +606,27 @@ describe("the chat mount", () => {
     expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
   });
 
+  it("offers no change of mind on a question whose answer has been shown (DECISIONS 88): asking again is a new card", async () => {
+    const quiz = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/pick-and-reveal.json"), "utf8")) as {
+      title: string;
+      components: CardSpec["components"];
+      data: Record<string, unknown>;
+      finalActions: string[];
+    };
+    const gateway = new FakeGateway();
+    gateway.card = record({
+      title: quiz.title,
+      spec: { components: quiz.components },
+      data: { ...quiz.data, pick: "kotor" },
+      finalActions: quiz.finalActions,
+      state: "answered",
+      answeredEntryId: "entry-9",
+    });
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
+  });
+
   it("reopens through the cross at the answer's numbers with no values, and on acceptance unlocks the card in place with the answer still chosen", async () => {
     const cards = fixture("one-tap.minimal.json");
     // The runtime writes the answer into the data model at its bound path (runtime-fixes, live fault 3).

@@ -91,6 +91,14 @@ describe("describing a press", () => {
     expect(describeUiResponse(confirm, record).text).toBe("Book it · Your name: Ada");
   });
 
+  it("reads a deck's marks as the counts the deck showed, never a card and a word for each (DECISIONS 88)", () => {
+    const done = parseUiResponseEntry(`Spanish: food words: done\n\n${marker({ action: "done", round: 1, revision: 1, values: { marks: { manzana: "knew", pan: "not-yet", queso: "knew" } } })}`)!;
+    expect(describeUiResponse(done, null).text).toBe("Knew 2 · Not yet 1");
+    // A record of anything else stays as it was written.
+    const other = parseUiResponseEntry(`T: save\n\n${marker({ action: "save", round: 1, revision: 1, values: { headers: { host: "knew" , port: "8080" } } })}`)!;
+    expect(describeUiResponse(other, null).text).toBe("Headers: host: knew, port: 8080");
+  });
+
   it("leaves a field left empty out of the line", () => {
     const empty = parseUiResponseEntry(`T: submit\n\n${marker({ action: "submit", round: 1, revision: 1, values: { "answers/name": "", picks: [], note: null } })}`)!;
     expect(describeUiResponse(empty, null).text).toBe("Confirmed");

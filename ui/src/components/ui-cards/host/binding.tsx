@@ -195,7 +195,10 @@ function sanitise(impl: View, props: Record<string, unknown>): Record<string, un
  * (`deck-card-[/items/2]`), a list position. The pick a card answers with is
  * that item's `value` (else `id`) in the data model, as the recipes write
  * it, so the agent receives "coogis", never a position; a child that is not
- * an item, or an item with neither, keeps its instance id.
+ * an item, or an item with neither, keeps its instance id. A deck that turns
+ * over reports its marks as a record keyed by the same instance ids, mapped
+ * key by key both ways (DECISIONS 88): the data model and the answer hold
+ * `{ manzana: "knew" }`.
  */
 function deckPicks(children: unknown, surface: EngineSurface) {
   const nodes = (Array.isArray(children) ? children : []).filter(isNode) as EngineNode[];
@@ -206,16 +209,20 @@ function deckPicks(children: unknown, surface: EngineSurface) {
     }
     return node.instanceId;
   };
-  return {
-    toValue: (instance: unknown) => {
+  const one = {
+    toValue: (instance: unknown): unknown => {
       const node = nodes.find((candidate) => candidate.instanceId === instance);
       return node ? valueOf(node) : instance;
     },
-    toInstance: (value: unknown) => {
+    toInstance: (value: unknown): unknown => {
       if (typeof value !== "string" || !value) return value;
       return nodes.find((candidate) => valueOf(candidate) === value)?.instanceId ?? value;
     },
   };
+  /** A record's keys mapped one by one, its values kept; anything else as one. */
+  const each = (map: (key: unknown) => unknown) => (value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [map(key), inner])) : map(value);
+  return { toValue: each(one.toValue), toInstance: each(one.toInstance) };
 }
 
 const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
