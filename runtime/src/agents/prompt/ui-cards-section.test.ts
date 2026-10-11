@@ -14,12 +14,10 @@ import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, resetRecipe
 import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
-import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
 import {
   buildUiCardsSection,
   holdsUiShow,
   renderRecipeList,
-  UI_CARDS_COMPONENTS_LINE,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -32,7 +30,6 @@ const NANO = [
   "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
   "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
   "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
-  "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
 ].join("\n");
 
 /** A sandboxed agent's two lines: no ui_update, no ui-cards skill, the recipes that ask. */
@@ -62,18 +59,13 @@ afterEach(() => {
 });
 
 describe("the nano layer", () => {
-  it("names every canon component but the Table, which the ui-cards skill alone teaches (DECISIONS 86): the nano's bytes do not move", () => {
-    const named = UI_CARDS_COMPONENTS_LINE.replace(/^Components: /, "").replace(/\.$/, "").split(", ");
-    expect(named).toEqual(COMPONENT_NAMES.filter((name) => name !== "Table").toSorted());
-    expect(COMPONENT_NAMES).toContain("Table");
-    expect(UI_CARDS_NANO).not.toMatch(/\bTable\b/);
-  });
-
   it("is these bytes: a heading and three lines", () => {
     expect(UI_CARDS_NANO).toBe(NANO);
     // The layout block is three paragraphs (the operator's own, 2026-10-09), so the nano is the heading, the show line,
     // the three paragraphs with a blank line between, and the recipe line.
-    expect(UI_CARDS_NANO.split("\n")).toHaveLength(9);
+    expect(UI_CARDS_NANO.split("\n")).toHaveLength(8);
+    // Ruling 91: no list of the canon's components; the ui-cards skill teaches them.
+    expect(UI_CARDS_NANO).not.toMatch(/^Components:/m);
   });
 
   it("asks for the data and the layout to be thought through in one line, in the operator's words (DECISIONS 57, edited by hand 2026-10-09)", () => {
@@ -246,10 +238,11 @@ describe("buildUiCardsSection", () => {
     // list" adds 16, and fanned-cards' hint for picture-led things one at a time (ruling 81) adds 34 (the list 867).
     // Ruling 85 (the operator, after round 32): a single or simple result is said, with no card, so the one-fact
     // clauses go and the words exception becomes the operator's sentence (109 less). The fanned-cards recipe retired
-    // (ruling 84, lane cards-retire-fan) takes its 66 bytes out of the list (801).
+    // (ruling 84, lane cards-retire-fan) takes its 66 bytes out of the list (801). Ruling 91 (lane cards-table) takes
+    // the components line out of the nano (321 less).
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(801);
-    expect(Buffer.byteLength(section)).toBe(3974);
+    expect(Buffer.byteLength(section)).toBe(3653);
     expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });

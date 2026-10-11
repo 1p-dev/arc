@@ -27,7 +27,6 @@
  * `RECIPE_SHAPE_GROUPS` gives them.
  */
 
-import { COMPONENT_NAMES } from "../../canon/a2ui-chat-catalogue.mjs";
 import { RECIPE_SHAPE_GROUPS, recipeHints, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 
 /** The tool whose holders see this section. */
@@ -105,25 +104,19 @@ export const UI_CARDS_LAYOUT_LINE = [
  * reached the operator. The recipe line puts the fill first: the recipe with
  * data shaped like its sample is the quickest call and draws as designed;
  * adapting the components is for changing the layout.
+ *
+ * Ruling 91 (lane cards-table, after ruling 86 added the Table): the line naming
+ * the canon's components (ruling 63) leaves the nano. No model cited it in the
+ * steering rounds (ruling 82), the operator had said to remove it, and every
+ * new component moved the nano's bytes. The components are the `ui-cards`
+ * skill's to teach, its list generated from the canon.
  */
-/**
- * Components the nano does not name: the Table (DECISIONS 86) is taught through the `ui-cards` skill's component list
- * alone, and the nano stays the bytes the steering rounds measured (rulings 82 and 84). Name one here only with a
- * ruling that keeps it out of the nano.
- */
-export const UI_CARDS_NANO_UNNAMED: readonly string[] = Object.freeze(["Table"]);
-
-/** The canon's component names, sorted, so the agent knows its options without the skill (the one owner is the canon). */
-export const UI_CARDS_COMPONENTS_LINE = `Components: ${COMPONENT_NAMES.filter((name) => !UI_CARDS_NANO_UNNAMED.includes(name))
-  .toSorted()
-  .join(", ")}.`;
 
 export const UI_CARDS_NANO = [
   "## Cards",
   `You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with \`${UI_SHOW_TOOL}\` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict or a pick shows the card of the whole set it came from, said first. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. A single or simple result does not require a card: say it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.`,
   UI_CARDS_LAYOUT_LINE,
   `Start from the closest recipe: \`${UI_SHOW_TOOL}\` with only \`recipe\` returns it; to use it as it is, call \`${UI_SHOW_TOOL}\` with \`recipe\` and \`data\` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (\`finalActions: []\`) or what you lack; never load the \`${UI_CARDS_SKILL}\` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the \`${UI_CARDS_SKILL}\` skill before composing. \`${UI_UPDATE_TOOL}\` changes a shown card.`,
-  UI_CARDS_COMPONENTS_LINE,
 ].join("\n");
 
 /**
