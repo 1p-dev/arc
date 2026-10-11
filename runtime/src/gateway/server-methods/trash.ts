@@ -26,10 +26,10 @@ import {
   type TrashChatTreeItem,
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
+import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
-import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 
 /** The authoritative session group, the same loader the plugin runtime handle exposed. */
 function loadAuthoritativeSessionGroup(params: { sessionKey: string }) {
@@ -183,6 +183,9 @@ function trashFailure(error: unknown, fallback: string): { error: string; messag
     trash_chat_tree_probe_unavailable: "The gateway cannot verify the complete linked chat tree. Nothing was moved.",
     trash_chat_tree_probe_failed:
       "The gateway could not recheck the complete linked chat tree safely. Nothing was moved.",
+    trash_chat_protected:
+      "The main chat is protected and never goes to Trash. Nothing was moved; " +
+      "name only the other chats, or start a new chat to leave this one behind.",
     trash_generation_conflict: "The chat changed while the operation was running. Refresh and try again.",
     trash_restore_generation_conflict:
       "A newer live chat now uses this key, so the older trashed generation was not restored over it.",

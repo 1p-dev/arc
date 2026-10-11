@@ -1,6 +1,7 @@
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { loadConfig } from "../config/io.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
+import { resolveMainSessionKey } from "../config/sessions/main-session.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { getOrchestrationDb, sqlParams } from "../easy-db/orchestration-store.js";
 import {
@@ -31,6 +32,18 @@ export function setTrashProofCaptureForTests(
 }
 
 export const CHAT_TRASH_TYPE = "chat" as const;
+
+/**
+ * The chat Trash never takes: the main session (`agent:main:main` by default),
+ * which `sessions.delete` protects too. One got in through `trash.move`, which
+ * had no such guard, and then could be neither deleted (protected) nor restored
+ * (the main chat had moved on to a newer generation, so the snapshot no longer
+ * matched), and it blocked emptying Trash (local-ai #5).
+ */
+export function isProtectedChatKey(sessionKey: string): boolean {
+  const key = sessionKey.trim().toLowerCase();
+  return key.length > 0 && key === resolveMainSessionKey(loadConfig()).toLowerCase();
+}
 
 export type TrashIndexItem = {
   type: string;
@@ -698,6 +711,10 @@ export function trashChatMoveTreeResult(
     return { items: [], alreadyAbsentKeys: [], alreadyAbsentItems: [] };
   }
   const items = normaliseTreeItems(rootKey, treeItems);
+  const protectedKey = [rootKey, ...items.map((item) => item.key)].find((key) => isProtectedChatKey(key));
+  if (protectedKey) {
+    throw new Error(`trash_chat_protected:${protectedKey}`);
+  }
   const rootIndexed = indexedChat(rootKey);
   const rootExisting = getTrashItem(CHAT_TRASH_TYPE, rootKey);
   const rootSeed = items.find((item) => item.key === rootKey);
@@ -941,6 +958,14 @@ export function trashChatRestoreTree(sessionKeyValue: string): string[] {
   }
 
   for (const item of items) {
+    // A protected chat that got into Trash before the move guard existed is
+    // restored on the live chat's own terms: its generation moved on while it
+    // sat there, and the live row is the authority. The catalogue row is
+    // un-hidden as it is (the upsert below keeps an existing row's
+    // generation) and the Trash record goes; nothing is repointed.
+    if (isProtectedChatKey(item.sessionKey)) {
+      continue;
+    }
     const current = indexedChat(item.sessionKey);
     if (current?.sessionId && current.sessionId !== item.sessionId) {
       throw new Error(`trash_restore_generation_conflict:${item.sessionKey}`);
