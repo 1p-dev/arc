@@ -1319,7 +1319,10 @@
   text-align: right;
 }
 /* An item's strip of further pictures (DECISIONS 53; a Row of small pictures only, `<prefix>-images`): small squares
-   under the row's text, up to four shown, every one in the lightbox with the rest; the row never widens for it. The
+   under the row's text, every one drawn, wrapping onto a second line rather than widening the row, and every one in
+   the lightbox with the rest. Past the fourth the strip once drew nothing and said nothing, so the fifth and sixth
+   picture of a "three to six" strip (the ui-cards skill) were found only by opening the lightbox, and a deck face's
+   count stopped at four (lane cards-choice-cap). The
    strip is keyed on its pictures. In a list row or a choice it is a Row of icons or avatars only, or of four or more
    small pictures (thumbnails among them); a Row with a medium, large or header picture, or of up to three thumbnails,
    keeps the size the agent asked (the headphones card in live-check-3 drew its main pictures as 40 px squares). On a
@@ -1329,7 +1332,7 @@
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))),
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))),
 .ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
   overflow: hidden;
@@ -1340,11 +1343,6 @@
 .ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 40px;
   counter-increment: uc-pictures;
-}
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure,
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure,
-.ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure {
-  display: none;
 }
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant$="Feature"]):not([data-variant="header"])))) .uc-img-box,
 .ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) .uc-row:has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure):has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box,

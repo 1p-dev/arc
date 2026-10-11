@@ -512,13 +512,24 @@ describe("the picture strip (DECISIONS 53)", () => {
   /** Four pictures or more. */
   const FOUR = ":has(> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure)";
 
-  it("is one rule set in the list rows: small squares under a row's text, four shown, a count on a deck face", () => {
+  it("is one rule set in the list rows: small squares under a row's text, every one drawn, a count on a deck face", () => {
     const strip = rules().filter((rule) => rule.file === "components.css" && (rule.selector.includes(SMALL) || rule.selector.includes(TINY)));
-    expect(strip.length).toBeGreaterThanOrEqual(5);
+    expect(strip.length).toBeGreaterThanOrEqual(4);
     const squares = strip.find((rule) => rule.selector.endsWith("> .uc-figure") && rule.selector.includes('.uc-card[data-tier="row"]'));
     expect(squares?.body).toMatch(/width:\s*40px/);
-    expect(strip.some((rule) => rule.selector.endsWith("> .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure ~ .uc-figure") && /display:\s*none/.test(rule.body))).toBe(true);
     expect(strip.some((rule) => rule.selector.includes("::after") && /counter\(uc-pictures\)/.test(rule.body))).toBe(true);
+  });
+
+  it("draws every picture it holds, wrapping rather than hiding the fifth on (lane cards-choice-cap)", () => {
+    // The fifth and sixth picture of a "three to six" strip were hidden, found only in the lightbox, and a deck face
+    // counted four at most: a hidden picture increments no counter.
+    const strip = rules().filter((rule) => rule.file === "components.css" && (rule.selector.includes(SMALL) || rule.selector.includes(TINY)));
+    const hidesSome = strip.filter(
+      (rule) => /display:\s*none/.test(rule.body) && rule.selector.split(/,(?![^(]*\))/).some((part) => / ~ \.uc-figure$/.test(part.trim())),
+    );
+    expect(hidesSome).toEqual([]);
+    const row = strip.find((rule) => /counter-reset:\s*uc-pictures/.test(rule.body));
+    expect(row?.body).toMatch(/flex-wrap:\s*wrap/);
   });
 
   it("is keyed on its pictures: icons or avatars, or four or more small ones; never a Row with a medium or large picture (fixes-4)", () => {

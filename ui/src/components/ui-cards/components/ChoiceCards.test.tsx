@@ -99,10 +99,11 @@ describe("ChoiceCards", () => {
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
   });
 
-  it("draws at most twelve options", () => {
+  it("draws every option it is given: the cap is the canon's, held at the gate, and the view cuts nothing (steering round 32)", () => {
     const many = Array.from({ length: 15 }, (_, i) => ({ value: `o${i}`, title: `Option ${i}` }));
     render(<ChoiceCards {...host("many")} label="Many" options={many} />);
-    expect(screen.getAllByRole("radio")).toHaveLength(12);
+    expect(screen.getAllByRole("radio")).toHaveLength(15);
+    expect(screen.getByRole("radio", { name: /Option 14/ })).toBeTruthy();
   });
 
   it("draws one column as rows: the thumbnail, the title with its badge, the meta and description, the price at the end", () => {

@@ -28,7 +28,11 @@ export type ChoiceCardOption = {
 export type ChoiceCardsProps = {
   /** The group's accessible name ("Hosting plan"). */
   label?: string;
-  /** Up to 12 rich options (MAX_CHOICE_CARDS); anything past the twelfth is not drawn. */
+  /**
+   * The rich options, every one drawn. The canon holds their count to the cap at the gate, written or bound
+   * (`checkBoundLists`), so a longer list is refused with what to show instead; the view cuts nothing, where it once
+   * drew twelve and dropped the rest without a word (steering round 32: 5 of 17 packing items).
+   */
   options: ChoiceCardOption[];
   value?: string | string[] | null;
   onChange?: (value: string | string[]) => void;
@@ -75,8 +79,6 @@ export type ChoiceCardsProps = {
   /** The common share of a Row (the compare's pick under its option columns). */
   weight?: number;
 } & CardState;
-
-const MAX_OPTIONS = 12;
 
 /**
  * A row's detail: open under the picked row, its height a measured 270 ms spring with no bounce (reveal.ts), instant
@@ -160,7 +162,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   // A one-tap question, or a button under each column, answers on the pick and draws no footer; a multi-pick, or a
   // choice with no action, keeps it.
   const oneTap = (autoSubmit === true || underColumns) && action !== undefined && !multiple;
-  const options = (Array.isArray(props.options) ? props.options : []).slice(0, MAX_OPTIONS);
+  const options = Array.isArray(props.options) ? props.options : [];
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string[]>(() => asList(props.value));
   const sel = controlled ? asList(props.value) : inner;
