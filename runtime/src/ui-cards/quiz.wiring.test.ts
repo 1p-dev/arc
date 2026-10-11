@@ -3,12 +3,20 @@
  * schemas and store fills each quiz recipe with its sample; a question keeps its reveal and starts unpicked; a press,
  * from the web (a string) or a channel (a list), answers it through the real acceptor, and a press can never write the
  * reveal; `ui_update` keeps the reveal among the options and may close a question with a typed answer; a deck that
- * turns over answers with the person's marks, each card's mark under its value, and nothing else.
+ * turns over answers with the person's marks, each card's mark under its value, and nothing else. One card waits per
+ * turn: a second question in the same run is refused while the first is open (round 33 of the steering runs).
  */
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildUiUpdateTool } from "../agents/tools/ui-update.js";
-import { createUiTools, type UiTool } from "../agents/tools/ui-show.js";
+import {
+  createUiShowTool,
+  createUiTools,
+  UI_CARD_WAITING_ERROR,
+  UI_SHOW_ONE_WAITING_HINT,
+  type UiTool,
+  type UiToolContext,
+} from "../agents/tools/ui-show.js";
 import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
@@ -38,7 +46,7 @@ beforeEach(() => {
 });
 
 /** The boot's own build: the canon validator, its data model rules and limits, the A2UI schemas, the real store. */
-function uiShow(): UiTool {
+function uiTools(): ReturnType<typeof createUiTools> {
   return createUiTools({
     validate: validateCardStructure,
     validateDataModel,
@@ -49,7 +57,11 @@ function uiShow(): UiTool {
     now: () => 0,
     locateTranscript: () => null,
     newId: () => ids.shift() ?? "ui_zzzzzzzzzzzzzzzzzzzz",
-  }).uiShow(CTX);
+  });
+}
+
+function uiShow(): UiTool {
+  return uiTools().uiShow(CTX);
 }
 
 async function show(args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -228,5 +240,72 @@ describe("a deck that turns over, answered with its marks", () => {
     refused(Object.fromEntries(Array.from({ length: LIMITS.maxListItems + 1 }, (_, i) => [`c${i}`, "knew"])), "too many");
     refused("knew", "a word");
     expect(store.get(DECK)?.state).toBe("open");
+  });
+});
+
+describe("one card that waits per turn (round 33: two questions in one turn, the second's score guessed)", () => {
+  const FIRST = "ui_aaaaaaaaaaaaaaaaaaaa";
+  const SECOND = "ui_bbbbbbbbbbbbbbbbbbbb";
+  let tools: ReturnType<typeof createUiTools>;
+
+  beforeEach(() => {
+    ids = ["ui_aaaaaaaaaaaaaaaaaaaa", "ui_bbbbbbbbbbbbbbbbbbbb", "ui_cccccccccccccccccccc", "ui_dddddddddddddddddddd"];
+    // The boot installs the tools once; the registrar's binding builds a tool for every call over them.
+    tools = uiTools();
+  });
+
+  /** `ui_show` as an agent's run calls it: the registrar's binding over the installed tools, the run's context applied. */
+  async function showIn(ctx: UiToolContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const out = await createUiShowTool(ctx, () => tools).execute("call", args);
+    return JSON.parse(out.content[0]?.text ?? "{}") as Record<string, unknown>;
+  }
+
+  const TURN = { ...CTX, runId: "run-1" };
+  const question = (n: number) => ({ recipe: "pick-and-reveal", title: `Question ${n} of 5`, summary: "Maltese landmarks", data: sample("pick-and-reveal") });
+
+  it("refuses a second question in the same turn while the first waits, stores nothing of it and names the open one", async () => {
+    expect(await showIn(TURN, question(4))).toMatchObject({ uiId: FIRST, status: "waiting" });
+    const refused = await showIn(TURN, question(5));
+    expect(refused).toEqual({ error: UI_CARD_WAITING_ERROR, waitingFor: FIRST, hint: UI_SHOW_ONE_WAITING_HINT });
+    // No uiId in the refusal: the chat draws a card from the uiId in a ui_show result.
+    expect(refused).not.toHaveProperty("uiId");
+    expect(UI_SHOW_ONE_WAITING_HINT).toMatch(/^One waiting card per turn: wait for the person's answer before the next question\./);
+    expect(store.listBySession(SESSION).map((card) => card.uiId)).toEqual([FIRST]);
+  });
+
+  it("shows a display card beside the waiting one, in the same turn", async () => {
+    await showIn(TURN, question(4));
+    expect(await showIn(TURN, { recipe: "score-review", data: sample("score-review"), finalActions: [] })).toMatchObject({ uiId: SECOND, status: "shown" });
+    // The display card is not the one the turn waits on.
+    expect(await showIn(TURN, question(5))).toMatchObject({ error: UI_CARD_WAITING_ERROR, waitingFor: FIRST });
+  });
+
+  it("lets the next question wait once the first is answered in the turn (a steer), or closed", async () => {
+    await showIn(TURN, question(4));
+    expect(press(FIRST, "answer", { pick: "kotor" })).toMatchObject({ ok: true });
+    expect(await showIn(TURN, question(5))).toMatchObject({ uiId: SECOND, status: "waiting" });
+    // Now the second waits; closing it (the person said "I don't know") frees the turn again.
+    expect(await showIn(TURN, question(6))).toMatchObject({ error: UI_CARD_WAITING_ERROR, waitingFor: SECOND });
+    const tool = buildUiUpdateTool(TURN as never, { store, limits: LIMITS });
+    expect(JSON.parse((await tool.execute("call", { uiId: SECOND, close: true })).content[0]?.text ?? "{}")).not.toHaveProperty("error");
+    expect(await showIn(TURN, question(6))).toMatchObject({ status: "waiting" });
+  });
+
+  it("holds the turn, not the chat: the next turn, or another session's run of the same id, may wait", async () => {
+    await showIn(TURN, question(4));
+    expect(await showIn({ ...CTX, runId: "run-2" }, question(5))).toMatchObject({ uiId: SECOND, status: "waiting" });
+    expect(await showIn({ ...CTX, sessionKey: "agent:main:other", runId: "run-1" }, question(1))).toMatchObject({ status: "waiting" });
+  });
+
+  it("refuses the second of two questions called together in one turn", async () => {
+    const both = await Promise.all([showIn(TURN, question(4)), showIn(TURN, question(5))]);
+    expect(both.filter((out) => out.status === "waiting")).toHaveLength(1);
+    expect(both.filter((out) => out.error === UI_CARD_WAITING_ERROR)).toHaveLength(1);
+    expect(store.listBySession(SESSION)).toHaveLength(1);
+  });
+
+  it("does not hold a call that has no run", async () => {
+    expect(await showIn(CTX, question(4))).toMatchObject({ status: "waiting" });
+    expect(await showIn(CTX, question(5))).toMatchObject({ status: "waiting" });
   });
 });

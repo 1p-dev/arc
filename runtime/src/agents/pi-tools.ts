@@ -589,6 +589,7 @@ export function createEasyCodingTools(options?: {
       senderIsOwner: options?.senderIsOwner,
       ownerAuthoritySource: options?.ownerAuthoritySource,
       sessionId: options?.sessionId,
+      runId: options?.runId,
       onYield: options?.onYield,
       allowGatewaySubagentBinding: options?.allowGatewaySubagentBinding,
       operatorDeviceTurn,

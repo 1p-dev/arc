@@ -57,6 +57,23 @@ describe("createEasyTools plugin context", () => {
     );
   });
 
+  it("forwards the run id through coding tools to plugin tool context, for per-turn state (ui_show's one waiting card)", () => {
+    createEasyCodingTools({
+      config: {} as never,
+      sessionKey: "agent:main:main",
+      runId: "run-quiz-4",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          sessionKey: "agent:main:main",
+          runId: "run-quiz-4",
+        }),
+      }),
+    );
+  });
+
   it("forwards gateway subagent binding for plugin tools", () => {
     createEasyTools({
       config: {} as never,

@@ -55,6 +55,14 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * its recipe's name marked filled, and the result's details keep the card as
  * shown (`fill`) for the rebuild.
  *
+ * One card that waits per turn (round 33 of the steering runs): a card that
+ * waits is refused while another the same turn showed is still open
+ * (`UI_SHOW_ONE_WAITING_HINT`), so the agent cannot ask the next question
+ * before the answer to this one, nor guess the score it carries. A display
+ * card beside it is shown as ever, and once the first is answered (a steer
+ * mid-run), closed or dismissed, the next may wait. The turn is the run
+ * (`ctx.runId`, the same across its attempts); a call with no run is not held.
+ *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
  * for its name, and `tools_search` lists what it finds) and resolve the
@@ -76,6 +84,12 @@ export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
   "Cards are not available on this runtime right now. Ask in words, and never ask for a secret in chat.";
+/** A second card that waits in one turn, while the first is open (round 33: Opus asked questions 4 and 5 together). */
+export const UI_CARD_WAITING_ERROR = "ui_card_waiting";
+export const UI_SHOW_ONE_WAITING_HINT =
+  "One waiting card per turn: wait for the person's answer before the next question. End your turn now; the answer arrives as the next user message.";
+/** How many turns' waiting cards are remembered; an older turn's is forgotten, which only lets it wait again. */
+const TRACKED_TURNS = 512;
 
 /**
  * The instruction a recipe comes with, the nano's in one line (lane
@@ -111,6 +125,8 @@ export const UI_SHOW_DESCRIPTION_SANDBOXED =
 export type UiToolContext = CardChannelTurnContext & {
   sessionKey?: string;
   agentId?: string;
+  /** The run, one turn: at most one card that waits is open per turn. */
+  runId?: string;
   /** A sandboxed agent's run: the asking recipes only, and no skill to point it at. */
   sandboxed?: boolean;
 };
@@ -348,6 +364,32 @@ export function createUiTools(deps: UiToolsDeps): {
 } {
   const builder = createCardBuilder(deps);
   const newId = deps.newId ?? newUiId;
+  // The last card that waited in each turn, by session and run. Kept here, not
+  // on the per-call tool, since the registrar builds a tool for every call.
+  const waitingByTurn = new Map<string, string>();
+  const turnOf = (ctx: UiToolContext): string | null => (ctx.runId ? `${ctx.sessionKey ?? ""}\n${ctx.runId}` : null);
+  /** The card this turn showed that still waits for its answer, if any. */
+  const openWaitingCard = (turn: string): string | null => {
+    const uiId = waitingByTurn.get(turn);
+    if (!uiId) {
+      return null;
+    }
+    try {
+      return deps.store.get(uiId)?.state === "open" ? uiId : null;
+    } catch {
+      return null;
+    }
+  };
+  const rememberWaiting = (turn: string, uiId: string) => {
+    waitingByTurn.delete(turn);
+    waitingByTurn.set(turn, uiId);
+    if (waitingByTurn.size > TRACKED_TURNS) {
+      const oldest = waitingByTurn.keys().next().value;
+      if (oldest !== undefined) {
+        waitingByTurn.delete(oldest);
+      }
+    }
+  };
 
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
@@ -413,6 +455,12 @@ export function createUiTools(deps: UiToolsDeps): {
           ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(UI_FILL_INVALID_HINT) })
           : invalidResult(built.errors, ctx.sandboxed === true);
       }
+      // One card that waits per turn: refused before it is stored, so nothing of it reaches the chat.
+      const turn = built.record.wait ? turnOf(ctx) : null;
+      const waiting = turn ? openWaitingCard(turn) : null;
+      if (waiting) {
+        return toolText({ error: UI_CARD_WAITING_ERROR, waitingFor: waiting, hint: UI_SHOW_ONE_WAITING_HINT });
+      }
       const { declaredActions } = built;
       // A filled card names the recipe it came from, as a card shown before recipes does, marked filled.
       const shownCard = filled ? { ...built.record, recipe: { name: filled.details.recipe, filled: true as const } } : built.record;
@@ -426,6 +474,9 @@ export function createUiTools(deps: UiToolsDeps): {
           error: "ui_store_unavailable",
           message: `The card could not be stored: ${error instanceof Error ? error.message : String(error)}`,
         });
+      }
+      if (turn) {
+        rememberWaiting(turn, record.uiId);
       }
       const shown = toolText({
         uiId: record.uiId,

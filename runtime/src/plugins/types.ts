@@ -111,6 +111,8 @@ export type EasyPluginToolContext = {
   modelId?: string;
   /** Ephemeral session UUID, regenerated when the chat is reset. Use for per-conversation isolation. */
   sessionId?: string;
+  /** The run this tool set serves: one turn, the same across its attempts. Use for per-turn state. */
+  runId?: string;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
   /** Private callback context for same-session internal continuations. */

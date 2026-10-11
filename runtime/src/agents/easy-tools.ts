@@ -114,6 +114,8 @@ export function createEasyTools(
     ownerAuthoritySource?: SessionOwnerAuthoritySource;
     /** Ephemeral session UUID, regenerated when the chat is reset. */
     sessionId?: string;
+    /** The run this tool set serves (one turn), for tools that keep per-turn state. */
+    runId?: string;
     /** Trusted causal context for team-chat tools in this run. */
     teamChatChain?: TeamChatCausalChain;
     /** Private callback context for same-session internal continuations. */
@@ -491,6 +493,7 @@ export function createEasyTools(
       modelProvider: options?.modelProvider,
       modelId: options?.modelId,
       sessionId: options?.sessionId,
+      runId: options?.runId,
       teamChatChain: options?.teamChatChain,
       teamChat: options?.teamChat,
       messageChannel: options?.agentChannel,
