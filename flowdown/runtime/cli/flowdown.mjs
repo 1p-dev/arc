@@ -51,6 +51,33 @@ const LOCAL_RUNTIME_TOOL_DESCRIPTORS = {
       },
     },
   },
+  // Read-only job inspection (local-ai #3): what a scheduled status flow reads.
+  job_list: {
+    name: "job_list",
+    description: "List jobs, newest first, with coordinator and member summary. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["active", "completed", "cancelled", "archived", "all"] },
+        keywords: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+        offset: { type: "integer", minimum: 0 },
+      },
+    },
+  },
+  job_status: {
+    name: "job_status",
+    description: "Summary of one job: counts, attention state, recommended actions and the task board. Read-only.",
+    parameters: {
+      type: "object",
+      required: ["jobId"],
+      properties: {
+        jobId: { type: "string" },
+        detail: { type: "array", items: { type: "string", enum: ["tasks", "runs", "messages"] } },
+        taskId: { type: "string" },
+      },
+    },
+  },
 };
 
 async function main(argv = process.argv.slice(2)) {

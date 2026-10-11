@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import { createJobListTool } from "../../agents/tools/jobs/job-list.js";
+import { createJobStatusTool } from "../../agents/tools/jobs/job-status.js";
 import {
   claimConversationForRun,
   clearAllConversationLocks,
@@ -175,8 +177,86 @@ const RUNTIME_TOOL_DESCRIPTORS = {
         "Default probe validates the tool contract without asking the operator. live: true creates a test ask.",
     },
   },
+  // The read-only job-inspection tools a scheduled status flow needs
+  // (local-ai #3): a flow that declared `job_list` and `job_status` got
+  // "runtime tool not available" on its first call. They answer exactly as the
+  // agent tools of the same names do (agents/tools/jobs/job-list.ts and
+  // job-status.ts), parsed from the same JSON, so a flow and an agent read one
+  // board. `worker_list` is policy-gated per agent role and stays out until
+  // that is decided for flows.
+  job_list: {
+    name: "job_list",
+    description:
+      "List jobs, newest first, with coordinator and member summary. Active jobs by default; " +
+      "status (active, completed, cancelled, archived, all), keywords, limit and offset narrow or page the list. Read-only.",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["active", "completed", "cancelled", "archived", "all"] },
+        keywords: { type: "string", description: "Words that must all appear in the job's title or description." },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+        offset: { type: "integer", minimum: 0 },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true",
+      description: "Default probe validates the tool contract. live: true lists one job; it is read-only.",
+    },
+  },
+  job_status: {
+    name: "job_status",
+    description:
+      "Summary of one job: identity, task and run counts, the attention state with its recommended actions, " +
+      "any run awaiting completion and a one-line board of every task. detail (tasks, runs, messages) or taskId add records. Read-only.",
+    parameters: {
+      type: "object",
+      required: ["jobId"],
+      properties: {
+        jobId: { type: "string" },
+        detail: { type: "array", items: { type: "string", enum: ["tasks", "runs", "messages"] } },
+        taskId: { type: "string" },
+      },
+    },
+    probe: {
+      safeByDefault: true,
+      liveRequires: "live: true with jobId in input",
+      description: "Default probe validates the tool contract. live: true reads the named job; it is read-only.",
+    },
+  },
 } as const;
 type RuntimeToolName = keyof typeof RUNTIME_TOOL_DESCRIPTORS;
+
+const READ_ONLY_JOB_TOOLS = {
+  job_list: () => createJobListTool(),
+  job_status: () => createJobStatusTool(),
+} as const;
+
+/**
+ * Run one of the read-only job tools as the agent tool runs, and hand back
+ * the object it printed. The agent tools answer `{content:[{type:"text",
+ * text:<JSON>}]}`; a flow wants the JSON.
+ */
+export async function runReadOnlyJobTool(
+  name: keyof typeof READ_ONLY_JOB_TOOLS,
+  input: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const tool = READ_ONLY_JOB_TOOLS[name]();
+  const result = (await tool.execute("flow-runtime", input)) as {
+    content?: Array<{ type?: string; text?: string }>;
+  };
+  const text = result?.content?.find((part) => part.type === "text" && typeof part.text === "string")?.text;
+  if (!text) {
+    throw new Error(`runtime tool ${name} returned no text`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { tool: name, text };
+  }
+  return isPlainObject(parsed) ? { tool: name, ...parsed } : { tool: name, result: parsed };
+}
 
 // Module handle to the plugin api, set at registration. Used by runAcceptanceSmoke
 // (a standalone export that isn't passed api) to parse scripted replies during the
@@ -526,6 +606,13 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
       };
     }
 
+    if (tool.name === "job_list" || tool.name === "job_status") {
+      requireRun(params);
+      const input = isPlainObject(params.input) ? params.input : {};
+      const answer = await runReadOnlyJobTool(tool.name, tool.name === "job_list" ? { limit: 1, ...input } : input);
+      return { ok: true, status: "live_probe_read", tool: tool.name, answer };
+    }
+
     if (tool.name === "channel_send") {
       const run = requireRun(params);
       const input = isPlainObject(params.input) ? params.input : {};
@@ -561,6 +648,11 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
     const name = requiredString(params.name ?? params.toolName, "name");
     const tool = getRuntimeTool(name);
     const input = isPlainObject(params.input) ? params.input : {};
+
+    if (tool.name === "job_list" || tool.name === "job_status") {
+      // Read-only, so a smoke run reads the real board too: there is nothing to dry-run.
+      return await runReadOnlyJobTool(tool.name, input);
+    }
 
     if (tool.name === "operator_notify") {
       const message = requiredString(input.message, "message");
@@ -943,13 +1035,23 @@ export async function injectMessageIntoSession(
   };
 }
 function getRuntimeTool(name: string): (typeof RUNTIME_TOOL_DESCRIPTORS)[RuntimeToolName] {
-  const tool = RUNTIME_TOOL_DESCRIPTORS[name as RuntimeToolName];
+  const tool = Object.hasOwn(RUNTIME_TOOL_DESCRIPTORS, name)
+    ? RUNTIME_TOOL_DESCRIPTORS[name as RuntimeToolName]
+    : undefined;
   if (!tool) {
-    throw new Error(`runtime tool not available: ${name}`);
+    throw new Error(
+      `runtime tool not available: ${name}. The Flowdown runtime exposes: ${Object.keys(RUNTIME_TOOL_DESCRIPTORS).join(", ")}.`,
+    );
   }
   return tool;
 }
 function responseShapeForRuntimeTool(name: RuntimeToolName): Record<string, unknown> {
+  if (name === "job_list") {
+    return { tool: "job_list", jobs: "JobSummary[]", counts: "Record<status, number>", omitted: "number?" };
+  }
+  if (name === "job_status") {
+    return { tool: "job_status", job: "JobSummary", attention: "object", tasks: "TaskBoardRow[]" };
+  }
   if (name === "channel_send") {
     return {
       tool: "channel_send",
