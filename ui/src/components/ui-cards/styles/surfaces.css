@@ -208,8 +208,7 @@
 .ui-card .uc-track:has(.uc-track-item:focus-visible),
 .ui-card .uc-card-link:focus-visible,
 .ui-card .uc-card[data-opens]:has(.uc-link:focus-visible),
-.ui-card [data-opens] > .uc-card:has(.uc-link:focus-visible),
-.ui-card [data-opens]:not(.uc-card):not(:has(> .uc-card)):has(.uc-link:focus-visible) {
+.ui-card [data-opens] > .uc-card:has(.uc-link:focus-visible) {
   outline: 2px solid var(--uc-focus);
   outline-offset: 1px;
 }
@@ -226,9 +225,11 @@
 .ui-card .uc-track-item:focus-visible {
   outline: 0;
 }
-/* A row that opens its one link (DECISIONS 90) is ringed round its surface while the keyboard is on that link (above),
-   so the link draws no ring of its own */
-.ui-card [data-opens] .uc-link:focus-visible {
+/* A row, tile or repeated card that opens its one link (DECISIONS 90) is ringed round its surface while the keyboard is
+   on that link (above), so the link draws no ring of its own; a row with no surface (a plain row, a strip's item) keeps
+   the link's ring, since a ring round a full-width row or a scrolling strip's item is cut by the boxes that clip it */
+.ui-card .uc-card[data-opens] .uc-link:focus-visible,
+.ui-card [data-opens] > .uc-card .uc-link:focus-visible {
   outline: 0;
 }
 
