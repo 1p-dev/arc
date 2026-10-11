@@ -5,6 +5,7 @@ import { componentTagger } from "lovable-tagger";
 import { compression, defineAlgorithm } from "vite-plugin-compression2";
 import fs from "fs";
 import { constants as zlibConstants } from "node:zlib";
+import { jsonSchemaStub } from "./src/components/ui-cards/host/gates/json-schema-stub-plugin";
 
 // Emit pre-compressed .gz and .br alongside each JS/CSS/HTML/SVG/JSON/wasm
 // asset Vite produces. nginx serves them via gzip_static/brotli_static so the
@@ -167,6 +168,9 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     mode === "development" && componentTagger(),
+    // The cards chunk leaves out zod-to-json-schema, which only generates a catalogue schema the cards never ask for
+    // (src/components/ui-cards/host/json-schema-stub.ts).
+    jsonSchemaStub(),
     // Pre-compress text assets at build time. brotli wins ~20% over gzip on
     // JS bundles; gzip remains as a fallback for any client that doesn't
     // negotiate br. Both files are written next to the original asset; the
