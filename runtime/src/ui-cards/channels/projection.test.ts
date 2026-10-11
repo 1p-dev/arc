@@ -977,19 +977,6 @@ describe("a Chart (DECISIONS 92)", () => {
     expect(projectCard(scores).text.split("\n").slice(2)).toEqual(["S1: 55%", "**S2: 71.25%**"]);
   });
 
-  it("reads a line's second value after its own, with that line's name", () => {
-    const card = composed("Your scores", [
-      {
-        id: "root",
-        component: "Chart",
-        kind: "line",
-        unit: "%",
-        series: ["You", "Class average"],
-        points: [{ label: "Session 1", value: 55, compare: 60 }, { label: "Session 2", value: 72, compare: 61 }],
-      },
-    ]);
-    expect(projectCard(card).text.split("\n").slice(2)).toEqual(["Session 1: 55% (Class average 60%)", "**Session 2: 72%** (Class average 61%)"]);
-  });
 
   it("reads a long line as twenty points spread along it, the first, the last and the highest among them", () => {
     const days = Array.from({ length: 60 }, (_, i) => ({ label: `Day ${i + 1}`, value: i === 37 ? 999 : i }));

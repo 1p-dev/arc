@@ -96,7 +96,8 @@ describe("the canon entries", () => {
     expect(COMPONENTS.CardStack.props.back).toEqual({ kind: "children" });
     expect(COMPONENTS.CardStack.props.value).toEqual({ kind: "object", bindable: true });
     expect(COMPONENTS.CardStack.props.value).not.toHaveProperty("max");
-    expect(COMPONENT_NAMES).toHaveLength(34);
+    // 34 after the quiz lane, and the Chart after it (DECISIONS 92).
+    expect(COMPONENT_NAMES).toHaveLength(35);
     expect(DECK_MARKS).toEqual(["knew", "not-yet"]);
     expect(Object.isFrozen(DECK_MARKS)).toBe(true);
   });

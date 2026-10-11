@@ -225,26 +225,21 @@ export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } |
 /** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
 export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
 
-/** One Chart point as `readChart` reads it: its label on one line, its value, and on a line the second line's value. */
+/** One Chart point as `readChart` reads it: its label on one line and its value. */
 export interface ChartPoint {
   label: string;
   value: number;
-  compare?: number;
 }
 
 /** A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved. */
 export interface ChartReading {
   kind: "bar" | "line";
   points: ChartPoint[];
-  /** The index of the highest value, the first of a tie; -1 with no points. */
-  top: number;
   /** The index of the highlighted point, or -1. */
   mark: number;
-  /** The two lines' names when a second line is drawn, else null. */
-  names: [string, string] | null;
 }
 
-export function readChart(chart: { kind?: unknown; points?: unknown; highlight?: unknown; series?: unknown } | null | undefined): ChartReading;
+export function readChart(chart: { kind?: unknown; points?: unknown; highlight?: unknown } | null | undefined): ChartReading;
 
 /**
  * A Chart's value as written on a bar and in a channel's list: the figures in `locale`, at most two decimals, a

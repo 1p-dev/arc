@@ -461,27 +461,21 @@ function chartRows(count: number, top: number): number[] {
 
 /**
  * A Chart as a channel reads it (DECISIONS 92): its values as a short list, a `Label: value` line each with the unit
- * where the card writes it ("Groceries: £412.5"), the highest in bold, a line's second value after it with that
- * line's name ("Session 3: 62% (Class average 58%)"), then the caption. A line longer than MAX_LIST_ITEMS reads as
- * that many points spread along it, the first, the last and the highest among them.
+ * where the card writes it ("Groceries: £412.5"), the highest in bold, then the caption. A line longer than
+ * MAX_LIST_ITEMS reads as that many points spread along it, the first, the last and the highest among them.
  */
 function chartLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
-  const chart = readChart({
-    kind: component.kind,
-    points: resolveValue(component.points, data, scope),
-    highlight: resolveValue(component.highlight, data, scope),
-    series: component.series,
-  });
+  const chart = readChart({ kind: component.kind, points: resolveValue(component.points, data, scope) });
   if (chart.points.length === 0) {
     return [];
   }
   const unit = resolveText(component.unit, data, scope);
-  const value = (figure: number) => chartValueText(figure, unit, CHART_LOCALE);
-  const lines = chartRows(chart.points.length, chart.top).map((index) => {
+  // The highest, the first of a tie: what a channel marks, as it has no bars to see it by.
+  const top = chart.points.reduce((best, point, index) => (point.value > chart.points[best].value ? index : best), 0);
+  const lines = chartRows(chart.points.length, top).map((index) => {
     const point = chart.points[index];
-    const second = chart.names && point.compare !== undefined ? ` (${chart.names[1]} ${value(point.compare)})` : "";
-    const line = `${point.label}: ${value(point.value)}`;
-    return index === chart.top ? `**${line}**${second}` : `${line}${second}`;
+    const line = `${point.label}: ${chartValueText(point.value, unit, CHART_LOCALE)}`;
+    return index === top ? `**${line}**` : line;
   });
   const caption = resolveText(component.caption, data, scope)?.trim();
   return caption ? [...lines, oneLine(caption)] : lines;

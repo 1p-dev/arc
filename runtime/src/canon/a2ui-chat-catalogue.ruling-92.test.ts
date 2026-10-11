@@ -59,20 +59,18 @@ function refusal(input: unknown) {
 }
 
 describe("Chart: the canon entry", () => {
-  it("takes a kind, points written or bound, a unit, a highlight, a line's two names and a caption; it is never an input, a choice or a collection", () => {
+  it("takes a kind, points written or bound, a unit, a highlight and a caption; it is never an input, a choice or a collection", () => {
     expect(COMPONENTS.Chart.children).toBe("none");
-    expect(Object.keys(COMPONENTS.Chart.props).toSorted()).toEqual(["accessibility", "caption", "highlight", "kind", "points", "series", "unit", "weight"]);
+    expect(Object.keys(COMPONENTS.Chart.props).toSorted()).toEqual(["accessibility", "caption", "highlight", "kind", "points", "unit", "weight"]);
     expect(COMPONENTS.Chart.props.kind).toMatchObject({ kind: "enum", required: true, enum: ["bar", "line"] });
     expect(COMPONENTS.Chart.props.points).toMatchObject({ kind: "object", required: true, bindable: true, max: CHART_MAX_POINTS.line });
-    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
-    expect(COMPONENTS.Chart.props.series).not.toHaveProperty("bindable");
     expect(COMPONENTS.Chart.props.caption).toMatchObject({ kind: "string", bindable: true, max: LIMITS.maxFieldLabelChars });
     expect(CHART_MAX_POINTS).toEqual({ bar: 12, line: 60 });
     for (const list of [CHOICE_COMPONENT_NAMES, INPUT_COMPONENT_NAMES, COLLECTION_COMPONENT_NAMES]) {
       expect(list).not.toContain("Chart");
     }
     // The skill prints a point's shape from here.
-    expect(Object.keys(RECORD_FIELDS["Chart.points"])).toEqual(["label", "value", "compare"]);
+    expect(Object.keys(RECORD_FIELDS["Chart.points"])).toEqual(["label", "value"]);
     expect(RECORD_FIELDS["Chart.points"].value).toMatchObject({ kind: "number", required: true });
   });
 });
@@ -84,11 +82,10 @@ describe("Chart: written points", () => {
     expect((out.points as Array<{ label: string }>).at(-1)).toEqual({ label: "2026", value: 3 });
   });
 
-  it("stores quiz scores over ten sessions as a line, and a second line with its two names", () => {
-    const scores = points(10, (i) => ({ value: 50 + i * 4, compare: 55 + i }));
-    const out = stored(chart({ kind: "line", points: scores, unit: "%", series: ["You", "Class average"], highlight: "P10" }));
+  it("stores quiz scores over ten sessions as a line", () => {
+    const scores = points(10, (i) => ({ value: 50 + i * 4 }));
+    const out = stored(chart({ kind: "line", points: scores, unit: "%", highlight: "P10" }));
     expect(out.points).toEqual(scores);
-    expect(out.series).toEqual(["You", "Class average"]);
   });
 
   it("takes each kind's cap and refuses one more at the list, with the kind's way out", () => {
@@ -115,8 +112,8 @@ describe("Chart: written points", () => {
     expect(at({ label: "Bills" })).toMatchObject({ path: "/components/0/points/1/value", message: "a point's value is a number" });
     expect(at({ label: "Bills", valu: 3 })).toMatchObject({ path: "/components/0/points/1/valu", message: "a point has no valu", hint: "did you mean value?" });
     expect(at({ label: { path: "/name" }, value: 3 })).toMatchObject({ path: "/components/0/points/1/label", message: "a point takes a literal here", hint: expect.stringMatching(/bind the whole points/) });
-    expect(at({ label: "Bills", value: 3, compare: 2 })).toMatchObject({ path: "/components/0/points/1/compare", message: "only a line chart draws a second series" });
-    expect(at({ label: "Bills", value: 3, compare: "2" }, "line")).toMatchObject({ path: "/components/0/points/1/compare", message: expect.stringMatching(/^compare is a number/) });
+    // One series (lanes/chart.md): a second value is a key a point does not take, on either kind.
+    expect(at({ label: "Bills", value: 3, compare: 2 }, "line")).toMatchObject({ path: "/components/0/points/1/compare", message: "a point has no compare" });
     expect(refusal(chart({ kind: "bar", points: [] }))).toMatchObject({ path: "/components/0/points", hint: expect.stringMatching(/"label": "Groceries"/) });
     expect(refusal(chart({ kind: "bar", points: "Rent 1100" }))).toMatchObject({ path: "/components/0/points" });
   });
@@ -142,14 +139,8 @@ describe("Chart: written points", () => {
     stored(chart({ kind: "bar", points: SPENDING, highlight: { path: "/now" } }, { now: "Rent" }));
   });
 
-  it("names a second line exactly when the points carry it, on a line only", () => {
-    const compared = points(4, (i) => ({ compare: i }));
-    expect(refusal(chart({ kind: "line", points: compared }))).toMatchObject({ path: "/components/0/series", message: "a second line needs its name for the legend", hint: expect.stringMatching(/"series": \["You", "Class average"\]/) });
-    expect(refusal(chart({ kind: "line", points: points(4), series: ["You", "Class"] }))).toMatchObject({ path: "/components/0/series", message: "series names two lines, and no point carries compare" });
-    expect(refusal(chart({ kind: "line", points: compared, series: ["You"] }))).toMatchObject({ path: "/components/0/series", message: "series is the two lines' names" });
-    expect(refusal(chart({ kind: "line", points: compared, series: ["You", "Class", "School"] }))).toMatchObject({ path: "/components/0/series", message: "at most 2 items" });
-    expect(refusal(chart({ kind: "line", points: compared, series: { path: "/names" } }))).toMatchObject({ path: "/components/0/series", message: "series takes a literal value, not a binding" });
-    expect(refusal(chart({ kind: "bar", points: SPENDING, series: ["This year", "Last year"] }))).toMatchObject({ path: "/components/0/series", message: "series names a line chart's two lines" });
+  it("draws one series: a second line's names are no prop of a Chart", () => {
+    expect(refusal(chart({ kind: "line", points: points(4), series: ["You", "Class"] }))).toMatchObject({ path: "/components/0/series", message: "Chart has no property series" });
   });
 });
 
@@ -178,10 +169,7 @@ describe("Chart: points bound to the data", () => {
     expect(check([{ value: 3 }])).toMatchObject({ ok: false, errors: [{ path: "/data/points/0/label" }] });
     expect(check({ Rent: 1100 })).toMatchObject({ ok: false, errors: [{ path: "/data/points", message: expect.stringMatching(/a list of \{ label, value \}/) }] });
     expect(check([{ label: "Rent", value: 1 }, { label: "Rent", value: 2 }])).toMatchObject({ ok: false, errors: [{ path: "/data/points/1/label" }] });
-    expect(check([{ label: "Rent", value: 1, compare: 2 }])).toMatchObject({ ok: false, errors: [{ path: "/data/points/0/compare" }] });
-    expect(check([{ label: "S1", value: 1, compare: 2 }], "line")).toMatchObject({ ok: false, errors: [{ path: "/data/points", message: expect.stringMatching(/needs its name/) }] });
-    expect(check([{ label: "S1", value: 1, compare: 2 }], "line", { series: ["You", "Class"] })).toEqual({ ok: true });
-    expect(check([{ label: "S1", value: 1 }], "line", { series: ["You", "Class"] })).toMatchObject({ ok: false, errors: [{ message: expect.stringMatching(/no point carries compare/) }] });
+
     // An empty list draws nothing and is no slip: a chart may wait for ui_update to fill it.
     expect(check([])).toEqual({ ok: true });
   });
@@ -219,27 +207,15 @@ describe("Chart: the node count", () => {
 });
 
 describe("Chart: the one reading the card and the channels share", () => {
-  it("reads each point on one line, the highest (the first of a tie), the highlighted one and a line's two names", () => {
-    const read = readChart({
-      kind: "line",
-      points: [{ label: " Week\n1 ", value: 3, compare: 1 }, { label: 2, value: 9, compare: 2 }, { label: "Week 3", value: 9 }],
-      highlight: "Week 3",
-      series: ["You", "Class"],
-    });
-    expect(read).toEqual({
-      kind: "line",
-      points: [{ label: "Week 1", value: 3, compare: 1 }, { label: "2", value: 9, compare: 2 }, { label: "Week 3", value: 9 }],
-      top: 1,
-      mark: 2,
-      names: ["You", "Class"],
-    });
+  it("reads each point on one line and the highlighted one", () => {
+    const read = readChart({ kind: "line", points: [{ label: " Week\n1 ", value: 3 }, { label: 2, value: 9, id: "w2" }, { label: "Week 3", value: 9 }], highlight: "Week 3" });
+    expect(read).toEqual({ kind: "line", points: [{ label: "Week 1", value: 3 }, { label: "2", value: 9 }, { label: "Week 3", value: 9 }], mark: 2 });
   });
 
-  it("drops what it cannot draw: a point with no label or no number, compare on a bar, names with no second line", () => {
-    const read = readChart({ kind: "bar", points: [{ label: "a", value: 1, compare: 4 }, { label: "", value: 2 }, { label: "b", value: "3" }, null, "x"], series: ["x", "y"] });
-    expect(read).toEqual({ kind: "bar", points: [{ label: "a", value: 1 }], top: 0, mark: -1, names: null });
-    expect(readChart(null)).toEqual({ kind: "bar", points: [], top: -1, mark: -1, names: null });
-    expect(readChart({ kind: "line", points: [{ label: "a", value: 1, compare: 2 }], series: ["only one"] }).names).toBeNull();
+  it("drops what it cannot draw: a point with no label or no number", () => {
+    const read = readChart({ kind: "bar", points: [{ label: "a", value: 1 }, { label: "", value: 2 }, { label: "b", value: "3" }, { label: "c", value: Number.POSITIVE_INFINITY }, null, "x"] });
+    expect(read).toEqual({ kind: "bar", points: [{ label: "a", value: 1 }], mark: -1 });
+    expect(readChart(null)).toEqual({ kind: "bar", points: [], mark: -1 });
   });
 
   it("writes a value with its unit: a currency sign before, a percentage straight after, any other unit after a space", () => {
