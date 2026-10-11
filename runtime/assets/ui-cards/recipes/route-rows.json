@@ -1,6 +1,6 @@
 {
   "name": "route-rows",
-  "hint": "mark, route, times, price",
+  "hint": "route, times, price",
   "when": "Journeys to choose and book or, with finalActions [], to look over (flights, trains, ferries): a journey line from time to time with the duration and stops, the fare line, the price, and more about the row to open.",
   "vary": "Fill: data shaped like the sample (flights: value, title, carrier, carrierTone, from, to, duration, stops, fare, price, priceNote, rules, detailsLabel, href; chooseLabel, prompt); rules: facts to open (bags, changes, a note) under detailsLabel, else Details; link kept per row.",
   "title": "London → Munich · Fri 17 Oct",

@@ -1,6 +1,6 @@
 {
   "name": "pictures",
-  "hint": "a set of pictures",
+  "hint": "photos",
   "when": "Pictures to look at (dishes, rooms, designs): a grid of pictures with captions; each opens full screen.",
   "vary": "Fill: data shaped like the sample (images: image, alt, caption).",
   "title": "Tonight's plates at Ember & Rye",

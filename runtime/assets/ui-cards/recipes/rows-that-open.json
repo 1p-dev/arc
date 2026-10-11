@@ -1,6 +1,6 @@
 {
   "name": "rows-that-open",
-  "hint": "picture, rating, detail under a picked row",
+  "hint": "detail under a picked row",
   "when": "A few places, venues or things to pick one of, as rows with a picture: the name, a meta line with the stars, a pill and the distance.",
   "vary": "Fill: data shaped like the sample (rows: value, title, image, alt, meta, rating, reviews, badge, distance, href, link, hours, menu, map, phone; chooseLabel, prompt); the link kept per row, its words in link, else See the page; a pick opens its detail; to read, finalActions [].",
   "title": "Dinner near Borough",

@@ -1,6 +1,6 @@
 {
   "name": "plan-to-approve",
-  "hint": "a plan by week, to approve",
+  "hint": "a plan by week",
   "when": "A plan to review week by week: progress steps, a status pill, the headline, ideas to keep, then approve or ask for changes.",
   "vary": "Fill: data shaped like the sample (weeks: name, badge, steps, current, status, tone, headline, ideas; keep); one or two weeks as it is, adapt the tabs for more; patch a week's badge as it moves.",
   "title": "Autopilot",
