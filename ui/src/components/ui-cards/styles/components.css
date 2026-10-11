@@ -1145,9 +1145,20 @@
 .ui-card .uc-disc {
   min-width: 0;
 }
-/* A disclosure or a choice row's detail with nothing in its body draws nothing, its body still mounted and watched
-   (reveal.ts, DECISIONS 79) */
-.ui-card :is(.uc-disc, .uc-detail)[hidden] {
+/* What draws nothing draws no box either (DECISIONS 79, lanes cards-row-details and -2). A view with nothing to show
+   renders no element (a Text with no words, a Link with no address, a missing picture, pill, rating or mark; a choice
+   with no options, a fact list with no facts), so a body holding only layout (columns, rows, lists and their items,
+   grids, an empty fact list) shows nothing, and a disclosure over it or a choice row's detail draws nothing: "Fare
+   rules" on a fare with no rules, an empty gap under a picked place with no hours or links. A heading over a list with
+   no items draws nothing either, nor does the list, nor a block that is only the two: method-card's Ingredients and
+   Method, one-thing's Pros, Cons, Where to buy and Sources, a section or a day with no rows, and the same in a card the
+   agent built. A heading is an overline, as the recipes and the skill draw a section's name; a name over a strip of
+   pictures is not one. Rules, not measures, so they follow an update that fills or empties a body or a list. */
+.ui-card .uc-disc:not(:has(.uc-disc-inner :not(.uc-column, .uc-row, .uc-list, li, .uc-grid, .uc-facts-wrap))),
+.ui-card .uc-detail:not(:has(.uc-detail-inner :not(.uc-column, .uc-row, .uc-list, li, .uc-grid, .uc-facts-wrap))),
+.ui-card .uc-text[data-variant="overline"]:has(+ :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty),
+.ui-card :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty,
+.ui-card :is(.uc-column, .uc-row):has(> .uc-text[data-variant="overline"]:first-child + :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty:last-child) {
   display: none;
 }
 .ui-card .uc-disc-btn {
@@ -2846,8 +2857,9 @@
   padding-top: 9px;
   margin-top: 9px;
 }
-/* With no action there is nothing to choose (a card to read): the row folds away, hairline and all */
-.ui-card .uc-list > li:has(> .uc-choices-wrap[data-layout="columns"][hidden]) {
+/* With no action there is nothing to choose (a card to read), and the pick is an empty box: the row folds away,
+   hairline and all */
+.ui-card .uc-list > li:has(> .uc-choices-wrap:empty) {
   display: none;
 }
 @container (max-width: 440px) {

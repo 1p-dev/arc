@@ -84,15 +84,14 @@ const MAX_OPTIONS = 12;
  * on its words stays there (the row is not picked again, so the detail does not fold); a control in it is its own.
  * `hold`: the fold is the answer's (DECISIONS 69), so the card shrinks under a thread the person did not touch; its top
  * is kept where it is on screen through the fold, and nothing above the card moves. A row with nothing to open (a place
- * with no hours and no links) draws no detail, so picking it grows nothing under it (DECISIONS 79).
+ * with no hours and no links) draws no detail, so picking it grows nothing under it (DECISIONS 79, components.css).
  */
 function RowDetail({ open, hold, children }: { open: boolean; hold: boolean; children: ReactNode }) {
-  const { box, inner, collapsed, empty } = useHeightReveal(open, SPRING_DETAIL.visualDuration, hold);
+  const { box, inner, collapsed } = useHeightReveal(open, SPRING_DETAIL.visualDuration, hold);
   return (
     <div
       ref={box}
       className="uc-detail"
-      hidden={empty || undefined}
       data-collapsed={collapsed ? "true" : undefined}
       aria-hidden={open ? undefined : "true"}
       onClick={(event) => event.stopPropagation()}
@@ -228,11 +227,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   }
 
   const cols = columns ? Math.max(1, Math.floor(columns)) : undefined;
-  if (underColumns && !action) {
-    // Nothing to answer (a recipe used for a card to read drops its pick's action, DECISIONS 68): no buttons, and the
-    // table's row that held them folds away (components.css).
-    return <div ref={fieldRef} className="uc-choices-wrap" data-layout="columns" hidden />;
-  }
+  // Nothing to choose from (a list the data left out), or nothing to answer under a table's columns (a recipe used for a
+  // card to read drops its pick's action, DECISIONS 68): an empty box, which draws nothing, nor does a heading over it
+  // or the table's row that held the buttons (components.css).
+  if (!options.length || (underColumns && !action)) return <div ref={fieldRef} className="uc-choices-wrap" />;
   if (underColumns) {
     // A button under each column of the table above: the options fill the last of the table's columns, the first ones
     // (its row labels) left empty, each button saying what it picks to a screen reader ("Choose Kestrel EV"). The

@@ -3,15 +3,16 @@
  * the data's words (a fill gives "Details" where the data has something to open and no words), and draws nothing for a
  * fare with nothing behind it, as the operator's screenshot showed a "Fare rules" chevron opening onto nothing; the
  * rows-that-open detail draws nothing under a picked place with no hours and no links. Rows that have something to
- * open draw as they did.
+ * open draw as they did. What draws nothing is a rule of the stylesheet, matched here against the drawn elements.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
+import { drawn } from "./test-styles";
 
 type Recipe = { title: string; components: CardSpec["components"]; data: Record<string, unknown>; finalActions?: string[] };
 type Data = Record<string, unknown>;
@@ -52,7 +53,8 @@ const bare = (fare: Data) => {
   const { rules: _rules, detailsLabel: _label, ...rest } = fare;
   return rest;
 };
-const toggles = () => screen.queryAllByRole("button", { name: /Fare rules|Details|Bags and changes/ });
+/** The disclosure toggles a person sees: in the tree, and no rule of the stylesheet hiding them. */
+const toggles = () => screen.queryAllByRole("button", { name: /Fare rules|Details|Bags and changes/ }).filter(drawn);
 
 describe("route-rows: the disclosure under a fare", () => {
   it("draws the sample's three Fare rules, each opening its own facts, as before", async () => {
@@ -71,11 +73,11 @@ describe("route-rows: the disclosure under a fare", () => {
     await screen.findByText("£176");
     expect(toggles().map((toggle) => toggle.textContent)).toEqual(["Bags and changes", "Details"]);
     const rows = screen.getAllByRole("radio");
-    expect(rows.map((row) => row.querySelectorAll('[data-view="Disclosure"]:not([hidden])').length)).toEqual([1, 1, 0]);
+    expect(rows.map((row) => [...row.querySelectorAll('[data-view="Disclosure"]')].filter(drawn).length)).toEqual([1, 1, 0]);
     // The bare fare's row draws no chevron and no label: nothing of a disclosure is left in it.
     expect(rows[2]?.querySelector(".uc-disc-chev")).toBeNull();
     expect(rows[2]).not.toHaveTextContent(/Fare rules|Details/);
-    expect(container.querySelectorAll(".uc-disc:not([hidden])")).toHaveLength(2);
+    expect([...container.querySelectorAll(".uc-disc")].filter(drawn)).toHaveLength(2);
   });
 
   it("draws nothing for words with nothing behind them: an empty list of rules under the agent's own label", async () => {
@@ -85,7 +87,7 @@ describe("route-rows: the disclosure under a fare", () => {
     await screen.findByText("£176");
     expect(toggles().map((toggle) => toggle.textContent)).toEqual(["Fare rules"]);
     const rows = screen.getAllByRole("radio");
-    expect(rows.map((row) => Boolean(within(row).queryByRole("button", { name: "Fare rules" })))).toEqual([false, false, true]);
+    expect(rows.map((row) => drawn(within(row).queryByRole("button", { name: "Fare rules" })))).toEqual([false, false, true]);
   });
 
   it("comes back when an update gives the fare something to open", async () => {
@@ -95,8 +97,9 @@ describe("route-rows: the disclosure under a fare", () => {
     expect(toggles()).toHaveLength(2);
     const after = { ...before, flights: [fares[0], fares[1], fares[2]] };
     rerender(<UiSurface card={card(route, after, "ui_rowdetailsupdate0001", 2)} onAction={() => {}} readOnly={false} live />);
-    await waitFor(() => expect(toggles()).toHaveLength(3));
-    expect(within(screen.getAllByRole("radio")[1] as HTMLElement).getByRole("button", { name: "Fare rules" })).toBeInTheDocument();
+    await screen.findByText("£98");
+    expect(toggles()).toHaveLength(3);
+    expect(drawn(within(screen.getAllByRole("radio")[1] as HTMLElement).getByRole("button", { name: "Fare rules" }))).toBe(true);
   });
 });
 
@@ -121,15 +124,14 @@ describe("rows-that-open: the detail under a picked place", () => {
     const [ember, saffron] = screen.getAllByRole("radio") as HTMLElement[];
     const detailOf = (row: HTMLElement) => row.querySelector(".uc-detail") as HTMLElement;
     // A row with something to open keeps its detail, folded until picked, as before.
-    expect(detailOf(ember as HTMLElement)).not.toHaveAttribute("hidden");
+    expect(drawn(detailOf(ember as HTMLElement))).toBe(true);
     fireEvent.click(ember as HTMLElement);
     expect(detailOf(ember as HTMLElement)).not.toHaveAttribute("data-collapsed");
     expect(within(detailOf(ember as HTMLElement)).getByText("Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00")).toBeInTheDocument();
     // The bare place has no detail to draw, picked or not.
-    expect(detailOf(saffron as HTMLElement)).toHaveAttribute("hidden");
+    expect(drawn(detailOf(saffron as HTMLElement))).toBe(false);
     fireEvent.click(saffron as HTMLElement);
     expect(saffron).toHaveAttribute("aria-checked", "true");
-    expect(detailOf(saffron as HTMLElement)).toHaveAttribute("hidden");
-    expect(detailOf(saffron as HTMLElement)).not.toBeVisible();
+    expect(drawn(detailOf(saffron as HTMLElement))).toBe(false);
   });
 });

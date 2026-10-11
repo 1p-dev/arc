@@ -35,23 +35,26 @@ function FactValue({ value }: { value: unknown }) {
 export default function FactList({ facts, columns, accessibility, weight, density }: ComponentProps<FactListProps>) {
   const rows = Array.isArray(facts) ? facts.filter((fact) => fact && typeof fact === "object" && typeof fact.label === "string") : [];
   const cols = columns === 2 ? "2" : undefined;
-  // The root is the size container the columns are decided by; the list inside is the grid of pairs.
+  // The root is the size container the columns are decided by; the list inside is the grid of pairs. With no facts the
+  // root is empty, so it draws nothing, nor a heading over it (components.css).
   return (
     <div className="uc-facts-wrap" data-view="FactList" data-density={density} style={weightStyle(weight)}>
-      <dl className="uc-facts" data-columns={cols} aria-label={accessibility?.label}>
-        {rows.map((fact, index) => {
-          const Glyph = typeof fact.icon === "string" ? iconFor(fact.icon) : null;
-          return (
-            <div key={index} style={{ display: "contents" }}>
-              <dt>{fact.label}</dt>
-              <dd data-tone={toneOf(fact.tone)}>
-                {Glyph ? <Glyph className="uc-icon" data-size="sm" aria-hidden="true" strokeWidth={2} /> : null}
-                <FactValue value={fact.value} />
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
+      {rows.length ? (
+        <dl className="uc-facts" data-columns={cols} aria-label={accessibility?.label}>
+          {rows.map((fact, index) => {
+            const Glyph = typeof fact.icon === "string" ? iconFor(fact.icon) : null;
+            return (
+              <div key={index} style={{ display: "contents" }}>
+                <dt>{fact.label}</dt>
+                <dd data-tone={toneOf(fact.tone)}>
+                  {Glyph ? <Glyph className="uc-icon" data-size="sm" aria-hidden="true" strokeWidth={2} /> : null}
+                  <FactValue value={fact.value} />
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
     </div>
   );
 }

@@ -359,7 +359,8 @@ describe("ChoiceCards", () => {
     it("draws no buttons when it has no action of its own: a compare to read (a recipe used with no pick, DECISIONS 68)", () => {
       const { container } = render(<ChoiceCards {...host("pick")} label="Pick a car" options={CARS} layout="columns" columns={4} />);
       expect(screen.queryByRole("button")).toBeNull();
-      expect(container.querySelector('.uc-choices-wrap[data-layout="columns"]')).toHaveAttribute("hidden");
+      // An empty box, which draws nothing, and folds the table's row that held the buttons (components.css).
+      expect(container.querySelector(".uc-choices-wrap")).toBeEmptyDOMElement();
     });
   });
 
