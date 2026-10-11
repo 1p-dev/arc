@@ -137,6 +137,27 @@ function drawRecords(value: unknown, keys: readonly string[], draw: (child: unkn
 /** Children declared as one component repeated per item (`{ componentId, path }`) rather than a list of ids. */
 const isTemplate = (value: unknown): boolean => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** A component's shape as the card declared it: its type, then its children's shapes (a repeated one once). */
+function shapeOf(surface: EngineSurface, id: unknown, depth = 0): string {
+  const model = typeof id === "string" && depth < 12 ? surface.componentsModel.get(id) : undefined;
+  if (!model) return "";
+  const { child, children } = model.properties as { child?: unknown; children?: unknown };
+  const kids = Array.isArray(children) ? children : [(children as { componentId?: unknown } | undefined)?.componentId];
+  return `${model.type}(${[child, ...kids].map((kid) => shapeOf(surface, kid, depth + 1)).join()})`;
+}
+
+/**
+ * Whether a Row's or Column's children are items, each opening its one link (DECISIONS 90, components/row-link.ts):
+ * one component repeated per item, or two or more written out one by one that are all Cards or all of one shape (the
+ * operator's chess-engines card wrote its rows out). Children of different shapes are the parts of one thing.
+ */
+function itemsOf(surface: EngineSurface | null, children: unknown): boolean {
+  if (isTemplate(children)) return true;
+  if (!surface || !Array.isArray(children) || children.length < 2) return false;
+  const shapes = children.map((id) => shapeOf(surface, id));
+  return shapes.every((shape) => shape.startsWith("Card(")) || shapes.every((shape) => shape === shapes[0]);
+}
+
 const isEvent = (value: unknown): value is UiEvent =>
   typeof value === "object" && value !== null && typeof (value as { name?: unknown }).name === "string";
 
@@ -234,8 +255,8 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   const rendered: Record<string, unknown> = sanitise(impl, props);
   // A vault field captures under the <name> of its declared /__vault/<name> binding; its resolved value carries no path.
   if (impl.name === "VaultField") rendered.vaultName = vaultNameOf(declared?.value);
-  // A Row or Column whose children are one component repeated per item draws items, each opening its one link (DECISIONS 90).
-  if (impl.name === "Row" || impl.name === "Column") rendered.repeated = isTemplate(declared?.children);
+  // A Row or Column whose children are items (repeated, or written out alike) lets each open its one link (DECISIONS 90).
+  if (impl.name === "Row" || impl.name === "Column") rendered.items = itemsOf(surface, declared?.children);
   let children: ReactNode;
   for (const [name] of impl.refs) {
     const drawn = renderChild(props[name]);

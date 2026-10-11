@@ -203,6 +203,73 @@
           { "name": "Leela Chess Zero", "href": "https://lczero.org/" }
         ]
       }
+    },
+    {
+      "id": "written-column",
+      "note": "the operator's card as it was composed: four Cards written out one by one in a Column, no List",
+      "title": "Chess engines worth knowing",
+      "before": "Four engines, all free to try.",
+      "after": "Stockfish is the one to beat; Leela plays the most human chess.",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["stockfish", "leela", "komodo", "ethereal"] },
+        { "id": "stockfish", "component": "Card", "child": "stockfish-body" },
+        { "id": "stockfish-body", "component": "Column", "children": ["stockfish-name", "stockfish-line", "stockfish-sentence", "stockfish-link"] },
+        { "id": "stockfish-name", "component": "Text", "text": "Stockfish", "variant": "h4" },
+        { "id": "stockfish-line", "component": "Text", "text": "Open source · CPU · UCI", "variant": "caption" },
+        { "id": "stockfish-sentence", "component": "Text", "text": "The strongest engine on most rating lists, free and open source." },
+        { "id": "stockfish-link", "component": "Link", "href": "https://stockfishchess.org/", "label": "Official site", "icon": "external-link" },
+        { "id": "leela", "component": "Card", "child": "leela-body" },
+        { "id": "leela-body", "component": "Column", "children": ["leela-name", "leela-line", "leela-sentence", "leela-link"] },
+        { "id": "leela-name", "component": "Text", "text": "Leela Chess Zero", "variant": "h4" },
+        { "id": "leela-line", "component": "Text", "text": "Open source · neural network · GPU", "variant": "caption" },
+        { "id": "leela-sentence", "component": "Text", "text": "Taught itself by playing millions of games, and plays the most human positional chess." },
+        { "id": "leela-link", "component": "Link", "href": "https://lczero.org/", "label": "Official site", "icon": "external-link" },
+        { "id": "komodo", "component": "Card", "child": "komodo-body" },
+        { "id": "komodo-body", "component": "Column", "children": ["komodo-name", "komodo-line", "komodo-sentence", "komodo-link"] },
+        { "id": "komodo-name", "component": "Text", "text": "Komodo Dragon", "variant": "h4" },
+        { "id": "komodo-line", "component": "Text", "text": "Commercial · CPU · UCI", "variant": "caption" },
+        { "id": "komodo-sentence", "component": "Text", "text": "A strong commercial engine with personalities and a skill setting for training." },
+        { "id": "komodo-link", "component": "Link", "href": "https://komodochess.com/", "label": "Official site", "icon": "external-link" },
+        { "id": "ethereal", "component": "Card", "child": "ethereal-body" },
+        { "id": "ethereal-body", "component": "Column", "children": ["ethereal-name", "ethereal-line", "ethereal-sentence", "ethereal-link"] },
+        { "id": "ethereal-name", "component": "Text", "text": "Ethereal", "variant": "h4" },
+        { "id": "ethereal-line", "component": "Text", "text": "Open source · CPU · UCI", "variant": "caption" },
+        { "id": "ethereal-sentence", "component": "Text", "text": "A clean, well-commented engine that people writing their own often read first." },
+        { "id": "ethereal-link", "component": "Link", "href": "https://github.com/AndyGrant/Ethereal", "label": "Official site", "icon": "external-link" }
+      ]
+    },
+    {
+      "id": "written-lines",
+      "note": "rows of one shape written out in a Column (a name and one link each), beside a closing line that is not one of them",
+      "title": "Where to play",
+      "before": "Two sites with engine analysis built in.",
+      "after": "Both are free to start.",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["sites", "closing"] },
+        { "id": "sites", "component": "Column", "children": ["lichess", "chesscom"] },
+        { "id": "lichess", "component": "Row", "children": ["lichess-name", "lichess-link"], "justify": "spaceBetween", "align": "center" },
+        { "id": "lichess-name", "component": "Text", "text": "Lichess, free and open source" },
+        { "id": "lichess-link", "component": "Link", "href": "https://lichess.org/", "label": "lichess.org" },
+        { "id": "chesscom", "component": "Row", "children": ["chesscom-name", "chesscom-link"], "justify": "spaceBetween", "align": "center" },
+        { "id": "chesscom-name", "component": "Text", "text": "Chess.com, the largest, with lessons" },
+        { "id": "chesscom-link", "component": "Link", "href": "https://www.chess.com/", "label": "chess.com" },
+        { "id": "closing", "component": "Text", "text": "Both have a free tier.", "variant": "caption" }
+      ]
+    },
+    {
+      "id": "single-card",
+      "note": "one Card on its own with one link: not a row of anything, so only its link opens (a page for the whole card is ruling 74's href)",
+      "title": "Stockfish",
+      "before": "The one to beat.",
+      "after": "It runs in any chess GUI.",
+      "components": [
+        { "id": "root", "component": "Column", "children": ["card"] },
+        { "id": "card", "component": "Card", "child": "card-body" },
+        { "id": "card-body", "component": "Column", "children": ["card-name", "card-sentence", "card-link"] },
+        { "id": "card-name", "component": "Text", "text": "Stockfish", "variant": "h4" },
+        { "id": "card-sentence", "component": "Text", "text": "The strongest engine on most rating lists." },
+        { "id": "card-link", "component": "Link", "href": "https://stockfishchess.org/", "label": "Official site" }
+      ]
     }
   ]
 }

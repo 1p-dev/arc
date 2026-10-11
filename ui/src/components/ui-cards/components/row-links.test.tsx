@@ -450,6 +450,76 @@ describe("a row with one link opens it from anywhere on it (DECISIONS 90)", () =
   });
 });
 
+describe("items written out one by one (DECISIONS 90, the coordinator's ruling on the lane's first open item)", () => {
+  it("the operator's card as it was composed: four Cards written in a Column each open their own Official site", async () => {
+    const { openLink, around, container } = await draw(named("written-column"));
+    fireEvent.click(screen.getByText("Stockfish"));
+    fireEvent.click(screen.getByText("Open source · neural network · GPU"));
+    fireEvent.click(screen.getByText(/personalities and a skill setting/));
+    fireEvent.click(container.querySelectorAll<HTMLElement>('[data-view="Card"]')[3] as HTMLElement);
+    expect(openLink.mock.calls).toEqual(ENGINES.map((href) => [href]));
+    expect(around).not.toHaveBeenCalled();
+    fireEvent.mouseOver(screen.getByText("Komodo Dragon"));
+    expect([...container.querySelectorAll('[data-view="Card"]')].map((card) => card.hasAttribute("data-opens"))).toEqual([false, false, true, false]);
+    // Still one link per row for a screen reader, and nothing added to the cards.
+    expect(screen.getAllByRole("link")).toHaveLength(4);
+    for (const card of container.querySelectorAll('[data-view="Card"]')) expect(card).not.toHaveAttribute("tabindex");
+  });
+
+  it("opens rows of one shape written in a Column; the closing line beside them is no item", async () => {
+    const { openLink, around } = await draw(named("written-lines"));
+    fireEvent.click(screen.getByText("Chess.com, the largest, with lessons"));
+    expect(openLink.mock.calls).toEqual([["https://www.chess.com/"]]);
+    fireEvent.click(screen.getByText("Both have a free tier."));
+    expect(openLink).toHaveBeenCalledTimes(1);
+    expect(around).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves one Card on its own to its link: a page for the whole card is ruling 74's href", async () => {
+    const { openLink } = await draw(named("single-card"));
+    fireEvent.click(screen.getByText("The strongest engine on most rating lists."));
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "Official site" }));
+    expect(openLink).toHaveBeenCalledTimes(1);
+  });
+
+  it("judges each written card on its own links, and keeps a row of buttons and a column of words as they were", async () => {
+    const card: Case = {
+      id: "written-mixed",
+      title: "Engines",
+      finalActions: ["yes", "no"],
+      components: [
+        { id: "root", component: "Column", children: ["cards", "words", "buttons"] },
+        { id: "cards", component: "Column", children: ["one", "two"] },
+        { id: "one", component: "Card", child: "one-body" },
+        { id: "one-body", component: "Column", children: ["one-name", "one-site", "one-code"] },
+        { id: "one-name", component: "Text", text: "Stockfish" },
+        { id: "one-site", component: "Link", href: "https://stockfishchess.org/", label: "Official site" },
+        { id: "one-code", component: "Link", href: "https://github.com/official-stockfish/Stockfish", label: "Source" },
+        { id: "two", component: "Card", child: "two-body" },
+        { id: "two-body", component: "Column", children: ["two-name", "two-site"] },
+        { id: "two-name", component: "Text", text: "Leela Chess Zero" },
+        { id: "two-site", component: "Link", href: "https://lczero.org/", label: "Official site" },
+        { id: "words", component: "Column", children: ["first-words", "second-words"] },
+        { id: "first-words", component: "Text", text: "Both are free." },
+        { id: "second-words", component: "Text", text: "Both run in any GUI." },
+        { id: "buttons", component: "Row", children: ["yes", "no"] },
+        { id: "yes", component: "Button", label: "Yes", action: { event: { name: "yes" } } },
+        { id: "no", component: "Button", label: "No", action: { event: { name: "no" } } },
+      ] as CardSpec["components"],
+    };
+    const { openLink, onAction } = await draw(card, { ready: "Stockfish" });
+    fireEvent.click(screen.getByText("Stockfish"));
+    fireEvent.click(screen.getByText("Both are free."));
+    expect(openLink).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Leela Chess Zero"));
+    expect(openLink.mock.calls).toEqual([["https://lczero.org/"]]);
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(openLink).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the recipes' rows (DECISIONS 90 with 67 and 74)", () => {
   it("linked-rows: each result opens its one link; a result given a second link is left as it was", async () => {
     const r = recipe("linked-rows");

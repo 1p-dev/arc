@@ -1,7 +1,8 @@
 /**
  * A row, tile or item with one link opens it from anywhere on it (DECISIONS 90, lane cards-clickable-rows). The items
- * are a List's rows (a strip is a List too), a Grid's cells and the children of a Row or Column repeated over a list
- * (one component per item): each is its container's child element, a List's `li`. An item that carries exactly one
+ * are a List's rows (a strip is a List too), a Grid's cells and the children of a Row or Column that are items (the
+ * host says so: one component repeated per item, or two or more written out alike, all Cards or all of one shape): each
+ * is its container's child element, a List's `li`. An item that carries exactly one
  * link, a Link's, opens it on a click anywhere on it, handed to that link, so it opens as the link does and as a Card's
  * page does (DECISIONS 74): through the host's opener when there is one, else https in a new tab that cannot reach
  * back and a path in Easy in this tab (`linkOpens`), and only an address the link policy allowed, since a refused one
@@ -75,7 +76,7 @@ function open(event: MouseEvent<HTMLElement>) {
 
 const HANDLERS = { onClick: open, onMouseOver: mark, onFocus: mark };
 
-/** The handlers for a List's, a Grid's or a repeated Row's or Column's element; none where a control around owns the press. */
+/** The handlers for a List's, a Grid's, or a Row's or Column's of items; none where a control around owns the press. */
 export function useRowLinks(items = true): typeof HANDLERS | undefined {
   return useContext(PictureOpenContext) === "on" && items ? HANDLERS : undefined;
 }
