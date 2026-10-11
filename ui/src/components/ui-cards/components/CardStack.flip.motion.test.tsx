@@ -1,16 +1,16 @@
 /**
  * The turn of a deck's opened card (DECISIONS 88) moves transform alone, on the compositor: two quarter-turns of the
- * card's face box, rotateY 0 to 90° easing in and -90° to 0 easing out, 150 ms each, the perspective inside the
+ * card's turning box (its surface, its side and its marks), rotateY 0 to 90° easing in and -90° to 0 easing out, 150 ms each, the perspective inside the
  * transform string as the fan's poses carry theirs, and nothing left on the box once it has turned (no rotateY at rest).
  * jsdom has no Web Animations, so the browser's `Element.animate` is stood in for, as CardStack.motion.test.tsx does:
- * Motion hands it what the compositor would run.
+ * the turn hands it what the compositor runs.
  */
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import CardStack from "./CardStack";
 import { host } from "./test-host-b";
 
-type Started = { element: Element; keyframes: Record<string, unknown>; duration: number; easing: string };
+type Started = { element: Element; keyframes: Keyframe[] | Record<string, unknown>; duration: number; easing: string; fill: string };
 const started: Started[] = [];
 const hadAnimate = Object.hasOwn(Element.prototype, "animate");
 
@@ -47,8 +47,8 @@ beforeAll(() => {
   Object.defineProperty(Element.prototype, "animate", {
     configurable: true,
     writable: true,
-    value(this: Element, keyframes: Record<string, unknown>, options: { duration?: number; easing?: string } = {}) {
-      started.push({ element: this, keyframes, duration: options.duration ?? 0, easing: options.easing ?? "" });
+    value(this: Element, keyframes: Keyframe[] | Record<string, unknown>, options: { duration?: number; easing?: string; fill?: string } = {}) {
+      started.push({ element: this, keyframes, duration: options.duration ?? 0, easing: options.easing ?? "", fill: options.fill ?? "none" });
       return new FakeAnimation(options.duration ?? 0);
     },
   });
@@ -84,14 +84,16 @@ describe("the turn of an opened card", () => {
     await waitFor(() => expect(started.slice(from).filter((s) => s.element === box)).toHaveLength(2));
     const turns = started.slice(from).filter((s) => s.element === box);
     for (const turn of turns) {
-      expect(Object.keys(turn.keyframes).filter((key) => key !== "offset" && key !== "easing")).toEqual(["transform"]);
+      expect((turn.keyframes as Keyframe[]).every((frame) => Object.keys(frame).join() === "transform")).toBe(true);
       expect(turn.duration).toBe(150);
     }
-    expect(turns.map((turn) => turn.keyframes.transform)).toEqual([
+    expect(turns.map((turn) => (turn.keyframes as Keyframe[]).map((frame) => frame.transform))).toEqual([
       ["perspective(900px) rotateY(0deg)", "perspective(900px) rotateY(90deg)"],
       ["perspective(900px) rotateY(-90deg)", "perspective(900px) rotateY(0deg)"],
     ]);
-    expect(turns.map((turn) => turn.easing)).toEqual([expect.stringMatching(/cubic-bezier|ease-in/), expect.stringMatching(/cubic-bezier|ease-out/)]);
+    expect(turns.map((turn) => turn.easing)).toEqual(["ease-in", "ease-out"]);
+    // The first holds the card edge-on while its side is swapped; the second keeps nothing once it ends.
+    expect(turns.map((turn) => turn.fill)).toEqual(["forwards", "none"]);
     await waitFor(() => expect(box.style.transform).toBe(""));
     expect(card.getAttribute("style") ?? "").not.toMatch(/rotateY/);
   });

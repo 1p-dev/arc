@@ -1,6 +1,6 @@
 import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type PointerEvent as PointerPress, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { animate, motion } from "framer-motion";
+import { motion } from "framer-motion";
 
 import { DECK_MARKS } from "../host/canon";
 import Button, { PlainButton } from "./Button";
@@ -30,7 +30,10 @@ export type CardStackProps = {
 const [KNEW, NOT_YET] = DECK_MARKS;
 
 /** A turn's quarter: 150 ms, the eye's perspective in the transform itself, as `poseTransform` keeps its pose in one string. */
-const quarter = (from: number, to: number) => [`perspective(900px) rotateY(${from}deg)`, `perspective(900px) rotateY(${to}deg)`];
+const quarter = (from: number, to: number): Keyframe[] => [{ transform: `perspective(900px) rotateY(${from}deg)` }, { transform: `perspective(900px) rotateY(${to}deg)` }];
+
+/** The widest a flashcard opens: a card to turn over, not a page to read (DECISIONS 88). */
+const FLIP_W = 420;
 
 type Item = { id: string; node: ReactNode };
 
@@ -445,18 +448,22 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   /**
    * Turns the opened card over: two quarter-turns of the card, its face and its height swapped while it is edge-on, so one
-   * face is ever in the page; transform only, nothing left on it at rest. Under reduced motion the face swaps at once.
+   * face is ever in the page. Web Animations of transform alone, run by the compositor: the first holds the card edge-on
+   * until the second takes over, and the second leaves nothing on it at rest. Under reduced motion, or with no Web
+   * Animations, the face swaps at once.
    */
   const turnCard = async () => {
     const el = flipBox.current;
-    if (reduce || !el) {
+    if (reduce || !el || typeof el.animate !== "function") {
       setTurned((was) => !was);
       return;
     }
-    await animate(el, { transform: quarter(0, 90) }, { duration: 0.15, ease: "easeIn" });
+    const away = el.animate(quarter(0, 90), { duration: 150, easing: "ease-in", fill: "forwards" });
+    await away.finished.catch(() => undefined);
     flushSync(() => setTurned((was) => !was));
-    await animate(el, { transform: quarter(-90, 0) }, { duration: 0.15, ease: "easeOut" });
-    el.style.transform = "";
+    const back = el.animate(quarter(-90, 0), { duration: 150, easing: "ease-out" });
+    away.cancel();
+    await back.finished.catch(() => undefined);
   };
   /** A mark on the opened card: it goes back to the fan with its dot as the next unmarked card opens; after the last, Done. */
   const markCard = (mark: string) => {
@@ -492,12 +499,14 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   const centreY = Math.round(Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2));
   const narrow = w < 700;
+  // The opened card: the chat column's width, a reading surface (DECISIONS 54); a flashcard opens no wider than a card.
+  const faceW = flip ? Math.min(openW, FLIP_W) : openW;
   const spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
   const fanPos = (i: number, ord: Item[]): Pose => {
     const k = i - (n - 1) / 2;
     // The opened card: centred at the column's width, its top a little under the bar, never scaled, over every other.
     // The others keep their places in the fan, hidden under it (`covered` below), so nothing else moves.
-    if (focus && ord[i].id === focus) return { x: -Math.round((openW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, zIndex: 20 + n };
+    if (focus && ord[i].id === focus) return { x: -Math.round((faceW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, zIndex: 20 + n };
     return narrow
       ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, zIndex: 10 - Math.abs(Math.round(k)) }
       : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, zIndex: 10 + i };
@@ -551,23 +560,27 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     `Card ${i + 1} of ${n}${marks[it.id] ? `, ${marks[it.id] === KNEW ? "knew it" : "not yet"}` : ""}${flip && focus === it.id ? ", press to turn over" : ""}`;
 
   // A card's face: on the deck never opened; in the fan or the grid, opened when it is the focused card. A deck that turns
-  // over draws one side of the opened card, the back once it is turned, its words said politely as it turns.
-  const face = (it: Item, focused = false) => (
-    <>
-      {flip && focused ? (
-        <div ref={flipBox} className="uc-rcard-turn" aria-live="polite">
+  // over draws one side of the opened card in a box that turns whole, the card's surface with it: the back once it is
+  // turned, its words said politely as it turns, and once turned the two marks under it.
+  const dot = (it: Item) => (marks[it.id] ? <span className="uc-rcard-dot uc-round" data-mark={marks[it.id]} aria-hidden="true" /> : null);
+  const face = (it: Item, focused = false) =>
+    flip && focused ? (
+      <div ref={flipBox} className="uc-rcard-turn">
+        <div className="uc-rcard-side" aria-live="polite">
           <FaceBody node={turned ? backs[items.indexOf(it)] : it.node} opened />
         </div>
-      ) : (
-        <FaceBody node={it.node} opened={focused} />
-      )}
-      {marks[it.id] ? <span className="uc-rcard-dot uc-round" data-mark={marks[it.id]} aria-hidden="true" /> : null}
-      {focused && turned && marking ? (
-        <div className="uc-rcard-actions">
-          <PlainButton label="Not yet" onClick={(e) => (e.stopPropagation(), markCard(NOT_YET))} />
-          <PlainButton label="Knew it" variant="primary" onClick={(e) => (e.stopPropagation(), markCard(KNEW))} />
-        </div>
-      ) : null}
+        {dot(it)}
+        {turned && marking ? (
+          <div className="uc-rcard-actions">
+            <PlainButton label="Not yet" onClick={(e) => (e.stopPropagation(), markCard(NOT_YET))} />
+            <PlainButton label="Knew it" variant="primary" onClick={(e) => (e.stopPropagation(), markCard(KNEW))} />
+          </div>
+        ) : null}
+      </div>
+    ) : (
+    <>
+      <FaceBody node={it.node} opened={focused} />
+      {dot(it)}
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
           <ChromeIcon name="check" size="sm" />
@@ -611,11 +624,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         </button>
       </div>
       <p className="uc-deck-caption" style={{ width: CARD_W + spill.left + spill.right }}>
-        {knew + notYet > 0 ? (
-          <>
-            <b>{counts}</b> · {n - knew - notYet} to go
-          </>
-        ) : chosenItem ? (
+        {chosenItem ? (
           <>
             <b>Chosen:</b> card {items.indexOf(chosenItem) + 1} of {n}
           </>
@@ -632,7 +641,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         // Done answers with the marks: the selection footer of a deck that is marked (DECISIONS 28, 88).
         <div className="uc-foot" ref={foot}>
           <span className="uc-foot-text">
-            <span>{knew + notYet > 0 ? counts : `${n} to go`}</span>
+            <span>{knew + notYet > 0 ? `${counts} · ${n - knew - notYet} to go` : `${n} to go`}</span>
           </span>
           <span className="uc-foot-actions">
             <Button {...childHost(props, "done")} variant="primary" label="Done" busy={busy} readOnly={!marking || knew + notYet === 0} action={action} onAction={finish} />
@@ -667,8 +676,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 <span className="uc-overlay-tools">
                   {flip ? (
                     <span className="uc-overlay-count uc-tnum">
-                      {focus ? `${items.findIndex((it) => it.id === focus) + 1} / ${n} · ` : ""}
-                      {counts}
+                      {focus ? `${items.findIndex((it) => it.id === focus) + 1} / ${n}` : ""}
+                      <span className="uc-overlay-counts">
+                        {focus ? " · " : ""}
+                        {counts}
+                      </span>
                     </span>
                   ) : null}
                   {flip && action ? <PlainButton label="Done" variant="primary" disabled={!marking || knew + notYet === 0} onClick={finish} /> : null}
@@ -727,7 +739,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                             borderRadius: 20,
                             zIndex: centred ? p.zIndex : i,
                             boxShadow: focused ? shadowLift : shadow,
-                            width: focused ? openW : undefined,
+                            width: focused ? faceW : undefined,
                             pointerEvents: covered ? "none" : undefined,
                           }}
                           // Mounted where the deck draws it: a fan card with no initial pose was read from the page and

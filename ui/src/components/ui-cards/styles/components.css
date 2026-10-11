@@ -3143,11 +3143,32 @@
 
 /* A deck that turns over (CardStack.tsx): the opened card's one side in a box the turn rotates (transform only, nothing
  * on it at rest), a dot on each marked face (success for knew it, muted for not yet), the counts in the fan's bar. */
+.ui-card .uc-rcard[data-turn] {
+  background: transparent;
+}
 .ui-card .uc-rcard-turn {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
-  min-height: 0;
+  min-height: var(--uc-card-h, 300px);
+  border-radius: inherit;
+  background: var(--uc-surface);
+}
+/* A flashcard's side: its words in the middle of the card, as a card to learn from reads */
+.ui-card .uc-rcard-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  text-align: center;
+}
+.ui-card .uc-rcard-side .uc-rcard-face {
+  flex: none;
+  align-items: center;
+}
+.ui-card .uc-rcard-turn .uc-rcard-actions {
+  justify-content: center;
 }
 .ui-card .uc-rcard-dot {
   position: absolute;
@@ -3165,4 +3186,10 @@
   font-size: 12.5px;
   color: var(--uc-scrim-fg-muted);
   white-space: nowrap;
+}
+/* On a phone the bar keeps the place in the deck and leaves the counts to the footer under it */
+@media (max-width: 520px) {
+  .ui-card .uc-overlay-counts {
+    display: none;
+  }
 }

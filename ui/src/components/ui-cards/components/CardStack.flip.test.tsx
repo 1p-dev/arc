@@ -82,8 +82,8 @@ describe("a deck that turns over", () => {
     expect(within(card).queryByText("Front A")).toBeNull();
     expect(card).toHaveAttribute("data-turn", "back");
     expect(card).toHaveAttribute("aria-pressed", "true");
-    // The face's box is the polite region: the back is said as it turns.
-    expect(card.querySelector(".uc-rcard-turn")).toHaveAttribute("aria-live", "polite");
+    // The side's box is the polite region: the back is said as it turns, and the marks under it are not.
+    expect(card.querySelector(".uc-rcard-side")).toHaveAttribute("aria-live", "polite");
     fireEvent.keyDown(card, { key: "Enter" });
     await waitFor(() => expect(within(card).getByText("Front A")).toBeInTheDocument());
     expect(screen.queryByText("Back A")).toBeNull();
@@ -117,9 +117,11 @@ describe("a deck that turns over", () => {
     expect(onChange).toHaveBeenLastCalledWith({ b: "knew", a: "not-yet", c: "knew" });
   });
 
-  it("counts the marks under the deck and in the fan's bar, and offers Done once one card is marked", async () => {
+  it("counts the marks in the footer and in the fan's bar, and offers Done once one card is marked", async () => {
     const { container, h } = deck({ value: { a: "knew", b: "not-yet" } });
-    expect(container.querySelector(".uc-deck-caption")?.textContent).toBe("Knew 1 · Not yet 1 · 1 to go");
+    // The footer says what is marked, as a selector's says what is chosen; the caption under the deck stays its own.
+    expect(container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 1 to go");
+    expect(container.querySelector(".uc-deck-caption")?.textContent).toBe("3 cards");
     expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(2);
     expect(container.querySelector('.uc-rcard-dot[data-mark="knew"]')).not.toBeNull();
     const done = within(container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Done" });
@@ -212,13 +214,13 @@ describe("flip-cards through the real surface", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    expect(first.container.querySelector(".uc-deck-caption")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
+    expect(first.container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
     first.unmount();
 
     // A remount (the thread drawn again) brings the marks back from the card's draft.
     const second = render(<UiSurface card={flashcards()} onAction={(press) => presses.push(press)} readOnly={false} live />);
     await screen.findByRole("button", { name: "Open Spanish food words" });
-    expect(second.container.querySelector(".uc-deck-caption")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
+    expect(second.container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
     fireEvent.click(within(second.container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Done" }));
     expect(presses).toEqual([expect.objectContaining({ name: "done", values: { marks: { manzana: "knew", pan: "not-yet" } } })]);
   });
