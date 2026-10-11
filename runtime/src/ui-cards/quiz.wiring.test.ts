@@ -151,6 +151,24 @@ describe("a question answered", () => {
     expect(out).not.toHaveProperty("errors");
     expect(store.get(QUESTION)).toMatchObject({ state: "closed", data: { pick: "valletta", reveal: { answer: "valletta" } } });
   });
+
+  it("refuses a typed answer's own words as the pick, the card unchanged: they would be drawn as wrong", async () => {
+    const before = store.get(QUESTION);
+    const hint = "one of: dubrovnik, kotor, valletta, rhodes; when the answer matches no option, close the question with no pick";
+    for (const [value, path] of [
+      ["Valletta", "/patches/0/value"],
+      [["Valletta"], "/patches/0/value/0"],
+      [["kotor", "valletta"], "/patches/0/value"],
+    ] as const) {
+      const out = await update({ uiId: QUESTION, patches: [{ op: "set", path: "/pick", value }], close: true });
+      expect(out, JSON.stringify(value)).toMatchObject({ errors: [{ path, hint }] });
+    }
+    expect(store.get(QUESTION)).toEqual(before);
+    // A typed answer that matches no option closes the question with no pick: the card shows the answer.
+    expect(await update({ uiId: QUESTION, close: true })).not.toHaveProperty("errors");
+    expect(store.get(QUESTION)).toMatchObject({ state: "closed" });
+    expect(store.get(QUESTION)?.data).not.toHaveProperty("pick");
+  });
 });
 
 describe("a deck that turns over, answered with its marks", () => {
@@ -167,6 +185,34 @@ describe("a deck that turns over, answered with its marks", () => {
     if (result.ok) {
       expect(result.message.split("\n").slice(0, 2)).toEqual(["Spanish: food words: done", 'marks: {"manzana":"knew","pan":"not-yet"}']);
     }
+  });
+
+  it("refuses a deck past the drawn-node cap, so no picture on a back goes unchecked", async () => {
+    // The reviewer's deck: a picture on each back, bound to backImage, the last one a raw address on the local network.
+    const recipe = getRecipe("flip-cards")!;
+    const components = [
+      ...recipe.components.filter((component) => component.id !== "back" && component.id !== "back-example"),
+      { id: "back", component: "Column", children: ["back-text", "back-picture"] },
+      { id: "back-picture", component: "Image", url: { path: "backImage" } },
+    ];
+    const cards = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ value: `c${i}`, front: `f${i}`, back: `b${i}`, ...(i === n - 1 ? { backImage: "https://192.168.1.1/cgi-bin/x.jpg" } : {}) }));
+    const deck = (n: number) => show({ title: "Deck", summary: "s", components, data: { topic: "t", cards: cards(n) }, finalActions: ["done"] });
+    expect(await deck(10)).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/cards/9/backImage", message: "the address is a raw IP" }] });
+    expect(await deck(57)).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/cards/56/backImage", message: "the address is a raw IP" }] });
+    expect(await deck(LIMITS.maxListItems)).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/data/cards", message: `the card would draw more than ${LIMITS.maxRenderedNodes} parts: at most 57 of these ${LIMITS.maxListItems} fit` }],
+    });
+    // The recipe filled past the cap is refused the same way, and a patch that grows a deck past it too, the deck unchanged.
+    expect(await show({ recipe: "flip-cards", data: { ...sample("flip-cards"), cards: cards(60).map(({ backImage: _drop, ...card }) => card) } })).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/data/cards", message: expect.stringMatching(/at most 57 of these 60 fit/) }],
+    });
+    const before = store.get(DECK);
+    const grown = await update({ uiId: DECK, patches: [{ op: "set", path: "/cards", value: cards(60).map(({ backImage: _drop, ...card }) => card) }] });
+    expect(grown).toMatchObject({ errors: [{ path: "/patches/0/value", message: expect.stringMatching(/at most 57 of these 60 fit/) }] });
+    expect(store.get(DECK)).toEqual(before);
   });
 
   it("refuses marks that are not the person's word on a card of this deck", () => {

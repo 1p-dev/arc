@@ -209,6 +209,17 @@ export function choiceRevealed(card: unknown, data: unknown): boolean;
  * set the pick.
  */
 export function checkUnpickedQuestions(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/**
+ * A question's pick is one of its options: a ChoiceCards with a reveal whose `value` binds an absolute path holds
+ * there nothing, or an option's value (a string, or a list of them, one only on a question that takes one pick), else
+ * it is refused at `/data<path>` with the values. `ui_update` holds a typed answer's pick to it.
+ */
+export function checkQuestionPicks(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+/**
+ * A card within `maxRenderedNodes` once its lists are expanded against `data`: refused at the longest list it repeats
+ * a component over, with how many of its items fit, else at `/components`. Run after `checkBoundLists`.
+ */
+export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {
   label: string;

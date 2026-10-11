@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   checkBoundLists,
+  checkQuestionPicks,
+  checkRenderedNodes,
   checkUnpickedQuestions,
   choiceRevealed,
   COMPONENT_NAMES,
@@ -477,5 +479,91 @@ describe("CardStack.value: a pick, or the person's marks", () => {
     for (const value of [undefined, null, "knew", ["knew"], {}, { manzana: "maybe" }, { manzana: 1 }, JSON.parse('{ "__proto__": "knew" }'), { constructor: "knew" }]) {
       expect(readDeckMarks(value), JSON.stringify(value)).toBeNull();
     }
+  });
+});
+
+describe("a question's pick is one of its options (the typed answer's door)", () => {
+  const card = (props: Record<string, unknown> = {}) => ({ components: question(props).components });
+  const HINT = `${VALUES}; when the answer matches no option, close the question with no pick`;
+
+  it("takes no pick, an option's value, or a channel's list of one", () => {
+    for (const pick of [undefined, null, "", [], "valletta", ["kotor"]]) {
+      expect(checkQuestionPicks(card(), pick === undefined ? {} : { pick }), JSON.stringify(pick)).toEqual({ ok: true });
+    }
+  });
+
+  it("refuses the person's own words, at the pick, with the values: they would be drawn as wrong", () => {
+    expect(checkQuestionPicks(card(), { pick: "Valletta" })).toEqual({
+      ok: false,
+      errors: [{ path: "/data/pick", message: '"Valletta" is not one of the options: a pick is an option\'s value', hint: HINT }],
+    });
+    expect(checkQuestionPicks(card(), { pick: 3 })).toMatchObject({ ok: false, errors: [{ path: "/data/pick", message: "a pick is an option's value" }] });
+    expect(checkQuestionPicks(card(), { pick: ["Kotor"] })).toMatchObject({ ok: false, errors: [{ path: "/data/pick/0", hint: HINT }] });
+  });
+
+  it("takes one pick on a question that takes one, and several from the options on one that takes several", () => {
+    expect(checkQuestionPicks(card(), { pick: ["kotor", "valletta"] })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/pick", message: "this question takes one pick: one option's value" }],
+    });
+    const several = card({ variant: "multipleSelection", autoSubmit: undefined, reveal: { answer: ["kotor", "valletta"] } });
+    expect(checkQuestionPicks(several, { pick: ["kotor", "valletta"] })).toEqual({ ok: true });
+    expect(checkQuestionPicks(several, { pick: ["kotor", "Valletta"] })).toMatchObject({ ok: false, errors: [{ path: "/data/pick/1" }] });
+  });
+
+  it("reads options bound to the data, and leaves a choice with no reveal alone", () => {
+    const bound = card({ options: { path: "/options" } });
+    expect(checkQuestionPicks(bound, { options: OPTIONS, pick: "kotor" })).toEqual({ ok: true });
+    expect(checkQuestionPicks(bound, { options: OPTIONS, pick: "zadar" })).toMatchObject({ ok: false, errors: [{ path: "/data/pick", hint: HINT }] });
+    expect(checkQuestionPicks(card({ reveal: undefined }), { pick: "anything" })).toEqual({ ok: true });
+  });
+});
+
+describe("the drawn-node cap, held at the door", () => {
+  // flip-cards with a picture on the back: per card a face of four parts and a back of three, as the reviewer's deck.
+  const components = [
+    { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" }, value: { path: "/marks" } },
+    { id: "front", component: "Column", children: ["picture", "word", "hint"] },
+    { id: "picture", component: "Image", url: { path: "image" } },
+    { id: "word", component: "Text", text: { path: "front" } },
+    { id: "hint", component: "Text", text: { path: "hint" } },
+    { id: "back", component: "Column", children: ["meaning", "back-picture"] },
+    { id: "meaning", component: "Text", text: { path: "back" } },
+    { id: "back-picture", component: "Image", url: { path: "backImage" } },
+  ];
+  const cards = (n: number) => ({ cards: Array.from({ length: n }, (_, i) => ({ value: `c${i}`, front: `f${i}`, back: `b${i}` })) });
+
+  it("takes 57 cards of the flip-cards shape and refuses 58 and 100 at the list, naming how many fit", () => {
+    expect(checkRenderedNodes({ components }, cards(57))).toEqual({ ok: true });
+    for (const n of [58, LIMITS.maxListItems]) {
+      expect(checkRenderedNodes({ components }, cards(n)), String(n)).toEqual({
+        ok: false,
+        errors: [
+          {
+            path: "/data/cards",
+            message: `the card would draw more than ${LIMITS.maxRenderedNodes} parts: at most 57 of these ${n} fit`,
+            hint: "show at most 57 here, the ones that matter, and say how many more there are; or split them across cards",
+          },
+        ],
+      });
+    }
+  });
+
+  it("refuses the same card through the structure check when it is given its data", () => {
+    expect(validateCardStructure({ components, data: cards(57) }).ok).toBe(true);
+    expect(refusal({ components, data: cards(100) })).toMatchObject({ path: "/data/cards", message: expect.stringMatching(/at most 57 of these 100 fit/) });
+  });
+
+  it("finds what fits of a list under another: 20 groups of 30 rows draw at most 12 groups", () => {
+    const nested = [
+      { id: "root", component: "Column", children: { componentId: "group", path: "/groups" } },
+      { id: "group", component: "Column", children: { componentId: "row", path: "rows" } },
+      { id: "row", component: "Text", text: { path: "t" } },
+    ];
+    const groups = (n: number) => ({ groups: Array.from({ length: n }, () => ({ rows: Array.from({ length: 30 }, () => ({ t: "x" })) })) });
+    // 1 + 31 a group: 12 groups are 373 nodes, 13 are 404.
+    expect(countRenderedNodes({ components: nested }, groups(12))).toBe(373);
+    expect(checkRenderedNodes({ components: nested }, groups(12))).toEqual({ ok: true });
+    expect(checkRenderedNodes({ components: nested }, groups(20))).toMatchObject({ ok: false, errors: [{ path: "/data/groups", message: expect.stringMatching(/at most 12 of these 20 fit/) }] });
   });
 });

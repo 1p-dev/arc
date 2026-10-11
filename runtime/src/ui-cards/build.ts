@@ -1,4 +1,4 @@
-import { checkBoundLists } from "../canon/a2ui-chat-catalogue.mjs";
+import { checkBoundLists, checkQuestionPicks, checkRenderedNodes } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, LocatedError, ValidateCardStructure } from "./types.js";
@@ -279,6 +279,17 @@ export function waitsForAnswer(card: Pick<CardRecord, "wait" | "finalActions">):
   return card.wait || card.finalActions.length > 0;
 }
 
+/** What `ui_update` says when the patched card would draw past the node cap: the card is left as it was. */
+export const UI_UPDATE_SIZE_MESSAGE =
+  "The patched card would draw more parts than a card can hold, so the card is unchanged. The error says how many of the list fit: patch within that, or show the rest on another card.";
+
+/**
+ * What `ui_update` says when a patch sets a question's pick to what is no option (DECISIONS 88): the card and the
+ * channel judge the pick by its value, so a typed answer's own words would be drawn as wrong.
+ */
+export const UI_UPDATE_PICK_MESSAGE =
+  "A question's pick must be one of its options' values, so the card is unchanged. Set the matching option's value, or close the question with no pick when the answer matches none.";
+
 export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
 
@@ -376,6 +387,27 @@ export function planCardUpdate(
         ok: false,
         message: UI_UPDATE_LIST_MESSAGE,
         errors: grown.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
+      };
+    }
+    // The drawn-node cap, as `ui_show` holds it: the media check below walks the drawn card only up to it.
+    const nodes = checkRenderedNodes(card.spec, data);
+    if (!nodes.ok) {
+      return {
+        ok: false,
+        message: UI_UPDATE_SIZE_MESSAGE,
+        errors: nodes.errors.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
+      };
+    }
+    // A question's pick, set for a typed answer, is an option's value (DECISIONS 88), as the press door holds a tap.
+    const picks = checkQuestionPicks(card.spec, data);
+    const pickedBefore = picks.ok ? undefined : checkQuestionPicks(card.spec, card.data);
+    const pickedHad = new Set(pickedBefore && !pickedBefore.ok ? pickedBefore.errors.map((error) => `${error.path} ${error.message}`) : []);
+    const wrongPicks = picks.ok ? [] : picks.errors.filter((error) => !pickedHad.has(`${error.path} ${error.message}`));
+    if (wrongPicks.length > 0) {
+      return {
+        ok: false,
+        message: UI_UPDATE_PICK_MESSAGE,
+        errors: wrongPicks.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
       };
     }
     // Every picture and sound the patched card can draw, as `ui_show` checks

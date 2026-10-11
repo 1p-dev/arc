@@ -467,9 +467,15 @@ function writePointer(data: Record<string, unknown>, pointer: string, value: unk
  * renderer reaches them: from `root` down through the children the canon's
  * component table names (and Tabs' panels), each template's component once
  * per item of its bound list, a relative binding read against that item.
- * Bounded by the canon's depth, node and list caps.
+ * Bounded by the canon's depth and list caps and by `maxVisits` components:
+ * `complete` is false when the walk stopped at that bound with components
+ * left to visit, whose pictures and sounds it never saw.
  */
-function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): MediaSlot[] {
+function collectMediaSlots(
+  spec: CardSpec,
+  data: Record<string, unknown>,
+  maxVisits: number = LIMITS.maxRenderedNodes,
+): { slots: MediaSlot[]; complete: boolean } {
   const components = Array.isArray(spec.components) ? spec.components : [];
   const byId = new Map<string, { component: Record<string, unknown>; index: number }>();
   components.forEach((component, index) => {
@@ -487,10 +493,15 @@ function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): Media
     }
   };
   let visits = 0;
+  let complete = true;
 
   const visit = (id: string, scope: string, depth: number, trail: ReadonlySet<string>): void => {
     const entry = byId.get(id);
-    if (!entry || depth > LIMITS.maxDepth || trail.has(id) || visits >= LIMITS.maxRenderedNodes) {
+    if (!entry || depth > LIMITS.maxDepth || trail.has(id)) {
+      return;
+    }
+    if (visits >= maxVisits) {
+      complete = false;
       return;
     }
     visits += 1;
@@ -576,8 +587,14 @@ function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): Media
   };
 
   visit("root", "", 1, new Set());
-  return slots;
+  return { slots, complete };
 }
+
+/**
+ * How far a read walks a stored card for its media: a card stored before the gate held the node cap may draw past it,
+ * and a read still resolves (or nulls) every picture it draws, up to the bound the canon's list walk takes for a bomb.
+ */
+const READ_VISITS = LIMITS.maxRenderedNodes * 25;
 
 function isAbsent(value: unknown): boolean {
   return value === undefined || value === null || value === "";
@@ -595,7 +612,22 @@ export function checkCardMedia(
 ): { ok: true } | { ok: false; errors: LocatedError[] } {
   const errors: LocatedError[] = [];
   let count = 0;
-  for (const slot of collectMediaSlots(spec, data)) {
+  const { slots, complete } = collectMediaSlots(spec, data);
+  if (!complete) {
+    // The walk stopped at the node cap with parts of the card unread: a check that passed what it never saw would let a
+    // raw address or a local host through on the cards past the cap (a 100-card flip deck's backs).
+    return {
+      ok: false,
+      errors: [
+        {
+          path: "/components",
+          message: `the card draws more than ${LIMITS.maxRenderedNodes} parts, so its pictures and sounds cannot all be checked`,
+          hint: "Show fewer items, or split them across cards.",
+        },
+      ],
+    };
+  }
+  for (const slot of slots) {
     const value = slot.in === "data" ? readPointer(data, slot.pointer) : slot.value;
     if (isAbsent(value)) {
       continue;
@@ -636,7 +668,7 @@ export function resolveCardMedia(card: CardRecord, ctx: MediaContext): CardRecor
     copy.data ??= structuredClone(card.data);
     writePointer(copy.data, pointer, value);
   };
-  for (const slot of collectMediaSlots(card.spec, card.data)) {
+  for (const slot of collectMediaSlots(card.spec, card.data, READ_VISITS).slots) {
     if (slot.in !== "data") {
       continue;
     }
@@ -664,7 +696,7 @@ export function resolveCardMedia(card: CardRecord, ctx: MediaContext): CardRecor
 /** The kinds of handle (`src`, `workspace`, `avatar`) a card's drawn data holds. */
 function handleKinds(card: CardRecord): Set<string> {
   const kinds = new Set<string>();
-  for (const slot of collectMediaSlots(card.spec, card.data)) {
+  for (const slot of collectMediaSlots(card.spec, card.data, READ_VISITS).slots) {
     const value = slot.in === "data" ? readPointer(card.data, slot.pointer) : undefined;
     if (isPlainObject(value)) {
       for (const key of Object.keys(value)) {

@@ -2918,10 +2918,14 @@ function validate(input, ctx) {
   if (ctx.errors.length > 0) {
     return undefined;
   }
-  // A list in the data past the cap of the component that reads it, as a written one is refused above; and a question
-  // whose pick the data already holds (DECISIONS 88).
+  // A list in the data past the cap of the component that reads it, as a written one is refused above; a card that
+  // draws past the node cap once its lists are expanded; and a question whose pick the data already holds (DECISIONS 88).
   if (input.data !== undefined) {
-    for (const checked of [checkBoundLists({ components: all }, input.data), checkUnpickedQuestions({ components: all }, input.data)]) {
+    for (const checked of [
+      checkBoundLists({ components: all }, input.data),
+      checkRenderedNodes({ components: all }, input.data),
+      checkUnpickedQuestions({ components: all }, input.data),
+    ]) {
       if (!checked.ok) {
         for (const error of checked.errors) {
           ctx.fail(error.path, error.message, error.hint);
@@ -3311,6 +3315,14 @@ function resolvePath(path, data, scope) {
  * above the cap means "too many", not an exact figure.
  */
 export function countRenderedNodes(card, data) {
+  return renderedNodes(card, data);
+}
+
+/**
+ * `countRenderedNodes`'s walk, telling `onList` each list a component is repeated over as it expands it: the list's
+ * pointer into the data and how many of its items are drawn. `checkRenderedNodes` reads it to find the list to cut.
+ */
+function renderedNodes(card, data, onList) {
   const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
   const byId = new Map();
   for (const component of components) {
@@ -3351,6 +3363,7 @@ export function countRenderedNodes(card, data) {
       if (Array.isArray(list)) {
         const listPath = template.path.startsWith("/") ? template.path : `${scope}/${template.path}`;
         const items = Math.min(list.length, listCap(component.component, prop) ?? LIMITS.maxListItems);
+        onList?.(listPath, items);
         for (let i = 0; i < items && !over(); i += 1) {
           count(template.componentId, `${listPath}/${i}`, depth + 1, next);
         }
@@ -3714,4 +3727,123 @@ export function checkUnpickedQuestions(card, data) {
     errors.push({ path: `/data${path}`, message: `a question starts unpicked: leave ${path} out of the data`, hint: "the person's tap writes it, and the answer is shown once it does" });
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+/**
+ * A question's pick is one of its options (DECISIONS 88): a ChoiceCards with a reveal whose `value` binds an absolute
+ * path holds there nothing, or an option's value: a string, or a list of them, one only on a question that takes one
+ * pick. The card and the channel judge the pick by its value against the reveal's answer, so a pick that is no option
+ * (the person's typed "Valletta" for the option "valletta") would be drawn as wrong. The press door holds a tap to the
+ * options; `ui_update`, which may set the pick for a typed answer, is held here. At most eight errors; never throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkQuestionPicks(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const model = isPlainObject(data) ? data : {};
+  const errors = [];
+  for (const component of components) {
+    if (errors.length >= MAX_ERRORS) {
+      break;
+    }
+    if (!isPlainObject(component) || component.component !== "ChoiceCards" || component.reveal === undefined || !isBinding(component.value) || !component.value.path.startsWith("/")) {
+      continue;
+    }
+    const path = component.value.path;
+    const pick = resolvePath(path, model, "");
+    if (pick === undefined || pick === null || pick === "" || (Array.isArray(pick) && pick.length === 0)) {
+      continue;
+    }
+    const options = isBinding(component.options) ? resolvePath(component.options.path, model, "") : component.options;
+    const values = (Array.isArray(options) ? options : []).filter(isPlainObject).map((option) => option.value).filter((value) => typeof value === "string");
+    const hint = `one of: ${values.join(", ")}; when the answer matches no option, close the question with no pick`;
+    if (Array.isArray(pick) && pick.length > 1 && component.variant !== "multipleSelection") {
+      errors.push({ path: `/data${path}`, message: "this question takes one pick: one option's value", hint });
+      continue;
+    }
+    const picks = Array.isArray(pick) ? pick : [pick];
+    const wrong = picks.findIndex((item) => typeof item !== "string" || !values.includes(item));
+    if (wrong >= 0) {
+      const item = picks[wrong];
+      errors.push({
+        path: Array.isArray(pick) ? `/data${path}/${wrong}` : `/data${path}`,
+        message: typeof item === "string" ? `"${item}" is not one of the options: a pick is an option's value` : "a pick is an option's value",
+        hint,
+      });
+    }
+  }
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+/** The data with the list at `pointer` cut to its first `count` items; the rest of the data as it was. */
+function withListCut(model, pointer, count) {
+  const copy = JSON.parse(JSON.stringify(model));
+  const segments = pointer.split("/").slice(1).map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const last = segments.pop();
+  let parent = copy;
+  for (const segment of segments) {
+    parent = parent === null || typeof parent !== "object" ? undefined : parent[segment];
+  }
+  if (parent !== null && typeof parent === "object" && last !== undefined && Array.isArray(parent[last])) {
+    parent[last] = parent[last].slice(0, count);
+  }
+  return copy;
+}
+
+/**
+ * A card within the drawn-node cap (`LIMITS.maxRenderedNodes`) once its lists are expanded against `data`, as
+ * `countRenderedNodes` counts it. The cap was counted but held by no door, so a card past it was stored, and every
+ * check that walks the drawn card stopped at the cap and passed the rest unread: a 100-card flip deck's back pictures
+ * reached the browser unchecked (DECISIONS 88). Refused at the longest list the card repeats a component over, with
+ * how many of its items fit (57 cards of the flip-cards shape), else at the card. Run after `checkBoundLists`, whose
+ * caps the count assumes. Never throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkRenderedNodes(card, data) {
+  const cap = LIMITS.maxRenderedNodes;
+  const model = isPlainObject(data) ? data : {};
+  const lists = new Map();
+  if (renderedNodes(card, model, (pointer, items) => lists.set(pointer, Math.max(items, lists.get(pointer) ?? 0))) <= cap) {
+    return { ok: true };
+  }
+  // The list whose cut alone brings the card within the cap: the outermost first (a list of groups before one group's
+  // rows), the longest among those; a few tries, each a count bounded by the cap.
+  const candidates = [...lists]
+    .map(([pointer, items]) => ({ pointer, items }))
+    .toSorted((a, b) => a.pointer.split("/").length - b.pointer.split("/").length || b.items - a.items)
+    .slice(0, 16);
+  const fitsWith = (list, count) => countRenderedNodes(card, withListCut(model, list.pointer, count)) <= cap;
+  const longest = candidates.find((list) => fitsWith(list, 0));
+  if (longest) {
+    // The most items of that list the card draws within the cap: fits(low) holds, fits(high + 1) does not.
+    let low = 0;
+    let high = longest.items - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (fitsWith(longest, middle)) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return {
+      ok: false,
+      errors: [
+        {
+          path: `/data${longest.pointer}`,
+          message: `the card would draw more than ${cap} parts: at most ${low} of these ${longest.items} fit`,
+          hint: `show at most ${low} here, the ones that matter, and say how many more there are; or split them across cards`,
+        },
+      ],
+    };
+  }
+  return {
+    ok: false,
+    errors: [{ path: "/components", message: `the card would draw more than ${cap} parts`, hint: "draw fewer: fewer items in its lists, or split it across cards" }],
+  };
 }

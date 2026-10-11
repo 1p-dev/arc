@@ -638,6 +638,38 @@ describe("checkCardMedia", () => {
     expect(checkCardMedia(spec, { media: "https://cdn.example.org/clip" })).toEqual({ ok: true });
   });
 
+  it("refuses a card it cannot walk to the end: a picture past the node cap is never passed unread", () => {
+    // A flip deck with a picture on each back (DECISIONS 88): the walk reads every face before any back, so on a
+    // 100-card deck it reached the cap among the faces and passed the backs unread.
+    const deck = (n: number, at: number): [CardSpec, Record<string, unknown>] => [
+      {
+        components: [
+          { id: "root", component: "CardStack", children: { componentId: "front", path: "/cards" }, back: { componentId: "back", path: "/cards" } },
+          { id: "front", component: "Column", children: ["word", "hint"] },
+          { id: "word", component: "Text", text: { path: "front" } },
+          { id: "hint", component: "Text", text: { path: "hint" } },
+          { id: "back", component: "Column", children: ["picture"] },
+          { id: "picture", component: "Image", url: { path: "backImage" } },
+        ],
+      },
+      { cards: Array.from({ length: n }, (_, i) => (i === at ? { backImage: "https://192.168.1.1/x.jpg" } : {})) },
+    ];
+    // 1 + 5 a card: 79 cards are 396 nodes, walked whole; the raw address is found on the last back.
+    expect(checkCardMedia(...deck(79, 78))).toMatchObject({ ok: false, errors: [{ path: "/data/cards/78/backImage", message: "the address is a raw IP" }] });
+    expect(checkCardMedia(...deck(100, 99))).toEqual({
+      ok: false,
+      errors: [
+        {
+          path: "/components",
+          message: "the card draws more than 400 parts, so its pictures and sounds cannot all be checked",
+          hint: "Show fewer items, or split them across cards.",
+        },
+      ],
+    });
+    // A card stored before the gate held the cap is still read whole: its bad picture is the placeholder.
+    expect(at(resolveCardMedia(record(...deck(100, 99)), CTX), "/cards/99/backImage")).toBeNull();
+  });
+
   it("survives a card that refers to itself", () => {
     const spec: CardSpec = {
       components: [

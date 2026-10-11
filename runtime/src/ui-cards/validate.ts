@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { A2UI_VERSION, checkBoundLists, checkUnpickedQuestions } from "../canon/a2ui-chat-catalogue.mjs";
+import { A2UI_VERSION, checkBoundLists, checkRenderedNodes, checkUnpickedQuestions } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
@@ -280,6 +280,12 @@ export function createCardValidator(params: {
       const lists = checkBoundLists(card, dataModel);
       if (!lists.ok) {
         return take(lists.errors);
+      }
+      // The drawn-node cap, once those lists are expanded: a card past it was stored, and the media check below, which
+      // walks the drawn card up to the cap, passed what lay beyond it unread (a 100-card flip deck's back pictures).
+      const nodes = checkRenderedNodes(card, dataModel);
+      if (!nodes.ok) {
+        return take(nodes.errors);
       }
       // A question starts unpicked (DECISIONS 88): the structure is validated without its data, so the door holds the
       // data to the canon's rule here; `ui_update` may still set the pick.
