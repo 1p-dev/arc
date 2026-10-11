@@ -123,10 +123,10 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   useEffect(() => {
     if (pictures.length === 0) onClose();
   }, [pictures.length, onClose]);
-  // Never smaller than the card drew it (DECISIONS 80): the picture's own thumbnail (the opener, for the picture it
-  // opened on) is read once the picture's size is known, and again when the window changes.
-  const thumb = picture?.thumb ?? (index === first ? opener : null);
-  const fit = useMemo(() => (natural ? fitRect(natural, viewport, readThumbnail(thumb, natural)?.frame.picture) : null), [natural, viewport, thumb]);
+  // Never smaller than the card drew it (DECISIONS 80): the img the card draws this picture in (else the opener, for
+  // the picture it opened on) is read once the picture's size is known, and again when the window changes.
+  const drawing = picture?.thumb ?? (index === first ? opener : null);
+  const fit = useMemo(() => (natural ? fitRect(natural, viewport, readThumbnail(drawing, natural)?.frame.picture) : null), [natural, viewport, drawing]);
 
   // The scroll under it is locked with its gutter kept, in the same commit as it opens and closes.
   useLayoutEffect(() => lockScroll(opener), [opener]);
