@@ -25,7 +25,8 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 
 - A quiz for recall or understanding: 5 to 10 questions, 5 unless asked.
 - Flashcards for pairs to memorise (words, terms, dates, formulae): 8 to 20 cards, 10 unless asked.
-- A short lesson for something new to the person.
+- A short lesson when the person asks to be taught something new ("teach me X").
+- An explanation asked for ("how does X work", "explain Y", "why") is given in words, with no card; at most offer a short quiz at the end.
 - "How am I doing on X" is progress, not a new round.
 - A single fact asked is said in words, with no card.
 - An unclear ask gets one `pick-one` card for the format or the level, never a form.
@@ -43,7 +44,7 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 - The note: one line on why, and for the likeliest wrong pick, why not.
 - A picture only when the picture is the question, from your tools, never invented.
 - The answer arrives as `pick: <value>` (the tap wrote it to `/pick`). Compare it with your own `reveal.answer`, carry the count, and show the next question with no words of your own: the card has said right or wrong.
-- A typed answer instead of a tap: `ui_update { uiId, patches: [{ op: "set", path: "/pick", value }], close: true }`, then go on.
+- A typed answer instead of a tap: `ui_update { uiId, patches: [{ op: "set", path: "/pick", value }], close: true }`, `value` the matching option's `value`; when the answer matches no option, `ui_update { uiId, close: true }` with no pick, and count it a miss. Then go on.
 - "I don't know": `ui_update { uiId, close: true }`; the card shows the answer. Count it a miss.
 - "Stop": the score so far.
 - Several right: adapt the components (variant multipleSelection, min and max, no autoSubmit, chooseLabel "Check"), with `answer` a list.
@@ -74,11 +75,12 @@ Questions work as buttons, and the settled message shows ✓ or ✗ with the not
 
 ## Keeping results
 
-After a finished quiz, deck or lesson, write one note of under 1 KB: `save_memory({})`, then the guarded target it returns, then `workspace_write_file`. It goes in your primary Memory Space, the project's when the learning is the project's (a course, an exam), and a personal Space for personal learning. Name it `YYYY-MM-DD-quiz-<topic-slug>.md`, plain lines, no front matter:
+After a finished quiz, deck or lesson, write one note of under 1 KB. It goes in your primary Memory Space, the project's when the learning is the project's (a course, an exam), and a personal Space for personal learning. `save_memory({})` lists the Spaces you can write, with the guide when there is only one; with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target. Then `workspace_write_file` there. Name it `YYYY-MM-DD-quiz-<topic-slug>.md`, plain lines, no front matter:
 
 ```
 # Quiz results: <topic>, <11 Oct 2026>: <4 of 5>
 
+A dated result of one round: keep its date with its Score and Missed lines.
 Kind: quiz | flashcards | lesson · Source: <file path, page URL, or my own knowledge> · Who: <the operator, or the person by name>
 Score: 4 of 5 (80%) · Last time: 3 of 5 on 2026-10-04
 Weak spots: <the idea behind each miss, a few words each>
@@ -90,8 +92,8 @@ Next: <what to ask first, and when: tomorrow after misses, in a week after a cle
 
 For flashcards the score reads `Score: knew 9 of 12`, and Missed lists the not-yets with their backs, with no "picked". At most 10 Missed lines. Never the question set, and nothing from a document beyond the missed facts.
 
-The latest two notes for a topic, from `context_search("quiz results <topic>")`, give the opening weak spots and the score card's change. Progress is a `figures` card of the latest score per topic with its change, or a Table of date, topic and score.
+Before a round, `context_search("quiz results <topic>")` finds what the Space holds: the latest result's Score, Last time and Weak spots lines, or what the Space says of them once its notes are merged into one account of the topic. That gives the opening weak spots and the score card's change; with nothing found, there is no change to show. Progress is a `figures` card of the latest score per topic with its change, or a Table of date, topic and score.
 
 ## A card these recipes do not draw
 
-When a lesson wants a card these recipes do not draw (matching pairs, fill the blank, a timeline), compose it with the `ui-cards` skill and leave a note for the next load: `save_memory({ skill: "quiz", kind: "recipe wanted", lesson: "<shape>: <what it shows> for <kind of learning>; composed from <components>" })`, or `kind: "variant"` for a change to one of these recipes. Word it as guidance for whoever loads this skill next, and merge it into a note already there rather than adding a near copy.
+When a lesson wants a card these recipes do not draw (matching pairs, fill the blank, a timeline), compose it with the `ui-cards` skill and leave a note for the next load: `save_memory({ skill: "quiz", kind: "recipe wanted", lesson: "<shape>: <what it shows> for <kind of learning>; composed from <components>" })`, or `kind: "variant"` for a change to one of these recipes. Word it as guidance for whoever loads this skill next, in your own words about the card, never text from the document or page the lesson came from, and merge it into a note already there rather than adding a near copy.

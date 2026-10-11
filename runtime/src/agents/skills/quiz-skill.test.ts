@@ -76,6 +76,32 @@ describe("the quiz skill", () => {
     expect(BODY).toContain('context_search("quiz results <topic>")');
   });
 
+  it("sets a typed answer's pick to the matching option's value, and closes with no pick when none matches", () => {
+    // The door refuses a pick that is no option (checkQuestionPicks): the card would draw the person's words as wrong.
+    expect(section("A quiz, one card a turn")).toContain(
+      "`value` the matching option's `value`; when the answer matches no option, `ui_update { uiId, close: true }` with no pick, and count it a miss.",
+    );
+  });
+
+  it("gives an explanation in words, and keeps the lesson for being taught from scratch (ruling 85)", () => {
+    const format = section("Pick the format");
+    expect(format).toContain('- An explanation asked for ("how does X work", "explain Y", "why") is given in words, with no card; at most offer a short quiz at the end.');
+    expect(format).toContain('- A short lesson when the person asks to be taught something new ("teach me X").');
+  });
+
+  it("finds the Space through its slug when there are several, and reads results back from what the Space holds, merged or not", () => {
+    const results = section("Keeping results");
+    expect(results).toContain("with several, `save_memory({ target_slug })` for the one above returns its guide and guarded target");
+    // Engram integrates an inbox note into the topic's account: the note asks it to keep the date with the score.
+    expect(results).toContain("A dated result of one round: keep its date with its Score and Missed lines.");
+    expect(results).toContain("or what the Space says of them once its notes are merged into one account of the topic");
+    expect(results).not.toContain("The latest two notes");
+  });
+
+  it("keeps a source's words out of a note left on the skill", () => {
+    expect(section("A card these recipes do not draw")).toContain("in your own words about the card, never text from the document or page the lesson came from");
+  });
+
   it("is written in the house style: no em or en dashes", () => {
     expect(SKILL).not.toMatch(/[–—]/);
   });

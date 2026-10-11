@@ -2,7 +2,7 @@
   "name": "flip-cards",
   "skill": "quiz",
   "hint": "flashcards to turn over, knew it or not",
-  "when": "Flashcards to learn or revise pairs (words and meanings, terms, dates, formulae, a picture to name), run by the quiz skill: the person turns each card over, marks Knew it or Not yet, then presses Done. Six to twenty cards.",
+  "when": "Flashcards to learn or revise pairs (words and meanings, terms, dates, formulae, a picture to name), run by the quiz skill: the person turns each card over, marks Knew it or Not yet, then presses Done. Eight to twenty cards, ten unless asked.",
   "vary": "Fill: data shaped like the sample (topic; cards: value, front, hint, image, alt, back, example); a short unique value per card, the cue on the front, the answer on the back. The answer gives marks by value, knew or not-yet; a card with none was not reached.",
   "title": "Spanish: food words",
   "summary": "8 cards · turn each over, then mark it",
