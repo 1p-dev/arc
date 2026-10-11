@@ -227,7 +227,8 @@ describe("what each recipe is for", () => {
     expect(getRecipe("picture-tiles")?.when).toMatch(/^Two to six .*, to choose and book or, with finalActions \[\], to look over\. To read each in depth, tabbed-detail; for more than six, linked-rows\.$/);
     expect(getRecipe("tabbed-detail")?.when).toMatch(/^A few stays .*For many, linked-rows\.$/);
     // The operator, after round 9: the deck may be chosen on its own, for many similar things with pictures to browse.
-    expect(getRecipe("fanned-cards")?.when).toMatch(/^Eight to twenty similar things with a picture each, to browse one at a time rather than compare: /);
+    // Ruling 81: it is for picture-led things browsed one at a time, and never for comparing, since it hides the others.
+    expect(getRecipe("fanned-cards")?.when).toMatch(/^Picture-led things where the picture is the content and the facts a caption .*, browsed one at a time: .*Never for comparing/);
     expect(getRecipe("fanned-cards")?.when).not.toMatch(/only when|asks for a deck/i);
     expect(getRecipe("linked-rows")?.when).toMatch(/^The last choice, for things whose picture does not matter \(web results, sources, articles\): rows/);
   });

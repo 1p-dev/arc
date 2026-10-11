@@ -46,7 +46,6 @@ import { createUiInstancesStore } from "../../ui-cards/store.js";
 import { listRecipes } from "../../ui-cards/recipes/index.js";
 import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
-import { UI_CARDS_LAYOUT_LINE } from "../prompt/ui-cards-section.js";
 import {
   createUiTools,
   UI_INVALID_HINT,
@@ -57,6 +56,12 @@ import {
   type UiTool,
 } from "../tools/ui-show.js";
 import { UiUpdateInput } from "../tools/ui-update.js";
+
+/**
+ * The layout block that opens "Building from components", spelled out: the operator's three paragraphs (2026-10-09).
+ * It lives in the skill only from steering round 28 (ruling 82), so it is pinned here, not to the nano.
+ */
+const SKILL_LAYOUT_BLOCK = "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.";
 
 const ASSETS = fileURLToPath(new URL("../../../assets/", import.meta.url));
 const SKILL_DIR = path.join(ASSETS, "skills", "ui-cards");
@@ -346,13 +351,13 @@ describe("the ui-cards skill", () => {
     expect(tilesCard.summary).toBe(tiles.summary);
   });
 
-  it("opens building from components with the prompt's layout line, once, and names no tiles rule (DECISIONS 57)", () => {
+  it("opens building from components with the operator's layout block, once, and names no tiles rule (DECISIONS 57)", () => {
     const building = section("Building from components");
     const paragraphs = building.split("\n\n").map((paragraph) => paragraph.trim());
     expect(paragraphs[0]).toBe("## Building from components");
     // The operator's layout block is three paragraphs (2026-10-09); they open the section as one block.
-    expect(paragraphs.slice(1, 4).join("\n\n"), "the layout block comes before any component is named").toBe(UI_CARDS_LAYOUT_LINE);
-    expect(SKILL.split(UI_CARDS_LAYOUT_LINE)).toHaveLength(2);
+    expect(paragraphs.slice(1, 4).join("\n\n"), "the layout block comes before any component is named").toBe(SKILL_LAYOUT_BLOCK);
+    expect(SKILL.split(SKILL_LAYOUT_BLOCK)).toHaveLength(2);
     // The rule that put several things two-up pushed ten Gozo hotels into small tiles; the model knows how sites show them.
     expect(building).not.toMatch(/^- \*\*Tiles\*\*/m);
   });
