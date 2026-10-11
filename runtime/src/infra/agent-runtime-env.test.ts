@@ -142,7 +142,9 @@ describe("agent runtime environment", () => {
     expect(env).not.toHaveProperty("OPENAI_API_KEY");
   });
 
-  it("preserves legacy credentials but withholds platform control credentials", () => {
+  it("withholds every credential-shaped name on the legacy profile too, and keeps the rest of the environment", () => {
+    // Until local-ai #7 the legacy profile passed an operator's own provider
+    // keys to children; the operator ended that on 2026-10-11.
     const env = buildAgentRuntimeBaseEnv({
       installationProfile: "legacy-compatible",
       platform: "linux",
@@ -169,8 +171,6 @@ describe("agent runtime environment", () => {
 
     expect(env).toEqual({
       PATH: "/usr/bin",
-      GOG_KEYRING_PASSWORD: "legacy-job-password", // secret-scan-ok
-      OPENAI_API_KEY: "legacy-provider-key", // secret-scan-ok
       CUSTOMER_SETTING: "kept",
     });
   });

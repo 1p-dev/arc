@@ -19,6 +19,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { applyCredentialRedaction, planCredentialRedaction } from "../../sessions/transcript-redaction.js";
 import {
   applyDeletePlan,
   extractCoherentPath,
@@ -367,6 +368,57 @@ export const chatMutationHandlers: GatewayRequestHandlers = {
     } catch (error) {
       logMutationFailure("chat.deleteMessage", sessionKey, error);
       respond(false, { message: errorMessage(error, "Failed to delete message") });
+    }
+  },
+
+  /**
+   * Remediate a transcript that holds one of the gateway's own credential
+   * values (local-ai #7). A dry run is the default: it reports which entries
+   * hold which variable NAMES and how many times, and changes nothing. With
+   * `apply: true` the matched lines are rewritten with `[REDACTED:NAME]`
+   * markers; ids, parents and sequence are kept, so locators stay valid. No
+   * value is ever read from the caller, returned, or logged.
+   */
+  "chat.redactCredentials": async ({ params, respond }) => {
+    const p = params as { sessionKey?: string; apply?: boolean };
+    const { sessionKey } = p;
+    const apply = p.apply === true;
+    if (!sessionKey) {
+      respond(false, { error: "sessionKey is required" });
+      return;
+    }
+
+    const laneKey = loadSessionEntry(sessionKey).canonicalKey;
+    try {
+      await enqueueCommandInLane(resolveSessionLane(laneKey), async () => {
+        const target = resolveMutationTarget(sessionKey);
+        if (!target) {
+          respond(false, { error: "session_not_found", message: "Could not locate transcript." });
+          return;
+        }
+        const plan = apply
+          ? await applyCredentialRedaction(target.filePath)
+          : await planCredentialRedaction(target.filePath);
+        if (apply && plan.entries.length > 0) {
+          updateChat(target.sessionKey, { updatedAt: new Date().toISOString() });
+          publishSessionIndexUpdated(target.sessionKey, { action: "message_redact" });
+        }
+        respond(true, {
+          ok: true,
+          dryRun: !apply,
+          rewritten: apply && plan.entries.length > 0,
+          searched: plan.searched.length,
+          matchedEntries: plan.entries.length,
+          countsByName: plan.countsByName,
+          entries: plan.entries,
+          ...(plan.searched.length === 0
+            ? { note: "The gateway holds no credential-named variables, so there is nothing to look for." }
+            : {}),
+        });
+      });
+    } catch (error) {
+      logMutationFailure("chat.redactCredentials", sessionKey, error);
+      respond(false, { message: errorMessage(error, "Failed to redact credentials") });
     }
   },
 

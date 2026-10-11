@@ -1,5 +1,5 @@
 import { getVaultInstallationProfile, type VaultInstallationProfile } from "../vault/installation-profile.js";
-import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import { isCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 
 const COMMON_ALLOWED_ENV_KEYS = new Set([
   "PATH",
@@ -113,14 +113,17 @@ export function buildAgentRuntimeBaseEnv(params: {
   const seenWindowsKeys = new Set<string>();
 
   for (const [key, value] of Object.entries(sourceEnv)) {
-    // The platform's own credentials never reach a child, on either profile
-    // (`LLM_PROVIDER_*` among them since local-ai #7). The legacy-compatible
-    // profile still passes an operator's own provider keys, as the test beside
-    // this pins; what a child prints of any credential is redacted on its way
-    // to the transcript instead (infra/exec-output-redaction.ts).
+    // No credential reaches a child by name, on either profile: the platform's
+    // own, and any variable whose name says it holds one (`*_API_KEY`,
+    // `*_TOKEN`, `*_SECRET`, `*_PASSWORD` and the like). The legacy-compatible
+    // profile used to pass an operator's own provider keys through; the
+    // operator ended that on 2026-10-11 (local-ai #7): a credential an agent
+    // may use goes through the vault's bindings, never the inherited
+    // environment, and what a child prints of one is redacted on its way to
+    // the transcript as well (infra/exec-output-redaction.ts).
     if (
       typeof value !== "string" ||
-      isPlatformCredentialEnvironmentKey(key) ||
+      isCredentialEnvironmentKey(key) ||
       (profile !== "legacy-compatible" && !isAllowedEnvironmentKey(key, platform))
     ) {
       continue;

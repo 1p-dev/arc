@@ -356,6 +356,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "chat.abort",
     "chat.deleteMessage",
     "chat.fork",
+    "chat.redactCredentials",
     "chat.rewind",
     // Chunk 09 series B: core handlers since the plugin registrar went. Listed
     // at WRITE because that is what they resolved to as unclassified

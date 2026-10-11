@@ -86,6 +86,10 @@ oc_session_index_repair({
 
 Apply only reviewed proposals. `transcript-already-absent` is a clean skip. `transcript-probe-failed` blocks apply until the storage path can be verified.
 
+## A transcript that holds a credential
+
+When a tool printed one of the gateway's own credentials into a chat before the exec output was redacted, the value is in the persisted transcript. `chat.redactCredentials {sessionKey}` finds it without anyone naming or seeing it: the gateway searches for the values of its own credential-named variables and answers with the entries and the variable names it found, nothing more. That is the dry run and it is the default; read it first. `chat.redactCredentials {sessionKey, apply: true}` rewrites those entries with `[REDACTED:NAME]` markers and keeps every id, parent and sequence, so links into the chat stay valid, and the paging index rebuilds itself. Rotate the credential as well; the marker names which one.
+
 ## Symptom map
 
 | Symptom | Likely fault | Action |
