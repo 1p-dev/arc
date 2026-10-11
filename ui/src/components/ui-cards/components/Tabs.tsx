@@ -46,11 +46,10 @@
  */
 import { Children, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepInPlace } from "@/lib/keep-in-place";
-import { animate } from "framer-motion";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import Badge from "./Badge";
 import { RevealScope } from "./form-context-b";
-import { EASE, useReduce } from "./motion";
+import { EASE_CSS, useReduce } from "./motion";
 import { useTrack } from "./track";
 import { weightStyle, type ComponentProps, type Tone } from "./types";
 
@@ -128,15 +127,18 @@ export default function Tabs({ id, tabs, children, accessibility, weight, densit
   const shown = useRef(index);
   const still = useRef(reduce);
   still.current = reduce;
-  // The panel brought forward fades in; the one it replaces is hidden at once.
-  // Keyed on the index alone, so nothing else stops a fade half way.
+  // The panel brought forward fades in, sliding 10 px from the side it comes from (not under reduced motion); the one
+  // it replaces is hidden at once. A Web Animation, run by the compositor and leaving nothing on the panel; with no Web
+  // Animations the panel is drawn at rest. Keyed on the index alone, so nothing else stops a fade half way.
   useLayoutEffect(() => {
     if (shown.current === index) return;
     shown.current = index;
     const body = bodies.current[index];
-    if (!body) return;
-    const controls = animate(body, { opacity: [0, 1], x: [still.current ? 0 : direction.current * 10, 0] }, { duration: 0.16, ease: EASE });
-    return () => controls.stop();
+    if (typeof body?.animate !== "function") return;
+    const fade: PropertyIndexedKeyframes = { opacity: [0, 1] };
+    if (!still.current) fade.transform = [`translateX(${direction.current * 10}px)`, "none"];
+    const move = body.animate(fade, { duration: 160, easing: EASE_CSS });
+    return () => move.cancel();
   }, [index]);
   return (
     <TabsPrimitive.Root

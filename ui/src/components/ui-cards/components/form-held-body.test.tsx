@@ -10,17 +10,17 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const springs = vi.hoisted(() => ({ list: [] as Array<{ from: number; to: number }> }));
-vi.mock("framer-motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("framer-motion")>();
+vi.mock("./motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./motion")>();
   return {
     ...actual,
     // The body's height spring (SPRING_BODY, 400 ms): caught, never run. The button's roll and width run as they do.
-    animate: (from: unknown, to: unknown, options: Record<string, unknown>) => {
-      if (typeof from === "number" && typeof to === "number" && options?.visualDuration === 0.4) {
+    tween: (from: number, to: number, options: Parameters<typeof actual.tween>[2]) => {
+      if (options?.visualDuration === 0.4) {
         springs.list.push({ from, to });
-        return { stop: () => {}, then: () => Promise.resolve() };
+        return { stop: () => {} };
       }
-      return (actual.animate as (...args: unknown[]) => unknown)(from, to, options);
+      return actual.tween(from, to, options);
     },
   };
 });

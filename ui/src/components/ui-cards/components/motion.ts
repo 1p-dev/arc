@@ -3,11 +3,20 @@
  * (planning/ui-cards/MOTION-AND-SURFACES.md): one ease-out curve, critically
  * damped springs, and reduced motion read from the user's setting so every
  * move can become instant.
+ *
+ * No card calls Motion's `animate` (planning/ui-cards/lanes/room.md): it brings
+ * its subject and sequence layers into the cards chunk, and Motion's core is
+ * already loaded by the chat page. A move the compositor can draw runs on the
+ * Web Animations API; a number the main thread must write every frame runs on
+ * `tween`, Motion's own value animation without those layers.
  */
 import { useEffect, useState, type RefObject } from "react";
-import { useReducedMotion } from "framer-motion";
+import { animateSingleValue, createGeneratorEasing, generateLinearEasing, spring, supportsLinearEasing, useReducedMotion, type ValueAnimationTransition } from "framer-motion";
 
 export const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+/** The ease-out curve as Web Animations easing, as Motion hands it to the browser. */
+export const EASE_CSS = `cubic-bezier(${EASE.join(", ")})`;
 
 /** A layout or content move: about 300 ms, no bounce. */
 export const SPRING = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
@@ -26,6 +35,31 @@ export const SPRING_BODY = { type: "spring", visualDuration: 0.4, bounce: 0 } as
 
 /** A form step sliding in the direction of travel. */
 export const SPRING_STEP = { type: "spring", visualDuration: 0.45, bounce: 0 } as const;
+
+/**
+ * A spring as Web Animations timing, converted as Motion converts one for the browser: the time it takes to settle and
+ * its curve as `linear()`; ease-out over 300 ms where `linear()` is not supported, as Motion falls back.
+ */
+export function springTiming(transition: { visualDuration: number; bounce: number }): KeyframeAnimationOptions {
+  if (!supportsLinearEasing()) return { duration: 300, easing: "ease-out" };
+  const { ease, duration } = createGeneratorEasing(transition, 100, spring);
+  return { duration: duration * 1000, easing: generateLinearEasing(ease, duration * 1000) };
+}
+
+/**
+ * A number moved on the main thread, for what the compositor cannot draw: a height or a width written as whole pixels
+ * every frame, a label's roll, the viewer's pose. It is what `animate(from, to, options)` ran beneath its subject and
+ * sequence layers: Motion's value animation on Motion's frame loop, the same frames; `stop()` leaves it where it is,
+ * and `onComplete` runs once it has finished, in a microtask after its last frame, as `animate` called it.
+ */
+export function tween(from: number, to: number, { onComplete, ...transition }: ValueAnimationTransition<number>): { stop: () => void } {
+  const animation = animateSingleValue(from, to, transition);
+  // Motion skips a move with nothing to run (no animation, its end written in the next frame), and `animate` then
+  // called `onComplete` at once.
+  const running = animation ? [animation.finished] : [];
+  if (onComplete) void Promise.all(running).then(onComplete);
+  return { stop: () => animation?.stop() };
+}
 
 /**
  * Calls `then` once what is animating on the element, or with `subtree` on it and inside it, has finished; at once when

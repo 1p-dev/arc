@@ -1,10 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { animate } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 
-import { SPRING_BODY, useReduce } from "./motion";
+import { SPRING_BODY, tween, useReduce } from "./motion";
 
 /*
  * Helpers the components-b lane's components share and nothing else does:
@@ -49,7 +48,7 @@ export function Measured({ children, dep, className, still }: { children: ReactN
       el.style.height = `${h}px`;
       return;
     }
-    const c = animate(from, h, {
+    const c = tween(from, h, {
       ...SPRING_BODY,
       onUpdate: (v) => {
         el.style.height = `${Math.round(v)}px`;

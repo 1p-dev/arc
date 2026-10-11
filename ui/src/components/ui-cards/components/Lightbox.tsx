@@ -49,9 +49,9 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useHoldModal } from "@/lib/modal-open";
 import { createPortal, flushSync } from "react-dom";
-import { animate, cancelFrame, frame as nextFrame } from "framer-motion";
+import { cancelFrame, frame as nextFrame } from "framer-motion";
 import { ChromeIcon } from "./icons";
-import { afterAnimations, SPRING_DECK, useReduce } from "./motion";
+import { afterAnimations, SPRING_DECK, tween, useReduce } from "./motion";
 import { fitRect, fromThumbnail, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
 import { lockScroll } from "./scroll-lock";
 
@@ -203,7 +203,7 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
         const from = progress.current;
         pose(el, box, start, from);
         onStart();
-        controls = animate(from, to, {
+        controls = tween(from, to, {
           ...SPRING_DECK,
           onUpdate: (value) => {
             progress.current = value;

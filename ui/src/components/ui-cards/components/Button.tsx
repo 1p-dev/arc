@@ -44,11 +44,11 @@
  * transcript cannot name (`answered: true`) leaves no button behind; the
  * answered tag says it.
  */
-import { animate, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { animatePillWidth, pillPadding, pillWidth, rollFrame } from "./pill";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { iconFor, iconLabel } from "./icons";
-import { EASE, useReduce } from "./motion";
+import { EASE, tween, useReduce } from "./motion";
 import { failingChecks, toneOf, weightStyle, type ActionRef, type CheckResult, type ComponentProps, type Tone } from "./types";
 
 export type ButtonVariant = "default" | "primary" | "borderless";
@@ -265,7 +265,7 @@ export default function Button({
       if (label) label.style.transform = "none";
       setLeaving(null);
     };
-    const roll = animate(20, 0, {
+    const roll = tween(20, 0, {
       duration: 0.18,
       ease: EASE,
       onUpdate: (value) => {

@@ -17,9 +17,8 @@
  * in the same frame by the correction, so nothing above the body moves.
  */
 import { useLayoutEffect, useRef, useState } from "react";
-import { animate } from "framer-motion";
 import { keepInPlace } from "@/lib/keep-in-place";
-import { useReduce } from "./motion";
+import { tween, useReduce } from "./motion";
 
 export function useHeightReveal(open: boolean, visualDuration: number, hold = false) {
   const reduce = useReduce();
@@ -58,7 +57,7 @@ export function useHeightReveal(open: boolean, visualDuration: number, hold = fa
       if (!open) setCollapsed(true);
       return;
     }
-    const controls = animate(from, to, {
+    const controls = tween(from, to, {
       type: "spring",
       visualDuration,
       bounce: 0,

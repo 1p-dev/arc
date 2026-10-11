@@ -14,17 +14,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const motionCalls = vi.hoisted(() => ({ list: [] as Array<{ from: number; to: number; options: Record<string, unknown> }> }));
 
-vi.mock("framer-motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("framer-motion")>();
+vi.mock("./motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./motion")>();
   return {
     ...actual,
-    // Only the numeric width tween is caught; everything else is Motion's own.
-    animate: (from: unknown, to: unknown, options: Record<string, unknown>) => {
-      if (typeof from === "number" && typeof to === "number") {
-        motionCalls.list.push({ from, to, options });
-        return { stop: vi.fn() };
-      }
-      return (actual.animate as (...args: unknown[]) => unknown)(from, to, options);
+    // The main-thread number moves (the width and the roll) are caught; everything else is Motion's own.
+    tween: (from: number, to: number, options: Record<string, unknown>) => {
+      motionCalls.list.push({ from, to, options });
+      return { stop: vi.fn() };
     },
   };
 });

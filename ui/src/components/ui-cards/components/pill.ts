@@ -4,7 +4,7 @@
  * every frame and snapped once within a pixel, and the roll's whole-pixel
  * offsets. Kept apart from the component so it can be tested frame by frame.
  */
-import { animate } from "framer-motion";
+import { tween } from "./motion";
 
 /** The padding either side of the label window: the pill's own, as a plain length (12 px small, 14 px otherwise). */
 export function pillPadding(size: "sm" | "md" | undefined): number {
@@ -32,7 +32,7 @@ export function animatePillWidth(el: HTMLElement, from: number, to: number, inst
     el.style.width = `${to}px`;
     return () => {};
   }
-  const controls = animate(from, to, {
+  const controls = tween(from, to, {
     type: "spring",
     visualDuration: 0.28,
     bounce: 0,

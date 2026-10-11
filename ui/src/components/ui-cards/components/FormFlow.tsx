@@ -1,10 +1,9 @@
 import { Children, type KeyboardEvent, type MutableRefObject, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { animate } from "framer-motion";
 
 import Button from "./Button";
 import { FormDraftContext, type FormField, FormFlowContext, type FormFlowApi, FormHeldContext, RevealScope } from "./form-context-b";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
-import { SPRING_STEP, useReduce } from "./motion";
+import { SPRING_STEP, springTiming, useReduce } from "./motion";
 import { Measured } from "./shared-b";
 import { InlineMarkdown } from "./Text";
 
@@ -110,34 +109,46 @@ function FormStep({
   const was = useRef(active);
   const travel = useRef({ dir, reduce, instant });
   travel.current = { dir, reduce, instant };
-  // Keyed on `active` alone, so a later change of direction never stops a slide half way.
+  // The slide is a Web Animation of opacity and transform, run by the compositor: the step's own style is set to where
+  // it ends (as Motion left it), so nothing of the slide stays on it. Keyed on `active` alone, so a later change of
+  // direction never stops a slide half way.
   useLayoutEffect(() => {
     if (was.current === active) return;
     was.current = active;
     const el = box.current;
     if (!el) return;
     const { dir: d, reduce: still, instant: now } = travel.current;
-    if (now) {
-      // Drawn in place before the frame paints; Motion's own values follow, so a later slide starts from rest.
-      el.style.opacity = active ? "1" : "0";
-      el.style.transform = "none";
-      const controls = animate(el, { opacity: active ? 1 : 0, x: "0%" }, { duration: 0 });
-      return () => controls.stop();
-    }
-    const off = (sign: number) => `${sign > 0 ? "" : "-"}110%`;
-    const transition = still ? { duration: 0.12 } : SPRING_STEP;
-    if (active) {
-      const controls = animate(el, still ? { opacity: [0, 1] } : { opacity: [0, 1], x: [off(d), "0%"] }, transition);
-      return () => controls.stop();
+    const off = (sign: number) => `translateX(${sign > 0 ? "" : "-"}110%)`;
+    // Where the step is drawn now, at rest or where a slide it was making stopped: where a leaving step starts from.
+    const { opacity, transform } = getComputedStyle(el);
+    const keyframes: PropertyIndexedKeyframes = { opacity: active ? ["0", "1"] : [opacity, "0"] };
+    if (!still) keyframes.transform = active ? [off(d), "none"] : [transform, off(-d)];
+    el.style.opacity = active ? "1" : "0";
+    // A key's move is drawn in place before the frame paints, at rest.
+    if (now) el.style.transform = "none";
+    else if (!still) el.style.transform = active ? "none" : off(-d);
+    if (now) return;
+    if (typeof el.animate !== "function") {
+      if (!active) setLeaving(false);
+      return;
     }
     let live = true;
-    const controls = animate(el, still ? { opacity: 0 } : { opacity: 0, x: off(-d) }, transition);
-    void controls.then(() => {
-      if (live) setLeaving(false);
-    });
+    const slide = el.animate(keyframes, still ? { duration: 120, easing: "ease-out" } : springTiming(SPRING_STEP));
+    if (!active) {
+      slide.finished.then(
+        () => live && setLeaving(false),
+        () => undefined,
+      );
+    }
     return () => {
       live = false;
-      controls.stop();
+      // A slide stopped half way stays where it is, as Motion stopped one: a step that turns back starts from there.
+      try {
+        if (slide.playState === "running") slide.commitStyles();
+      } catch {
+        // A step no longer drawn keeps nothing.
+      }
+      slide.cancel();
     };
   }, [active]);
   const out = !active;
