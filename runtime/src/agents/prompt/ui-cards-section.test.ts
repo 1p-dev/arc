@@ -17,6 +17,7 @@ import {
   buildUiCardsSection,
   holdsUiShow,
   renderRecipeList,
+  UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
   UI_SHOW_TOOL,
@@ -25,7 +26,10 @@ import {
 
 const NANO = [
   "## Cards",
-  "When your answer is a set of things with fields, to look at, compare or choose from, whoever supplied them, you included, show it as a card with `ui_show`, as the best websites would: pictures where the data or your web tools have them; the deciding facts side by side; a price on its own line; a link to the real page; a button for the next step. Say the verdict or the pick first, then the card; never restate a card in words. A later question that needs a set already on a card shows that card again or updates it to mark the answer, and you say only what the card lacks; one fact from it is just said. Words alone are for a yes or no, a fact with no set behind it, or links alone, which go in your reply as a list. Fill the closest recipe with data shaped like its sample (`finalActions: []` when there is nothing to pick; leave out what you lack, never a placeholder); adapt its components only to change the layout; load the `ui-cards` skill only when no recipe is close. `ui_update` changes a shown card.",
+  "You are showing a person things inside the chat. When your answer is a set of things to look at, compare or choose from (places, products, fares, options, steps, figures, a plan, a week, a status, what changed), whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: people are visual, so use pictures often, from the data or the previews your web tools returned; the deciding facts side by side; a price on its own line with its label, never inside a sentence; a link to the real page; a button for the next step. Your words are for the verdict and what to do next, never a restatement of the card; a verdict, a pick or one fact from a set not yet shown shows the card of the whole set it came from, said first; one fact from a set already on a card in the chat is said in words. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no or a fact with no set behind it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.",
+  "Design the card around the decision the person is making. Identify what they need to notice first, what they need to compare, and what action they can take next. Use a presentation familiar to that category, but adapt it to the number of results and the data actually available.\n\nLet the content determine the layout. When appearance or atmosphere affects the choice, give each item a strong, relevant image above its details. When facts matter more, favour a scannable list; past six items, a row each with a medium image. Keep the deciding facts visible and comparable across items; put supporting detail behind a disclosure or in a secondary view rather than cramming everything in.\n\nDesign for the narrow chat pane: readable text, clear hierarchy, no columns of prose inside small cards. Use tabs only when they clarify distinct views, not to hide options people need to compare. Give images useful descriptions, make the next action obvious, and never invent missing facts or use decoration in place of information. A value you do not have is left out, never a placeholder in its slot; say the gap once in the summary.",
+  "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. `ui_update` changes a shown card.",
+  "Components: AudioPlayer, Badge, Button, Card, CardStack, CheckBox, ChoiceCards, ChoicePicker, Column, ConfirmField, DateTimeInput, Disclosure, Divider, FactList, FormFlow, Grid, Icon, Image, KeyValueField, Link, List, Mark, Rating, Route, Row, Segmented, Slider, SortableList, Stepper, Tabs, Text, TextField, VaultField.",
 ].join("\n");
 
 /** A sandboxed agent's two lines: no ui_update, no ui-cards skill, the recipes that ask. */
@@ -55,16 +59,20 @@ afterEach(() => {
 });
 
 describe("the nano layer", () => {
-  it("is these bytes: a heading and one paragraph", () => {
+  it("is these bytes: a heading and three lines", () => {
     expect(UI_CARDS_NANO).toBe(NANO);
-    // The small prompt of the comparison rounds (ruling 82): the heading and one paragraph; the recipes line follows.
-    expect(UI_CARDS_NANO.split("\n")).toHaveLength(2);
+    // The layout block is three paragraphs (the operator's own, 2026-10-09), so the nano is the heading, the show line,
+    // the three paragraphs with a blank line between, and the recipe line.
+    expect(UI_CARDS_NANO.split("\n")).toHaveLength(9);
   });
 
-  it("leaves the layout paragraphs to the ui-cards skill and names no component (ruling 82)", () => {
-    // The layout block was never cited for a right choice in 27 rounds and the skill carries it word for word; the
-    // components line was never cited at all (ruling 63, amended by the operator 2026-10-11).
-    expect(UI_CARDS_NANO).not.toMatch(/Design the card around the decision|Let the content determine the layout|Components: /);
+  it("asks for the data and the layout to be thought through in one line, in the operator's words (DECISIONS 57, edited by hand 2026-10-09)", () => {
+    expect(UI_CARDS_NANO.split("\n").slice(2, 7).join("\n")).toBe(UI_CARDS_LAYOUT_LINE);
+    expect(UI_CARDS_LAYOUT_LINE).toMatch(
+      /Design the card around the decision[\s\S]*Let the content determine the layout[\s\S]*Design for the narrow chat pane[\s\S]*never invent missing facts/,
+    );
+    // The operator's words name no component.
+    expect(UI_CARDS_LAYOUT_LINE).not.toMatch(/\b(Grid|List|Row|Column|CardStack|two-up|thumbnails?|showcase)\b/);
   });
 
   it("keys on the tools' own names", () => {
@@ -73,25 +81,34 @@ describe("the nano layer", () => {
   });
 
   it("shows as a card whatever the reply would set out, whoever supplied it, and keeps the words for the verdict", () => {
-    // Chat 6edd3bed on mai and lane cards-steering rounds 1 to 27: data the person pasted, a pick, one structured thing
-    // and a teammate's report each got words until the line said, for every source, to show the set as the best
-    // websites would. The small prompt (ruling 82) keeps every rule a model cited.
-    const line = NANO.split("\n")[1];
-    expect(line).toMatch(/^When your answer is a set of things with fields, to look at, compare or choose from, whoever supplied them, you included, show it as a card with `ui_show`, as the best websites would: /);
-    expect(line).toContain("Say the verdict or the pick first, then the card; never restate a card in words.");
-    // Rulings 77 and 78 (round 27): one fact from a set already on a card is said; links alone go in the reply as a list.
-    expect(line).toContain("A later question that needs a set already on a card shows that card again or updates it to mark the answer, and you say only what the card lacks; one fact from it is just said.");
-    expect(line).toContain("Words alone are for a yes or no, a fact with no set behind it, or links alone, which go in your reply as a list.");
-    // Round 10: a price inside a sentence on a hand-built card. Round 12: research cards without their pages' pictures.
-    expect(line).toContain("a price on its own line;");
-    expect(line).toContain("pictures where the data or your web tools have them;");
+    // Chat 6edd3bed on mai: Wanda reported three priced flights and the wake turn answered in one paragraph. Lane
+    // cards-steering round 1: data the person pasted and then asked about got text on both models; round 2: a pick
+    // ("which should I book?") and one structured thing (a method, a week, an import's progress) still got words.
+    // Round 4: question-phrased asks still got a markdown list on Opus, so the line says what never to do.
+    // Round 13 (the operator): a preference with an exception for long plain data, not a prohibition.
+    // Rounds 14 to 16 (the operator): the agents did not know the intent, so the line opens with it: show things the
+    // way the best websites show that kind of thing; the card is for seeing, comparing and acting; words for the verdict.
+    expect(NANO.split("\n")[1]).toMatch(/^You are showing a person things inside the chat\. When your answer is a set of things to look at, compare or choose from .*whoever supplied them, the person included, show it with `ui_show` the way the best websites show that kind of thing: /);
+    // Round 27 (the operator's rulings 77 and 78): links alone are a list, however the person asks; one fact from a set
+    // already on a card in the chat is said in words, and the later-question sentence is for questions that need the set.
+    expect(NANO.split("\n")[1]).toContain("a verdict, a pick or one fact from a set not yet shown shows the card of the whole set it came from, said first; one fact from a set already on a card in the chat is said in words. A later question that needs a set already on a card shows that card again, or updates it to mark the answer; your words add only what the card lacks. Words alone are for a yes or no or a fact with no set behind it. A card is for what a list cannot show: pictures, facts side by side, a next step; links alone go in your reply as a list, however the person asks. Data already in the chat you show yourself, even when a teammate owns that work.");
+    // Round 10: a price inside a sentence on a hand-built card (Gozo, round 9).
+    expect(NANO.split("\n")[1]).toContain("a price on its own line with its label, never inside a sentence;");
+    // Round 12: research cards came without the pictures the fetched pages offered.
+    expect(NANO.split("\n")[1]).toContain("people are visual, so use pictures often, from the data or the previews your web tools returned");
   });
 
   it("uses a fetched recipe as it is first, adapts it to change the layout, with no skill, and keeps the skill for composing with no recipe", () => {
     // On mai at 478cef247 all three hotel asks fetched a recipe and then loaded the skill anyway; on gpt-6-sol the
-    // agent fetched the flights recipe and rewrote its components, losing the layout (DECISIONS 68). Round 10: Sol
-    // loaded the skill to compose beside a recipe that fitted.
-    expect(NANO.split("\n")[1]).toContain("Fill the closest recipe with data shaped like its sample (`finalActions: []` when there is nothing to pick; leave out what you lack, never a placeholder); adapt its components only to change the layout; load the `ui-cards` skill only when no recipe is close. `ui_update` changes a shown card.");
+    // agent fetched the flights recipe and rewrote its components, losing the layout (DECISIONS 68).
+    const line = NANO.split("\n")[7];
+    expect(line).toMatch(
+      /^Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample \(the quickest, and it draws as designed\); to change the layout, send its components adapted\./,
+    );
+    expect(line).toMatch(/If none fits, fetch a closer one or load the `ui-cards` skill before composing\./);
+    // Round 10: Sol loaded the skill to compose a card beside a recipe that fitted (offers, Valletta in round 9).
+    expect(line).toContain("When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws.");
+    expect(line).not.toMatch(/When none is close, load/);
     // The sandboxed agent fills its recipes the same way.
     expect(NANO_SANDBOXED.split("\n")[2]).toMatch(/call `ui_show` with `recipe` and `data` shaped like its sample/);
   });
@@ -100,9 +117,8 @@ describe("the nano layer", () => {
     for (const text of [UI_CARDS_NANO, UI_CARDS_NANO_SANDBOXED]) {
       expect(text).not.toMatch(new RegExp(`${RETIRED_CARD_KEY}|user_prompt|quick list|dataShape|\\{`, "i"));
     }
-    // A recipe when one is close, components otherwise, and nothing calls components the slow or second choice. The
-    // small prompt keeps the skill for when no recipe is close, which is the rule, not a slight on components.
-    expect(NANO).not.toMatch(/a lot to show|quick, simple ask|components only when no recipe/);
+    // A recipe when one is close, components otherwise, and nothing calls components the slow or second choice.
+    expect(NANO).not.toMatch(/a lot to show|quick, simple ask|only when no recipe/);
   });
 
   it("is two other lines for a sandboxed agent: no ui_update, no ui-cards skill, no components", () => {
@@ -211,11 +227,11 @@ describe("buildUiCardsSection", () => {
     // (24 less), and six hints are shortened (80 less, the list 833) to stay under the round's ceiling of 4,100.
     // The big prompt of the comparison rounds (ruling 82, steering rounds 29 and 31): links alone "go in your reply as a
     // list" adds 16, and fanned-cards' hint for picture-led things one at a time (ruling 81) adds 34 (the list 867).
-    // The small prompt (ruling 82, steering rounds 28 and 30) is one paragraph of 1,011 bytes and the same list.
     const section = await build();
     expect(Buffer.byteLength(RECIPES_LINE)).toBe(867);
-    expect(Buffer.byteLength(section)).toBe(1888);
-    expect(Buffer.byteLength(section)).toBeLessThanOrEqual(2048);
+    expect(Buffer.byteLength(section)).toBe(4149);
+    expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
+    expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });
 
   it("gives a sandboxed agent its own two lines and the recipes that ask, with their hints", async () => {
