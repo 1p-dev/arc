@@ -113,6 +113,11 @@ export function buildAgentRuntimeBaseEnv(params: {
   const seenWindowsKeys = new Set<string>();
 
   for (const [key, value] of Object.entries(sourceEnv)) {
+    // The platform's own credentials never reach a child, on either profile
+    // (`LLM_PROVIDER_*` among them since local-ai #7). The legacy-compatible
+    // profile still passes an operator's own provider keys, as the test beside
+    // this pins; what a child prints of any credential is redacted on its way
+    // to the transcript instead (infra/exec-output-redaction.ts).
     if (
       typeof value !== "string" ||
       isPlatformCredentialEnvironmentKey(key) ||

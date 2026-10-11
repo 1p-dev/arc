@@ -40,7 +40,31 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "VOICE_AUTH_SECRET",
 ]);
 
-const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:EASY_VAULT_|OPENCLAW_VAULT_)/u;
+// `LLM_PROVIDER_<ID>_API_KEY` is how the platform hands a tenant the key for
+// a model provider it runs itself. One of them was printed into a transcript
+// by an environment listing whose name-based filter knew only TOKEN, PASSWORD
+// and SECRET (local-ai #7).
+const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:EASY_VAULT_|OPENCLAW_VAULT_|LLM_PROVIDER_)/u;
+
+/**
+ * A variable whose NAME says it holds a credential: `*_API_KEY`, `*_SECRET`,
+ * `*_TOKEN`, `*_PASSWORD`, `*_PRIVATE_KEY`, `*_ACCESS_KEY`, `*_CREDENTIALS`
+ * and their close spellings. The platform list above names what the platform
+ * sets; this is for everything else in a gateway's environment, which an agent
+ * child must not inherit (agent-runtime-env.ts) and whose value must not reach
+ * a transcript through a tool's output (infra/exec-output-redaction.ts).
+ */
+const CREDENTIAL_SHAPED_ENV_KEY =
+  /(?:^|_)(?:API_?KEY|APIKEY|SECRET|SECRET_KEY|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?|AUTH_KEY|CLIENT_SECRET)$/u;
+
+export function isCredentialShapedEnvironmentKey(key: string): boolean {
+  return CREDENTIAL_SHAPED_ENV_KEY.test(key.trim().toUpperCase());
+}
+
+/** A platform credential, or a variable whose name says it holds one. */
+export function isCredentialEnvironmentKey(key: string): boolean {
+  return isPlatformCredentialEnvironmentKey(key) || isCredentialShapedEnvironmentKey(key);
+}
 
 /** Platform credentials must never enter generic legacy migration or agent environments. */
 export function isPlatformCredentialEnvironmentKey(key: string): boolean {

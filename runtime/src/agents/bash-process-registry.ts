@@ -1,4 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { longestKnownCredentialLength, redactKnownCredentials } from "../infra/exec-output-redaction.js";
 import { startPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 
@@ -176,7 +177,12 @@ export function deleteSession(id: string) {
   prunedSessions.delete(id);
 }
 
-export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", chunk: string) {
+export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr", rawChunk: string) {
+  // A credential the gateway holds never reaches a transcript through a
+  // command's output (infra/exec-output-redaction.ts): the chunk is redacted
+  // before any buffer takes it, and the joined output is re-checked over the
+  // window where a value could straddle two chunks.
+  const chunk = redactKnownCredentials(rawChunk);
   session.pendingStdout ??= [];
   session.pendingStderr ??= [];
   session.pendingStdoutChars ??= sumPendingChars(session.pendingStdout);
@@ -196,12 +202,27 @@ export function appendOutput(session: ProcessSession, stream: "stdout" | "stderr
     session.pendingStderrChars = pendingChars;
   }
   session.totalOutputChars += chunk.length;
+  const joined = redactStraddlingCredentials(session.aggregated, chunk);
   const aggregated = session.retainHead
-    ? capTextHead(session.aggregated + chunk, session.maxOutputChars)
-    : trimWithCap(session.aggregated + chunk, session.maxOutputChars);
+    ? capTextHead(joined, session.maxOutputChars)
+    : trimWithCap(joined, session.maxOutputChars);
   session.truncated = session.truncated || aggregated.length < session.aggregated.length + chunk.length;
   session.aggregated = aggregated;
   session.tail = tail(session.aggregated, 2000);
+}
+
+/**
+ * `previous + chunk`, with a credential value that straddles the boundary
+ * redacted too. Only the tail of `previous` that could hold the start of one
+ * is re-checked, so the cost stays with the chunk, not the whole output.
+ */
+function redactStraddlingCredentials(previous: string, chunk: string): string {
+  const reach = longestKnownCredentialLength() - 1;
+  if (reach <= 0 || previous.length === 0) {
+    return previous + chunk;
+  }
+  const cut = Math.max(0, previous.length - reach);
+  return previous.slice(0, cut) + redactKnownCredentials(previous.slice(cut) + chunk);
 }
 
 export function drainSession(session: ProcessSession) {

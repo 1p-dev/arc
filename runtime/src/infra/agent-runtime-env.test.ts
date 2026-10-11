@@ -161,6 +161,9 @@ describe("agent runtime environment", () => {
         EASY_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
         EASY_VAULT_KEY: "never-projected", // secret-scan-ok
         EASY_VAULT_CAPABILITY: "never-projected", // secret-scan-ok
+        // The platform's key for a model provider it runs itself: it reached a
+        // transcript through `env` on a legacy-profile tenant (local-ai #7).
+        LLM_PROVIDER_OPENCLAW_API_KEY: "never-projected", // secret-scan-ok
       },
     });
 
