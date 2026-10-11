@@ -64,6 +64,8 @@ export type HostBindings = {
   answered?: string | true;
   /** The action on its way while a press is sent (contract.ts). */
   sending?: string;
+  /** Opens an answered card again, where this chat may (contract.ts). */
+  reopen?: () => void;
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;
 };
@@ -309,6 +311,7 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
       live={host.live}
       answered={host.answered}
       sending={host.sending}
+      reopen={host.reopen}
       captureSecret={host.captureSecret /* secret-scan-ok */}
       openLink={host.openLink}
     >

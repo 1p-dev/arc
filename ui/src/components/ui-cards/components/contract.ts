@@ -49,6 +49,11 @@ export type ComponentProps<P> = P & {
   answered?: string | true;
   /** Set by the host while a press is on its way: the action being sent, whose button shows the spinner. Never an agent prop. */
   sending?: string;
+  /**
+   * Set by the host on an answered card this chat may change: withdraws the answer and opens the card again, as the
+   * answered tag's round x does (DECISIONS 27). A deck's Start over uses it (DECISIONS 93). Never an agent prop.
+   */
+  reopen?: () => void;
   /** Host services, passed to every component and used by the few that need them (VaultField, Link). */
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;

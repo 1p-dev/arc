@@ -1,13 +1,15 @@
 /**
  * A deck that turns over (DECISIONS 88, the quiz skill's flip-cards): the deck opens straight onto the first card not
  * marked yet; a tap, Enter or Space on the opened card turns it, one face in the page at a time; once turned the person
- * marks it Not yet or Knew it, by button or by ← and →, and the next unmarked card opens; Done answers with the marks,
- * keyed by each card's value through the binding. The marks are counted under the deck and in the fan's bar, kept in
- * the card's draft, and frozen once it is answered, when turning is still allowed.
+ * marks it Not yet or Knew it, by button or by ← and →, and the next unmarked card opens; once every card is marked the
+ * deck's answer sends the marks, keyed by each card's value through the binding (DECISIONS 93: never before, the
+ * confusion of a Done pressed mid-deck; CardStack.flashcards.test.tsx). The marks are counted under the deck and in the
+ * fan's bar, kept in the card's draft, and frozen once it is answered, when turning is still allowed.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import UiSurface, { type UiPress } from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
@@ -117,26 +119,24 @@ describe("a deck that turns over", () => {
     expect(onChange).toHaveBeenLastCalledWith({ b: "knew", a: "not-yet", c: "knew" });
   });
 
-  it("counts the marks in the footer and in the fan's bar, and offers Done once one card is marked", async () => {
-    const { container, h } = deck({ value: { a: "knew", b: "not-yet" } });
+  it("counts the marks in the footer and in the fan's bar, and offers no answer until every card is marked", async () => {
+    const { container } = deck({ value: { a: "knew", b: "not-yet" } });
     // The footer says what is marked, as a selector's says what is chosen; the caption under the deck stays its own.
     expect(container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 1 to go");
     expect(container.querySelector(".uc-deck-caption")?.textContent).toBe("3 cards");
     expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(2);
     expect(container.querySelector('.uc-rcard-dot[data-mark="knew"]')).not.toBeNull();
-    const done = within(container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Done" });
-    expect(done).toBeEnabled();
+    expect(within(container.querySelector(".uc-foot") as HTMLElement).queryByRole("button", { name: "Done" })).toBeNull();
     const dialog = await open();
     expect(dialog.querySelector(".uc-overlay-count")?.textContent).toBe("3 / 3 · Knew 1 · Not yet 1");
-    fireEvent.click(within(dialog.querySelector(".uc-overlay-bar") as HTMLElement).getByRole("button", { name: "Done" }));
-    expect(h.onAction).toHaveBeenCalledWith(DONE.event);
+    expect(within(dialog.querySelector(".uc-overlay-bar") as HTMLElement).queryByRole("button", { name: "Done" })).toBeNull();
   });
 
-  it("holds Done until a card is marked", () => {
+  it("holds the answer back until every card is marked", () => {
     const { container } = deck();
     expect(container.querySelector(".uc-deck-caption")?.textContent).toBe("3 cards");
     expect(container.querySelector(".uc-foot-text")?.textContent).toBe("3 to go");
-    expect(within(container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(within(container.querySelector(".uc-foot") as HTMLElement).queryByRole("button")).toBeNull();
   });
 
   it("keeps the marks once the card is answered, and still turns its cards", async () => {
@@ -150,7 +150,17 @@ describe("a deck that turns over", () => {
   });
 
   it("closes back to the deck after the last mark, with Done in focus", async () => {
-    const { onChange, container } = deck({ value: { a: "knew", b: "knew" } });
+    const onChange = vi.fn();
+    // The marks held as the binding holds them: written back at once, in the same batch as the press.
+    function Bound() {
+      const [value, setValue] = useState<Record<string, string>>({ a: "knew", b: "knew" });
+      return (
+        <CardStack {...host("deck")} label="Spanish" back={BACKS} action={DONE} onChange={(next) => (onChange(next), setValue(next as Record<string, string>))} value={value}>
+          {FRONTS}
+        </CardStack>
+      );
+    }
+    const { container } = render(<Bound />);
     await open();
     const card = opened() as HTMLElement;
     fireEvent.click(card);
@@ -196,7 +206,7 @@ function flashcards(over: Partial<CardRecord> = {}): CardRecord {
 }
 
 describe("flip-cards through the real surface", () => {
-  it("answers Done with each card's mark under the card's own value, and keeps the marks in the draft across a remount", async () => {
+  it("keeps the marks in the draft across a remount, and answers with each card's mark under the card's own value once every card is marked", async () => {
     sessionStorage.clear();
     const presses: UiPress[] = [];
     const first = render(<UiSurface card={flashcards()} onAction={(press) => presses.push(press)} readOnly={false} live />);
@@ -217,11 +227,25 @@ describe("flip-cards through the real surface", () => {
     expect(first.container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
     first.unmount();
 
-    // A remount (the thread drawn again) brings the marks back from the card's draft.
+    // A remount (the thread drawn again) brings the marks back from the card's draft; the next card is on top.
     const second = render(<UiSurface card={flashcards()} onAction={(press) => presses.push(press)} readOnly={false} live />);
     await screen.findByRole("button", { name: "Open Spanish food words" });
     expect(second.container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
-    fireEvent.click(within(second.container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Done" }));
-    expect(presses).toEqual([expect.objectContaining({ name: "done", values: { marks: { manzana: "knew", pan: "not-yet" } } })]);
+    expect(within(second.container.querySelector(".uc-foot") as HTMLElement).queryByRole("button", { name: /Done|Go again/ })).toBeNull();
+    // The rest marked from the fan: it opens on each card not marked yet, and closes on the result.
+    fireEvent.click(screen.getByRole("button", { name: "Open Spanish food words" }));
+    await screen.findByRole("dialog", { name: "Spanish food words" });
+    for (let left = 6; left > 0; left -= 1) {
+      const next = opened() as HTMLElement;
+      fireEvent.click(next);
+      fireEvent.click(await within(next).findByRole("button", { name: "Knew it" }));
+      if (left > 1) await waitFor(() => expect(opened()).toHaveAttribute("data-turn", "front"));
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
+    expect(second.container.querySelector(".uc-foot-text")?.textContent).toBe("Knew 7 of 8");
+    fireEvent.click(within(second.container.querySelector(".uc-foot") as HTMLElement).getByRole("button", { name: "Go again on the 1 I missed" }));
+    expect(presses).toEqual([
+      expect.objectContaining({ name: "done", values: { marks: { manzana: "knew", pan: "not-yet", queso: "knew", leche: "knew", agua: "knew", pescado: "knew", arroz: "knew", naranja: "knew" } } }),
+    ]);
   });
 });

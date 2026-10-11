@@ -3148,6 +3148,42 @@
 .ui-card .uc-rcard[data-turn] {
   background: transparent;
 }
+/* A flashcard (DECISIONS 93): each face carries the card surface's padding, and a heading on it (the question, the
+ * answer) is sized to the card, never display size, in balanced lines; the cards under the top one, on the deck and
+ * covered in the fan, are a plain edge with nothing of their own showing. After the opened card's rules, which these
+ * override at the same weight. */
+.ui-card .uc-rcard[data-flip] .uc-rcard-face {
+  padding: 18px;
+}
+.ui-card .uc-rcard[data-flip] .uc-text:is([data-variant="h1"], [data-variant="h2"], [data-variant="h3"]) {
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.ui-card .uc-rcard[data-turn] .uc-text:is([data-variant="h1"], [data-variant="h2"], [data-variant="h3"]) {
+  font-size: 18px;
+}
+.ui-card .uc-rcard[data-behind] > * {
+  visibility: hidden;
+}
+/* Start over: a quiet word with no fill, underlined when pointed at; under the deck beside the counts or the result,
+ * in line with them when it wraps, and muted in the fan's bar */
+.ui-card .uc-btn.uc-restart {
+  height: auto;
+  padding: 0;
+  background: none;
+}
+.ui-card .uc-btn.uc-restart:hover:not(:disabled) {
+  background: none;
+  text-decoration: underline;
+}
+.ui-card .uc-overlay-bar .uc-restart {
+  color: var(--uc-scrim-fg-muted);
+}
 .ui-card .uc-rcard-turn {
   position: relative;
   display: flex;

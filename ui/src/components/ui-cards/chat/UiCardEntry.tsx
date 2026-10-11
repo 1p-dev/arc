@@ -38,6 +38,7 @@ import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord,
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
 import { questionRevealed } from "./quiz";
+import { REOPEN_ACTION } from "./reservedActions";
 import { lastCardAction, lastCardSecrets } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
@@ -300,6 +301,9 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (ownAnswer ?? answeredBy ?? undefined) : undefined;
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
+  // The change of mind: the tag's round x, and a deck's Start over (DECISIONS 93), on an answered card this chat owns.
+  const reopenable = tag === "answered" && !questionRevealed(record?.spec, record?.data);
+  const reopen = () => send({ name: REOPEN_ACTION, values: {} }, true);
   // A card built from components carries its title and summary only in the record: the mount draws them as its head.
   // A card shown before recipes heads itself, its line chosen by the same rule (`drawnCard`).
   const head = record ? cardHead(record) : null;
@@ -339,6 +343,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 answered={answered}
                 answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
                 sending={inFlight}
+                reopen={reopenable && owner ? reopen : undefined}
                 live
               />
               {/*
@@ -369,8 +374,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 <LazyAnsweredTag
                   id="answered"
                   text={tag === "closed" ? "Closed" : "Answered"}
-                  reopenable={tag === "answered" && !questionRevealed(record?.spec, record?.data)}
-                  onAction={(event) => send({ ...event, values: {} }, true)}
+                  reopenable={reopenable}
+                  onAction={reopen}
                   readOnly={!owner}
                   density={density}
                   live

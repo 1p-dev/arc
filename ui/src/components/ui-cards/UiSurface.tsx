@@ -51,6 +51,8 @@ export type UiSurfaceProps = {
   answered?: string | true;
   /** The action on its way while a press is sent: its button shows the spinner. */
   sending?: string;
+  /** On an answered card this chat may change: opens it again, as the answered tag's round x does. */
+  reopen?: () => void;
   /** The vault fields the answer carried, by binding name, from the chat's row about it: an answered form reads them back as "secret". */
   answeredSecrets?: readonly string[];
   /** The views to draw with: the merged registry unless a test says otherwise. */
@@ -165,6 +167,7 @@ export default function UiSurface({
   live = false,
   answered,
   sending,
+  reopen,
   answeredSecrets,
   views = VIEWS,
 }: UiSurfaceProps) {
@@ -246,6 +249,7 @@ export default function UiSurface({
           live,
           answered,
           sending,
+          reopen,
           captureSecret,
           // No opener from the chat means the anchor navigates itself; a guarded no-op here would swallow the click.
           openLink: openLink ? guardedOpenLink : undefined,

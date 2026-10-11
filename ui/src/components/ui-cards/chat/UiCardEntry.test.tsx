@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { useSyncExternalStore, type ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
@@ -796,6 +796,53 @@ describe("the chat mount", () => {
     expect(readBack("Door code")).toHaveTextContent(/^Not given$/);
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("starts an answered flashcard deck over through the same reopen as the cross, and clears its marks once it opens (DECISIONS 93)", async () => {
+    const deck = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/flip-cards.json"), "utf8")) as {
+      title: string;
+      components: CardSpec["components"];
+      data: { cards: Array<{ value: string }> } & Record<string, unknown>;
+      finalActions: string[];
+    };
+    const marks = Object.fromEntries(deck.data.cards.map((card, i) => [card.value, i < 2 ? "not-yet" : "knew"]));
+    const answered = { title: deck.title, spec: { components: deck.components }, data: { ...deck.data, marks }, finalActions: deck.finalActions };
+    const gateway = new FakeGateway();
+    gateway.card = record({ ...answered, state: "answered", answeredEntryId: "entry-9" });
+    const { container } = mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    const foot = () => container.querySelector(".uc-foot") as HTMLElement;
+    expect(foot().querySelector(".uc-foot-text")?.textContent).toBe("Knew 6 of 8");
+    await act(async () => {
+      screen.getByRole("button", { name: "Start over" }).click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
+
+    // Accepted: open at the next round and revision, the answer's marks still in the data; the deck clears them.
+    gateway.card = record({ ...answered, state: "open", round: 2, revision: 2 });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 2, revision: 2 });
+    });
+    await waitFor(() => expect(foot().querySelector(".uc-foot-text")?.textContent).toBe("8 to go"));
+    expect(screen.queryByText("Answered")).toBeNull();
+    expect(within(foot()).queryAllByRole("button")).toHaveLength(0);
+    expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(0);
+  });
+
+  it("offers no Start over on an answered deck in a chat that does not own it", async () => {
+    const deck = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/flip-cards.json"), "utf8")) as {
+      title: string;
+      components: CardSpec["components"];
+      data: { cards: Array<{ value: string }> } & Record<string, unknown>;
+      finalActions: string[];
+    };
+    const marks = Object.fromEntries(deck.data.cards.map((card) => [card.value, "knew"]));
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: deck.title, spec: { components: deck.components }, data: { ...deck.data, marks }, finalActions: deck.finalActions, state: "answered", sessionKey: "agent:other:aa:elsewhere" });
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start over" })).toBeNull();
   });
 
   it("offers no reopen to a chat that does not own the card, and none for a closed card", async () => {
