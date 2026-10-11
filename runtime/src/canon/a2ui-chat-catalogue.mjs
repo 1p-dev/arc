@@ -2077,7 +2077,7 @@ function checkProps(component, spec, ctx, actions, generated) {
     }
     if (checked === undefined) {
       const last = ctx.errors.length > before ? ctx.errors[ctx.errors.length - 1] : undefined;
-      const hint = PROP_HINTS[`${name}.${key}`];
+      const hint = PROP_HINTS[`${name}.${key}`] ?? literalListHint(name, key, value);
       if (last && !last.hint && hint) {
         last.hint = hint;
       }
@@ -2398,6 +2398,16 @@ function validate(input, ctx) {
   if (ctx.errors.length > 0) {
     return undefined;
   }
+  // A list in the data past the cap of the component that reads it, as a written one is refused above.
+  if (input.data !== undefined) {
+    const lists = checkBoundLists({ components: all }, input.data);
+    if (!lists.ok) {
+      for (const error of lists.errors) {
+        ctx.fail(error.path, error.message, error.hint);
+      }
+      return undefined;
+    }
+  }
 
   return {
     version: A2UI_VERSION,
@@ -2685,10 +2695,12 @@ function resolvePath(path, data, scope) {
 /**
  * How many nodes a card draws once its templates are expanded against
  * `data`: each component once, and a template's component once per item of
- * the bound list (at most `maxListItems` of them), nested templates
- * multiplying. Counting stops as soon as the total passes
- * `maxRenderedNodes`, so a bomb costs no more than the cap; a result above
- * the cap means "too many", not an exact figure.
+ * the bound list, nested templates multiplying. A list is counted up to its
+ * cap (`listCap`: `maxListItems`, a ChoiceCards' rows and detail at its
+ * options' cap), the rule `checkBoundLists` holds the data to, so for a card
+ * the gate accepted this is what it draws. Counting stops as soon as the total
+ * passes `maxRenderedNodes`, so a bomb costs no more than the cap; a result
+ * above the cap means "too many", not an exact figure.
  */
 export function countRenderedNodes(card, data) {
   const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
@@ -2719,15 +2731,17 @@ export function countRenderedNodes(card, data) {
         }
       }
     }
-    // A template child, and a choice's row detail (DECISIONS 67), each drawn once per item of its list.
-    for (const template of [isPlainObject(component.children) ? component.children : null, isPlainObject(component.detail) ? component.detail : null]) {
+    // A template child, and a choice's row detail (DECISIONS 67), each drawn once per item of its list, up to the
+    // list's cap (`listCap`, the rule `checkBoundLists` holds the data to: a ChoiceCards' rows at its options' cap).
+    for (const prop of ["children", "detail"]) {
+      const template = isPlainObject(component[prop]) ? component[prop] : null;
       if (!template || typeof template.componentId !== "string" || typeof template.path !== "string") {
         continue;
       }
       const list = resolvePath(template.path, model, scope);
       if (Array.isArray(list)) {
         const listPath = template.path.startsWith("/") ? template.path : `${scope}/${template.path}`;
-        const items = Math.min(list.length, LIMITS.maxListItems);
+        const items = Math.min(list.length, listCap(component.component, prop) ?? LIMITS.maxListItems);
         for (let i = 0; i < items && !over(); i += 1) {
           count(template.componentId, `${listPath}/${i}`, depth + 1, next);
         }
@@ -2743,4 +2757,179 @@ export function countRenderedNodes(card, data) {
   };
   count("root", "", 1, new Set());
   return total;
+}
+
+// ── Lists against their caps ───────────────────────────────────────────────
+
+/**
+ * What to do with more than a component takes, by component, said by every
+ * refusal of a list over its cap, whether the list is written in the card or
+ * bound to the data, at `ui_show`, at `ui_update` and in a recipe's fill, so
+ * the rule reads the same however the list came. ChoiceCards' alternatives
+ * are the operator's: steering round 32 (planning/ui-cards/lanes/steering.md),
+ * where Opus bound a 17-item packing list to one, five items were never drawn
+ * and nothing said so.
+ */
+const LIST_CAP_HINTS = Object.freeze({
+  ChoiceCards: `show them another way: a list of rows with a tick each (a ChoicePicker with "displayStyle": "checkbox" takes up to ${LIMITS.maxListItems}), sections (a heading per group with its rows under it), or a pick split by group (a ChoiceCards per day or kind, each of at most ${MAX_CHOICE_CARDS})`,
+  ChoicePicker: "split them by group: a ChoicePicker under each heading",
+  Segmented: `use a ChoicePicker, which takes up to ${LIMITS.maxListItems} options`,
+  Stepper: `group the steps into phases, at most ${MAX_STEPS}, or show them as a List of rows`,
+  FactList: "split the facts by group: a FactList under each heading",
+  Tabs: "fold the rest into fewer tabs, or show the views as sections (a heading each) instead of tabs",
+});
+
+/** A list a component repeats one component over (a template child), with no hint of its own above. */
+const TEMPLATE_LIST_HINT = "show the ones that matter and say in the summary how many more there are, or split them by group under headings";
+
+/** Any other capped list. */
+const LIST_HINT = "split it by group, one under each heading";
+
+/**
+ * Past this many visits the walk stops: a card it has not finished by then
+ * draws twenty-five times `maxRenderedNodes`, a structure bomb, and the data
+ * cap keeps a real card far below it.
+ */
+const LIST_WALK_VISITS = LIMITS.maxRenderedNodes * 25;
+
+/**
+ * The most items `name`'s `prop` takes, the one cap every reader of that list
+ * holds to: a capped object prop's `max` (ChoiceCards.options, Stepper.steps,
+ * FactList.facts, Segmented.options, ...), and for a template child
+ * (`{ componentId, path }`) `maxListItems`, except a ChoiceCards' row template
+ * and row detail, which draw one per option and so take what its options
+ * take. Undefined for a prop that reads no capped list.
+ */
+function listCap(name, prop) {
+  const spec = Object.prototype.hasOwnProperty.call(COMPONENTS, name) ? COMPONENTS[name].props[prop] : undefined;
+  if (!spec) {
+    return undefined;
+  }
+  if (spec.kind === "children") {
+    return name === "ChoiceCards" ? COMPONENTS.ChoiceCards.props.options.max : LIMITS.maxListItems;
+  }
+  return spec.kind === "object" && typeof spec.max === "number" ? spec.max : undefined;
+}
+
+/** How many items a list for `name`'s `prop` holds: a list's length, or a KeyValueField value's keys. */
+function listSize(name, prop, value) {
+  if (Array.isArray(value)) {
+    return value.length;
+  }
+  return name === "KeyValueField" && prop === "value" && isPlainObject(value) ? Object.keys(value).length : undefined;
+}
+
+function listCapHint(name, prop) {
+  if (Object.prototype.hasOwnProperty.call(LIST_CAP_HINTS, name)) {
+    return LIST_CAP_HINTS[name];
+  }
+  return COMPONENTS[name]?.props[prop]?.kind === "children" ? TEMPLATE_LIST_HINT : LIST_HINT;
+}
+
+/** The hint for a written list over its cap, or undefined when `value` is not one. */
+function literalListHint(name, prop, value) {
+  const cap = listCap(name, prop);
+  const size = listSize(name, prop, value);
+  return cap !== undefined && size !== undefined && size > cap ? listCapHint(name, prop) : undefined;
+}
+
+/**
+ * Check every list a card reads from its data against the most the component
+ * reading it takes (`listCap`): a capped prop bound to the data
+ * (`"options": { "path": "/items" }`) and a list a component is repeated over
+ * (`"children": { "componentId": "row", "path": "/items" }`), each read where
+ * the card draws it, a list under a template item once per item. The canon's
+ * caps were held only for a list written in the card; a bound one passed and
+ * the view drew what it could, so a list past the cap lost its tail without a
+ * word (steering round 32: 5 of 17 packing items). Now it is refused, at a
+ * JSON pointer into the data (`/data/items`), with the count, the cap and what
+ * to do instead; each list once, at its first reader. `validateCardStructure`
+ * runs it when the input carries data, and `ui_show`, `ui_update` and a
+ * recipe's fill run it on the data they are given. At most eight errors;
+ * never throws.
+ *
+ * @param {unknown} card
+ * @param {unknown} data
+ * @returns {{ ok: true } | { ok: false, errors: Array<{ path: string, message: string, hint: string }> }}
+ */
+export function checkBoundLists(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const byId = new Map();
+  for (const component of components) {
+    if (isPlainObject(component) && typeof component.id === "string" && !byId.has(component.id)) {
+      byId.set(component.id, component);
+    }
+  }
+  const model = isPlainObject(data) ? data : {};
+  const errors = [];
+  const refused = new Set();
+  let visits = 0;
+  const refuse = (name, prop, listPointer, cap, count) => {
+    if (refused.has(listPointer) || errors.length >= MAX_ERRORS) {
+      return;
+    }
+    refused.add(listPointer);
+    const what = COMPONENTS[name].props[prop].kind === "children" ? `a ${name} repeats a component for` : `a ${name}.${prop} takes`;
+    errors.push({ path: `/data${listPointer}`, message: `at most ${cap} here, the most ${what} (got ${count})`, hint: listCapHint(name, prop) });
+  };
+  const visit = (id, scope, depth, trail) => {
+    const component = byId.get(id);
+    if (!component || depth > LIMITS.maxDepth || trail.has(id) || visits >= LIST_WALK_VISITS || errors.length >= MAX_ERRORS) {
+      return;
+    }
+    visits += 1;
+    const name = component.component;
+    if (typeof name !== "string" || !Object.prototype.hasOwnProperty.call(COMPONENTS, name)) {
+      return;
+    }
+    const next = new Set(trail);
+    next.add(id);
+    // In the spec's prop order, so a ChoiceCards' options are read before its row template over the same list.
+    for (const [prop, propSpec] of Object.entries(COMPONENTS[name].props)) {
+      const value = component[prop];
+      if (propSpec.kind === "child") {
+        if (typeof value === "string") {
+          visit(value, scope, depth + 1, next);
+        }
+      } else if (propSpec.kind === "children") {
+        if (Array.isArray(value)) {
+          for (const child of value) {
+            if (typeof child === "string") {
+              visit(child, scope, depth + 1, next);
+            }
+          }
+        } else if (isPlainObject(value) && typeof value.componentId === "string" && typeof value.path === "string") {
+          const list = resolvePath(value.path, model, scope);
+          if (!Array.isArray(list)) {
+            continue;
+          }
+          const listPointer = value.path.startsWith("/") ? value.path : `${scope}/${value.path}`;
+          const cap = listCap(name, prop);
+          if (list.length > cap) {
+            refuse(name, prop, listPointer, cap, list.length);
+            continue;
+          }
+          for (let i = 0; i < list.length; i += 1) {
+            visit(value.componentId, `${listPointer}/${i}`, depth + 1, next);
+          }
+        }
+      } else if (isBinding(value)) {
+        const cap = listCap(name, prop);
+        const count = cap === undefined ? undefined : listSize(name, prop, resolvePath(value.path, model, scope));
+        if (count !== undefined && count > cap) {
+          refuse(name, prop, value.path.startsWith("/") ? value.path : `${scope}/${value.path}`, cap, count);
+        }
+      }
+    }
+    // A tab's panel, as countRenderedNodes reads it.
+    if (Array.isArray(component.tabs)) {
+      for (const tab of component.tabs) {
+        if (isPlainObject(tab) && typeof tab.child === "string") {
+          visit(tab.child, scope, depth + 1, next);
+        }
+      }
+    }
+  };
+  visit("root", "", 1, new Set());
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
 }

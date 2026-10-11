@@ -1,3 +1,4 @@
+import { checkBoundLists } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, LocatedError, ValidateCardStructure } from "./types.js";
@@ -281,6 +282,25 @@ export function waitsForAnswer(card: Pick<CardRecord, "wait" | "finalActions">):
 export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
 
+/**
+ * What `ui_update` says when a patch makes a list longer than the component that draws it takes (the canon's
+ * `checkBoundLists`): the card is left as it was, and each error names the list, its count, the cap and what to show
+ * instead.
+ */
+export const UI_UPDATE_LIST_MESSAGE =
+  "A list in the patched card would be longer than the component that draws it takes, so the card is unchanged. Each error gives the count, the most it takes and what to show instead: patch within it, or show a new card laid out that way.";
+
+/**
+ * Whether a patch wrote the list at `pointer` (a pointer into the data model, `/items`): set it, wrote an item into
+ * it, or replaced something holding it. A list the patches never touched is the card's as it was shown, and an
+ * update elsewhere on the card does not answer for it.
+ */
+function touchedByPatches(pointer: string, patches: readonly DataPatch[]): boolean {
+  return patches.some(
+    (patch) => patch.op !== "delete" && (pointer === patch.path || pointer.startsWith(`${patch.path}/`) || patch.path.startsWith(`${pointer}/`)),
+  );
+}
+
 export type UpdatePlanDeps = {
   limits: Pick<CardLimits, "maxDataBytes">;
 };
@@ -340,10 +360,20 @@ export function planCardUpdate(
   if (readDataPath(data, `/${VAULT_DATA_KEY}`) !== undefined) {
     return { ok: false, message: `the data model may not seed ${VAULT_DATA_KEY}` };
   }
-  // Every picture and sound the patched card can draw, as `ui_show` checks
-  // them (seam S10): a bad handle is refused here, not nulled when the card is
-  // read, and the per-card cap counts what the patches added.
   if (parsed.patches.length > 0) {
+    // Every list the patches wrote, against the cap of the component that draws it, as `ui_show` holds them.
+    const lists = checkBoundLists(card.spec, data);
+    const grown = lists.ok ? [] : lists.errors.filter((error) => touchedByPatches(error.path.slice("/data".length), parsed.patches));
+    if (grown.length > 0) {
+      return {
+        ok: false,
+        message: UI_UPDATE_LIST_MESSAGE,
+        errors: grown.map((error) => ({ ...error, path: locateInPatches(error.path, parsed.patches) })),
+      };
+    }
+    // Every picture and sound the patched card can draw, as `ui_show` checks
+    // them (seam S10): a bad handle is refused here, not nulled when the card is
+    // read, and the per-card cap counts what the patches added.
     const media = checkCardMedia(card.spec, data);
     if (!media.ok) {
       return {

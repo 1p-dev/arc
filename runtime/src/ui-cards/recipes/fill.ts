@@ -34,14 +34,16 @@
  *
  * The data is checked against the recipe's sample, which is the documented
  * shape: an object where the sample has one, a list where it has a list (any
- * length, unless the recipe draws a fixed number, a tab or a column per
- * item), a text or a number where it has one, and no key the sample does not
- * have, since a key nothing reads draws nothing. A value left out draws
- * nothing, as the views already do, except what a card cannot do without: a
- * pick's value and title, a fact's label, a tab's title, a button's words.
- * The check reads the card as the fill draws it, so a button the fill took out
- * asks for no words. Each refusal is at a JSON pointer into `data` with a hint
- * naming the sample's keys.
+ * length up to the cap of the component that draws it, the canon's
+ * `checkBoundLists` as `ui_show` holds it, unless the recipe draws a fixed
+ * number, a tab or a column per item), a text or a number where it has one,
+ * and no key the sample does not have, since a key nothing reads draws
+ * nothing. A value left out draws nothing, as the views already do, except
+ * what a card cannot do without: a pick's value and title, a fact's label, a
+ * tab's title, a button's words. The check reads the card as the fill draws
+ * it, so a button the fill took out asks for no words. Each refusal is at a
+ * JSON pointer into `data` with a hint naming the sample's keys, or, for a
+ * list past its cap, the canon's way to show it instead.
  *
  * What a fill adds to the data: neutral words for a label the recipe binds,
  * where the agent gives what the label is about and no words for it
@@ -60,7 +62,7 @@
  * rebuild and the fluency harness call it with the recipe in hand.
  */
 
-import { COMPONENTS, LIMITS, RECORD_FIELDS } from "../../canon/a2ui-chat-catalogue.mjs";
+import { checkBoundLists, COMPONENTS, RECORD_FIELDS } from "../../canon/a2ui-chat-catalogue.mjs";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { LocatedError } from "../types.js";
 import type { Recipe, RecipeComponent } from "./index.js";
@@ -79,6 +81,9 @@ export const DETAILS_LABEL_KEY = "detailsLabel";
 
 /** The words of a row's disclosure when the data gives something to open and no words for it (DECISIONS 79). */
 export const DETAILS_LABEL = "Details";
+
+/** How a fill shows a list longer than its recipe's component takes, after the canon's own hint: the fill keeps the components. */
+export const FILL_LIST_WAY_OUT = "a fill keeps the recipe's components, so use another recipe or send these components adapted";
 
 /**
  * The option lists the canon checks field by field but does not table in
@@ -514,8 +519,8 @@ type Reads = {
   tabbed: Set<string>;
   /** Values the card cannot draw without, by pattern, with what reads them. */
   required: Array<{ pattern: Pattern; reader: string }>;
-  /** Record lists bound whole (a pick's options, a fact list): their pattern, reader, required fields and cap. */
-  records: Array<{ pattern: Pattern; reader: string; fields: readonly string[]; max?: number; unique?: string }>;
+  /** Record lists bound whole (a pick's options, a fact list): their pattern, reader and required fields. */
+  records: Array<{ pattern: Pattern; reader: string; fields: readonly string[]; unique?: string }>;
 };
 
 const keyOf = (pattern: Pattern): string => `/${pattern.map((segment) => (/^\d+$/.test(segment) ? "*" : segment)).join("/")}`;
@@ -632,7 +637,7 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
           : OPTION_LIST_FIELDS[reader];
         if (fields) {
           // A pick's options are told apart by their values; a fact's value is only words.
-          reads.records.push({ pattern, reader, fields, ...(spec?.max ? { max: spec.max } : {}), ...(prop === "options" ? { unique: "value" } : {}) });
+          reads.records.push({ pattern, reader, fields, ...(prop === "options" ? { unique: "value" } : {}) });
         }
         continue;
       }
@@ -768,10 +773,6 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
         }
         return;
       }
-      if (value.length > LIMITS.maxListItems) {
-        fail(at, `at most ${LIMITS.maxListItems} items (got ${value.length})`);
-        return;
-      }
       if (shape.item) {
         value.forEach((item, index) => walk(item, shape.item as Shape, [...at, String(index)]));
       }
@@ -791,6 +792,12 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
   if (errors.length > 0) {
     return errors;
   }
+  // A list past the cap of the component that draws it: the canon's one rule, as ui_show and ui_update hold it, in its
+  // words; a fill cannot change the components, so the way out is another recipe or these components adapted.
+  const lists = checkBoundLists({ components: recipe.components }, data);
+  if (!lists.ok) {
+    return lists.errors.map((error) => ({ ...error, hint: `${error.hint}; ${FILL_LIST_WAY_OUT}` }));
+  }
   // What the card cannot draw without, and the lists a component takes whole.
   for (const { pattern, reader } of reads.required) {
     for (const { at, value } of expand(pattern, data)) {
@@ -799,13 +806,9 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       }
     }
   }
-  for (const { pattern, reader, fields, max, unique } of reads.records) {
+  for (const { pattern, reader, fields, unique } of reads.records) {
     for (const { at, value } of expand(pattern, data)) {
       if (!Array.isArray(value)) {
-        continue;
-      }
-      if (max !== undefined && value.length > max) {
-        fail(at, `at most ${max} here, the most a ${reader} takes (got ${value.length})`);
         continue;
       }
       const values = new Set<unknown>();

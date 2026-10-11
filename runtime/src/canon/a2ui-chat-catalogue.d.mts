@@ -259,10 +259,21 @@ export function validateDataModel(data: unknown): { ok: true } | { ok: false; er
 
 /**
  * Nodes drawn once templates are expanded against `data`, each template
- * component counted once per bound item (at most `maxListItems`). Counting
- * stops once the total passes `maxRenderedNodes`.
+ * component counted once per bound item, up to the list's cap (the rule
+ * `checkBoundLists` holds: `maxListItems`, a ChoiceCards' rows at its
+ * options' cap). Counting stops once the total passes `maxRenderedNodes`.
  */
 export function countRenderedNodes(card: unknown, data: unknown): number;
+
+/**
+ * Every list a card reads from `data` against the most the component reading
+ * it takes: a capped prop bound to the data (`ChoiceCards.options` at most 12,
+ * `Stepper.steps`, `FactList.facts`, ...) and a list a component is repeated
+ * over (at most `maxListItems`; a ChoiceCards' rows at its options' cap).
+ * Refused at a pointer into the data (`/data/items`) with the count, the cap
+ * and what to do instead; each list once. At most eight; never throws.
+ */
+export function checkBoundLists(card: unknown, data: unknown): { ok: true } | { ok: false; errors: CardError[] };
 
 /** `https:`, `mailto:` or `tel:`. The renderer asks this before opening a bound href. */
 export function isAllowedLinkHref(value: unknown): boolean;

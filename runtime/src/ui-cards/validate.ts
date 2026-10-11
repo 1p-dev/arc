@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
-import { A2UI_VERSION } from "../canon/a2ui-chat-catalogue.mjs";
+import { A2UI_VERSION, checkBoundLists } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
@@ -29,6 +29,12 @@ import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "
  * and the `__vault` seeding rule). When boot injects it, it is the one owner;
  * the fallback here, for tests that inject no catalogue, states the same two
  * rules against the injected limits.
+ *
+ * Every list the card reads from the data is held to the cap of the component
+ * reading it (the canon's `checkBoundLists`, imported as the media check is):
+ * a ChoiceCards' options bound to a list of 17 are refused at `/data/items`
+ * with the count, the cap and what to do instead, where the view used to draw
+ * twelve and say nothing (steering round 32).
  */
 
 export const MAX_LOCATED_ERRORS = 8;
@@ -269,6 +275,11 @@ export function createCardValidator(params: {
             return take(errors);
           }
         }
+      }
+      // Every list the card reads, against the cap of the component reading it (the canon's one rule).
+      const lists = checkBoundLists(card, dataModel);
+      if (!lists.ok) {
+        return take(lists.errors);
       }
       // Every picture and sound the card can draw (seam S10, the media lane's).
       const media = checkCardMedia(card, dataModel);

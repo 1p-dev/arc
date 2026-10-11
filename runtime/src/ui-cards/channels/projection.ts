@@ -443,7 +443,7 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
     if (!Array.isArray(facts)) {
       return [];
     }
-    return facts.slice(0, MAX_LIST_ITEMS).flatMap((fact) => {
+    const lines = facts.slice(0, MAX_LIST_ITEMS).flatMap((fact) => {
       if (!isPlainObject(fact)) {
         return [];
       }
@@ -452,6 +452,8 @@ function renderComponent(walk: Walk, component: A2UIComponent | undefined, scope
       const value = typeof raw === "string" || typeof raw === "number" ? oneLine(String(raw)) : "";
       return value ? [label ? `${oneLine(label)}: ${value}` : value] : [];
     });
+    // The rest is on the card, as a list drawn from the data says (a FactList takes up to the canon's maxListItems).
+    return facts.length > MAX_LIST_ITEMS ? [...lines, "…"] : lines;
   }
   if (kind === "Tabs") {
     // Every tab's content, in order: a channel has no tabs to switch. A tab's title leads its block unless the
