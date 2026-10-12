@@ -106,6 +106,13 @@ export function InlineMarkdown({ source }: { source: string }) {
   );
 }
 
+/**
+ * A figure: a word or two, or a short amount (a price, a distance, a time). A row card keeps a figure at its end on one
+ * line at its own width (components.css); a sentence there is not a figure and wraps inside the card (live check
+ * 2026-10-12, fault 4: a step's words after its number ran 100 px past the card at 390).
+ */
+const isFigure = (s: string) => !s.includes("\n") && (s.length <= 12 || (s.length <= 24 && /[\d$€£¥%]/.test(s)));
+
 function Text({ text, variant, tone, maxLines, accessibility, weight, density: _density }: ComponentProps<TextProps>) {
   const source = typeof text === "string" ? text : text == null ? "" : String(text);
   // A part an item does not have (a row bound to a description only some rows carry) is not drawn at all.
@@ -122,6 +129,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
     "data-variant": kind,
     "data-tone": toneOf(tone),
     "data-clamp": lines ? "true" : undefined,
+    "data-figure": isFigure(source.trim()) ? "" : undefined,
     style,
     "aria-label": accessibility?.label,
   };

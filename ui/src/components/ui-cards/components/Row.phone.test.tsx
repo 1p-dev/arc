@@ -395,7 +395,60 @@ const PLAIN_MENU: CardSpec = {
   ],
 };
 
+/** The same steps written with a Text for the number, and a day's column before its words: a sentence after a Text or a
+ * Column is no more a price than one after a badge. */
+const TEXT_STEPS: CardSpec = {
+  components: [
+    { id: "root", component: "List", children: { componentId: "step", path: "/steps" } },
+    { id: "step", component: "Card", child: "step-row" },
+    { id: "step-row", component: "Row", children: ["step-number", "step-text"], align: "start" },
+    { id: "step-number", component: "Text", text: { path: "number" }, variant: "h4" },
+    { id: "step-text", component: "Text", text: { path: "text" } },
+  ],
+};
+const COLUMN_STEPS: CardSpec = {
+  components: [
+    { id: "root", component: "List", children: { componentId: "step", path: "/steps" } },
+    { id: "step", component: "Card", child: "step-row" },
+    { id: "step-row", component: "Row", children: ["step-day", "step-text"], align: "start" },
+    { id: "step-day", component: "Column", children: ["step-number"] },
+    { id: "step-number", component: "Text", text: { path: "number" }, variant: "caption" },
+    { id: "step-text", component: "Text", text: { path: "text" } },
+  ],
+};
+const DAYS = { steps: STEPS.steps.map((step) => ({ ...step, number: `Day ${step.number}` })) };
+
 describe("a row card's last Text (live check 2026-10-12, fault 4)", () => {
+  it("wraps a sentence after a Text or a Column too, at every width: only a figure is kept on one line", () => {
+    for (const [spec, data] of [
+      [TEXT_STEPS, { steps: STEPS.steps.map((step) => ({ ...step, number: `${step.number}.` })) }],
+      [COLUMN_STEPS, DAYS],
+    ] as const) {
+      for (const kind of ["wide", "phone"] as const) {
+        use(kind);
+        const { container, unmount } = draw(card(spec, data));
+        const words = [...container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-text:last-child:not(:first-child)')];
+        expect(words, kind).toHaveLength(2);
+        for (const text of words) {
+          expect(css(text).whiteSpace, `${kind} ${text.textContent?.slice(0, 20)}`).not.toBe("nowrap");
+          expect(css(text).flexShrink, kind).not.toBe("0");
+          // What leads keeps its width rather than being squeezed to a letter a line by the words.
+          const lead = text.parentElement!.firstElementChild!;
+          if (lead.matches(".uc-text")) expect(css(lead).flexShrink, `${kind} ${lead.textContent}`).toBe("0");
+        }
+        unmount();
+      }
+    }
+  });
+
+  it("keeps a longer amount on one line: a price with its words", () => {
+    use("phone");
+    const { container } = draw(card(MENU, { dishes: [{ name: "Gozo farmhouse", note: "Sleeps six", price: "From €120 a night" }] }));
+    const price = [...container.querySelectorAll(".uc-text")].find((el) => el.textContent === "From €120 a night");
+    expect(css(price).whiteSpace).toBe("nowrap");
+    expect(css(price).flexShrink).toBe("0");
+  });
+
   it("wraps a step's words after its number badge, at every width: they are not a price", () => {
     for (const kind of ["wide", "phone"] as const) {
       use(kind);

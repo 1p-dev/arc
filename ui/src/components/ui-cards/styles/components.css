@@ -1394,9 +1394,10 @@
   padding: 0;
   border-radius: 50%;
 }
-/* A figure straight at the end of a row card, after its name or its column (a dish's price), keeps its width and stays
-   on one line; a step's words after its number badge are not a figure and wrap (live check 2026-10-12, fault 4) */
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > :is(.uc-text, .uc-column) + .uc-text:last-child {
+/* A figure straight at the end of a row card (a dish's price) keeps its width and stays on one line. Only a figure, a
+   word or two or a short amount (Text.tsx sets data-figure): a sentence there, a step's words after its number, wraps
+   inside the card (live check 2026-10-12, fault 4) */
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > .uc-text[data-figure]:last-child:not(:first-child) {
   flex: none;
   white-space: nowrap;
 }
@@ -2413,6 +2414,16 @@
 .ui-card .uc-row > .uc-figure ~ :is(.uc-column, .uc-text),
 .ui-card .uc-row > :is(.uc-column, .uc-text):has(~ .uc-figure) {
   flex: 1 1 0;
+}
+/* What leads a row's words, a number or a day (a figure, or a column of figures only), keeps its width: the words after
+   it wrap rather than squeeze it to a letter a line ("1" over ".", "Day" over "6"; live check 2026-10-12, fault 4).
+   After the rule above, which jsdom's selector engine misreads as matching here, so components/Row.phone.test.tsx reads
+   it as Chrome draws it */
+.ui-card .uc-row > .uc-text[data-figure]:first-child:not(:last-child) {
+  flex-shrink: 0;
+}
+.ui-card .uc-row > .uc-column:first-child:not(:last-child):not(:has(> :not(.uc-text[data-figure]))) {
+  flex-shrink: 0;
 }
 /* On a phone a feature picture beside other things in a Row takes its own line at the top, full width, and what was
    beside it follows under it (ruling 57: big pictures usually go on their own row at the top of the information; the

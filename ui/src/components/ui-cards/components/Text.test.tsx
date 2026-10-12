@@ -55,6 +55,22 @@ describe("Text", () => {
     expect(container.querySelectorAll("ol > li")).toHaveLength(2);
   });
 
+  it("marks a figure, a word or two or a short amount, and never a sentence (live check 2026-10-12, fault 4)", () => {
+    // A row card keeps a figure at its end on one line (components.css); a sentence after a number must wrap.
+    const figures = ["€1.20", "£36,200", "280 mi", "4 yrs", "12%", "Free", "Sold out", "From €120 a night", "4."];
+    const words = [
+      "Cover, weigh it down and chill for 48 hours, turning it every 12 hours.",
+      "Crush the juniper berries and stir them into the cure.",
+      "Ricotta or peas, baked",
+      "£1\n£2",
+    ];
+    for (const [source, figure] of [...figures.map((f) => [f, true] as const), ...words.map((w) => [w, false] as const)]) {
+      const { container, unmount } = render(<Text {...host()} text={source} />);
+      expect((container.querySelector(".uc-text") as HTMLElement).hasAttribute("data-figure"), source).toBe(figure);
+      unmount();
+    }
+  });
+
   it("caps lines through maxLines", () => {
     render(<Text {...host()} text="A long paragraph" maxLines={2} />);
     const el = screen.getByText("A long paragraph").closest(".uc-text") as HTMLElement;
