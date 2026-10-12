@@ -50,7 +50,8 @@ const TITLE_ATTACHMENT_NAMES_MAX = 3;
 
 /** The instruction sent to the model, verbatim from the browser titler. */
 export const AUTO_TITLE_PROMPT = [
-  "Generate a short title (max 8 words) for this conversation.",
+  "Generate a short title for this conversation: aim for 2 to 5 words, never more than 6.",
+  "Name the topic, not the request: no openers such as \"Help with\" or \"Question about\".",
   "Reply with ONLY the title text, nothing else. No quotes, no punctuation at the end.",
 ].join("\n");
 

@@ -98,7 +98,7 @@ describe("scheduleAutoTitle", () => {
 
     expect(completeSimpleText).toHaveBeenCalledTimes(1);
     const call = completeSimpleText.mock.calls[0][0];
-    expect(call.message).toContain("Generate a short title (max 8 words)");
+    expect(call.message).toContain("aim for 2 to 5 words, never more than 6");
     expect(call.message).toContain("how do I export invoices");
     expect(call.agentId).toBe("main");
     expect(setAuthoritativeSessionTitle).toHaveBeenCalledWith({
