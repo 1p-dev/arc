@@ -1,10 +1,11 @@
 /**
- * The cards chunk is built without zod-to-json-schema (json-schema-stub.ts, gates/json-schema-stub-plugin.ts; lane
- * cards-fan-motion-2): the build hands web_core's catalogue schema generator a stub that throws, so the cards must never
- * ask for a catalogue's JSON Schema. The tests run the real package (vitest does not load the build's plugins), so this
- * file holds the cards to the build: the plugin swaps that one import and nothing else, and every stored card draws
- * without touching `catalogSchema`, the one way into the generator the chunk holds (the message processor, the other,
- * is not in the chunk: eager-graph.test.ts).
+ * The cards chunk is built without web_core's catalogue schema generator and the `zod-to-json-schema` it imports
+ * (json-schema-stub.ts, gates/json-schema-stub-plugin.ts; lanes cards-fan-motion-2 and cards-phone-deck): the build
+ * hands the catalogue class a stub generator that throws, so the cards must never ask for a catalogue's JSON Schema. The
+ * tests run the real generator (vitest does not load the build's plugins), so this file holds the cards to the build:
+ * the plugin swaps that one module and nothing else, and every stored card draws without touching `catalogSchema`, the
+ * one way into the generator the chunk holds (the message processor, the other, is not in the chunk:
+ * eager-graph.test.ts).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -15,7 +16,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "./canon";
 import type { CardRecord, CardSpec } from "./cardRecord";
 import { Engine } from "./engine";
 import { JSON_SCHEMA_STUB, jsonSchemaStub } from "./gates/json-schema-stub-plugin";
-import { zodToJsonSchema } from "./json-schema-stub";
+import * as stub from "./json-schema-stub";
 import { VIEWS } from "./registry";
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
@@ -62,25 +63,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the cards chunk without zod-to-json-schema", () => {
-  it("gives web_core's schema generator the stub in the build, and leaves every other import alone", () => {
+describe("the cards chunk without the catalogue schema generator", () => {
+  it("gives web_core's imports of the schema generator the stub in the build, and leaves every other import alone", () => {
     const generator = path.join(WEB_CORE, "catalog/schema_generator.js");
-    // The generator really imports the package, so the swap is not aimed at nothing.
+    const catalogue = path.join(WEB_CORE, "catalog/types.js");
+    const processor = path.join(WEB_CORE, "processing/message-processor.js");
+    // The catalogue class and the processor really import the generator, and the generator the package, so the swap
+    // is not aimed at nothing; the stub has every name they import from it.
+    expect(fs.readFileSync(catalogue, "utf8")).toMatch(/import \{ generateCatalogSchema \} from '\.\/schema_generator\.js'/);
+    expect(fs.readFileSync(processor, "utf8")).toMatch(/import \{ generateCatalogSchema \} from '\.\.\/catalog\/schema_generator\.js'/);
     expect(fs.readFileSync(generator, "utf8")).toMatch(/from ['"]zod-to-json-schema['"]/);
+    expect(Object.keys(stub)).toEqual(["generateCatalogSchema"]);
     expect(jsonSchemaStub().apply).toBe("build");
-    expect(resolve("zod-to-json-schema", generator)).toBe(JSON_SCHEMA_STUB);
-    expect(resolve("zod-to-json-schema", "C:\\easy\\ui\\node_modules\\@a2ui\\web_core\\src\\catalog\\schema_generator.js")).toBe(JSON_SCHEMA_STUB);
+    expect(resolve("./schema_generator.js", catalogue)).toBe(JSON_SCHEMA_STUB);
+    expect(resolve("../catalog/schema_generator.js", processor)).toBe(JSON_SCHEMA_STUB);
+    expect(resolve("./schema_generator.js", "C:\\easy\\ui\\node_modules\\@a2ui\\web_core\\src\\catalog\\types.js")).toBe(JSON_SCHEMA_STUB);
     expect(fs.existsSync(JSON_SCHEMA_STUB)).toBe(true);
-    // Any other importer of the package, or any other import of the generator, keeps the real one.
-    expect(resolve("zod-to-json-schema", path.join(WEB_CORE, "processing/message-processor.js"))).toBeNull();
-    expect(resolve("zod-to-json-schema", "/srv/app/node_modules/some-sdk/dist/index.js")).toBeNull();
-    expect(resolve("zod-to-json-schema", path.resolve(__dirname, "engine.ts"))).toBeNull();
-    expect(resolve("zod-to-json-schema")).toBeNull();
-    expect(resolve("zod", generator)).toBeNull();
+    // Any other module of web_core's, a module of the same name elsewhere, or an import from outside web_core keeps
+    // the real one.
+    expect(resolve("./schema_loader.js", catalogue)).toBeNull();
+    expect(resolve("./types.js", path.join(WEB_CORE, "catalog/index.js"))).toBeNull();
+    expect(resolve("../v0_9/standard_defs.js", generator)).toBeNull();
+    expect(resolve("zod-to-json-schema", generator)).toBeNull();
+    expect(resolve("./schema_generator.js", "/srv/app/node_modules/some-sdk/dist/catalog/types.js")).toBeNull();
+    expect(resolve("./schema_generator.js", path.resolve(__dirname, "engine.ts"))).toBeNull();
+    expect(resolve("@a2ui/web_core/catalog", path.resolve(__dirname, "engine.ts"))).toBeNull();
+    expect(resolve("./schema_generator.js")).toBeNull();
   });
 
   it("throws, naming itself, if anything ever asks the stub for a schema", () => {
-    expect(() => zodToJsonSchema()).toThrow(/json-schema-stub\.ts/);
+    expect(() => stub.generateCatalogSchema()).toThrow(/json-schema-stub\.ts/);
   });
 
   // The catalogue class the engine builds, reached through the engine: only engine.ts imports the package.
