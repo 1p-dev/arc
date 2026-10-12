@@ -208,6 +208,7 @@ describe("mobile sidebar drawer", () => {
     expect(readFileSync("src/components/mobile/MobileSidebarDrawer.tsx", "utf8")).toContain(
       'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
     );
+    // It takes no hits: taps and vertical scrolls reach the page under it.
     expect(edge).toHaveClass("pointer-events-none");
     vi.spyOn(edge as Element, "getBoundingClientRect").mockReturnValue({
       bottom: 600,
@@ -221,54 +222,35 @@ describe("mobile sidebar drawer", () => {
       toJSON: () => ({}),
     });
 
-    fireEvent.pointerDown(document.body, {
-      pointerId: 1,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 28,
-      clientY: 160,
-    });
-    fireEvent.pointerMove(document.body, {
-      pointerId: 1,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 90,
-      clientY: 162,
-    });
-    fireEvent.pointerUp(document.body, {
-      pointerId: 1,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 90,
-      clientY: 162,
-    });
+    // The swipe is read from touch events: under a region that takes no hits
+    // the page's touch-action is auto, so Chrome takes the pan and ends the
+    // pointer stream with pointercancel after the first move, while the
+    // touch events keep coming (lane shell-swipe). Here the finger starts on
+    // the page under the region (the location probe stands in for the
+    // thread), as it does in the app.
+    const page = screen.getByTestId("location");
+    const finger = (x: number, y: number) => ({ identifier: 0, clientX: x, clientY: y, target: page });
+    fireEvent.touchStart(page, { touches: [finger(28, 160)], changedTouches: [finger(28, 160)] });
+    fireEvent.pointerCancel(page, { pointerId: 1, pointerType: "touch" });
+    fireEvent.touchMove(page, { touches: [finger(56, 161)], changedTouches: [finger(56, 161)] });
+    fireEvent.touchMove(page, { touches: [finger(90, 162)], changedTouches: [finger(90, 162)] });
+    fireEvent.touchEnd(page, { touches: [], changedTouches: [finger(90, 162)] });
 
     const drawer = await screen.findByRole("dialog", { name: "Navigation menu" });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Close navigation menu" })).toHaveFocus();
     });
 
-    fireEvent.pointerDown(drawer, {
-      pointerId: 2,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 220,
-      clientY: 180,
-    });
-    fireEvent.pointerMove(drawer, {
-      pointerId: 2,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 150,
-      clientY: 182,
-    });
-    fireEvent.pointerUp(drawer, {
-      pointerId: 2,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 150,
-      clientY: 182,
-    });
+    // The close swipe starts on a row: Chrome captures the touch to it, and
+    // the drawer taking the capture on the horizontal lock makes the row
+    // lose it. That loss bubbles up to the drawer and must not end the swipe.
+    const row = within(drawer).getByRole("button", { name: "Agents" });
+    const touch = { pointerId: 2, pointerType: "touch", isPrimary: true };
+    fireEvent.pointerDown(row, { ...touch, clientX: 220, clientY: 180 });
+    fireEvent.pointerMove(row, { ...touch, clientX: 190, clientY: 181 });
+    fireEvent.lostPointerCapture(row, { ...touch });
+    fireEvent.pointerMove(row, { ...touch, clientX: 150, clientY: 182 });
+    fireEvent.pointerUp(row, { ...touch, clientX: 150, clientY: 182 });
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
@@ -276,7 +258,7 @@ describe("mobile sidebar drawer", () => {
     });
   });
 
-  it("leaves an ordinary tap inside the swipe-open region untouched", async () => {
+  it("leaves an ordinary tap and a vertical swipe inside the swipe-open region to the page", async () => {
     render(<MobileNavigationHarness />);
 
     const menuButton = screen.getByRole("button", { name: "Menu" });
@@ -294,20 +276,16 @@ describe("mobile sidebar drawer", () => {
       toJSON: () => ({}),
     });
 
-    fireEvent.pointerDown(menuButton, {
-      pointerId: 1,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 30,
-      clientY: 160,
-    });
-    fireEvent.pointerUp(menuButton, {
-      pointerId: 1,
-      pointerType: "touch",
-      isPrimary: true,
-      clientX: 30,
-      clientY: 160,
-    });
+    const page = screen.getByTestId("location");
+    const finger = (x: number, y: number) => ({ identifier: 0, clientX: x, clientY: y, target: page });
+    fireEvent.touchStart(page, { touches: [finger(30, 160)], changedTouches: [finger(30, 160)] });
+    fireEvent.touchMove(page, { touches: [finger(34, 260)], changedTouches: [finger(34, 260)] });
+    fireEvent.touchMove(page, { touches: [finger(110, 300)], changedTouches: [finger(110, 300)] });
+    fireEvent.touchEnd(page, { touches: [], changedTouches: [finger(110, 300)] });
+    expect(screen.queryByRole("dialog", { name: "Navigation menu" })).not.toBeInTheDocument();
+
+    fireEvent.touchStart(menuButton, { touches: [{ identifier: 1, clientX: 30, clientY: 160 }], changedTouches: [{ identifier: 1, clientX: 30, clientY: 160 }] });
+    fireEvent.touchEnd(menuButton, { touches: [], changedTouches: [{ identifier: 1, clientX: 30, clientY: 160 }] });
     fireEvent.click(menuButton);
 
     expect(await screen.findByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();

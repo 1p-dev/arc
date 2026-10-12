@@ -53,6 +53,12 @@ export default function MobileSidebarDrawer({
 
   return (
     <>
+      {/* Geometry only: it takes no hits, so a tap or a vertical scroll that
+          starts in it reaches the page under it. The swipe is read from touch
+          events on the document (useDocumentHorizontalSwipeGesture), which
+          keep coming while the browser pans; pointer events end in
+          pointercancel there, and a touch-action on a region that takes hits
+          would block the taps and the thread's scroll under it. */}
       {!open ? (
         <div
           ref={edgeSwipeRegionRef}

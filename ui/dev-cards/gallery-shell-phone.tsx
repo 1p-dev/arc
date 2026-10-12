@@ -16,6 +16,12 @@
  *   model and usage a narrower line.
  * - `rounds=<n>`: how many round widgets the lane's corner stand-in shows before its bell and chevron (default 2, a
  *   phone's provider status and resources), so a corner wide enough to reach the chat controls can be set up.
+ * - `drawer=1`: the real phone drawer in place of the sidebar icon's stand-in, as Layout.tsx mounts it: the icon is
+ *   `SidebarToggle`, the drawer's trigger, and `MobileSidebarDrawer` brings its left-edge swipe region and the real
+ *   sidebar, read from the shell gallery's stand-in gateway (gallery-shell-gateway.ts). The gateway and the providers
+ *   the sidebar reads are scoped to the drawer, so the thread keeps its own. Lane shell-swipe swipes it open and shut.
+ * - `app=installed`: `<html>` carries the installed app's class (lib/installed-app.ts, as main.tsx sets it), so
+ *   index.css makes `#root` the fixed page it is in the installed app (#873).
  *
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
@@ -25,7 +31,7 @@
  * box, which is the same.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useMemo, useRef, useState, type ReactNode } from "react";
+import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
@@ -44,13 +50,27 @@ import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import MobileSidebarDrawer from "../src/components/mobile/MobileSidebarDrawer";
+import { SidebarToggle } from "../src/components/sidebar/SidebarToggle";
+import { GatewayContext } from "../src/gateway/store";
+import { agentsMonitor } from "../src/monitors/instances";
+import { SiteSettingsProvider } from "../src/contexts/SiteSettingsContext";
+import { OperatorIdentityProvider } from "../src/contexts/OperatorIdentityContext";
+import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
+import { TrashActionProvider } from "../src/contexts/TrashActionContext";
+import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext";
+import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
+import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
+import { createShellGateway } from "./gallery-shell-gateway";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const threadKind = params.get("thread") === "short" ? "short" : "long";
 const withControls = params.get("controls") !== "0";
 const ROUNDS = Math.max(0, Math.min(6, Number(params.get("rounds") ?? 2) || 0));
+const withDrawer = params.get("drawer") === "1";
 document.documentElement.classList.toggle("dark", theme === "dark");
+document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app") === "installed");
 
 /** Five minutes ago at load, so every footer reads "5m ago" in every shot; or, with `when=old`, 9:41 three days ago. */
 const AT = params.get("when") === "old"
@@ -227,6 +247,52 @@ function CornerStandIn() {
   );
 }
 
+const drawerGateway = createShellGateway();
+const drawerQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+/** The stand-in gateway and the providers the sidebar reads (the shell gallery's stack), around the drawer only. */
+function DrawerScope({ children }: { children: ReactNode }) {
+  useEffect(() => {
+    agentsMonitor.start(drawerGateway);
+    return () => agentsMonitor.stop();
+  }, []);
+  return (
+    <GatewayContext.Provider value={drawerGateway}>
+      <QueryClientProvider client={drawerQueryClient}>
+        <SiteAssistProvider>
+          <SiteSettingsProvider>
+            <OperatorIdentityProvider>
+              <ProjectProvider>
+                <SessionProvider>
+                  <TrashActionProvider>
+                    <HeaderSearchProvider>
+                      <SidebarCollapseProvider>{children}</SidebarCollapseProvider>
+                    </HeaderSearchProvider>
+                  </TrashActionProvider>
+                </SessionProvider>
+              </ProjectProvider>
+            </OperatorIdentityProvider>
+          </SiteSettingsProvider>
+        </SiteAssistProvider>
+      </QueryClientProvider>
+    </GatewayContext.Provider>
+  );
+}
+
+/** `?drawer=1`: Layout.tsx's phone drawer, its trigger at the sidebar icon's place, its edge region and its sidebar. */
+function PhoneDrawer() {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <DrawerScope>
+      <div data-sidebar-toggle-holder className="absolute left-3 top-2.5 z-50">
+        <SidebarToggle ref={trigger} drawer={{ open, onOpen: () => setOpen(true) }} />
+      </div>
+      <MobileSidebarDrawer open={open} onOpenChange={setOpen} triggerRef={trigger} />
+    </DrawerScope>
+  );
+}
+
 /**
  * Layout.tsx's frame on a phone: no top bar (planning/ui-shell, B1 as overturned), the floating row's lane with the
  * sidebar icon at the left, the corner at the right and, between them, the slot the chat's controls stand in (B48);
@@ -245,9 +311,13 @@ function Shell({ children }: { children: ReactNode }) {
     >
       {isMobile ? (
         <>
-          <span data-sidebar-toggle-holder className="shell-float absolute left-3 top-2.5 z-50 flex w-8 items-center justify-center text-muted-foreground">
-            <PanelLeft className="h-4 w-4" strokeWidth={1.75} />
-          </span>
+          {withDrawer ? (
+            <PhoneDrawer />
+          ) : (
+            <span data-sidebar-toggle-holder className="shell-float absolute left-3 top-2.5 z-50 flex w-8 items-center justify-center text-muted-foreground">
+              <PanelLeft className="h-4 w-4" strokeWidth={1.75} />
+            </span>
+          )}
           <div
             ref={setLaneSlot}
             data-shell-phone-lane-slot
