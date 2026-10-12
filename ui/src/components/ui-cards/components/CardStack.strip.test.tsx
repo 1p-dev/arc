@@ -551,12 +551,13 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
   // .local/cards-shots/strip-overscroll/tools/backswipe.mjs). So nothing in the strip or the fan may stop a sideways
   // swipe: the strip's own overscroll is auto across, and an opened card's is contained up and down only.
 
-  it("leaves the browser's swipe to the page's root, which refuses it: html and body set overscroll-behavior none", () => {
+  it("leaves the browser's swipe to the page's root, which refuses it: html at overscroll-behavior none", () => {
+    // html's none is the one that counts; the cards' overlay is fixed, so a swipe on it reaches html without passing body.
     const root = fs.readFileSync(path.resolve(__dirname, "../../../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(root).toMatch(/html,\s*body\s*\{[^}]*overscroll-behavior:\s*none;/);
+    expect(root).toMatch(/(^|\n)\s*html(,\s*body)?\s*\{[^}]*overscroll-behavior:\s*none;/);
   });
 
-  it("stops no sideways swipe anywhere in the strip: the strip across auto, each card contained up and down only", async () => {
+  it("stops no sideways swipe anywhere in the opened deck: the strip across auto, each card contained up and down only, the bar's switch auto", async () => {
     const { dialog } = await openSites(12);
     const box = strip(dialog) as HTMLElement;
     expect(overscroll(box)).toEqual({ x: "auto", y: "auto", from: { x: ".ui-card .uc-strip", y: "" } });
@@ -565,7 +566,10 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
     // Without the strip's card rule a card is the fan's opened card, which is contained up and down only too (below).
     const fanOnly = rules.filter((r) => !r.selectors.includes(".ui-card .uc-strip > .uc-rcard"));
     expect(overscroll(stripCards(dialog)[0], fanOnly)).toMatchObject({ x: "auto", y: "contain" });
-    for (const el of [box, ...box.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+    // The whole overlay: the strip, its bar (the view switch's track went back a page too) and the arrows.
+    const track = dialog.querySelector(".uc-overlay-bar .uc-track-row") as HTMLElement;
+    expect(overscroll(track, rules)).toMatchObject({ x: "auto", from: { x: ".ui-card .uc-track-row" } });
+    for (const el of [dialog, ...dialog.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
   });
 
   it("stops none on a flashcard's front or back either", async () => {
@@ -591,7 +595,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
   // back a page at 768 and 1280 while that card was contained both ways.
   const OPENED = '.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open])';
   for (const width of [768, 1280]) {
-    it(`stops none on the fan's opened card at ${width} px: contained up and down only, nothing in the fan stopping a swipe`, async () => {
+    it(`stops none on the fan's opened card at ${width} px: contained up and down only, nothing in the overlay stopping a swipe`, async () => {
       screenW.value = width;
       Object.assign(window, { innerWidth: width });
       const { dialog } = await openSites(12);
@@ -601,8 +605,8 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
       expect(card).toHaveAttribute("aria-pressed", "true");
       const rules = allRules();
       expect(overscroll(card, rules)).toEqual({ x: "auto", y: "contain", from: { x: OPENED, y: OPENED } });
-      const stage = dialog.querySelector(".uc-fan-stage") as HTMLElement;
-      for (const el of [stage, ...stage.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+      // The whole overlay: the fan's stage and its bar, the view switch among them.
+      for (const el of [dialog, ...dialog.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
     });
   }
 
@@ -624,8 +628,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
     await waitFor(() => expect(card).toHaveAttribute("data-turn", "back"));
     const rules = allRules();
     expect(overscroll(card, rules)).toMatchObject({ x: "auto", y: "contain" });
-    const stage = dialog.querySelector(".uc-fan-stage") as HTMLElement;
-    for (const el of [stage, ...stage.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+    for (const el of [dialog, ...dialog.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
   });
 });
 

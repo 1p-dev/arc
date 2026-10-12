@@ -93,7 +93,9 @@
 
 /* ── The segmented track: Segmented and Tabs (DECISIONS 28a, components/track.tsx) ──
    A muted pill sized to its items and never wider than its container, one row that scrolls sideways when the items
-   do not fit, a thumb owned by the row below the labels, and items whose labels only change colour. */
+   do not fit, a thumb owned by the row below the labels, and items whose labels only change colour. The row's sideways
+   overscroll goes on to the page's root, which refuses the browser's swipe: contained here, a sideways swipe that
+   started on the row (the deck's view switch among them) went back a page in Chrome (lane strip-overscroll). */
 .ui-card .uc-track {
   position: relative;
   display: flex;
@@ -115,7 +117,7 @@
   border-radius: inherit;
   overflow-x: auto;
   overflow-y: hidden;
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: auto;
   scrollbar-width: none;
 }
 .ui-card .uc-track-row::-webkit-scrollbar {
