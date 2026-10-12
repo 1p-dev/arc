@@ -4,12 +4,13 @@
  * read back from what was written: its box grown by the four insets. The gallery's probe in real Chrome
  * (ui/dev-cards/gallery-live-fixes-2.shoot.mjs, elementFromPoint on a 2 px grid round every control) is the other half.
  */
+import { useRef } from "react";
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
-import { fitHitAreas } from "./hit-areas";
+import { fitHitAreas, useHitAreas } from "./hit-areas";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 const boxes = new WeakMap<Element, Rect>();
@@ -201,5 +202,58 @@ describe("the surface fits its presses on a touch screen", () => {
     const { link } = drawn("fine");
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(link.style.getPropertyValue("--uc-hit")).toBe("");
+  });
+});
+
+describe("a deck's strip on a phone (DECISIONS 95, lane cards-phone-deck)", () => {
+  class Observer {
+    observe() {}
+    disconnect() {}
+  }
+  function Strip() {
+    const ref = useRef<HTMLDivElement>(null);
+    useHitAreas(ref);
+    return (
+      <div ref={ref}>
+        <div className="uc-strip">
+          <button type="button" className="uc-btn">
+            Choose
+          </button>
+        </div>
+        <div className="uc-scroll">
+          <a className="uc-link" href="https://example.com/page">
+            Page
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  it("fits nothing while the strip scrolls sideways under a finger, and fits once it comes to rest", { timeout: 10000 }, async () => {
+    vi.stubGlobal("ResizeObserver", Observer);
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", media: query, addEventListener() {}, removeEventListener() {} }));
+    const { container } = render(<Strip />);
+    const button = container.querySelector("button") as HTMLElement;
+    boxes.set(button, { left: 40, top: 100, right: 120, bottom: 134 });
+    await waitFor(() => expect(button.style.getPropertyValue("--uc-hit")).not.toBe(""));
+    // The fit a moment after the first, once a move it set off has settled.
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    let reads = 0;
+    const measured = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      reads += 1;
+      return measured.call(this);
+    };
+    // Every frame of a swipe scrolls the strip: no layer is fitted, so nothing reads the layout while it moves.
+    const strip = container.querySelector(".uc-strip") as HTMLElement;
+    for (let i = 0; i < 6; i += 1) strip.dispatchEvent(new Event("scroll"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(reads).toBe(0);
+    // At rest it is fitted again; and a scroll anywhere else is fitted as before.
+    strip.dispatchEvent(new Event("scrollend"));
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+    reads = 0;
+    (container.querySelector(".uc-scroll") as HTMLElement).dispatchEvent(new Event("scroll"));
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
   });
 });
