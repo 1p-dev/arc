@@ -70,7 +70,7 @@ describe("new chat page skeleton", () => {
  *  jsdom has no layout engine, so these read the settled classes out of the
  *  three real files, hang them in the same nesting order beside the rendered
  *  skeleton, and resolve the offsets by hand at a fixed viewport. Reading the
- *  sources is the point: change `py-4` in Thread or the card's border in
+ *  sources is the point: change `pt-4` in Thread or the card's border in
  *  ChatArtifactWorkspace and this goes red rather than the phone doing it. */
 const MOBILE = { width: 430, height: 932 };
 const DESKTOP = { width: 1280, height: 800 };
@@ -169,7 +169,12 @@ describe("landing skeleton hands the hero over without a jump", () => {
     /"(flex h-full min-h-0 flex-col overflow-hidden)",/,
     "phone chat pane",
   );
-  const phoneViewport = classesFrom(threadSource, /"(px-\[10px\] py-4)"/, "phone thread viewport");
+  // The bottom padding is the pill row's room (THREAD_PILL_ROOM_CLASS, DECISIONS 97); only the top counts here.
+  const phoneViewport = classesFrom(
+    threadSource,
+    /cn\("(px-\[10px\] pt-4)", THREAD_PILL_ROOM_CLASS\)/,
+    "phone thread viewport",
+  );
   // Desktop: no card border, and the centred viewport has no padding at all.
   const wideCard = classesFrom(
     workspaceSource,
