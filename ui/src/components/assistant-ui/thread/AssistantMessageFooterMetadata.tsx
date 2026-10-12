@@ -94,7 +94,11 @@ function ModelDetails({ model, provider }: { model: string; provider?: string })
       <span
         tabIndex={0}
         aria-label={`Model details: ${identity.friendlyName}, ${identity.providerDisplay}, ${identity.fullRef}`}
-        className="cursor-help rounded-sm outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        // A name too long for a phone's footer is cut with an ellipsis rather
+        // than left out; the tooltip and the label above carry it whole. The
+        // pixel of end padding, taken back by the margin, keeps the last
+        // glyph's antialiased edge inside the clip.
+        className="-mr-px min-w-0 cursor-help truncate rounded-sm pr-px outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         {formatModelLabel(model)}
       </span>
@@ -324,16 +328,18 @@ function UsageDetails({
       <span
         tabIndex={0}
         aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output this reply${cacheSummary ? `, ${cacheSummary}` : ""}${callsClause(turn.calls)}; ${formatExactTokens(cumulative.newInput)} input and ${formatExactTokens(cumulative.output)} output since last compaction`}
-        // Grows into whatever the footer line has left (basis 0, so it always
-        // keeps its place on the line) and shows the pieces that fit whole. The
-        // pixel of end padding, taken back by the margin, keeps the last
-        // glyph's antialiased edge inside the clip.
-        className="fit-line -mr-px h-4 flex-[1_1_0%] pr-px cursor-help rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        // Two columns of the footer line (.footer-meta-usage): the input, which
+        // always shows, then the rest in whatever the line has left, as a line
+        // of whole pieces (.fit-line). Its pixel of end padding, taken back by
+        // the margin, keeps the last glyph's antialiased edge inside its clip.
+        className="footer-meta-usage cursor-help rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <FooterPiece>{formatTokenCount(turn.newInput)} in</FooterPiece>
-        <FooterPiece>{formatTokenCount(turn.output)} out</FooterPiece>
-        {cacheSummary ? <FooterPiece>{cacheSummary}</FooterPiece> : null}
-        {turn.calls > 1 ? <FooterPiece>{turn.calls} calls</FooterPiece> : null}
+        <span className="fit-line fit-line-after -mr-px h-4 pr-px">
+          <FooterPiece>{formatTokenCount(turn.output)} out</FooterPiece>
+          {cacheSummary ? <FooterPiece>{cacheSummary}</FooterPiece> : null}
+          {turn.calls > 1 ? <FooterPiece>{turn.calls} calls</FooterPiece> : null}
+        </span>
       </span>
     </ComposerActionTooltip>
   );
@@ -352,12 +358,15 @@ function FooterPiece({ children }: { children: ReactNode }) {
 
 /**
  * The model and token usage at the end of a reply's footer. On a narrow
- * screen they do not all fit beside the time, the steps and the actions menu,
- * so the line shows the pieces that fit, each one whole, in the order model,
- * input, output, cached, calls, and leaves the rest out (DECISIONS 97); the
- * usage tooltip still holds every number. It shrinks before anything else on
- * the footer, so the menu after it always stays on screen. Its 2 px of end
- * padding, taken back by the margin, keeps a focus ring at its edge visible.
+ * screen they do not all fit beside the time, the steps and the actions menu
+ * (DECISIONS 97). The line (.footer-meta) keeps both tooltips in reach: the
+ * input always shows, the model's name takes what is left beside it and is cut
+ * with an ellipsis when that is not enough, and the output, the cached share
+ * and the calls follow in what the whole name leaves, each shown whole or left
+ * out; the usage tooltip still holds every number. It shrinks before anything
+ * else on the footer, so the menu after it always stays on screen. Its 2 px of
+ * end padding, taken back by the margin, keeps a focus ring at its edge
+ * visible.
  */
 export function AssistantMessageFooterMetadata({
   model,
@@ -375,11 +384,14 @@ export function AssistantMessageFooterMetadata({
   if (!model && !hasUsage) return null;
 
   return (
-    <span data-reply-footer-meta className="fit-line -mr-0.5 h-5 pr-0.5">
+    <span data-reply-footer-meta className="footer-meta -mr-0.5 h-5 pr-0.5">
       {model ? (
-        <FooterPiece>
+        // Its own column, which gives way to the input; the gap after it is
+        // its margin, so a footer with no usage ends on the name.
+        <span className={hasUsage ? "footer-meta-model mr-1" : "footer-meta-model"}>
+          <span aria-hidden="true">·</span>
           <ModelDetails model={model} provider={provider} />
-        </FooterPiece>
+        </span>
       ) : null}
       {hasUsage && usage && usageAccounting ? (
         <UsageDetails usage={usage} accounting={usageAccounting} />

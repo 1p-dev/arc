@@ -7,8 +7,9 @@
 //   when it lets go, and the transcript keeps the pill row's room at its end; on the desktop the corners float as they
 //   always have and nothing of the band is drawn;
 // - the reply footer's model and usage: a line of pieces that each carry their own separator, so a piece the line
-//   leaves out takes its "·" with it, in the order model, input, output, cached, calls;
-// - `.fit-line`, the CSS that leaves out what does not fit whole.
+//   leaves out takes its "·" with it, in the order model, input, output, cached, calls; the model's name cut with an
+//   ellipsis rather than left out, and the input in a column of its own, so both tooltips stay in reach;
+// - `.fit-line` and `.footer-meta`, the CSS that leaves out what does not fit whole and keeps both triggers shown.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -199,22 +200,48 @@ describe("the reply footer's model and usage", () => {
     sinceCompaction: { input: 2_000, output: 1_200, cacheRead: 18_000, cacheWrite: 800 },
   };
 
-  function renderMeta() {
+  function renderMeta(withUsage = true) {
     render(
-      <AssistantMessageFooterMetadata provider="anthropic" model="claude-opus-4-8" usage={usage} usageAccounting={usageAccounting} />,
+      withUsage ? (
+        <AssistantMessageFooterMetadata provider="anthropic" model="claude-opus-4-8" usage={usage} usageAccounting={usageAccounting} />
+      ) : (
+        <AssistantMessageFooterMetadata provider="anthropic" model="claude-opus-4-8" />
+      ),
     );
     const meta = document.querySelector<HTMLElement>("[data-reply-footer-meta]");
     if (!meta) throw new Error("no footer meta");
     return meta;
   }
 
-  it("is a line that leaves out what does not fit whole", () => {
+  it("is the footer line's three columns: the model, the input, and the rest as a line of whole pieces", () => {
     const meta = renderMeta();
-    expect(meta.classList.contains("fit-line")).toBe(true);
-    // The usage is a line of its own inside it that grows into what the line has left.
-    const chip = screen.getByLabelText(/token usage/i);
-    expect(chip.classList.contains("fit-line")).toBe(true);
-    expect(chip.className).toContain("flex-[1_1_0%]");
+    expect(meta.classList.contains("footer-meta")).toBe(true);
+    const [model, chip] = [...meta.children] as HTMLElement[];
+    expect(model.classList.contains("footer-meta-model")).toBe(true);
+    // The usage spans the input's column and the rest's: the input piece on its own, then the rest as a fit-line.
+    expect(chip).toBe(screen.getByLabelText(/token usage/i));
+    expect(chip.classList.contains("footer-meta-usage")).toBe(true);
+    const [input, rest] = [...chip.children] as HTMLElement[];
+    expect(input.textContent).toBe("·1.4k in");
+    expect(rest.classList.contains("fit-line")).toBe(true);
+    expect(rest.classList.contains("fit-line-after")).toBe(true);
+    expect(rest.textContent).toBe("·600 out·87% cached·3 calls");
+  });
+
+  it("cuts a long model name with an ellipsis rather than leaving it out", () => {
+    renderMeta();
+    const trigger = screen.getByLabelText(/model details/i);
+    expect(trigger.className).toContain("truncate");
+    expect(trigger.className).toContain("min-w-0");
+    expect(trigger.tabIndex).toBe(0);
+  });
+
+  it("puts the gap after the model in its own margin, so a footer with no usage ends on the name", () => {
+    expect(renderMeta(true).firstElementChild?.classList.contains("mr-1")).toBe(true);
+    cleanup();
+    const alone = renderMeta(false);
+    expect(alone.children).toHaveLength(1);
+    expect(alone.firstElementChild?.classList.contains("mr-1")).toBe(false);
   });
 
   it("gives every piece its own separator, in the order model, input, output, cached, calls", () => {
@@ -258,5 +285,32 @@ describe(".fit-line", () => {
     const gap = line.match(/column-gap:\s*([\d.]+rem);/)?.[1];
     expect(gap).toBeTruthy();
     expect(strut).toContain(`margin-right: -${gap};`);
+  });
+
+  it("keeps the gap before its first piece when it continues another line", () => {
+    expect(rule(".fit-line-after::before")).toMatch(/margin-right:\s*0;/);
+  });
+});
+
+describe(".footer-meta", () => {
+  const css = read("index.css");
+  const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/[.:]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+
+  it("gives the input a column of its whole width, the model what is left up to its whole name, the rest the remainder", () => {
+    const meta = rule(".footer-meta");
+    expect(meta).toMatch(/display:\s*grid;/);
+    expect(meta).toMatch(/grid-template-columns:\s*minmax\(0, max-content\) max-content minmax\(0, 1fr\);/);
+    expect(meta).toMatch(/overflow:\s*hidden;/);
+    expect(meta).toMatch(/min-width:\s*0;/);
+    // No column gap: an empty column costs nothing, the pieces carry their own.
+    expect(meta).not.toMatch(/gap/);
+  });
+
+  it("puts the model in the first column and spreads the usage over the other two as a subgrid", () => {
+    expect(rule(".footer-meta-model")).toMatch(/grid-column:\s*1;/);
+    expect(rule(".footer-meta-model")).toMatch(/min-width:\s*0;/);
+    const usageRule = rule(".footer-meta-usage");
+    expect(usageRule).toMatch(/grid-column:\s*2 \/ span 2;/);
+    expect(usageRule).toMatch(/grid-template-columns:\s*subgrid;/);
   });
 });

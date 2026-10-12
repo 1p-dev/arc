@@ -1349,6 +1349,41 @@
   height: 100%;
   margin-right: -0.25rem;
 }
+/* A fit-line that continues the one before it: its first piece keeps the gap. */
+.fit-line-after::before {
+  margin-right: 0;
+}
+
+/* The reply footer's model and usage (AssistantMessageFooterMetadata,
+   DECISIONS 97): three columns, the model, the usage's input, and the rest of
+   the usage. The input's column is its whole width, so the usage always shows
+   and its tooltip stays in reach. The model takes what the line has beside it,
+   up to its whole name, and cuts the name with an ellipsis rather than
+   leaving it out, so its tooltip stays in reach too. The rest (output, cached
+   share, calls) has what is left after both, as a .fit-line of whole pieces.
+   No column gap: the pieces carry their own, so an empty column costs
+   nothing. */
+.footer-meta {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+}
+.footer-meta-model {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  column-gap: 0.25rem;
+  min-width: 0;
+}
+.footer-meta-usage {
+  grid-column: 2 / span 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-width: 0;
+}
 
 /* Avatar pop-in: transform+opacity only, so surrounding layout never moves.
    Applied via avatarPopClass() (ui/src/lib/avatarPop.ts) to avatars whose

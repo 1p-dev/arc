@@ -42,9 +42,12 @@ type Report = {
   underControls: Offender[];
   /** Text lines and controls in the thread that lie under a visible pill or the composer. */
   underPills: Offender[];
-  /** Footer pieces cut by an edge, footers whose last shown piece is a separator, menus off screen. */
+  /** Footer pieces cut by an edge, footers whose last shown piece is a separator, menus off screen, tab stops that show
+   *  nothing. */
   footerFaults: string[];
   footers: number;
+  /** Per footer in view, the texts it shows whole, and a label cut with an ellipsis as its text and "…". */
+  footerShown: string[][];
 };
 
 /** Runs in the page: what the thread draws, where, and what covers it. */
@@ -105,8 +108,11 @@ function measure(): Report {
   const underControls = controls ? pieces.filter((p) => meets(p.box, controls)).map((p) => ({ ...p, under: "controls" })) : [];
   const underPills = pieces.flatMap((p) => obstacles.filter((o) => meets(p.box, o.box)).map((o) => ({ ...p, under: o.name })));
 
-  // Footers: every piece either whole inside the row (and inside whatever clips it within the row) or not shown.
+  // Footers: every piece either whole inside the row (and inside whatever clips it within the row) or not shown; a
+  // label that cuts itself with an ellipsis may be cut, but shows at least a letter and its ellipsis; and every tab
+  // stop shows something, so a keyboard or screen reader never lands on a control the eye cannot see.
   const footerFaults: string[] = [];
+  const footerShown: string[][] = [];
   const slots = [...scroller.querySelectorAll<HTMLElement>("[data-progress-slot]")];
   let footers = 0;
   for (const slot of slots) {
@@ -116,6 +122,8 @@ function measure(): Report {
     if (!clip(rowBox, viewport)) continue;
     footers += 1;
     const shown: Array<{ text: string; right: number }> = [];
+    /** The width each text node shows, for the tab stops below. */
+    const shownWidth = new Map<Node, number>();
     const rowWalker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     for (let node = rowWalker.nextNode(); node; node = rowWalker.nextNode()) {
       const text = (node.textContent ?? "").trim();
@@ -129,11 +137,21 @@ function measure(): Report {
       range.selectNodeContents(node);
       const r = box(range.getBoundingClientRect());
       if (!limit || !meets(r, limit)) continue; // not shown
-      if (!inside(r, limit)) footerFaults.push(`cut: "${text}" at ${Math.round(r.left)}..${Math.round(r.right)} in ${Math.round(limit.left)}..${Math.round(limit.right)}`);
-      else shown.push({ text, right: r.right });
-      if (!inside(r, viewport) && meets(r, viewport)) footerFaults.push(`off screen: "${text}"`);
+      const seen = clip(r, limit);
+      shownWidth.set(node, seen ? seen.right - seen.left : 0);
+      const parent = node.parentElement ? getComputedStyle(node.parentElement) : null;
+      const ellipsis = parent?.textOverflow === "ellipsis" && parent.overflow !== "visible" && parent.whiteSpace === "nowrap";
+      // What the eye gets: the whole text, or for a label cut with an ellipsis, the part its clip lets through.
+      let drawn: Box = r;
+      if (inside(r, limit)) shown.push({ text, right: r.right });
+      else if (ellipsis && seen && seen.top <= r.top + 0.5 && seen.bottom >= r.bottom - 0.5 && seen.right - seen.left >= 16) {
+        shown.push({ text: `${text}…`, right: seen.right });
+        drawn = seen;
+      } else footerFaults.push(`cut: "${text}" at ${Math.round(r.left)}..${Math.round(r.right)} in ${Math.round(limit.left)}..${Math.round(limit.right)}`);
+      if (!inside(drawn, viewport) && meets(drawn, viewport)) footerFaults.push(`off screen: "${text}"`);
     }
     shown.sort((a, b) => a.right - b.right);
+    footerShown.push(shown.map((s) => s.text));
     const last = shown[shown.length - 1];
     if (last && last.text === "·") footerFaults.push(`ends on a separator: ${shown.map((s) => s.text).join(" ")}`);
     for (const button of row.querySelectorAll<HTMLElement>("button")) {
@@ -141,8 +159,16 @@ function measure(): Report {
         footerFaults.push(`button off the row: ${button.getAttribute("aria-label") ?? (button.textContent ?? "").trim()}`);
       }
     }
+    for (const stop of row.querySelectorAll<HTMLElement>("[tabindex='0']")) {
+      let width = 0;
+      const stopWalker = document.createTreeWalker(stop, NodeFilter.SHOW_TEXT);
+      for (let node = stopWalker.nextNode(); node; node = stopWalker.nextNode()) {
+        if ((node.textContent ?? "").trim() !== "·") width += shownWidth.get(node) ?? 0;
+      }
+      if (width < 8) footerFaults.push(`a tab stop that shows nothing (${Math.round(width)} px of text): ${(stop.getAttribute("aria-label") ?? "").slice(0, 40)}`);
+    }
   }
-  return { viewport, controls, pills: pillEls.map((b) => (b.textContent ?? "").trim()), underControls, underPills, footerFaults, footers };
+  return { viewport, controls, pills: pillEls.map((b) => (b.textContent ?? "").trim()), underControls, underPills, footerFaults, footers, footerShown };
 }
 
 async function open(browser: Browser, baseURL: string | undefined, width: number, height: number, query: string) {
@@ -150,6 +176,8 @@ async function open(browser: Browser, baseURL: string | undefined, width: number
   const page = await context.newPage();
   await page.goto(`${GALLERY}?${query}`);
   await page.locator("[data-progress-slot]").first().waitFor();
+  // The web fonts swap in when they arrive and change every width on the line; measure with them in.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // The thread settles hidden and fades in pinned to its end (useThreadReveal); the pills spring in over 300 ms.
   await page.waitForTimeout(1200);
   return { page, close: () => context.close() };
@@ -259,14 +287,53 @@ for (const { width, height } of PHONES) {
   }
 }
 
-test("a long model name at 320: the footer drops what does not fit, whole, and keeps its menu", async ({ browser, baseURL }) => {
-  const { page, close } = await open(browser, baseURL, 320, 568, "thread=short&model=google/gemini-2.5-flash-preview-thinking-exp");
-  try {
-    const report = await page.evaluate(measure);
-    expect(report.footerFaults).toEqual([]);
-    expect(report.footers).toBeGreaterThan(0);
-  } finally {
-    await close();
+/** A model name too long for a phone's footer line, and the footer's own words for it. */
+const LONG_MODEL = "google/gemini-2.5-flash-preview-thinking-exp";
+const LONG_LABEL = "gemini 2.5 flash preview thinking exp";
+
+/** The last footer's model text, whole or cut with an ellipsis, and whether it shows the usage's input and output. */
+function lastFooter(report: Report) {
+  const shown = report.footerShown[report.footerShown.length - 1] ?? [];
+  const model = shown.find((t) => t === LONG_LABEL || (t.endsWith("…") && LONG_LABEL.startsWith(t.slice(0, -1)))) ?? null;
+  // A count and its unit are two text nodes ("2.0k", " in"), in order along the line.
+  const line = shown.join(" ");
+  return { shown, model, input: line.includes("2.0k in"), output: line.includes("227 out") };
+}
+
+for (const { width, height } of PHONES) {
+  test(`a long model name at ${width}: the model whole or cut with an ellipsis, the input whole, both tooltips in reach`, async ({ browser, baseURL }) => {
+    const { page, close } = await open(browser, baseURL, width, height, `thread=short&model=${LONG_MODEL}`);
+    try {
+      const report = await page.evaluate(measure);
+      expect(report.footerFaults).toEqual([]);
+      expect(report.footers).toBeGreaterThan(0);
+      const footer = lastFooter(report);
+      expect(footer.model, `the model shows: ${footer.shown.join(" ")}`).not.toBeNull();
+      // At least its first four letters and the ellipsis (the full name is in its tooltip and its accessible name).
+      expect(footer.model!.replace("…", "").length, footer.shown.join(" ")).toBeGreaterThanOrEqual(4);
+      // The input always shows; the output follows once the whole name is in (DECISIONS 97, the order model, input,
+      // output, cached, calls), so a line too narrow for both leaves the output out whole.
+      expect(footer.input, `the input shows: ${footer.shown.join(" ")}`).toBe(true);
+      if (footer.model !== LONG_LABEL) expect(footer.output, `the output waits for the whole name: ${footer.shown.join(" ")}`).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+}
+
+test("an older reply at 320 (its time with the date): the footer line is narrower and still shows the model and the input", async ({ browser, baseURL }) => {
+  for (const model of [LONG_MODEL, "anthropic/claude-opus-4-6"]) {
+    const { page, close } = await open(browser, baseURL, 320, 568, `thread=short&when=old&model=${model}`);
+    try {
+      const report = await page.evaluate(measure);
+      expect(report.footerFaults, model).toEqual([]);
+      const shown = report.footerShown[report.footerShown.length - 1] ?? [];
+      expect(shown.some((t) => /\(.+\)/.test(t)), `the time carries its date: ${shown.join(" ")}`).toBe(true);
+      expect(shown.some((t) => t.startsWith("opus") || t.startsWith("gemini") || t.startsWith("gem")), `${model}: ${shown.join(" ")}`).toBe(true);
+      expect(shown.join(" "), model).toContain("2.0k in");
+    } finally {
+      await close();
+    }
   }
 });
 

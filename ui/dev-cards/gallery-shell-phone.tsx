@@ -12,6 +12,8 @@
  * - `theme=dark`.
  * - `controls=0`: no chat controls (a chat with no session key, the Bootstrap gate).
  * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
+ * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
+ *   model and usage a narrower line.
  *
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
@@ -45,8 +47,14 @@ const threadKind = params.get("thread") === "short" ? "short" : "long";
 const withControls = params.get("controls") !== "0";
 document.documentElement.classList.toggle("dark", theme === "dark");
 
-/** Five minutes ago at load, so every footer reads "5m ago" in every shot. */
-const AT = new Date(Date.now() - 5 * 60_000);
+/** Five minutes ago at load, so every footer reads "5m ago" in every shot; or, with `when=old`, 9:41 three days ago. */
+const AT = params.get("when") === "old"
+  ? (() => {
+      const at = new Date(Date.now() - 3 * 86_400_000);
+      at.setHours(9, 41, 0, 0);
+      return at;
+    })()
+  : new Date(Date.now() - 5 * 60_000);
 
 /** `?model=` names another model, as a footer with a long model name needs. */
 const MODEL = params.get("model") ?? "anthropic/claude-opus-4-6";
