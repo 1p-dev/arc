@@ -164,12 +164,21 @@ describe("a custom layout is components without a recipe", () => {
     expect(rebuilt(args, text, undefined)).toEqual([asRebuilt(stored)]);
   });
 
-  it("components beside a recipe with no data draw the components: there is nothing to fill", async () => {
-    const args = { recipe: "yes-or-no", title: "Send it?", components: ownConfirm, finalActions: ["confirm"] };
+  it("the adapt path: a recipe's components sent back changed with its name and no data draw those components", async () => {
+    // yes-or-no fetched, then changed: the preview a plain line, the buttons' words written in, so no data is needed.
+    const adapted = recipe("yes-or-no").components.map((component): RecipeComponent => {
+      if (component.id === "message") {
+        return { id: "message", component: "Text", text: "Autumn is on the counter." };
+      }
+      return component.component === "Button" ? { ...component, label: component.id === "confirm" ? "Send now" : "Not yet" } : component;
+    });
+    const args = { recipe: "yes-or-no", title: "Send it?", components: adapted, finalActions: ["confirm", "cancel"] };
     const { text, out } = await show(args, NAMED);
-    expect(out).toMatchObject({ uiId: NAMED, status: "waiting" });
+    expect(out).toMatchObject({ uiId: NAMED, status: "waiting", final: ["confirm", "cancel"] });
+    expect(out).not.toHaveProperty("hint");
     const stored = store.get(NAMED);
-    expect(ids(stored?.spec.components ?? [])).toEqual(normalisedIds(ownConfirm));
+    expect(stored?.spec.components.find((component) => component.id === "message")).toMatchObject({ component: "Text", text: "Autumn is on the counter." });
+    expect(ids(stored?.spec.components ?? [])).toEqual(normalisedIds(adapted));
     expect(stored).not.toHaveProperty("recipe");
     expect(rebuilt(args, text, undefined)).toEqual([asRebuilt(stored)]);
   });

@@ -91,7 +91,8 @@ Both tools are force-loaded on every ordinary agent's turn beside `todo` and `ti
 |---|---|
 | `recipe` without `data` or `components` | Returns the recipe and shows nothing: a line saying when it fits, a line saying what to vary, an instruction, then the card as one JSON object (`status: "recipe"`, its title, summary, components, data and final actions) on the last line. |
 | `recipe` and `data` | The recipe used as it is: its components over the agent's data (see the fill, below). It draws the recipe whatever else is sent: `components` beside them are ignored, and the result's `hint` says so, shown or refused. The rebuild reads the call by the same test (`isRecipeFill`). |
-| `title` and `components`, no `recipe` | The agent's own card, with `data`, `summary`, `wait` and `finalActions` as given: a custom layout. A `recipe` named beside components with no `data` is dropped, as there is nothing to fill. |
+| `title` and `components`, no `recipe` | The agent's own card, with `data`, `summary`, `wait` and `finalActions` as given: a custom layout. |
+| `recipe` and `components`, no `data` | The adapt path: the agent fetched the recipe and sends its components back changed. The components are drawn as the agent's own card and the recipe's name is dropped, so the record carries no `recipe`; the rebuild draws the same. |
 
 A card is built by `createCardBuilder` in `runtime/src/ui-cards/build.ts`, the pure half that the transcript rebuild also runs. The title is required and at most 80 characters, the summary at most 4,000, every name in `finalActions` must be an action the card declares, and `wait` defaults to true when there are final actions. A shown card returns:
 
