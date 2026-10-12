@@ -232,6 +232,54 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
     expect(document.activeElement).toBe(within(foot(container)).getByRole("button", { name: "Go again on the 1 I missed" }));
   });
 
+  // Live check 2026-10-12, fault 6: in every keys trace, Enter on Knew it or Not yet left document.activeElement on
+  // body; the next Tab landed on the next card, so focus had never been moved there.
+  it("moves keyboard focus to the next card after each mark, by the buttons and by the arrows", async () => {
+    function Bound() {
+      const [value, setValue] = useState<Record<string, string>>({});
+      return (
+        <CardStack {...host("deck")} label="Honeybees" back={BACKS} action={DONE} onChange={(next) => setValue(next as Record<string, string>)} value={value}>
+          {FRONTS}
+        </CardStack>
+      );
+    }
+    const { container } = render(<Bound />, { wrapper });
+    await open(container);
+    // Card 1: turned by Enter, marked by its button.
+    fireEvent.keyDown(opened() as HTMLElement, { key: "Enter" });
+    const knew = await within(opened() as HTMLElement).findByRole("button", { name: "Knew it" });
+    knew.focus();
+    fireEvent.click(knew);
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 2 of 3, press to turn over"));
+    await waitFor(() => expect(document.activeElement).toBe(opened()));
+    // Card 2: turned, marked from the keyboard with the arrow; focus follows to card 3.
+    fireEvent.keyDown(opened() as HTMLElement, { key: "Enter" });
+    await within(opened() as HTMLElement).findByRole("button", { name: "Not yet" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 3 of 3, press to turn over"));
+    await waitFor(() => expect(document.activeElement).toBe(opened()));
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  // Live check 2026-10-12, fault 11: at 390 the fan's bar read only "Spanish vo…  4 / 12  Start over  Fan Grid ×": the
+  // counts were hidden on a phone and left to the footer, which sits behind the fan while it is open.
+  it("keeps the counts in the fan's bar on a phone: a short tally of the marks beside the place, the words for a screen reader", async () => {
+    const { container } = deck({ value: { a: "knew", b: "not-yet" } });
+    const dialog = await open(container);
+    const count = dialog.querySelector(".uc-overlay-count") as HTMLElement;
+    expect(count.querySelector(".uc-overlay-counts")?.textContent).toBe(" · Knew 1 · Not yet 1");
+    const tally = dialog.querySelector(".uc-overlay-bar .uc-overlay-tally") as HTMLElement;
+    expect(tally).toHaveAttribute("aria-hidden", "true");
+    expect([...tally.querySelectorAll("[data-mark]")].map((mark) => `${mark.getAttribute("data-mark")} ${mark.textContent}`)).toEqual(["knew 1", "not-yet 1"]);
+    // The phone's rule: the words leave the eye but stay for a screen reader, and the tally shows in their place.
+    const css = fs.readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8");
+    const phone = /@media \(max-width: 520px\) \{([\s\S]*?)\n\}/.exec(css.slice(css.indexOf(".ui-card .uc-overlay-count {")))?.[1] ?? "";
+    expect(phone).not.toMatch(/\.uc-overlay-counts\s*\{[^}]*display:\s*none/);
+    expect(phone).toMatch(/\.uc-overlay-counts\s*\{[^}]*clip-path/);
+    expect(phone).toMatch(/\.uc-overlay-tally\s*\{[^}]*display:\s*inline-flex/);
+    expect(css).toMatch(/\.ui-card \.uc-overlay-tally \{[^}]*display:\s*none/);
+  });
+
   it("keeps an answered deck's result and its Done, the marks frozen", () => {
     const { container } = deck({ value: { a: "knew", b: "not-yet", c: "knew" }, answered: "done", readOnly: true });
     expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 2 of 3");
@@ -279,21 +327,23 @@ describe("Start over (DECISIONS 93, the operator's addition)", () => {
     expect(onChange).toHaveBeenLastCalledWith({});
   });
 
-  it("after the answer, reopens through the host's reopen and clears the marks once the deck is open again", () => {
+  it("after the answer, reopens through the host's reopen with its marks cleared, and writes nothing itself", () => {
     const reopen = vi.fn();
     const marks = { a: "knew", b: "not-yet", c: "knew" };
     const { container, onChange, rerender, h } = deck({ value: marks, answered: "done", readOnly: true, reopen });
     fireEvent.click(within(foot(container)).getByRole("button", { name: "Start over" }));
+    // The value its field opens with: the reopen writes it into the stored card (live check 2026-10-12, fault 1).
     expect(reopen).toHaveBeenCalledTimes(1);
+    expect(reopen).toHaveBeenCalledWith({});
     expect(onChange).not.toHaveBeenCalled();
-    // The reopen landed: the card is open at its next revision with the answer's marks still in its data.
+    // The reopen landed with the marks cleared in the record: the deck shows the new round and writes nothing.
     rerender(
-      <CardStack {...h} label="Honeybees" back={BACKS} action={DONE} onChange={onChange} value={marks}>
+      <CardStack {...h} label="Honeybees" back={BACKS} action={DONE} onChange={onChange} value={{}}>
         {FRONTS}
       </CardStack>,
     );
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenLastCalledWith({});
+    expect(foot(container).querySelector(".uc-foot-text > span")?.textContent).toBe("3 to go");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("leaves the marks alone when the deck is reopened by the answered tag's round x, not by Start over", () => {
@@ -371,10 +421,12 @@ describe("flip-cards through the real surface", () => {
     const answered = flashcards({ state: "answered", data: { ...recipe.data, marks } });
     const { container, rerender } = render(<UiSurface card={answered} onAction={() => {}} answered="done" reopen={reopen} live />);
     fireEvent.click(await within(container).findByRole("button", { name: "Start over" }));
+    // Keyed as the deck's value is bound, as a press's values are.
     expect(reopen).toHaveBeenCalledTimes(1);
-    // The runtime's reopen: open, the next round and revision, the answer's marks kept in the data model.
+    expect(reopen).toHaveBeenCalledWith({ marks: {} });
+    // The runtime's reopen: open, the next round and revision, the marks cleared in the data model by the reopen.
     await act(async () => {
-      rerender(<UiSurface card={{ ...answered, state: "open", round: 2, revision: 2 }} onAction={() => {}} readOnly={false} live />);
+      rerender(<UiSurface card={{ ...answered, state: "open", round: 2, revision: 2, data: { ...recipe.data, marks: {} } }} onAction={() => {}} readOnly={false} live />);
     });
     await waitFor(() => expect(container.querySelector(".uc-foot-text > span")?.textContent).toBe(`${VALUES.length} to go`));
     expect(topCard(container)).toHaveTextContent("la manzana");

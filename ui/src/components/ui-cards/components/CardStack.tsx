@@ -195,8 +195,6 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const flipBox = useRef<HTMLDivElement>(null);
   const foot = useRef<HTMLDivElement>(null);
   const toDone = useRef(false);
-  // A Start over pressed on an answered deck: its marks are cleared once the reopen has opened it again.
-  const restart = useRef(false);
   /** The first card after `from` (in the deck's order, wrapping) with no mark in `given`. */
   const unmarked = (given: Record<string, string>, from = -1): string | undefined =>
     items.map((_, i) => items[(from + 1 + i) % n]).find((it) => !given[it.id])?.id;
@@ -478,7 +476,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     away.cancel();
     await back.finished.catch(() => undefined);
   };
-  /** A mark on the opened card: it goes back to the fan with its dot as the next unmarked card opens; after the last, Done. */
+  /**
+   * A mark on the opened card: it goes back to the fan with its dot as the next unmarked card opens, and keyboard focus
+   * goes with it; after the last, Done (the fan's close puts focus there). The pressed button leaves with the turned
+   * side, so focus left on it fell to the page after every mark (live check 2026-10-12, fault 6).
+   */
   const markCard = (mark: string) => {
     const id = focusRef.current;
     if (!marking || !id) return;
@@ -486,8 +488,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     props.onChange?.(next);
     setTurned(false);
     const following = unmarked(next, items.findIndex((it) => it.id === id));
-    if (following) setFocus(following);
-    else {
+    if (following) {
+      setFocus(following);
+      requestAnimationFrame(() => cardRefs.current[following]?.focus({ preventScroll: true }));
+    } else {
       toDone.current = true;
       close();
     }
@@ -496,12 +500,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   markRef.current = marking ? markCard : null;
   /**
    * Start over (DECISIONS 93): every mark cleared, back to the first card, front up. An answered deck is opened again
-   * first, through the chat's reopen (the answered tag's round x), and its marks go once it is open.
+   * through the chat's reopen (the answered tag's round x) carrying its marks cleared, which the runtime writes into the
+   * stored card in the same move: clearing them only here, once it was open, left the old round's marks in the record,
+   * so a reload drew the old result with a live go-again (live check 2026-10-12, fault 1).
    */
   const startOver = () => {
     if (!marking) {
-      restart.current = true;
-      props.reopen?.();
+      props.reopen?.({});
       return;
     }
     props.onChange?.({});
@@ -512,12 +517,6 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   };
   // Small and quiet, under the deck beside the counts or the result, and in the fan's bar.
   const restartButton = knew + notYet > 0 && (marking || props.reopen) ? <PlainButton className="uc-restart" label="Start over" variant="borderless" size="sm" onClick={startOver} /> : null;
-  useEffect(() => {
-    if (!marking || !restart.current) return;
-    restart.current = false;
-    props.onChange?.({});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marking]);
 
   const orderFor = (c: string | null): Item[] => (c && items.some((it) => it.id === c) ? [...items.filter((it) => it.id !== c), items.find((it) => it.id === c)!] : items);
   const pickCard = (it: Item) => {
@@ -701,6 +700,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
               aria-labelledby={titleId}
               ref={overlay}
               data-view={view}
+              data-flip={flip ? "" : undefined}
               // Built ahead of the click: laid out where the deck is, but neither drawn, nor hit, nor in the accessibility tree.
               style={open ? sized : { ...sized, visibility: "hidden" }}
             >
@@ -725,6 +725,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                         {focus ? " · " : ""}
                         {counts}
                       </span>
+                    </span>
+                  ) : null}
+                  {flip ? (
+                    // On a phone the words give way to the cards' own dots, each with its count (components.css).
+                    <span className="uc-overlay-tally uc-tnum" aria-hidden="true">
+                      <span data-mark={KNEW}>{knew}</span>
+                      <span data-mark={NOT_YET}>{notYet}</span>
                     </span>
                   ) : null}
                   {marking ? restartButton : null}
