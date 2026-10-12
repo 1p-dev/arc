@@ -351,6 +351,40 @@ describe("the ui-cards skill", () => {
     expect(tilesCard.summary).toBe(tiles.summary);
   });
 
+  it("teaches a line's second series as the canon and ui_show take it, and one series on bars (lanes/chart.md)", async () => {
+    const charts = lineStarting(section("Building from components"), "- **Charts**:");
+    const two = charts.slice(charts.indexOf("Two series"), charts.indexOf("When the exact figures"));
+    expect(two).toBe(
+      "Two series to compare over the same points (this year against last, two people's scores) are one line chart: the first in `points`, the second in `compare` under the same labels in the same order (leave out a label it has no value for), and `series` names the two for the legend, the first's name first, a word or two each. A bar chart draws one series: two sets of figures by category are a `Table` with a column each. ",
+    );
+    expect(COMPONENTS.Chart.props.compare).toMatchObject({ kind: "object", bindable: true, max: COMPONENTS.Chart.props.points.max });
+    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
+
+    // A card written as the line says, through the real ui_show: last year's spending under this year's months, one
+    // left out; and the bar chart the line says draws one series, refused.
+    const store = createUiInstancesStore({ db: new DatabaseSync(":memory:"), now: () => 0 });
+    const tools = createUiTools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      store,
+      now: () => 0,
+      newId: () => "ui_cccccccccccccccccccc",
+    });
+    const run = async (args: Record<string, unknown>) =>
+      JSON.parse((await tools.uiShow({ sessionKey: "agent:main:main" }).execute("call", args)).content[0]?.text ?? "{}") as Record<string, unknown>;
+    const months = ["Jan", "Feb", "Mar"].map((label, i) => ({ label, value: 1000 + i * 50 }));
+    const chart = (kind: string) => ({
+      title: "Spending, this year and last",
+      summary: "By month",
+      components: [{ id: "root", component: "Chart", kind, unit: "£", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"] }],
+      data: { thisYear: months, lastYear: [months[0], months[2]] },
+    });
+    expect(await run(chart("line"))).toMatchObject({ uiId: "ui_cccccccccccccccccccc", status: "shown" });
+    expect(await run(chart("bar"))).toMatchObject({ error: "ui_invalid", errors: [{ path: "/components/0/compare" }] });
+  });
+
   it("opens building from components with the operator's layout block, once, and names no tiles rule (DECISIONS 57)", () => {
     const building = section("Building from components");
     const paragraphs = building.split("\n\n").map((paragraph) => paragraph.trim());
