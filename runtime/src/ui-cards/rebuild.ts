@@ -2,7 +2,7 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers, startOverData } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
-import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withNeutralLabels } from "./recipes/fill.js";
+import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withNeutralLabels, withoutAnswers } from "./recipes/fill.js";
 import { getRecipe, type RecipeComponent } from "./recipes/index.js";
 import { currentRecipeName } from "./recipes/renames.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
@@ -164,9 +164,11 @@ function filledShowArgs(args: Record<string, unknown>, details: unknown): { name
   const kept = isPlainObject(details) ? details[FILL_DETAILS_KEY] : undefined;
   if (isPlainObject(kept) && typeof kept.recipe === "string" && typeof kept.title === "string" && Array.isArray(kept.components)) {
     const { recipe: name, ...card } = kept;
-    // The fill gave a page link with no words "See the page" and a row's disclosure with something to open and no words
-    // "Details" (`withNeutralLabels`); the call's data does not carry them.
-    const data = withNeutralLabels(card.components as RecipeComponent[], args.data);
+    // The fill took out the person's answers the agent seeded (`withoutAnswers`, against the recipe's sample), gave a
+    // page link with no words "See the page" and a row's disclosure with something to open and no words "Details"
+    // (`withNeutralLabels`); the call's data says none of it.
+    const components = card.components as RecipeComponent[];
+    const data = withNeutralLabels(components, withoutAnswers(getRecipe(currentRecipeName(name))?.data, components, args.data));
     return { name: currentRecipeName(name), show: { ...card, data, ...(args.wait !== undefined ? { wait: args.wait } : {}) } };
   }
   const recipe = typeof args.recipe === "string" ? getRecipe(currentRecipeName(args.recipe)) : undefined;

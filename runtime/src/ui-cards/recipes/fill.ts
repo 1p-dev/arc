@@ -38,16 +38,22 @@
  * `checkBoundLists` as `ui_show` holds it, unless the recipe draws a fixed
  * number, a tab or a column per item), a text or a number where it has one,
  * and no key the sample does not have, since a key nothing reads draws
- * nothing, except a key the recipe's own components bind (time-slots' pick
- * at `/selection`, which its sample leaves out because a card starts with
- * nothing picked): refused, it cost every such fill a round trip (live
- * check 2026-10-12, fault 12), and the canon checks its value as it checks
- * any bound value. A value left out draws nothing, as the views already do, except
+ * nothing. A value left out draws nothing, as the views already do, except
  * what a card cannot do without: a pick's value and title, a fact's label, a
  * tab's title, a button's words. The check reads the card as the fill draws
  * it, so a button the fill took out asks for no words. Each refusal is at a
  * JSON pointer into `data` with a hint naming the sample's keys, or, for a
  * list past its cap, the canon's way to show it instead.
+ *
+ * What a fill takes out of the data before the check: the person's answer
+ * where the sample has none (`withoutAnswers`, which the transcript rebuild
+ * calls too). A key the recipe's own components write as the person's value,
+ * which its sample leaves out because the card starts with nothing picked
+ * (time-slots' pick at `/selection`, a deck's `/marks`), is not the agent's
+ * to give: refused, it cost every such fill a round trip (live check
+ * 2026-10-12, fault 12); taken unchecked, a seed of the wrong kind (a list
+ * where a pick writes a text) locked the card, since the acceptor holds an
+ * answer to the seed's type. Dropped, the card starts as the recipe draws it.
  *
  * What a fill adds to the data: neutral words for a label the recipe binds,
  * where the agent gives what the label is about and no words for it
@@ -68,6 +74,7 @@
 
 import { checkBoundLists, COMPONENTS, RECORD_FIELDS } from "../../canon/a2ui-chat-catalogue.mjs";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
+import { VALUE_PROPS } from "../spec-fields.js";
 import type { LocatedError } from "../types.js";
 import type { Recipe, RecipeComponent } from "./index.js";
 
@@ -164,7 +171,8 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   // A final action left with nothing to choose from: the data gives none of its picks an option.
   const unpickable = kept ? [...kept].filter((name) => declared.has(name) && nothingToPick(recipe.components, name, args.data)) : [];
   const components = tabsForData(withoutDroppedPicks(recipe.components, [...dropped, ...unpickable]), args.data);
-  const errors = checkFillData({ ...recipe, components }, args.data);
+  const data = withoutAnswers(recipe.data, components, args.data);
+  const errors = checkFillData({ ...recipe, components }, data);
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -175,7 +183,7 @@ export function fillRecipe(recipe: Recipe, args: Record<string, unknown>): FillO
   const card: FilledCard = { title, ...(summary ? { summary } : {}), components, finalActions: shownFinal };
   return {
     ok: true,
-    show: { ...card, data: withNeutralLabels(components, args.data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
+    show: { ...card, data: withNeutralLabels(components, data), ...(args.wait !== undefined ? { wait: args.wait } : {}) },
     details: { recipe: recipe.name, ...card },
   };
 }
@@ -668,33 +676,52 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
   return reads;
 }
 
-/** Every data path the card's components bind, each under the template item it is drawn for (`*` for any item). */
-function boundPatterns(components: readonly RecipeComponent[]): Pattern[] {
-  const patterns: Pattern[] = [];
-  const note = (value: unknown, scope: Pattern) => {
-    if (isBinding(value)) {
-      patterns.push(resolvePattern(value.path, scope));
-    }
-  };
+/** Whether the sample leaves out the key a pattern ends in, where it has what holds it: an answer it starts without. */
+function sampleLeavesOut(shape: Shape, pattern: Pattern): boolean {
+  let holder: Shape | null | undefined = shape;
+  for (const segment of pattern.slice(0, -1)) {
+    holder = holder?.kind === "object" ? holder.keys.get(segment) : holder?.kind === "list" && (segment === "*" || /^\d+$/.test(segment)) ? holder.item : undefined;
+  }
+  const key = pattern.at(-1);
+  return holder?.kind === "object" && key !== undefined && !holder.keys.has(key);
+}
+
+/**
+ * The data without the person's answers the agent seeded (live check 2026-10-12, fault 12, see the module note): each
+ * key the card's components write as the person's value (`value`, `selections`, `selected`) where `sample` has none,
+ * at the top or in each item a template draws. A copy when anything is taken out, else the data itself. `fillRecipe`
+ * and the transcript rebuild both call it, so a rebuilt card is the one shown.
+ */
+export function withoutAnswers(sample: Record<string, unknown> | undefined, components: readonly RecipeComponent[], data: unknown): unknown {
+  if (!isPlainObject(data)) {
+    return data;
+  }
+  const shape = shapeOf(sample);
+  const answers: Pattern[] = [];
   walkCard(components, (component, scope) => {
-    for (const [prop, value] of Object.entries(component)) {
-      if (prop === "id" || prop === "component") {
-        continue;
-      }
-      note(value, scope);
-      for (const record of Array.isArray(value) ? value : []) {
-        for (const inner of isPlainObject(record) ? Object.values(record) : []) {
-          note(inner, scope);
-        }
+    for (const prop of VALUE_PROPS) {
+      const value = component[prop];
+      const pattern = isBinding(value) ? resolvePattern(value.path, scope) : null;
+      if (pattern && sampleLeavesOut(shape, pattern)) {
+        answers.push(pattern);
       }
     }
   });
-  return patterns;
+  const seeded = (root: unknown) =>
+    answers.flatMap((pattern) =>
+      expand(pattern.slice(0, -1), root)
+        .map(({ value }) => ({ holder: value, key: pattern.at(-1) as string }))
+        .filter((place): place is { holder: Record<string, unknown>; key: string } => isPlainObject(place.holder) && Object.prototype.hasOwnProperty.call(place.holder, place.key)),
+    );
+  if (seeded(data).length === 0) {
+    return data;
+  }
+  const out = structuredClone(data);
+  for (const { holder, key } of seeded(out)) {
+    delete holder[key];
+  }
+  return out;
 }
-
-/** Whether a bound pattern names exactly the key at `at`: `*` stands for any item of a list, a digit for that one. */
-const bindsKey = (patterns: readonly Pattern[], at: readonly string[], key: string): boolean =>
-  patterns.some((pattern) => pattern.length === at.length + 1 && pattern[at.length] === key && at.every((segment, index) => pattern[index] === segment || (pattern[index] === "*" && /^\d+$/.test(segment))));
 
 /** Every place a pattern reaches in the data, with what is there (undefined where nothing is). */
 function expand(pattern: Pattern, data: unknown): Array<{ at: string[]; value: unknown }> {
@@ -764,9 +791,7 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
     return errors;
   }
   // The card as a fill draws it for this data: a tab per item given, so fewer than the recipe's tabs are not a fault.
-  const drawn = tabsForData(recipe.components, data);
-  const reads = readsOf(drawn);
-  const bound = boundPatterns(drawn);
+  const reads = readsOf(tabsForData(recipe.components, data));
   const walk = (value: unknown, shape: Shape, at: string[]): void => {
     if (errors.length >= 8 || shape.kind === "any") {
       return;
@@ -784,10 +809,6 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       for (const [key, inner] of Object.entries(value)) {
         const expected = shape.keys.get(key);
         if (!expected) {
-          // A key the recipe's own components bind is the card's, though its sample leaves it out (fault 12).
-          if (bindsKey(bound, at, key)) {
-            continue;
-          }
           const guess = nearest(key, known);
           fail([...at, key], `not a key of the ${recipe.name} recipe's data here (${known.join(", ")})`, guess ? `did you mean "${guess}"?` : undefined);
           continue;

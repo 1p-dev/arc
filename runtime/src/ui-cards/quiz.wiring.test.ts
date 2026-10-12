@@ -102,7 +102,10 @@ describe("ui_show fills the quiz skill's recipes", () => {
   });
 
   it("refuses a question whose data already holds the pick, or whose answer is no option, storing nothing", async () => {
-    expect(await show({ recipe: "pick-and-reveal", data: { ...sample("pick-and-reveal"), pick: "valletta" } })).toMatchObject({ error: "ui_invalid" });
+    // Filled, a seeded pick is the person's answer, not the agent's: the fill takes it out and the question starts
+    // unpicked (live check 2026-10-12, fault 12, `fill-seed.wiring.test.ts`); nothing shows it answered.
+    expect(await show({ recipe: "pick-and-reveal", data: { ...sample("pick-and-reveal"), pick: "valletta" } })).toMatchObject({ uiId: QUESTION, status: "waiting" });
+    expect(store.get(QUESTION)?.data).not.toHaveProperty("pick");
     const question = getRecipe("pick-and-reveal")!;
     // Sent as components the seeded pick is refused by the canon's rule, at the pick.
     expect(await show({ title: "Q", components: question.components, data: { ...question.data, pick: "valletta" }, finalActions: ["answer"] })).toMatchObject({
@@ -113,7 +116,7 @@ describe("ui_show fills the quiz skill's recipes", () => {
       error: "ui_invalid",
       errors: [{ path: "/data/reveal/answer", message: '"zadar" is not one of the options' }],
     });
-    expect(store.listBySession(SESSION)).toEqual([]);
+    expect(store.listBySession(SESSION).map((card) => card.uiId)).toEqual([QUESTION]);
   });
 });
 

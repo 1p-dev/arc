@@ -31,6 +31,7 @@ import {
   PAGE_LINK_LABEL,
   sampleKeysLine,
   withNeutralLabels,
+  withoutAnswers,
 } from "./fill.js";
 import { getRecipe, listRecipes, type Recipe, type RecipeComponent } from "./index.js";
 
@@ -502,13 +503,20 @@ describe("the time-slots recipe (steering round 24)", () => {
   });
 
   // Live check 2026-10-12, fault 12: the first fill was refused at /data/selection, "not a key of the time-slots
-  // recipe's data here (weeks)", though the recipe's own day-entries binds its value to that path: a round trip a fill.
-  it("takes a key its own components bind though the sample leaves it out, the time picked at /selection, and still refuses one nothing binds", () => {
+  // recipe's data here (weeks)", though the recipe's own day-entries writes the person's pick there: a round trip a
+  // fill. The pick is the person's, not the agent's: the fill takes it out, whatever was seeded, and the card starts
+  // unpicked (`fill-seed.wiring.test.ts` answers such a card through the acceptor).
+  it("takes out the person's answer the sample leaves out, the time picked at /selection, and still refuses a key nothing binds", () => {
     const weeks = slots.data?.weeks as Array<{ days: Array<{ entries: Array<{ value: string }> }> }>;
     const pick = weeks[0]?.days[0]?.entries[0]?.value;
-    expect(checkFillData(slots, { ...slots.data, selection: pick })).toEqual([]);
-    const { built } = filled(slots, { recipe: "time-slots", data: { ...slots.data, selection: pick } });
-    expect(built.ok ? built.record.data.selection : built.errors).toBe(pick);
+    for (const selection of [pick, [], 0, ""]) {
+      const { built } = filled(slots, { recipe: "time-slots", data: { ...slots.data, selection } });
+      expect(built.ok ? built.record.data : built.errors).toEqual(slots.data);
+    }
+    expect(withoutAnswers(slots.data, slots.components, slots.data)).toBe(slots.data);
+    // A key the sample has is the agent's to give, a seeded answer included (the checklist's ticks).
+    const checklist = recipe("checklist");
+    expect(withoutAnswers(checklist.data, checklist.components, checklist.data)).toBe(checklist.data);
     // Each item of a list the card repeats over is bound as the list's item: a key its template reads is the item's own.
     expect(checkFillData(slots, { weeks: weeks.map((week) => ({ ...week, chosen: 1 })) })).toEqual(
       weeks.map((_, i) => expect.objectContaining({ path: `/data/weeks/${i}/chosen`, message: "not a key of the time-slots recipe's data here (name, badge, days)" })),
