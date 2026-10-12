@@ -515,6 +515,35 @@ describe("Chart: values clear of the lines, and a lone point drawn (live check 2
     }
   });
 
+  it("writes a value over its dot at its own place, 10 px over it, a peak on the top gridline too: nothing crosses it or is cut by it", () => {
+    // The skeptic's cases (2026-10-12): a value's own dot kept its first place over the dot from it, so every value over
+    // a dot went 4 px further out, and one on the top gridline (a round peak: 100 /100, 100%) fell under its dot, into
+    // the line, its box cutting the line. 97 /100 is a value over its dot below the top gridline, which runs under its
+    // words and so is cut under its box (its backing); the two peaks' boxes are over the top gridline and cut nothing.
+    const WEEKS = [60, 72, 80, 90, 100].map((value, i) => ({ label: `W${i + 1}`, value }));
+    const cases: Array<[string, Partial<ChartProps> & Pick<ChartProps, "kind" | "points">]> = [
+      ["100 /100", { kind: "line", points: WEEKS, unit: "/100" }],
+      ["100%", { kind: "line", points: [40, 70, 100, 80, 75, 60].map((value, i) => ({ label: MONTHS[i], value })), unit: "%", highlight: "Mar" }],
+      ["97 /100", { kind: "line", points: WEEKS.map((point, i) => (i === 4 ? { ...point, value: 97 } : point)), unit: "/100" }],
+    ];
+    for (const width of [358, 680]) {
+      room = width;
+      for (const [text, props] of cases) {
+        const { figure, unmount } = draw(props);
+        const values = [...figure.querySelectorAll<SVGTextElement>("text.uc-chart-value")];
+        const at = values.findIndex((node) => node.textContent === text);
+        const dot = [...figure.querySelectorAll("circle.uc-chart-dot")].find((node) => node.getAttribute("cx") === values[at].getAttribute("x"));
+        expect(Number(values[at].getAttribute("y")) - Number(dot?.getAttribute("cy")), `${text} at ${width} px`).toBe(-10);
+        const lines = [...figure.querySelectorAll("path.uc-chart-line")].flatMap((path) => segments(path.getAttribute("d") ?? ""));
+        const gridlines = [...figure.querySelectorAll("line")].map((node) => ["x1", "y1", "x2", "y2"].map((name) => Number(node.getAttribute(name))));
+        expect(lines.some((segment) => through(segment, glyphs(values[at]))), `${text} at ${width} px: a line through it`).toBe(false);
+        const cut = cutsOf(figure)[at];
+        expect([...lines, ...(text === "97 /100" ? [] : gridlines)].some((segment) => through(segment, cut)), `${text} at ${width} px: a line under its cut`).toBe(false);
+        unmount();
+      }
+    }
+  });
+
   it("backs every value with a solid box: the lines and gridlines are drawn under a mask that cuts a box round each value's words", () => {
     for (const width of [358, 680]) {
       room = width;

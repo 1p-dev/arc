@@ -64,11 +64,15 @@ function wide(text: string): number {
 const crisp = (v: number) => Math.round(v) + 0.5;
 
 type Box = number[];
-/** A value's words as a box, `[left, top, right, bottom]`, written at `x` by its anchor with its baseline at `y`, with 3 px round them. */
+/**
+ * A value's words as a box, `[left, top, right, bottom]`, written at `x` by its anchor with its baseline at `y`: 3 px
+ * round them across, 2 over the figures and 3 under a comma's tail, so a line's 2 px kept out of it ends 5 px under the
+ * figures.
+ */
 function wordsBox(text: string, x: number, y: number, anchor: string): Box {
   const w = wide(text);
   const l = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
-  return [l - 3, y - 11, l + w + 3, y + 5];
+  return [l - 3, y - 11, l + w + 3, y + 6];
 }
 /** Whether two boxes overlap. */
 const meet = (p: Box, q: Box) => p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3];
@@ -195,7 +199,9 @@ function line({ points, mark, names }: ChartReading, w: number, value: (n: numbe
   // A point of the second line with no value either side is drawn as its dot (a moveto alone draws nothing).
   const lone = second.flatMap((at, i) => (at && !second[i - 1] && !second[i + 1] && !dotted.includes(i) ? [i] : []));
   const foot = names ? 216 : 200;
-  const taken: Box[] = [...dotted, ...lone].flatMap((i) => [first[i], second[i]]).flatMap((at) => (at ? [[at[0] - 6, at[1] - 6, at[0] + 6, at[1] + 6]] : []));
+  // A dot's 4 px (its edge in the background's colour may go under a value's box): a value at its own place over its
+  // dot, 10 px up, meets none of it.
+  const taken: Box[] = [...dotted, ...lone].flatMap((i) => [first[i], second[i]]).flatMap((at) => (at ? [[at[0] - 4, at[1] - 4, at[0] + 4, at[1] + 4]] : []));
   // The first point's words run from it and the last's up to it, so neither leaves the drawing; the rest are centred.
   const anchor = (i: number) => (n < 2 ? "middle" : i ? (i === n - 1 ? "end" : "middle") : "start");
   /**
