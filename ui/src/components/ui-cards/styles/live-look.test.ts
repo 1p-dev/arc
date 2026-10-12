@@ -194,6 +194,77 @@ describe("a press on a touch screen (fault 9)", () => {
   });
 });
 
+describe("a focus ring on an opened card in the fan (fault 9, the skeptic's light-theme finding)", () => {
+  const SCRIM = ".ui-card:is(.uc-overlay, .uc-lightbox) :focus-visible";
+  const FACE = ".ui-card.uc-overlay .uc-rcard :focus-visible";
+
+  it("is the theme's full ring on the card's own surface, 3:1 or more in both themes, where the scrim's white was 1:1 in light", () => {
+    const scrim = ALL.find((rule) => rule.context === "" && rule.selector.startsWith(SCRIM))!;
+    const face = ALL.find((rule) => rule.context === "" && rule.selector.startsWith(FACE));
+    expect(face?.selector).toBe(`${FACE}, .ui-card.uc-overlay .uc-rcard .uc-track:has(.uc-track-item:focus-visible)`);
+    expect(declared(face!.body, "outline-color")).toBe("var(--uc-ring)");
+    // It wins over the scrim's ring: later in the sheet and one class more specific.
+    expect(ALL.indexOf(face!)).toBeGreaterThan(ALL.indexOf(scrim));
+    for (const dark of [false, true]) {
+      const { colour } = theme(dark);
+      const surface = colour("--uc-surface");
+      expect(contrast(colour("--uc-ring"), surface), dark ? "dark" : "light").toBeGreaterThanOrEqual(3);
+    }
+    // The scrim's white on the light card, for the record: no ring at all.
+    expect(contrast([255, 255, 255], theme(false).colour("--uc-surface"))).toBeLessThan(1.05);
+  });
+
+  it("is drawn at 3:1 or more where it sits in both themes: white on the scrim (the bar, a card in the fan, the viewer), the full ring on the opened card", () => {
+    /** A selector list's first selector: jsdom's selector engine cannot read the :has() half, so the plain half is read. */
+    const first = (list: string) => {
+      let depth = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i] === "(") depth += 1;
+        else if (list[i] === ")") depth -= 1;
+        else if (list[i] === "," && depth === 0) return list.slice(0, i);
+      }
+      return list;
+    };
+    const rings = ALL.filter((r) => r.context === "" && (r.selector.startsWith(SCRIM) || r.selector.startsWith(FACE)));
+    document.body.innerHTML = `
+      <div class="ui-card uc-overlay">
+        <div class="uc-overlay-bar"><button class="uc-btn" id="close">Close</button></div>
+        <div class="uc-rcard uc-fan-card" tabindex="0" id="card">
+          <div class="uc-rcard-turn"><div class="uc-rcard-actions">
+            <button class="uc-btn" id="not-yet">Not yet</button><a class="uc-link" href="https://example.com" id="link">Page</a>
+          </div></div>
+        </div>
+      </div>
+      <div class="ui-card uc-lightbox"><div class="uc-lightbox-tools"><button class="uc-btn" id="next">Next</button></div></div>`;
+    for (const dark of [false, true]) {
+      const { token, colour } = theme(dark);
+      // jsdom computes no var() in a colour, so the theme's values go in as written colours.
+      const style = document.createElement("style");
+      document.head.appendChild(style);
+      for (const rule of rings) {
+        const body = rule.body.replace(/var\((--uc-[a-z-]+)\)/g, (_, name: string) => `rgb(${colour(name).map(Math.round).join(", ")})`);
+        style.sheet!.insertRule(`${first(rule.selector)} {${body}}`, style.sheet!.cssRules.length);
+      }
+      const ringOf = (id: string): RGB => {
+        const el = document.getElementById(id)!;
+        el.focus();
+        expect(document.activeElement, id).toBe(el);
+        const m = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(getComputedStyle(el).outlineColor);
+        expect(m, `${id}: ${getComputedStyle(el).outlineColor}`).toBeTruthy();
+        return [Number(m![1]), Number(m![2]), Number(m![3])];
+      };
+      const surface = colour("--uc-surface");
+      const scrim = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(token("--uc-scrim"))!;
+      const onScrim = mix([Number(scrim[1]), Number(scrim[2]), Number(scrim[3])], surface, Number(scrim[4]));
+      const where = dark ? "dark" : "light";
+      for (const id of ["close", "card", "next"]) expect(contrast(ringOf(id), onScrim), `${id} ${where}`).toBeGreaterThanOrEqual(3);
+      for (const id of ["not-yet", "link"]) expect(contrast(ringOf(id), surface), `${id} ${where}`).toBeGreaterThanOrEqual(3);
+      style.remove();
+    }
+    document.body.innerHTML = "";
+  });
+});
+
 describe("the smaller look faults", () => {
   it("draws the viewer's caption on up to two lines, not one cut short", () => {
     const caption = ruleFor(".ui-card .uc-lightbox-caption");

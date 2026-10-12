@@ -2197,10 +2197,15 @@
 
 /* On the scrim a focus ring is the scrim's own light colour, not the soft ring of the card (30% of the ring colour,
    about 1.2:1 on the scrim): 3:1 or more round the fan's and the viewer's controls and the cards in the fan (live check
-   2026-10-12, fault 9) */
+   2026-10-12, fault 9). A control on an opened card (its marks, Choose, its links) is ringed on the card's own surface,
+   white in the light theme, so there the ring is the theme's full ring colour, 3:1 or more on the card in both themes */
 .ui-card:is(.uc-overlay, .uc-lightbox) :focus-visible,
 .ui-card.uc-overlay .uc-track:has(.uc-track-item:focus-visible) {
   outline-color: var(--uc-scrim-fg);
+}
+.ui-card.uc-overlay .uc-rcard :focus-visible,
+.ui-card.uc-overlay .uc-rcard .uc-track:has(.uc-track-item:focus-visible) {
+  outline-color: var(--uc-ring);
 }
 
 /* ── Touch: on a coarse pointer every control takes a press of at least 44 by 44 px (ui-responsive's hit areas; live
