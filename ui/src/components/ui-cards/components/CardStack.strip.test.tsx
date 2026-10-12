@@ -235,8 +235,9 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(box).toMatch(/overflow-x:\s*auto/);
     expect(box).toMatch(/overflow-y:\s*hidden/);
     expect(box).toMatch(/scroll-snap-type:\s*x mandatory/);
-    // A swipe at the first or last card neither scrolls the chat under it nor goes back a page.
-    expect(box).toMatch(/overscroll-behavior-x:\s*contain/);
+    // A swipe past the first or last card goes on to the page's root, whose overscroll-behavior keeps the browser from
+    // going back or forward a page (the describe block "a swipe past either end stays in the chat" below).
+    expect(box).toMatch(/overscroll-behavior-x:\s*auto/);
     // The screen less 64 px a card, the first and last centred: 20 px of the next card peeks past 12 px of gap.
     expect(box).toMatch(/padding-inline:\s*max\(32px, calc\(\(100% - var\(--uc-strip-max\)\) \/ 2\)\)/);
     const card = rule(".ui-card .uc-strip > .uc-rcard");
@@ -438,6 +439,151 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(nav).toMatch(/width:\s*44px/);
     expect(nav).toMatch(/height:\s*44px/);
     expect(CSS.top.some((r) => /\.uc-strip-nav \.uc-btn/.test(r.slice(0, r.indexOf("{"))) && /background:\s*var\(--uc-scrim-fill\)/.test(r))).toBe(true);
+  });
+});
+
+// ── The browser's back and forward swipe (live phone recheck D2-obs, lane strip-overscroll) ─────────────────────────
+
+/** Every rule of the card stylesheets, in the order styles/index.ts imports them, inside at-rule blocks too (a rule
+ *  under a media query counts as if it held: stricter, never looser), comments stripped. */
+function allRules(): Array<{ selectors: string[]; body: string; order: number }> {
+  const out: Array<{ selectors: string[]; body: string; order: number }> = [];
+  const walk = (text: string) => {
+    let index = 0;
+    for (;;) {
+      const open = text.indexOf("{", index);
+      if (open < 0) return;
+      let depth = 1;
+      let cursor = open + 1;
+      for (; depth > 0; cursor += 1) {
+        if (text[cursor] === "{") depth += 1;
+        if (text[cursor] === "}") depth -= 1;
+      }
+      const head = text.slice(index, open).trim();
+      const body = text.slice(open + 1, cursor - 1);
+      if (head.startsWith("@")) {
+        if (!/^@(-webkit-)?keyframes/.test(head)) walk(body);
+      } else out.push({ selectors: splitList(head), body, order: out.length });
+      index = cursor;
+    }
+  };
+  for (const file of ["tokens", "surfaces", "chat", "components", "motion"]) {
+    walk(fs.readFileSync(path.resolve(__dirname, `../styles/${file}.css`), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+  }
+  return out;
+}
+/** A selector list split at its top-level commas. */
+function splitList(list: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    if (list[i] === "(" || list[i] === "[") depth += 1;
+    if (list[i] === ")" || list[i] === "]") depth -= 1;
+    if (list[i] === "," && depth === 0) {
+      parts.push(list.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(list.slice(start).trim());
+  return parts.filter(Boolean);
+}
+type Specificity = [number, number, number];
+const later = (a: Specificity, b: Specificity) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+/** A selector's specificity: ids, then classes, attributes and pseudo-classes, then types and pseudo-elements; `:is`,
+ *  `:not` and `:has` count as their most specific argument, `:where` as nothing. */
+function specificity(selector: string): Specificity {
+  const total: Specificity = [0, 0, 0];
+  let rest = selector;
+  const fn = /:(is|not|has|where)\(([^()]*)\)/;
+  for (let m = fn.exec(rest); m; m = fn.exec(rest)) {
+    if (m[1] !== "where") {
+      const best = splitList(m[2]).map(specificity).sort(later).at(-1) ?? [0, 0, 0];
+      best.forEach((n, i) => (total[i] += n));
+    }
+    rest = rest.slice(0, m.index) + " " + rest.slice(m.index + m[0].length);
+  }
+  const count = (pattern: RegExp, slot: 0 | 1 | 2) => {
+    rest = rest.replace(pattern, () => ((total[slot] += 1), " "));
+  };
+  count(/\[[^\]]*\]/g, 1);
+  count(/::[\w-]+(\([^)]*\))?/g, 2);
+  count(/:[\w-]+(\([^)]*\))?/g, 1);
+  count(/#[\w-]+/g, 0);
+  count(/\.[\w-]+/g, 1);
+  count(/(?<![\w-])[a-zA-Z][\w-]*/g, 2);
+  return total;
+}
+/** The overscroll-behavior that reaches an element from the card stylesheets, per axis, and the rule it came from: the
+ *  cascade by specificity, then order, over every rule that sets the shorthand or a longhand. jsdom computes none. */
+function overscroll(el: Element, rules = allRules()) {
+  const axis = { x: { value: "auto", from: "", spec: [-1, 0, 0] as Specificity, order: -1 }, y: { value: "auto", from: "", spec: [-1, 0, 0] as Specificity, order: -1 } };
+  for (const r of rules) {
+    const declared: { x?: string; y?: string } = {};
+    for (const m of r.body.matchAll(/overscroll-behavior(-x|-y)?\s*:\s*([^;]+)/g)) {
+      const values = m[2].trim().split(/\s+/);
+      if (m[1] === "-x") declared.x = values[0];
+      else if (m[1] === "-y") declared.y = values[0];
+      else [declared.x, declared.y] = [values[0], values[1] ?? values[0]];
+    }
+    if (!declared.x && !declared.y) continue;
+    for (const selector of r.selectors) {
+      // A selector jsdom cannot read fails the test rather than going unseen.
+      if (!el.matches(selector)) continue;
+      const spec = specificity(selector);
+      for (const key of ["x", "y"] as const) {
+        const value = declared[key];
+        const now = axis[key];
+        if (value && (later(spec, now.spec) > 0 || (later(spec, now.spec) === 0 && r.order >= now.order))) axis[key] = { value, from: selector, spec, order: r.order };
+      }
+    }
+  }
+  return { x: axis.x.value, y: axis.y.value, from: { x: axis.x.from, y: axis.y.from } };
+}
+
+describe("a swipe past either end stays in the chat (live phone recheck D2-obs)", () => {
+  // In Chrome a sideways touch swipe that scrolls nothing is the browser's back or forward swipe unless the page says
+  // no, and the page says so only when the swipe reaches its root: html's `overscroll-behavior: none` (index.css). A
+  // scroller on the way with `overscroll-behavior-x: contain` or `none` stops the swipe short of the root, the page then
+  // reports nothing, and the browser decides on whatever it was last told, or on nothing: on the strip's first card a
+  // swipe to the right went back a page, on its last a swipe to the left forward (headless Chrome 153, touch emulated,
+  // 320, 390 and 430: .local/cards-shots/strip-overscroll/tools/backswipe.mjs). So nothing in the strip may stop a
+  // sideways swipe: the strip's own overscroll is auto across, and a card's is contained up and down only.
+
+  it("leaves the browser's swipe to the page's root, which refuses it: html and body set overscroll-behavior none", () => {
+    const root = fs.readFileSync(path.resolve(__dirname, "../../../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(root).toMatch(/html,\s*body\s*\{[^}]*overscroll-behavior:\s*none;/);
+  });
+
+  it("stops no sideways swipe anywhere in the strip: the strip across auto, each card contained up and down only", async () => {
+    const { dialog } = await openSites(12);
+    const box = strip(dialog) as HTMLElement;
+    expect(overscroll(box)).toEqual({ x: "auto", y: "auto", from: { x: ".ui-card .uc-strip", y: "" } });
+    for (const card of stripCards(dialog)) expect(overscroll(card)).toEqual({ x: "auto", y: "contain", from: { x: ".ui-card .uc-strip > .uc-rcard", y: ".ui-card .uc-strip > .uc-rcard" } });
+    const rules = allRules();
+    // Without the strip's card rule a card would be the fan's opened card, contained both ways, and stop every swipe.
+    const fanOnly = rules.filter((r) => !r.selectors.includes(".ui-card .uc-strip > .uc-rcard"));
+    expect(overscroll(stripCards(dialog)[0], fanOnly).x).toBe("contain");
+    for (const el of [box, ...box.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+  });
+
+  it("stops none on a flashcard's front or back either", async () => {
+    const h = host("deck");
+    render(
+      <CardStack {...h} label="Honeybees" back={BACKS} action={{ event: { name: "done" } }} onChange={vi.fn()} value={{}}>
+        {FRONTS}
+      </CardStack>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
+    const card = inPlace(dialog)[0];
+    fireEvent.click(card);
+    await waitFor(() => expect(card).toHaveAttribute("data-turn", "back"));
+    const box = strip(dialog) as HTMLElement;
+    const rules = allRules();
+    for (const el of [box, ...box.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+    expect(overscroll(card, rules)).toMatchObject({ x: "auto", y: "contain" });
   });
 });
 

@@ -2099,9 +2099,14 @@
    their own order, their tops in line under the bar, the screen less 64 px wide up to --uc-strip-max (CardStack.tsx:
    560 px, a flashcard 420), the first and last centred by the padding, so 20 px of the next card peeks past the 12 px
    gap. The browser scrolls it and snaps to one card a swipe, however hard the fling; nothing reads its layout while it
-   moves. A swipe at either end neither scrolls the chat under it nor goes back a page. A card taller than the strip
-   scrolls inside itself, up and down only: a sideways swipe that starts on it is the strip's (the opened card's
-   overscroll containment, kept on both axes, held the swipe on the card and the strip never moved). */
+   moves. A card taller than the strip scrolls inside itself, up and down only: a sideways swipe that starts on it is
+   the strip's (the opened card's overscroll containment, kept on both axes, held the swipe on the card and the strip
+   never moved).
+   A swipe past either end goes on to the page's root and stops there: html's `overscroll-behavior: none` (index.css)
+   is what keeps the browser's back and forward swipe from leaving the chat, so the strip leaves its sideways overscroll
+   at auto. `contain` or `none` here cut the swipe off short of the root, the page then reported no overscroll, and
+   Chrome took the swipe for a back or forward one and left the chat (lane strip-overscroll). Nothing under the strip
+   is on that way to the root: the overlay is a child of body, not of the chat. */
 .ui-card .uc-strip {
   position: relative;
   z-index: 1;
@@ -2114,7 +2119,7 @@
   padding-inline: max(32px, calc((100% - var(--uc-strip-max)) / 2));
   overflow-x: auto;
   overflow-y: hidden;
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
 }
