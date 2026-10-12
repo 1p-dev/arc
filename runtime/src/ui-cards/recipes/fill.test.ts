@@ -501,6 +501,23 @@ describe("the time-slots recipe (steering round 24)", () => {
     expect(built.ok && [built.record.finalActions, built.record.wait]).toEqual([["choose"], true]);
   });
 
+  // Live check 2026-10-12, fault 12: the first fill was refused at /data/selection, "not a key of the time-slots
+  // recipe's data here (weeks)", though the recipe's own day-entries binds its value to that path: a round trip a fill.
+  it("takes a key its own components bind though the sample leaves it out, the time picked at /selection, and still refuses one nothing binds", () => {
+    const weeks = slots.data?.weeks as Array<{ days: Array<{ entries: Array<{ value: string }> }> }>;
+    const pick = weeks[0]?.days[0]?.entries[0]?.value;
+    expect(checkFillData(slots, { ...slots.data, selection: pick })).toEqual([]);
+    const { built } = filled(slots, { recipe: "time-slots", data: { ...slots.data, selection: pick } });
+    expect(built.ok ? built.record.data.selection : built.errors).toBe(pick);
+    // Each item of a list the card repeats over is bound as the list's item: a key its template reads is the item's own.
+    expect(checkFillData(slots, { weeks: weeks.map((week) => ({ ...week, chosen: 1 })) })).toEqual(
+      weeks.map((_, i) => expect.objectContaining({ path: `/data/weeks/${i}/chosen`, message: "not a key of the time-slots recipe's data here (name, badge, days)" })),
+    );
+    expect(checkFillData(slots, { ...slots.data, chosen: pick })).toEqual([
+      expect.objectContaining({ path: "/data/chosen", message: "not a key of the time-slots recipe's data here (weeks)" }),
+    ]);
+  });
+
   it("shows one week as one tile, a timetable or what is on, and refuses four", () => {
     const weeks = (slots.data?.weeks ?? []) as unknown[];
     const one = filled(slots, { recipe: "time-slots", title: "School week", data: { weeks: weeks.slice(1, 2) }, finalActions: [] });

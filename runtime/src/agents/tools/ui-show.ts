@@ -2,7 +2,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
-import { FILL_DETAILS_KEY, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
+import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
@@ -80,6 +80,13 @@ export const UI_INVALID_HINT =
 export const UI_INVALID_HINT_SANDBOXED = "Fix the listed paths and call ui_show again in this turn, keeping to the recipe's components.";
 /** A recipe filled with data that is not shaped like its sample: the components were never the agent's to fix. */
 export const UI_FILL_INVALID_HINT = "Fix the listed paths in data and call ui_show again in this turn with recipe and data shaped like the recipe's sample.";
+/**
+ * A recipe filled with a list longer than its component takes: the data alone does not fix it, so the result's hint
+ * says what each error's does (the canon's way to show the list, then `FILL_LIST_WAY_OUT`). On mai the two disagreed,
+ * the errors saying to send the components adapted and the result to call again with recipe and data, and the agent
+ * followed one (live check 2026-10-12).
+ */
+export const UI_FILL_LIST_HINT = `Do as each listed hint says: ${FILL_LIST_WAY_OUT} (sent as components, without recipe). Call ui_show again in this turn.`;
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
@@ -427,7 +434,9 @@ export function createUiTools(deps: UiToolsDeps): {
         const outcome = fillRecipe(recipe, params);
         renamedFrom = renamedRecipe(params.recipe) ? params.recipe.trim() : null;
         if (!outcome.ok) {
-          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(UI_FILL_INVALID_HINT) });
+          // A list past its cap has one way out, the one its errors give; anything else is the data's shape.
+          const tooLong = outcome.errors.some((error) => error.hint?.endsWith(FILL_LIST_WAY_OUT));
+          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(tooLong ? UI_FILL_LIST_HINT : UI_FILL_INVALID_HINT) });
         }
         filled = outcome;
         card = outcome.show;

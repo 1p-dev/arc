@@ -38,7 +38,11 @@
  * `checkBoundLists` as `ui_show` holds it, unless the recipe draws a fixed
  * number, a tab or a column per item), a text or a number where it has one,
  * and no key the sample does not have, since a key nothing reads draws
- * nothing. A value left out draws nothing, as the views already do, except
+ * nothing, except a key the recipe's own components bind (time-slots' pick
+ * at `/selection`, which its sample leaves out because a card starts with
+ * nothing picked): refused, it cost every such fill a round trip (live
+ * check 2026-10-12, fault 12), and the canon checks its value as it checks
+ * any bound value. A value left out draws nothing, as the views already do, except
  * what a card cannot do without: a pick's value and title, a fact's label, a
  * tab's title, a button's words. The check reads the card as the fill draws
  * it, so a button the fill took out asks for no words. Each refusal is at a
@@ -664,6 +668,34 @@ function readsOf(components: readonly RecipeComponent[]): Reads {
   return reads;
 }
 
+/** Every data path the card's components bind, each under the template item it is drawn for (`*` for any item). */
+function boundPatterns(components: readonly RecipeComponent[]): Pattern[] {
+  const patterns: Pattern[] = [];
+  const note = (value: unknown, scope: Pattern) => {
+    if (isBinding(value)) {
+      patterns.push(resolvePattern(value.path, scope));
+    }
+  };
+  walkCard(components, (component, scope) => {
+    for (const [prop, value] of Object.entries(component)) {
+      if (prop === "id" || prop === "component") {
+        continue;
+      }
+      note(value, scope);
+      for (const record of Array.isArray(value) ? value : []) {
+        for (const inner of isPlainObject(record) ? Object.values(record) : []) {
+          note(inner, scope);
+        }
+      }
+    }
+  });
+  return patterns;
+}
+
+/** Whether a bound pattern names exactly the key at `at`: `*` stands for any item of a list, a digit for that one. */
+const bindsKey = (patterns: readonly Pattern[], at: readonly string[], key: string): boolean =>
+  patterns.some((pattern) => pattern.length === at.length + 1 && pattern[at.length] === key && at.every((segment, index) => pattern[index] === segment || (pattern[index] === "*" && /^\d+$/.test(segment))));
+
 /** Every place a pattern reaches in the data, with what is there (undefined where nothing is). */
 function expand(pattern: Pattern, data: unknown): Array<{ at: string[]; value: unknown }> {
   let found: Array<{ at: string[]; value: unknown }> = [{ at: [], value: data }];
@@ -732,7 +764,9 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
     return errors;
   }
   // The card as a fill draws it for this data: a tab per item given, so fewer than the recipe's tabs are not a fault.
-  const reads = readsOf(tabsForData(recipe.components, data));
+  const drawn = tabsForData(recipe.components, data);
+  const reads = readsOf(drawn);
+  const bound = boundPatterns(drawn);
   const walk = (value: unknown, shape: Shape, at: string[]): void => {
     if (errors.length >= 8 || shape.kind === "any") {
       return;
@@ -750,6 +784,10 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
       for (const [key, inner] of Object.entries(value)) {
         const expected = shape.keys.get(key);
         if (!expected) {
+          // A key the recipe's own components bind is the card's, though its sample leaves it out (fault 12).
+          if (bindsKey(bound, at, key)) {
+            continue;
+          }
           const guess = nearest(key, known);
           fail([...at, key], `not a key of the ${recipe.name} recipe's data here (${known.join(", ")})`, guess ? `did you mean "${guess}"?` : undefined);
           continue;

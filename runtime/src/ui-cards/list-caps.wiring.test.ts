@@ -12,7 +12,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildUiUpdateTool } from "../agents/tools/ui-update.js";
-import { createUiTools, UI_FILL_INVALID_HINT, UI_INVALID_HINT, type UiTool } from "../agents/tools/ui-show.js";
+import { createUiTools, UI_FILL_INVALID_HINT, UI_FILL_LIST_HINT, UI_INVALID_HINT, type UiTool } from "../agents/tools/ui-show.js";
 import { CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
@@ -113,9 +113,21 @@ describe("ui_show", () => {
           hint: expect.stringMatching(new RegExp(`ChoicePicker.*; ${FILL_LIST_WAY_OUT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)),
         },
       ],
-      hint: UI_FILL_INVALID_HINT,
+      hint: UI_FILL_LIST_HINT,
     });
     expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  // Live check 2026-10-12: the error's hint said to use another recipe or send the components adapted, the result's
+  // hint said to call again with recipe and data shaped like the sample; the two disagreed and the agent followed one.
+  it("gives a result hint that agrees with the errors' way out, never the fill's call again with recipe and data", async () => {
+    const out = (await show({ recipe: "checklist", title: "Packing list", data: { steps: items(CHOICE_CAP + 1), done: [] } })) as { hint: string };
+    expect(out.hint).toBe(UI_FILL_LIST_HINT);
+    expect(out.hint).toContain(FILL_LIST_WAY_OUT);
+    expect(out.hint).not.toMatch(/recipe and data|shaped like/);
+    expect(UI_FILL_INVALID_HINT).toMatch(/recipe and data shaped like/);
+    // A fill refused for its shape keeps the shape's hint.
+    expect(await show({ recipe: "checklist", title: "Packing list", data: { stepz: [] } })).toMatchObject({ error: "ui_invalid", hint: UI_FILL_INVALID_HINT });
   });
 });
 
