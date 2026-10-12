@@ -63,12 +63,13 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 vi.mock("@/components/ui/responsive-tab-header", () => ({
-  ResponsiveTabHeader: ({ children, actions, persistentActions }: {
+  ResponsiveTabHeader: ({ leading, children, actions, persistentActions }: {
+    leading?: ReactNode;
     children: ReactNode;
     actions?: ReactNode;
     persistentActions?: ReactNode;
   }) => (
-    <div data-testid="jobs-submenu">{children}{actions}{persistentActions}</div>
+    <div data-testid="jobs-submenu">{leading}{children}{actions}{persistentActions}</div>
   ),
   ResponsiveTab: ({ children, onClick, count }: {
     children: ReactNode;
@@ -179,6 +180,16 @@ describe("Jobs project scope", () => {
     expect(state.listParams.at(-1)).toEqual(expect.objectContaining({ view: expectedView }));
     expect(state.listParams.at(-1)).not.toHaveProperty("projectId");
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+  });
+
+  it("leads the strip with Back to Jobs on a view route only, going to the bare list", () => {
+    renderAt("/jobs/view/failed");
+    const back = screen.getByRole("button", { name: "Back to Jobs" });
+    expect(screen.getByTestId("jobs-submenu").firstElementChild).toBe(back);
+
+    fireEvent.click(back);
+    expect(screen.getByTestId("location-path")).toHaveTextContent(/^\/jobs$/);
+    expect(screen.queryByRole("button", { name: "Back to Jobs" })).not.toBeInTheDocument();
   });
 
   it("does not mount the jobs request while project scope is unresolved", () => {

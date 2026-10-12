@@ -153,12 +153,10 @@ type OperatorCardContext = {
 
 const KIND_OPTIONS: ContactKind[] = ["operator", "team", "customer", "external"];
 
-const KIND_BADGE: Record<ContactKind, string> = {
-  operator: "bg-blue-100 text-blue-700 border-blue-200",
-  team:     "bg-emerald-100 text-emerald-700 border-emerald-200",
-  customer: "bg-violet-100 text-violet-700 border-violet-200",
-  external: "bg-slate-100 text-slate-700 border-slate-200",
-};
+// One neutral outline chip for every kind: the label names the kind, and a
+// kind is not a status, so it takes no colour (planning/ui-shell ruling 7).
+// The old pastels had no dark values.
+const KIND_BADGE_CLASS = "border-border text-muted-foreground";
 
 const COMMON_CHANNELS = ["email", "telegram", "whatsapp", "slack", "sms", "web"];
 
@@ -802,7 +800,7 @@ function ContactCard({ contact, onClick }: { contact: Contact; onClick: () => vo
       className="p-4 cursor-pointer hover:border-primary/50 hover:shadow-sm transition-all"
     >
       <div className="flex items-start justify-between gap-2 mb-2">
-        <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[contact.kind]}`}>
+        <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE_CLASS}`}>
           {contact.kind}
         </span>
         {contact.isPrimary && (
@@ -1262,7 +1260,7 @@ function ContactEditor({
           />
           <div className="min-w-0 space-y-1.5">
             <SheetTitle className="flex items-center gap-2">
-              <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE[kind]}`}>{kind}</span>
+              <span className={`text-xs px-2 py-0.5 rounded-full border ${KIND_BADGE_CLASS}`}>{kind}</span>
               <span>{displayName || "Untitled contact"}</span>
               {isPrimary && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
             </SheetTitle>

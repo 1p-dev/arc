@@ -13,6 +13,7 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import WorkspaceActionsMenu from "@/components/workspace/WorkspaceActionsMenu";
 import FoldPanel from "@/components/workspace/FoldPanel";
@@ -365,8 +366,11 @@ export default function WorkspaceFiles() {
         className="space-y-4"
         data-assist-surface={`Workspace > ${WORKSPACE_TABS.find((item) => item.key === tab)?.label ?? "Files"}`}
       >
-        {/* Header — title + workspace-level actions */}
+        {/* Header — title + workspace-level actions. The page carries its
+            own way back to the list at every width, where the top bar used to
+            (planning/ui-shell, B1 as overturned). */}
         <div className="flex flex-wrap items-center gap-3">
+          <PageBackButton to="/workspaces" label="Back to Workspaces" />
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">
             Workspace <span className="text-brand-icon">{workspaceName}</span>
           </h2>

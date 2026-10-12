@@ -69,8 +69,8 @@ import {
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { createChatKickoffSessionKey, navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
-import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
-import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
+import { HEADER_POPOVER_MARKER } from "@/lib/header-popover";
+import { CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import {
@@ -393,6 +393,15 @@ const runPriority: Record<Run["status"], number> = {
   cancelled: 0,
 };
 
+/**
+ * The bell: the floating status corner's h-8 round trigger (planning/ui-shell
+ * rulings 4 and 22, B21, B35), always on at every width. Opaque bg-card on the
+ * raised tier with the inset square backing, neutral in every state; the red
+ * and green tones are the badge's. The panel hangs at the corner's placement
+ * with its nub and all four corners rounded (CORNER_POPUP_PLACEMENT, B45;
+ * data-shell-corner), and a new arrival shakes and rings the bell three
+ * times, then stops (B50).
+ */
 export default function OperatorInbox() {
   const gateway = useGateway();
   const navigate = useNavigate();
@@ -497,6 +506,13 @@ export default function OperatorInbox() {
   const [open, setOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => readSoundPreference());
   const [hasFreshUnread, setHasFreshUnread] = useState(false);
+  // Counts the arrivals that flash the bell, so each one replays its three
+  // beats (B50): the animated pieces are keyed on it.
+  const [flashRun, setFlashRun] = useState(0);
+  const flagFresh = useCallback(() => {
+    setHasFreshUnread(true);
+    setFlashRun((run) => run + 1);
+  }, []);
   const [acknowledgedNotificationKeys, setAcknowledgedNotificationKeys] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -614,12 +630,14 @@ export default function OperatorInbox() {
     const newMessages = activeMessages.filter((msg) => !prevKnown.has(msg.id));
     knownMessageIdsRef.current = nextKnown;
 
-    if (newMessages.length === 0) {
-      if (activeMessages.length === 0) setHasFreshUnread(false);
-      return;
-    }
+    // No new message: nothing to flash for. Clearing the flash is the
+    // effectiveUnread effect's job alone; this effect runs on every render
+    // (activeMessages is a fresh array each time), so clearing it here when
+    // the mailbox was empty cancelled every notice's, request's and
+    // approval's flash one render after it started.
+    if (newMessages.length === 0) return;
 
-    if (!open) setHasFreshUnread(true);
+    if (!open) flagFresh();
     if (soundEnabled) {
       // If ANY of the new messages is negative (failure / needs review)
       // play the negative cue so it isn't masked by a good-news ping in
@@ -628,7 +646,7 @@ export default function OperatorInbox() {
       const tone: AlertTone = newMessages.some(isNegativeMailboxAlert) ? "negative" : "positive";
       void playAlertSound(tone);
     }
-  }, [activeMessages, open, soundEnabled]);
+  }, [activeMessages, flagFresh, open, soundEnabled]);
 
   // Fire the bell animation + sound when a new operator_request arrives.
   // Reply and Site Assist requests need action, so they use the negative cue.
@@ -644,12 +662,12 @@ export default function OperatorInbox() {
     const grewNudge = nudgeRequests.length > prevNudge;
     const grewSiteAssist = siteAssistRequests.length > prevSiteAssist;
     if (grewReply || grewNudge || grewSiteAssist) {
-      if (!open) setHasFreshUnread(true);
+      if (!open) flagFresh();
       if (soundEnabled) {
         void playAlertSound(grewReply || grewSiteAssist ? "negative" : "positive");
       }
     }
-  }, [replyRequests.length, nudgeRequests.length, siteAssistRequests.length, open, soundEnabled]);
+  }, [replyRequests.length, nudgeRequests.length, siteAssistRequests.length, flagFresh, open, soundEnabled]);
 
   // A new notice flashes the bell and rings like a nudge; a critical one
   // rings the negative cue.
@@ -660,11 +678,11 @@ export default function OperatorInbox() {
     if (previous === null) return;
     const fresh = unreadNotices.filter((notice) => !previous.has(notice.id));
     if (fresh.length === 0) return;
-    if (!open) setHasFreshUnread(true);
+    if (!open) flagFresh();
     if (soundEnabled) {
       void playAlertSound(fresh.some((notice) => notice.urgency === "critical") ? "negative" : "positive");
     }
-  }, [unreadNotices, open, soundEnabled]);
+  }, [unreadNotices, flagFresh, open, soundEnabled]);
 
   // Read notices leave the bell once it closes, however it was closed.
   useEffect(() => {
@@ -675,9 +693,9 @@ export default function OperatorInbox() {
     const previous = prevExecApprovalCountRef.current;
     prevExecApprovalCountRef.current = execApprovals.length;
     if (execApprovals.length <= previous) return;
-    if (!open) setHasFreshUnread(true);
+    if (!open) flagFresh();
     if (soundEnabled) void playAlertSound("negative");
-  }, [execApprovals.length, open, soundEnabled]);
+  }, [execApprovals.length, flagFresh, open, soundEnabled]);
 
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
@@ -966,6 +984,8 @@ export default function OperatorInbox() {
   //   red:   any negative unread OR pending operator_request
   //   green: only positive unread (no negatives, no pendings)
   //   neutral: nothing unread, nothing pending
+  // The colour is the badge's alone: the bell itself stays the floating row's
+  // neutral circle, as the mock draws it (planning/ui-shell B32).
   // Earlier iterations also summed job.counts.tasksFailed/tasksDone, but
   // those are cumulative and a stale failure from days ago would keep
   // the bell red forever. The mailbox is delta-correct: Mark all read
@@ -979,16 +999,12 @@ export default function OperatorInbox() {
       <PopoverTrigger asChild>
         <button
           className={cn(
-            "group relative h-10 w-10 rounded-xl flex items-center justify-center transition-all",
-            highlightFailed
-              ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
-              : highlightDone
-                ? "border border-[hsl(var(--status-done))] bg-[hsl(var(--status-done))] text-white shadow-sm hover:bg-[hsl(var(--status-done))]/90"
-                : "topbar-frost",
-            // Selected state: white chip + black glyph, with a caret beneath
-            // pointing to the panel squared up under the header.
-            "data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] data-[state=open]:border-[hsl(var(--card-foreground))]",
-            shouldFlash && "alert-bell-flash",
+            "group relative flex items-center justify-center transition-all",
+            // The floating row's surface (.shell-float, B34) as a 32px circle.
+            "shell-float w-8",
+            // Neutral in every state. Open, it takes the pressed tone the mock
+            // gives its round buttons.
+            "text-foreground hover:bg-accent data-[state=open]:bg-accent",
           )}
           aria-label={
             showFailed
@@ -1005,66 +1021,55 @@ export default function OperatorInbox() {
                 : "Operator alerts"
           }
         >
-          <Bell
-            className={cn(
-              "w-5 h-5",
-              highlightFailed
-                ? "text-destructive-foreground"
-                : highlightDone
-                  ? "text-white"
-                  : // Neutral state: inherit the frost's colour so the operator's
-                    // manual `topbarIconColor` override (or the auto-contrast
-                    // foreground) reaches the icon. Using `text-muted-foreground`
-                    // here ignored the override entirely.
-                    undefined,
-              // Selected (popover open): force black on the white chip,
-              // overriding the failure/done glyph colours above.
-              "group-data-[state=open]:text-[hsl(var(--card))]",
-              shouldFlash && "alert-bell-icon-flash",
-            )}
-          />
+          {/* The row's glyph: 16px at the 1.75 stroke (the mock's svg.i). A new
+              arrival shakes it and rings the circle three times, then both
+              stop (B50); the shake moves a wrapper span, since Chrome cannot
+              run a transform animation on an svg on the compositor. */}
+          <span key={flashRun} className={cn("inline-flex", shouldFlash && "alert-bell-icon-flash")}>
+            <Bell className="h-4 w-4" strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
+          </span>
+          {shouldFlash ? (
+            <span key={`ripple-${flashRun}`} aria-hidden="true" data-alert-ripple className="alert-bell-ripple" />
+          ) : null}
           {/*
-           * Badge count matches the shell colour:
+           * The badge carries the state on a neutral bell:
            *   red   -> count of negative unread (incl. pending requests)
            *   green -> count of positive unread
+           *   quiet -> either count once it has been seen (the mock's
+           *            .badge.quiet, the muted tone)
            * No badge when nothing's unread.
-           * -top-1 keeps the badge inside the 52px bar: the shell clips
-           * anything above its top edge.
+           * The badge is the mock's (planning/ui-shell B16, B32): a 16px pill
+           * on an opaque fill with 10px semibold digits at -3px top and right
+           * of the circle, no ring, round rather than squircle.
           */}
-          {showFailed ? (
+          {showFailed || showDone ? (
             <span
               className={cn(
-                "absolute -right-2 -top-1 z-10 min-w-[1.2rem] h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center ring-2",
+                "absolute -right-[3px] -top-[3px] z-10 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-4 [corner-shape:round]",
                 highlightFailed
-                  ? "bg-destructive-foreground text-destructive ring-destructive"
-                  : "bg-white text-muted-foreground ring-white",
+                  ? "bg-destructive text-destructive-foreground"
+                  : highlightDone
+                    ? "bg-success text-success-foreground"
+                    : "bg-muted-foreground text-background",
               )}
             >
-              {negativeUnread > 9 ? "9+" : negativeUnread}
-            </span>
-          ) : showDone ? (
-            <span
-              className={cn(
-                "absolute -right-2 -top-1 z-10 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[11px] font-bold flex items-center justify-center ring-2 ring-white",
-                highlightDone ? "text-[hsl(var(--status-done))]" : "text-muted-foreground",
-              )}
-            >
-              {positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
+              {showFailed
+                ? negativeUnread > 9 ? "9+" : negativeUnread
+                : positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
             </span>
           ) : null}
-          {/* White caret shown while the alerts panel is open, bridging the
-              gutter between the icon and the panel squared up below. */}
-          <HeaderSelectedCaret />
+          {/* A finger gets about 44px (dev-skills/ui-responsive). */}
+          <ShellTouchReach />
         </button>
       </PopoverTrigger>
       {/* 24rem is 384px, wider than the content box of a 390px phone: the
           panel sat edge to edge with its command text against the screen. The
           `min()` is the same shape the project selector's popover uses. */}
       <PopoverContent
-        align="end"
-        sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+        {...CORNER_POPUP_PLACEMENT}
         {...HEADER_POPOVER_MARKER}
-        className="w-[min(24rem,calc(100vw-1rem))] p-0 rounded-t-none"
+        data-shell-corner=""
+        className="w-[min(24rem,calc(100vw-1rem))] p-0"
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>

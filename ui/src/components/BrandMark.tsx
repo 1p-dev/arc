@@ -34,7 +34,7 @@ export function BrandMark({
           draggable={false}
         />
       ) : (
-        <span className={cn("text-white font-bold text-sm", textClassName)}>
+        <span className={cn("text-primary-foreground font-bold text-sm", textClassName)}>
           {fallback}
         </span>
       )}

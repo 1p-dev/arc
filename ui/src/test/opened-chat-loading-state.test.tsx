@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -70,5 +72,24 @@ describe("opened chat loading state", () => {
 
     act(() => vi.advanceTimersByTime(1));
     expect(screen.getByRole("status", { name: "Loading chat" })).toBeInTheDocument();
+  });
+
+  // The operator's "container behind the chat-input" (planning/ui-shell, 2026-10-12): an opaque overlay over the
+  // transcript hid the page's wash there and left it showing only in the composer's row, a strip behind the input.
+  it("paints no fill of its own as the overlay, and the page tone as the route's fallback", () => {
+    const { container, unmount } = render(<OpenedChatLoadingState overlay />);
+    const overlay = container.querySelector("[data-opened-chat-loading]")!;
+    expect(overlay).toHaveClass("absolute", "inset-0", "z-[50]");
+    expect(overlay.className).not.toMatch(/(^|\s)bg-/);
+    unmount();
+
+    const route = render(<OpenedChatLoadingState />).container.querySelector("[data-opened-chat-loading]")!;
+    expect(route).toHaveClass("bg-background");
+  });
+
+  it("is matched by Thread hiding the transcript's viewport until the thread is revealed", () => {
+    const thread = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/Thread.tsx"), "utf8");
+    expect(thread).toContain('openedChatPending && "invisible",');
+    expect(thread).toContain("<OpenedChatLoadingState\n            overlay");
   });
 });

@@ -59,7 +59,11 @@ describe("AssistExplainButton", () => {
     // The affordance has two legitimate shapes -- explain this page, and hand
     // this task over -- but one styling. A file wearing the shine without
     // taking it from AssistPrompt is a third copy waiting to drift.
-    const offenders = globSync("src/**/*.tsx", { exclude: (p) => p.includes("/test/") })
+    // Tests are filtered by path here rather than by globSync's `exclude`,
+    // which Node calls with directory paths only ("src/test", no trailing
+    // slash), so a test that names the class to pin it counted as a copy.
+    const offenders = globSync("src/**/*.tsx")
+      .filter((file) => !file.includes("/test/"))
       .filter((file) => !file.endsWith("site-assist/AssistPrompt.tsx"))
       .filter((file) => readFileSync(file, "utf8").includes("assist-shine"))
       .filter((file) => !/from "@\/site-assist\/AssistPrompt"/.test(readFileSync(file, "utf8")));

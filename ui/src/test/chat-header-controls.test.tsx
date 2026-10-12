@@ -150,11 +150,13 @@ function renderControls({
   readOnly = false,
   onOpenPreview,
   sessionKey = SESSION_KEY,
+  flat = false,
 }: {
   withLocation?: boolean;
   readOnly?: boolean;
   onOpenPreview?: () => void;
   sessionKey?: string;
+  flat?: boolean;
 } = {}) {
   return render(
     <MemoryRouter
@@ -166,6 +168,7 @@ function renderControls({
           sessionKey={sessionKey}
           readOnly={readOnly}
           onOpenPreview={onOpenPreview}
+          flat={flat}
         />
         {withLocation && <LocationProbe />}
       </NowContext.Provider>
@@ -331,6 +334,60 @@ describe("ChatHeaderControls", () => {
     fireEvent.click(preview);
 
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
+  });
+
+  // planning/ui-shell B34: the chat's floating controls share the floating
+  // row's one surface with the search pill and the corner, as the mock's
+  // .chat-controls: an h-8 pill 4px in at the sides, 26px round buttons 4px
+  // apart, the corner's 16px glyphs at its 1.75 stroke, opaque, no frost.
+  it("floats as the mock's .chat-controls pill on the floating row's surface", async () => {
+    renderControls({ onOpenPreview: vi.fn() });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    for (const cls of ["shell-float", "pointer-events-auto", "flex", "items-center", "gap-1", "px-1"]) {
+      expect(controls, cls).toHaveClass(cls);
+    }
+    // ClearType (ruling 4): no translucent fill, no blur, no border ring.
+    expect(controls.className).not.toMatch(/backdrop|bg-background\/|\bborder\b|rounded-xl|shadow-sm|\bp-1\b/);
+
+    const buttons = within(controls).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Open preview panel",
+      "Chat information",
+      "Chat actions",
+    ]);
+    for (const button of buttons) {
+      for (const cls of [
+        "relative", "h-[26px]", "w-[26px]", "rounded-full", "[corner-shape:round]",
+        "text-muted-foreground", "hover:bg-accent", "hover:text-foreground", "data-[state=open]:bg-accent",
+      ]) {
+        expect(button, cls).toHaveClass(cls);
+      }
+      expect(button).not.toHaveClass("h-9");
+      const glyph = button.querySelector("svg");
+      expect(glyph).toHaveClass("h-4", "w-4");
+      expect(glyph).toHaveAttribute("stroke-width", "1.75");
+      // A finger's reach of about 44px tall on a touch screen, and only half
+      // the 4px gap sideways, so neighbours never take each other's presses.
+      const reach = button.querySelector("[data-shell-touch-reach]");
+      expect(reach).toHaveAttribute("aria-hidden", "true");
+      for (const cls of ["-top-[9px]", "-bottom-[9px]", "-left-0.5", "-right-0.5", "[@media(pointer:coarse)]:block"]) {
+        expect(reach, cls).toHaveClass(cls);
+      }
+    }
+  });
+
+  it("keeps the Easy Rider bar's own sizes when flat", async () => {
+    renderControls({ onOpenPreview: vi.fn(), flat: true });
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(controls.className).toBe("pointer-events-auto flex items-center");
+    for (const button of within(controls).getAllByRole("button")) {
+      expect(button).toHaveClass("h-9", "w-9", "md:h-8", "md:w-8");
+      expect(button.querySelector("[data-shell-touch-reach]")).toBeNull();
+    }
   });
 
   it("hides the preview control when the surface has no panel to open", async () => {

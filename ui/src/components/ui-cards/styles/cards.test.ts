@@ -404,8 +404,8 @@ describe("the faults from the live run on mai", () => {
   });
 
   it("sits the chat on the page tone, so a card reads as a white surface lifted off the page", () => {
-    expect(appLight).toMatch(/--page:\s*220 14% 96%/);
-    expect(appDark).toMatch(/--page:\s*220 20% 7%/);
+    expect(appLight).toMatch(/--page:\s*60 25% 98%/);
+    expect(appDark).toMatch(/--page:\s*60 3% 14%/);
     expect(readFileSync(path.resolve(uiCardsDir, "../../../tailwind.config.ts"), "utf8")).toContain('page: "hsl(var(--page))"');
     expect(readFileSync(path.resolve(uiCardsDir, "../../pages/Index.tsx"), "utf8")).toMatch(/className="page-backdrop h-full w-full flex flex-col bg-background"/);
   });

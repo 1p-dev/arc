@@ -11,11 +11,11 @@
          static /manifest.webmanifest in public/ is left in the build but nothing
          links to it. -->
     <link rel="manifest" href="/__branding__/manifest.webmanifest" />
-    <!-- The header's navy (--brand-950) in both schemes: the header is navy in
-         light and dark mode, and the status bar sits on it (#873). Layout's
-         StatusBarFill points these at an operator's own topbar colour. -->
-    <meta name="theme-color" content="#232351" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#232351" media="(prefers-color-scheme: dark)" />
+    <!-- The page neutral per scheme (--background in index.css, #873). Layout's
+         StatusBarFill points these at the shell's colour in the current theme,
+         an operator's own topbar colour included. -->
+    <meta name="theme-color" content="#fcfcfa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#242422" media="(prefers-color-scheme: dark)" />
     <!-- Favicon points at the server's per-instance branded assets (same-origin,
          resolved per tenant at request time). generate-icon.ts rewrites these at
          runtime with a ?v= cache-buster when the brand changes; the server falls
@@ -28,9 +28,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- black-translucent: iOS draws no status-bar material of its own, only
          white text over the page. "default" drew a light material over the
-         navy header, which showed as a faded grey band (#873). The page owns
-         the strip instead: html paints it navy (index.css) and Layout's
-         StatusBarFill continues the header's gradient into it. -->
+         navy header, which showed as a faded grey band (#873). iOS keeps the
+         style the web clip was installed with, so it cannot follow the theme:
+         the clock is white in both. The page owns the strip under it instead,
+         and Layout's StatusBarFill paints it dark wherever the page colour is
+         too light for white text (the light theme). -->
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Easy" />
     <!-- apple-touch-icon injected at runtime by generate-icon.ts (data: URL) -->

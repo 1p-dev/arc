@@ -1,5 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -12,15 +11,6 @@ import { describe, expect, it } from "vitest";
  * page's text".
  */
 const css = readFileSync("src/index.css", "utf8");
-
-function sourceFiles(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) sourceFiles(path, out);
-    else if (/\.(tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(path);
-  }
-  return out;
-}
 
 /** The `animation:` declaration of one class rule. */
 function animationOf(selector: string): string {
@@ -84,15 +74,68 @@ describe("ClearType guards", () => {
     expect(css).not.toMatch(/\[data-radix-popper-content-wrapper\][^{]*> \[[^{]*\{[^}]*(animation-name|--tw-enter-scale|background-color: transparent)/);
   });
 
-  it("popups over the header overlay are marked and square; the nub is not painted over", () => {
-    expect(css).toMatch(/\[data-radix-popper-content-wrapper\]:has\(> \[data-header-popover\]\) > \[class\] \{\s*border-radius: 0;/);
-    // A rule that backed every direct child of a marked popup painted the nub's
-    // wrapper span as a white rectangle. The wrapper fill made it redundant.
+  it("popups from the floating row are marked and backed, and keep their rounding", () => {
+    // The top bar they squared up against is gone (planning/ui-shell, B1 as
+    // overturned), so nothing is square any more and no nub outline is hidden.
+    expect(css).not.toContain(":not([data-shell-corner])");
+    expect(css).not.toContain("[data-header-popover] [data-popup-arrow]");
+    // Their content is backed as well as their wrapper, divs only: a rule that
+    // backed every direct child painted the nub's wrapper span as a white
+    // rectangle.
+    expect(css).toMatch(/:where\(\[data-header-popover\]\) > div \{\s*background-color: hsl\(var\(--popover\)\);/);
     expect(css).not.toMatch(/\[data-header-popover\]\) > \*/);
-    const users = sourceFiles("src").filter((file) => /sideOffset=\{HEADER_POPOVER_SIDE_OFFSET\}/.test(readFileSync(file, "utf8")));
-    expect(users.length).toBeGreaterThanOrEqual(4);
-    for (const file of [...users, "src/components/ProjectSelector.tsx"]) {
-      expect(readFileSync(file, "utf8"), file).toContain("{...HEADER_POPOVER_MARKER}");
+    for (const file of [
+      "src/components/OperatorInbox.tsx",
+      "src/components/shell/provider-status/ProviderStatusIndicator.tsx",
+      "src/components/system-resources/SystemResourcesChip.tsx",
+      "src/components/notes/NotesPopover.tsx",
+      "src/components/ProjectSelector.tsx",
+    ]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).toContain("{...HEADER_POPOVER_MARKER}");
+      expect(source, file).toContain('data-shell-corner=""');
+      // The corner's own popups hang at its placement, with the nub (B45).
+      expect(source, file).toContain(
+        file.endsWith("ProjectSelector.tsx") ? "sideOffset={CORNER_POPOVER_SIDE_OFFSET}" : "{...CORNER_POPUP_PLACEMENT}",
+      );
+    }
+  });
+
+  it("the corner's popups keep the opaque square wrapper fill, in the page's colour, so their rounding shows (B45)", () => {
+    // Any opaque square fill on the wrapper keeps the text sharp; the
+    // popover's own colour stood as a pale square at every corner in the dark
+    // theme. Measured on 2026-10-12 (headed Chrome, LCD text, both themes):
+    // the same ClearType verdict for every run in all five corner popups with
+    // the popover-coloured fill and with this one.
+    const rule = css.match(/\[data-radix-popper-content-wrapper\]:has\(> \[data-shell-corner\]\[data-state="open"\]\) \{([^}]*)\}/);
+    expect(rule, "the corner wrapper rule").not.toBeNull();
+    expect(rule![1].trim()).toBe("background-color: hsl(var(--background));");
+    // The backed children take the content's rounding at the outer edges:
+    // the first div its top corners, the last div (the nub's span comes
+    // after it) its bottom ones. Zero specificity, so a child's own wins.
+    expect(css).toMatch(/:where\(\[data-shell-corner\]\) > div:first-child \{\s*border-top-left-radius: inherit;\s*border-top-right-radius: inherit;\s*\}/);
+    expect(css).toMatch(/:where\(\[data-shell-corner\]\) > div:last-of-type \{\s*border-bottom-left-radius: inherit;\s*border-bottom-right-radius: inherit;\s*\}/);
+  });
+
+  it("alert motion plays three times and ends, holding no layer at rest (B50)", () => {
+    for (const selector of [".alert-bell-ripple", ".alert-bell-icon-flash", ".alert-text-pulse"]) {
+      const animation = animationOf(selector);
+      expect(animation, selector).toMatch(/ 3$/);
+      expect(animation, selector).not.toContain("infinite");
+      expect(animation, selector).not.toMatch(/\b(both|forwards)\b/);
+    }
+    const ripple = css.match(/\n\.alert-bell-ripple \{([^}]*)\}/)![1];
+    expect(ripple).not.toContain("will-change");
+    // The control's ::after ring is gone: nothing can restart a pseudo-element.
+    expect(css).not.toContain(".alert-bell-flash");
+    for (const file of [
+      "src/components/OperatorInbox.tsx",
+      "src/components/shell/provider-status/ProviderStatusIndicator.tsx",
+      "src/components/system-resources/SystemResourcesChip.tsx",
+    ]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toContain("alert-bell-flash");
+      expect(source, file).not.toContain("animate-pulse");
     }
   });
 
@@ -116,5 +159,19 @@ describe("ClearType guards", () => {
     const words = source.match(/"progress-line__words[^"]*"/);
     expect(words, "the words' class list").not.toBeNull();
     expect(words![0]).not.toContain("will-change");
+  });
+
+  it("the sidebar column's text sits on opaque paint and dims through opaque tones (planning/ui-shell ruling 4)", () => {
+    // The Automations run count drew its digits on status-running at 12%.
+    const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
+    const badge = nav.match(/<span className="[^"]*min-w-\[18px\][^"]*">\s*\{badge\}/);
+    expect(badge, "the run-count badge").not.toBeNull();
+    expect(badge![0]).toContain("bg-primary text-primary-foreground");
+    expect(badge![0]).not.toMatch(/bg-\[[^\]]*\/0?\.\d+\)\]|bg-[a-z-]+\/\d+/);
+    // The New chat row's scoped-agent suffix (" – Mai") dimmed by alpha on
+    // the active row; it takes the opaque muted tone in every state.
+    const sidebar = readFileSync("src/components/sidebar/Sidebar.tsx", "utf8");
+    expect(sidebar).not.toContain("text-sidebar-primary-foreground/70");
+    expect(sidebar.match(/<span className="text-muted-foreground"> – \{scopedAgentName\}<\/span>/g)).toHaveLength(2);
   });
 });

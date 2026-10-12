@@ -26,6 +26,18 @@
     outline-offset: 1px;
   }
 
+  /* Native checkboxes, radios, ranges and progress bars. Without this they
+     keep the browser's own blue; with it they take the primary, near-black in
+     light and near-white in dark (planning/ui-shell ruling 7). Set on the
+     controls rather than inherited from the root, so a scope that redefines
+     --primary (the phone login's dark scope) recolours them too; an
+     `accent-*` utility on a control still wins, as utilities come after
+     base. */
+  input,
+  progress {
+    accent-color: hsl(var(--primary));
+  }
+
   /* Global thin scrollbar */
   * {
     scrollbar-width: thin;
@@ -60,14 +72,14 @@
      * new element gets sampled in Figma, update the ramp first, then
      * point the shadcn token here at the right ramp step.
      */
-    /* Surface hierarchy from the SiGMA Figma DESKTOP - Dashboard
-     * (node 134:39315) sampling. Cards sit just one notch lighter
-     * than the page bg (gray-50) and pages themselves use white-ish
-     * so the cards keep visual weight via their border + Shadow/XSmall.
-     * The earlier mobile-card sample (gray-100 cards) is overridden
-     * by the desktop reference. */
-    --background: var(--base-white);           /* #FFFFFF page bg          */
-    --foreground: 232 21% 6%;                  /* #0D0D12 body text (Figma) */
+    /* The neutrals are the per-channel midpoint of ChatGPT's and Claude's
+     * values (planning/ui-shell/DECISIONS.md, rulings 6 and 7, B23 to B27):
+     * page #FCFCFA, sidebar #F5F4F0, surface #FFFFFF, hover #EAE9E4,
+     * hairline #E5E4DF, text #111110, muted text #646360. Integer-percent
+     * HSL triplets; the hexes round by at most one level per channel, and
+     * test/shell-tokens.test.ts pins the triplets. */
+    --background: 60 25% 98%;                  /* #FCFCFA page             */
+    --foreground: 60 3% 6%;                    /* #111110 text             */
 
     /* Easy three-stroke swoosh. The pre-bundle copy in index.html must keep
      * these exact colours inline because it cannot use the app stylesheet. */
@@ -75,15 +87,15 @@
     --easy-swoosh-magenta: #c42a87;
     --easy-swoosh-purple: #7b3f8e;
 
-    --card: var(--gray-50);                    /* #F9FAFB elevated surface */
-    --card-foreground: 232 21% 6%;             /* #0D0D12                  */
+    --card: 0 0% 100%;                         /* #FFFFFF surface          */
+    --card-foreground: 60 3% 6%;               /* #111110                  */
 
     /* The page tone behind white surfaces: one step off white, so a card
      * reads as a white surface lifted off the page rather than a grey panel
      * on white (Family, planning/ui-cards/MOTION-AND-SURFACES.md). Worn where
      * the chat stream sits (pages/Index.tsx); other pages stay on
      * `--background` until they move across. */
-    --page: 220 14% 96%;                       /* ~#F3F4F6                 */
+    --page: 60 25% 98%;                        /* #FCFCFA                  */
 
     /* The three elevation tiers (dev-skills/ui-surfaces): a contact shadow
      * plus a soft glow, no rings. Surface for cards in a page or chat,
@@ -108,27 +120,25 @@
     --tone-danger: 0 84.2% 60.2%;              /* red-500 #EF4444          */
     --tone-danger-fg: 0 73.7% 41.8%;           /* red-700 #B91C1C          */
 
-    --popover: var(--base-white);
-    --popover-foreground: var(--gray-900);
+    --popover: 0 0% 100%;                      /* #FFFFFF surface          */
+    --popover-foreground: 60 3% 6%;            /* #111110                  */
 
     /*
-     * Primary CTA color — `--brand-950` (#232351 dark navy) per the
-     * design team's Figma spec ("+ New Agent", "Save", "Send" etc.
-     * all render as dark navy pills). The vibrant `--brand-icon`
-     * (#5354D8) is reserved for the SIDEBAR ICONS — pills/buttons stay
-     * dark navy so the navigation chrome reads as one cohesive surface.
+     * Primary: the warm near-black (ruling 7). The navy of the old Figma
+     * spec is retired; "+ New Agent", "Save", "Send" and the selected rows
+     * of the pickers all take this tone, and the near-white in dark mode.
      */
-    --primary: var(--brand-950);               /* #232351 dark navy        */
-    --primary-foreground: var(--base-white);   /* white on navy            */
+    --primary: 40 4% 14%;                      /* #262523 warm near-black  */
+    --primary-foreground: 60 25% 98%;          /* #FCFCFA                  */
 
-    --secondary: var(--gray-100);
-    --secondary-foreground: var(--gray-900);
+    --secondary: 50 12% 91%;                   /* #EAE9E4 hover            */
+    --secondary-foreground: 60 3% 6%;
 
-    --muted: var(--gray-100);
-    --muted-foreground: var(--gray-500);
+    --muted: 50 12% 91%;                       /* #EAE9E4 hover            */
+    --muted-foreground: 45 2% 38%;             /* #646360 muted text       */
 
-    --accent: var(--gray-100);
-    --accent-foreground: var(--gray-900);
+    --accent: 50 12% 91%;                      /* #EAE9E4 hover            */
+    --accent-foreground: 60 3% 6%;
 
     --destructive: 0 84% 60%;
     /* The "All projects" red (lib/all-projects-tone.ts: Tailwind red-700 and red-800 pressed), as HSL parts so the
@@ -137,12 +147,12 @@
     --all-projects-pressed: 0 70% 35%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Between gray-100 and gray-200, nudged toward the card surface
-       (#F9FAFB) so default panel borders read softer; inputs keep the
-       full gray-200 for form-field affordance. */
-    --border: 220 13% 95%;                     /* ~#F1F2F4                 */
-    --input: var(--gray-200);
-    --ring: var(--brand-950);
+    /* The border sits one step lighter than the hairline so default panel
+       borders read softer; inputs keep the full hairline for form-field
+       affordance. */
+    --border: 50 14% 92%;                      /* #EDECE7                  */
+    --input: 50 10% 89%;                       /* #E5E4DF hairline         */
+    --ring: 40 4% 14%;                         /* #262523                  */
 
     /*
      * Global radius drives every shadcn primitive that reads
@@ -154,28 +164,17 @@
      */
     --radius: var(--radius-lg);                /* 1rem / 16px              */
 
-    --sidebar-background: var(--base-white);   /* sidebar card             */
-    --sidebar-foreground: var(--gray-700);
-    /*
-     * Active sidebar pill, user-card avatar, "Head of AI" role badge:
-     * all DARK NAVY `--brand-950` (#232351) per the Figma spec
-     *   border-radius: 100px;
-     *   background: var(--brand-950, #232351);
-     *   padding: 8px 16px;
-     *   gap: 8px;
-     * Inactive icons stay in the VIBRANT `--brand-icon` (#5354D8) so
-     * the pill + icon contrast reads correctly on selection.
-     */
-    /* Lighter than the spec's brand-950: the selected row read too dark
-     * beside the white sidebar (operator, 2026-09-16; brand-800 was not a
-     * visible step). Every surface above shares this token, so they soften
-     * together. */
-    --sidebar-primary: var(--brand-700);       /* navy, 34% lightness      */
-    --sidebar-primary-foreground: var(--base-white);
-    --sidebar-accent: var(--gray-100);         /* hover surface            */
-    --sidebar-accent-foreground: var(--gray-900);
-    --sidebar-border: var(--slate-200);        /* #E2E8F0 from Figma Frame 59 */
-    --sidebar-ring: var(--brand-950);
+    --sidebar-background: 48 20% 95%;          /* #F5F4F0 sidebar          */
+    --sidebar-foreground: 60 3% 6%;           /* #262523                  */
+    /* The selected sidebar row is the Active tone with dark text (B23), not
+     * a filled navy pill; the same token colours the user-card avatar and the
+     * role badge, so they soften together. */
+    --sidebar-primary: 50 10% 88%;             /* #E3E2DD active           */
+    --sidebar-primary-foreground: 60 3% 6%;    /* #111110                  */
+    --sidebar-accent: 50 12% 91%;              /* #EAE9E4 hover            */
+    --sidebar-accent-foreground: 60 3% 6%;
+    --sidebar-border: 50 10% 89%;              /* #E5E4DF hairline         */
+    --sidebar-ring: 40 4% 14%;                 /* #262523                  */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -190,7 +189,18 @@
     --chart-4: var(--accent-orange);
     --chart-5: var(--status-done);
     --highlight: oklch(0.852 0.199 91.936);
-    --brand: oklch(0.275 0.077 273.66);        /* navy #232351 as oklch    */
+    --brand: oklch(0.265 0.004 84.58);         /* #262523 as oklch         */
+    /* The default accent follows the primary tone per theme (B24): glows,
+     * links and accented icons go neutral. The indigo in figma-tokens.css is
+     * only the fallback this overrides (same :root, later in the cascade);
+     * the tenant accent override in Layout.tsx sets the variable inline on
+     * <html>, so it still wins over both. */
+    --brand-icon: 40 4% 14%;
+    /* The page washes (B32, the demo's --wash-a and --wash-b): rgb(84 96 160 / 0.10) and rgb(201 124 88 / 0.08). */
+    --wash-cool: 230 31% 48%;
+    --wash-cool-alpha: 0.10;
+    --wash-warm: 19 52% 57%;
+    --wash-warm-alpha: 0.08;                   /* #262523                  */
 
     /* Permission modes (components/permissions/PermissionModeBadge): each
        mode's colour, for icons, rings and tints only. Light mode takes the
@@ -208,14 +218,17 @@
   }
 
   .dark {
-    --background: 220 20% 7%;
-    --foreground: 40 10% 94%;
-    --card: 220 18% 10%;
-    --card-foreground: 40 10% 94%;
+    /* Dark neutrals, the same midpoints (ruling 6): page #242422, sidebar
+     * #1B1B19, surface #30302F, hover #323130, hairline #3C3B39, text
+     * #EDECE9, muted text #A7A6A2. */
+    --background: 60 3% 14%;                   /* #242422 page             */
+    --foreground: 45 10% 92%;                  /* #EDECE9 text             */
+    --card: 60 1% 19%;                         /* #30302F surface          */
+    --card-foreground: 45 10% 92%;
     /* Dark elevation is surface lightness: the page is the background and a
      * card one step lighter; the tiers keep a faint white hairline and only
      * the floating one a real shadow. */
-    --page: 220 20% 7%;
+    --page: 60 3% 14%;                         /* #242422                  */
     --shadow-surface: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px rgb(0 0 0 / 0.35);
     --shadow-raised: 0 0 0 1px rgb(255 255 255 / 0.09), 0 0 32px rgb(0 0 0 / 0.5);
     --shadow-floating: 0 0 0 1px rgb(255 255 255 / 0.1), 0 8px 32px rgb(0 0 0 / 0.55);
@@ -223,46 +236,53 @@
     --tone-success-fg: 158.1 64.4% 51.6%;      /* emerald-400 #34D399      */
     --tone-warning-fg: 43.3 96.4% 56.3%;       /* amber-400 #FBBF24        */
     --tone-danger-fg: 0 90.6% 70.8%;           /* red-400 #F87171          */
-    --popover: 220 18% 10%;
-    --popover-foreground: 40 10% 94%;
-    --primary: 197 100% 50%;
-    --primary-foreground: 220 20% 10%;
-    --secondary: 220 15% 15%;
-    --secondary-foreground: 40 10% 94%;
-    --muted: 220 12% 16%;
-    --muted-foreground: 220 10% 62%;
-    --accent: 220 15% 15%;
-    --accent-foreground: 40 10% 94%;
-    --destructive: 0 62% 30%;
+    --popover: 60 1% 19%;                      /* #30302F surface          */
+    --popover-foreground: 45 10% 92%;
+    --primary: 45 10% 92%;                     /* #EDECE9 near-white       */
+    --primary-foreground: 60 4% 10%;           /* #1B1B19                  */
+    --secondary: 30 2% 19%;                    /* #323130 hover            */
+    --secondary-foreground: 45 10% 92%;
+    --muted: 30 2% 19%;                        /* #323130 hover            */
+    --muted-foreground: 48 3% 65%;             /* #A7A6A2 muted text       */
+    --accent: 30 2% 19%;                       /* #323130 hover            */
+    --accent-foreground: 45 10% 92%;
+    /* red-400: readable as text on dark surfaces (Delete rows, errors); red fills take dark text (B54). */
+    --destructive: 0 91% 71%;
     /* The "All projects" red (lib/all-projects-tone.ts: Tailwind red-700 and red-800 pressed), as HSL parts so the
        cards' danger tone reads the same red in both themes */
     --all-projects: 0 74% 42%;
     --all-projects-pressed: 0 70% 35%;
-    --destructive-foreground: 40 10% 94%;
+    --destructive-foreground: 60 4% 10%;
     /* Keep default borders close to the card surface so dark-mode panels
-       have a deeper, quieter outline; inputs retain the stronger tone. */
-    --border: 220 12% 12%;
-    --input: 220 12% 18%;
-    --ring: 197 100% 50%;
-    --sidebar-background: 220 18% 8%;
-    --sidebar-foreground: 40 10% 85%;
-    --sidebar-primary: 197 100% 50%;
-    --sidebar-primary-foreground: 220 20% 10%;
-    --sidebar-accent: 220 12% 14%;
-    --sidebar-accent-foreground: 40 10% 94%;
-    --sidebar-border: 220 12% 12%;
-    --sidebar-ring: 197 100% 50%;
+       have a deeper, quieter outline; inputs retain the hairline. */
+    --border: 40 3% 17%;                       /* #2E2D2B                  */
+    --input: 40 3% 23%;                        /* #3C3B39 hairline         */
+    --ring: 45 10% 92%;                        /* #EDECE9                  */
+    --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
+    --sidebar-foreground: 45 10% 92%;           /* #DCDBD7                  */
+    --sidebar-primary: 40 3% 22%;              /* #3A3937 active           */
+    --sidebar-primary-foreground: 45 10% 92%;
+    --sidebar-accent: 30 2% 19%;               /* #323130 hover            */
+    --sidebar-accent-foreground: 45 10% 92%;
+    --sidebar-border: 40 3% 23%;               /* #3C3B39 hairline         */
+    --sidebar-ring: 45 10% 92%;
     --highlight: oklch(0.852 0.199 91.936);
-    --brand: oklch(0.707 0.165 254.624);
+    --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
+    --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */
+    --wash-cool: 233 35% 59%;
+    --wash-warm: 19 52% 57%;
+    --wash-warm-alpha: 0.07;
 
     --permission-conservative: var(--status-done);
     --permission-everything: var(--accent-orange);
+    /* violet-400: the dark card is lighter now (surface 60 1% 19%), so violet-500 fell under 3:1 on its tint */
+    --permission-custom: var(--accent-purple-400);
   }
 
   /*
-   * The Admin menu sits on a neutral dark GREY in both themes, so it reads as a
-   * separate mode without competing with the brand navy the main sidebar uses
-   * for its selected row. It redefines only the `--sidebar-*` tokens, so every
+   * The Admin menu sits on a dark surface in both themes, so it reads as a
+   * separate mode beside the main sidebar's light Active-tone selected row.
+   * It redefines only the `--sidebar-*` tokens, so every
    * nav row keeps its existing classes and no component takes a colour prop.
    *
    * Deliberately identical in light and dark: Admin is its own surface, not a
@@ -305,10 +325,11 @@
     --sidebar-accent: 208 15% 22%;
     --sidebar-accent-foreground: 208 10% 95%;
     --sidebar-border: 208 15% 24%;
-    --sidebar-ring: 197 100% 50%;
-    /* The nav icons read as brand-coloured against the grey ground; the light
-       theme's navy would disappear into it. */
-    --brand-icon: 197 100% 50%;
+    --sidebar-ring: 45 10% 92%;
+    /* The nav icons take the dark primary (near-white) against the grey
+       ground; the light theme's near-black would disappear into it (B25: the
+       cyan is retired here too). */
+    --brand-icon: 45 10% 92%;
     --muted-foreground: 208 8% 64%;
   }
 }
@@ -470,87 +491,16 @@
       --card-foreground: 40 10% 94%;
       --popover: 220 18% 10%;
       --popover-foreground: 40 10% 94%;
-      --primary: 197 100% 50%;
-      --primary-foreground: 220 20% 10%;
+      --primary: 45 10% 92%;
+      --primary-foreground: 60 4% 10%;
       --muted: 220 12% 16%;
       --muted-foreground: 220 10% 65%;
       --accent: 220 15% 15%;
       --accent-foreground: 40 10% 94%;
       --border: 220 12% 24%;
       --input: 220 12% 24%;
-      --ring: 197 100% 50%;
+      --ring: 45 10% 92%;
     }
-  }
-
-  /*
-   * Topbar dark-scope -- the Figma topbar is dark navy with white-on-navy
-   * controls. Rather than rewrite every child class (text-foreground,
-   * bg-muted, hover:bg-accent, border-border, etc.) we remap the shadcn
-   * tokens INSIDE the topbar so every descendant inherits a coherent
-   * dark theme without losing the rest of the light-mode layout.
-   */
-  .topbar-dark {
-    --foreground: var(--base-white);
-    --card: var(--brand-950);
-    --card-foreground: var(--base-white);
-    --muted: var(--brand-800);              /* search input bg, hover surface */
-    --muted-foreground: 220 14% 78%;        /* light gray on navy             */
-    --accent: var(--brand-800);             /* button hover surface           */
-    --accent-foreground: var(--base-white);
-    --border: var(--brand-800);             /* internal borders on navy       */
-    --input: var(--brand-800);
-    --primary: var(--base-white);           /* "primary" tone inverts on navy */
-    --primary-foreground: var(--brand-950);
-    --ring: var(--base-white);
-    color: hsl(var(--base-white));
-  }
-
-  /*
-   * Light topbar variant — applied when the operator picks a pale
-   * background color in Settings → Branding → Topbar color. The
-   * relative-luminance check in Layout.tsx decides which class to
-   * apply. We invert the contrast tokens so search inputs, hover
-   * states, borders, and icons stay legible on a light bar.
-   */
-  .topbar-light {
-    --foreground: var(--gray-900);
-    --card: var(--base-white);
-    --card-foreground: var(--gray-900);
-    --muted: var(--gray-100);
-    --muted-foreground: var(--gray-500);
-    --accent: var(--gray-100);
-    --accent-foreground: var(--gray-900);
-    --border: var(--gray-200);
-    --input: var(--gray-200);
-    --primary: var(--brand-950);
-    --primary-foreground: var(--base-white);
-    --ring: var(--brand-950);
-    color: hsl(var(--gray-900));
-  }
-
-  /*
-   * Topbar control frost — the search box and the Notes / Inbox / Jobs
-   * icon buttons. Keyed off `--foreground` so it inherits the contrast
-   * swap that `topbar-dark` / `topbar-light` already perform, meaning
-   * the same class reads correctly against any operator-chosen topbar
-   * colour and lets the brand gradient bleed through instead of slapping
-   * opaque white/navy chrome on top of the bar.
-   */
-  .topbar-frost {
-    background-color: hsl(var(--foreground) / 0.08);
-    border: 1px solid hsl(var(--foreground) / 0.22);
-    /* Operator-overridable icon/text colour. `--topbar-icon-color` is
-       set on `:root` by Layout.tsx when Settings → Branding → Topbar
-       icon colour is filled in; otherwise we fall back to the
-       auto-contrast `--foreground` that `topbar-dark` / `topbar-light`
-       swap based on the topbar's relative luminance. */
-    color: hsl(var(--topbar-icon-color, var(--foreground)));
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-  .topbar-frost:hover {
-    background-color: hsl(var(--foreground) / 0.16);
   }
 
   @keyframes resource-number-roll-in {
@@ -613,7 +563,18 @@
   html, body {
     height: 100%;
     overflow: hidden;
+  }
+
+  /* The page refuses the browser's overscroll (no back or forward swipe, no pull to refresh, no glow), and only html's
+   * overscroll-behavior does that: it is the viewport's. body's stays auto. With both at overflow: hidden, body is a
+   * scroll container of its own, and a none on it stopped every swipe in the page's flow short of html, so Chrome took
+   * a sideways one for its back swipe and left the chat (lane strip-overscroll, the live phone recheck's D2-obs). */
+  html {
     overscroll-behavior: none;
+  }
+
+  body {
+    overscroll-behavior: auto;
   }
 
   html {
@@ -622,12 +583,14 @@
     padding-right: env(safe-area-inset-right, 0px);
     /* The strip the top padding leaves is the one under an installed iPhone
      * app's status bar. With `black-translucent` (index.html) iOS writes white
-     * text straight onto it, so it is the header's navy on every page, the
-     * sign-in page and Admin included (#873); the rest stays the card colour
-     * for the side insets. On the main layout StatusBarFill paints the
-     * header's own gradient over it. */
+     * text straight onto it, so it is painted on every page, the sign-in
+     * page and the gates included (#873), in the page background: there is no
+     * top bar (planning/ui-shell, Phase 3b), so the status bar and the page
+     * read as one surface. The rest stays the card colour for the side
+     * insets. In the app shell StatusBarFill paints the same strip, in the
+     * tenant's Topbar colour when Branding sets one. */
     background:
-      linear-gradient(hsl(var(--brand-950)), hsl(var(--brand-950))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
+      linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
       hsl(var(--card));
   }
 
@@ -636,9 +599,9 @@
    * document taller than the screen by the inset: the root could scroll by
    * that much, and iOS 26 drew its scroll-edge blur under the status bar as a
    * faded band. Here #root is the page instead: fixed, full screen, holding
-   * the insets html held, and painted behind the status bar with the header's
-   * own colour (--status-bar-colour, from StatusBarFill; the navy on pages
-   * without it). The document is then never taller than the screen. Pages
+   * the insets html held, and painted behind the status bar with the shell's
+   * colour (--status-bar-colour, from StatusBarFill; the page background on
+   * pages without it). The document is then never taller than the screen. Pages
    * sized to the viewport are shortened by the inset so they fit exactly.
    * main.tsx sets the class (lib/installed-app.ts); a browser tab is as before. */
   html.installed-app {
@@ -653,7 +616,7 @@
     padding-top: env(safe-area-inset-top, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
-    background-color: var(--status-bar-colour, hsl(var(--brand-950)));
+    background-color: var(--status-bar-colour, hsl(var(--background)));
   }
   html.installed-app #root .min-h-screen {
     min-height: calc(100vh - var(--app-shell-top));
@@ -723,9 +686,9 @@
 
 /*
  * Overlay-only rotating border — no size change to the host element.
- * Uses the vibrant brand indigo (`--brand-icon`, #5354D8) so the glow
+ * Uses the accent (`--brand-icon`, the primary tone unless a tenant sets one) so the glow
  * matches the rest of the app's accent hue. The conic gradient sweeps
- * a soft tail of indigo around the element with a long transparent
+ * a soft tail of that accent around the element with a long transparent
  * arc, giving the "lighting running around" feel.
  *
  * Apply this class to any rounded container (works with any
@@ -1151,8 +1114,8 @@
    infinite animation forced style recalc + repaint + a full compositor
    commit every frame while a provider/resource alert was unacknowledged.
    On a day-long chat DOM that cost ~19ms of main thread per frame, forever.
-   A static ring on ::after animated via transform + opacity runs entirely
-   on the compositor: zero main-thread work, zero commits. */
+   A static ring animated via transform + opacity runs entirely on the
+   compositor: zero main-thread work, zero commits. */
 @keyframes alert-bell-ripple {
   0% {
     transform: scale(0.85);
@@ -1190,27 +1153,46 @@
   }
 }
 
-.alert-bell-flash::after {
-  content: "";
+/* Animations stop at rest (planning/ui-shell B50, and the 2026-07-13 ruling
+   before it): an alert rings, shakes or pulses three times when it appears or
+   changes, then holds its red state still, so an idle page commits nothing.
+   Replaying is the component's job: it keys the animated element on the alert
+   (or the arrival), so a new one remounts it and the three beats play again.
+   The ring is its own span inside the round control (not the control's
+   ::after, which nothing can restart), round like the floating row's
+   controls; no will-change, so nothing holds a layer once it has finished. */
+.alert-bell-ripple {
   position: absolute;
   inset: -2px;
   border-radius: inherit;
+  corner-shape: round;
   border: 3px solid hsl(var(--destructive) / 0.4);
   opacity: 0;
   transform: scale(0.85);
-  animation: alert-bell-ripple 1.1s ease-out infinite;
-  will-change: transform, opacity;
+  animation: alert-bell-ripple 1.1s ease-out 3;
   pointer-events: none;
 }
 
 .alert-bell-icon-flash {
   transform-origin: 50% 10%;
-  animation: alert-bell-icon-flash 0.9s ease-in-out infinite;
+  animation: alert-bell-icon-flash 0.9s ease-in-out 3;
+}
+
+/* The resources figures' pulse on the round control, Tailwind's animate-pulse
+   with three beats instead of forever. */
+@keyframes alert-text-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+.alert-text-pulse {
+  animation: alert-text-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 3;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .alert-bell-flash::after,
-  .alert-bell-icon-flash {
+  .alert-bell-ripple,
+  .alert-bell-icon-flash,
+  .alert-text-pulse {
     animation: none;
   }
 }
@@ -1654,27 +1636,71 @@
   background-color: hsl(var(--popover));
   animation: popup-fill-hold 200ms linear;
 }
-/* Popups over the header overlay are square. The overlay dims the page and the
-   bar is indigo, so that sliver of fill would show at every corner; square
-   corners leave no sliver. Everything else opens over the page and keeps its
-   rounding (operator, 2026-09-18). */
-[data-radix-popper-content-wrapper]:has(> [data-header-popover]) > [class] {
-  border-radius: 0;
-}
-/* Their nub stands on the indigo bar, where its outline -- drawn in the page's
-   pale border colour so that it continues the panel's edge over a white page --
-   reads as a stray line instead (operator, 2026-09-18). */
-[data-header-popover] [data-popup-arrow] polyline {
-  display: none;
-}
-/* And their content is backed as well as their wrapper. The wrapper's fill is
-   enough for every popup but one: the Notes panel measures greyscale without
-   this and sharp with it, for a reason not yet traced. `div` children only --
+/* Popups that open from the shell's floating row (data-header-popover: the
+   corner's widgets, the bell, the sidebar's project row; lib/header-popover.ts)
+   stand over the page and keep their rounding (data-shell-corner,
+   planning/ui-shell B28). The top bar they used to square up against is gone
+   (B1 as overturned), and with it the square corners and the hidden nub
+   outline that bar needed. Their content is backed as well as their wrapper.
+   The wrapper's fill is enough for every popup but one: the Notes panel
+   measures greyscale without this and sharp with it, for a reason not yet
+   traced. `div` children only --
    Radix wraps the nub in a span, and backing that painted a white rectangle
    around the nub. `:where` keeps it at zero specificity, so a child's own
    background still wins. */
 :where([data-header-popover]) > div {
   background-color: hsl(var(--popover));
+}
+/* The status corner's popups (data-shell-corner: notifications, provider
+   status, resources, notes and the chevron's menu) keep all four corners at
+   the popup radius and hang a nub at their trigger (planning/ui-shell B45,
+   CORNER_POPUP_PLACEMENT in shell/corner-segments.tsx). Two square things
+   showed past the rounding. The wrapper's fill above, in the popup's colour,
+   stood as a pale square corner wherever the page behind is another colour,
+   plain to see in the dark theme; it stays square and opaque, which is what
+   keeps the text sharp, but takes the page's colour, so the sliver outside
+   the rounding melts into the page the corner floats over. And the backed
+   children, square boxes over the content's rounded face: the outermost ones
+   take the content's rounding (`div` only, the nub's span comes last). */
+[data-radix-popper-content-wrapper]:has(> [data-shell-corner][data-state="open"]) {
+  background-color: hsl(var(--background));
+}
+:where([data-shell-corner]) > div:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+:where([data-shell-corner]) > div:last-of-type {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+/* Where the corner's top sits away from chat (planning/ui-shell B49): there
+   it is the bell alone (B33), centred on the page's first header row, the
+   sticky tab strip a page opens with (PageShell's, and the search page's
+   scope strip), --subtab-height tall, rather than at the floating row's 10px.
+   One offset for every page, measured on 2026-10-12 on Jobs, Agents,
+   Automations, Workspaces and Search, where the strip starts at the column's
+   top. Layout applies it from md up; the chat pages keep the 10px row (B34),
+   and a phone keeps its lane. */
+:root {
+  --shell-bell-top: calc((var(--subtab-height) - 2rem) / 2);
+}
+/* The /search scope strip clears the bell (B39): the bell stands over its
+   right end from md up, and the strip centres a max-w-3xl (48rem) measure in
+   the page column, so on a wide column the measure's own margin already
+   clears the corner and nothing changes. As the column narrows, the right
+   padding grows just enough to keep the measure's right edge at least the
+   corner's width (--shell-corner-w, which counts the corner's 12px inset)
+   from the column's edge, up to that width once the margin is gone; the
+   measure's px-6 is then the gap before the bell. 100% is the column's width
+   (a percentage padding resolves against the containing block). */
+@media (min-width: 768px) {
+  .search-scope-strip {
+    padding-right: clamp(
+      0px,
+      calc(2 * var(--shell-corner-w, 0px) - (100% - 48rem)),
+      var(--shell-corner-w, 0px)
+    );
+  }
 }
 
 /* ClearType backing for rounded surfaces that end up on a compositor layer.
@@ -1699,6 +1725,58 @@
   z-index: -1;
   background-color: inherit;
   pointer-events: none;
+}
+/* The shell's floating chrome (planning/ui-shell, rulings 4 and 22): the
+   search pill and the status corner are h-8 pills on the raised tier that
+   float over a scrolling page, so they are composited the same way. The same
+   square backing, inset 10px (just inside where a 32px pill's corners curve,
+   0.29 x 32px), in the host's own opaque colour; the host paints bg-card. */
+.shell-backed {
+  isolation: isolate;
+  position: relative;
+}
+.shell-backed::before {
+  content: "";
+  position: absolute;
+  inset: 10px;
+  z-index: -1;
+  background-color: inherit;
+  pointer-events: none;
+}
+/* The floating row's one surface (planning/ui-shell B34): the search pill, the
+   status corner's pill and round items, and the chat's own controls at the
+   top left all wear it. The mock's .pill and .round: h-8, a full radius,
+   opaque bg-card on the raised tier, and the .shell-backed square backing
+   above, so text on it keeps ClearType on a compositor layer (ruling 4, B22).
+   In the components layer, so a control's own utilities still win: a round
+   item's w-8, an alert's destructive fill and lighter shadow, a hover tier,
+   `absolute`. Widths, padding and the gap are the host's.
+   Its ends are round, as the demo draws them (B32): the global squircle would
+   square a pill's ends off beside the round bell and chevron. An alert's ring
+   (.alert-bell-ripple, border-radius: inherit) is round with it. Every other
+   corner keeps the squircle (ruling 3). */
+@layer components {
+  .shell-float {
+    @apply relative isolate h-8 rounded-full bg-card shadow-raised;
+    corner-shape: round;
+  }
+  .shell-float::before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    z-index: -1;
+    background-color: inherit;
+    pointer-events: none;
+  }
+}
+/* The search pill's track: at most 440px, otherwise the page column minus the
+   status corner on both sides (--shell-corner-w, set by the corner, which
+   already counts its 12px inset from the column's edge) minus a 12px gap each
+   side: the mock's 24px a side (inset plus gap) in its 48px. No floor here:
+   ShellSearch measures the track and swaps the pill for its round button
+   under 180px. */
+.shell-search-track {
+  width: min(440px, calc(100% - 2 * var(--shell-corner-w, 0px) - 24px));
 }
 /* Voice-note recorder: begin at the toolbar mic position, reveal across the
    existing controls row towards the left, then let the draft row collapse.
@@ -1738,12 +1816,15 @@
 
 /* Right-panel toggle "you haven't found me yet" nudge.
    Subtler than the bell's alert-flash — gentle breathing scale +
-   ring swell so it doesn't read as an error. Stops on first open
-   (see ChatArtifactWorkspace.tsx — flag persisted in localStorage).
-   Compositor-only: the old version swelled box-shadow spread, which
-   repainted (and re-committed the whole tree) every frame until the
-   operator first opened the panel — potentially forever. The swell now
-   lives on ::after as transform + opacity. */
+   ring swell so it doesn't read as an error. The class stays on until
+   the first open (see ChatArtifactWorkspace.tsx — flag persisted in
+   localStorage), but the motion plays three breaths each time the
+   nudge appears and then rests on the static ring (planning/ui-shell
+   B50: an idle page commits nothing). Looping until the first open
+   meant forever for most people, on every chat and the new-chat page.
+   Compositor-only: the swell lives on ::after as transform + opacity,
+   with no resident will-change; the running animation promotes the
+   ring only while it plays. */
 @keyframes pulse-soft {
   0%, 100% {
     transform: scale(1);
@@ -1763,7 +1844,7 @@
   }
 }
 .panel-nudge-pulse {
-  animation: pulse-soft 2.4s ease-in-out infinite;
+  animation: pulse-soft 2.4s ease-in-out 3;
 }
 .panel-nudge-pulse::after {
   content: "";
@@ -1772,8 +1853,7 @@
   border-radius: inherit;
   border: 3px solid hsl(var(--brand-icon) / 0.4);
   opacity: 0.5;
-  animation: pulse-soft-ring 2.4s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: pulse-soft-ring 2.4s ease-in-out 3;
   pointer-events: none;
 }
 
@@ -1870,24 +1950,26 @@
   }
 }
 
-/* Occasional shine on the "ask the assistant" buttons: a quiet reminder that
-   the page can explain itself, for an operator who has not noticed the panel.
-   The sweep occupies about a fifth of the cycle and the rest is deliberate
-   dead time -- "every so often", not a running highlight.
+/* A shine on the "ask the assistant" buttons as a page arrives: a quiet
+   reminder that the page can explain itself, for an operator who has not
+   noticed the panel. Two sweeps, each after a short pause, about 5s in all,
+   and then the button rests (planning/ui-shell B50: an idle page commits
+   nothing). It used to loop every 11s for as long as the page stayed open.
 
-   The gradient is painted once on ::after and only translated, so the whole
-   cycle is compositor work: no style, paint or commit per frame, which is what
-   the idle-render rule requires of anything mounted this long. Sweeping a
-   background-position, the usual way to write a shine, would fail it. */
+   The gradient is painted once on ::after and only translated, so the sweep
+   is compositor work: no style, paint or commit per frame. Sweeping a
+   background-position, the usual way to write a shine, would fail that. No
+   resident will-change: the running animation promotes the layer only while
+   it plays. */
 @keyframes assist-shine-sweep {
-  0%, 78% {
+  0%, 25% {
     transform: translateX(-160%) skewX(-18deg);
     opacity: 0;
   }
-  82% {
+  31% {
     opacity: 1;
   }
-  97% {
+  94% {
     transform: translateX(260%) skewX(-18deg);
     opacity: 1;
   }
@@ -1916,8 +1998,7 @@
   );
   transform: translateX(-160%) skewX(-18deg);
   opacity: 0;
-  animation: assist-shine-sweep 11s ease-in-out infinite;
-  will-change: transform, opacity;
+  animation: assist-shine-sweep 2.6s ease-in-out 2;
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2031,9 +2112,19 @@
    chat surfaces want the same wash and do not use PageShell -- they run their
    own scroller and composer chrome. */
 .page-backdrop {
+  /* The demo's two washes (planning/ui-shell, shell-mock.html .main::before): a faint cool one top left and a faint
+     warm one top right. They used to be tinted with --brand-icon, which B24 made the neutral primary, so they turned
+     into a grey smudge. */
   background-image:
-    radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%),
-    radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%);
+    radial-gradient(60% 50% at 15% 0%, hsl(var(--wash-cool) / var(--wash-cool-alpha)), transparent 70%),
+    radial-gradient(50% 45% at 100% 0%, hsl(var(--wash-warm) / var(--wash-warm-alpha)), transparent 70%);
+}
+
+/* The search page wears one wash across its input row and its results (pages/Search.tsx): the result branches' own
+   PageShell backdrops step aside there, or two gradients anchored to two boxes meet in a seam under the input. */
+.search-page .page-backdrop {
+  background-color: transparent;
+  background-image: none;
 }
 
 /* The new-chat greeting sweeping in left to right. A soft mask edge travels
@@ -2110,7 +2201,8 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   color: hsl(var(--sidebar-primary-foreground)) !important;
 }
 
-[data-sidebar-navigation-row][data-navigation-active] svg {
+/* The pinned chat's pin stays muted through the switch (planning/ui-shell B38). */
+[data-sidebar-navigation-row][data-navigation-active] svg:not([data-sidebar-chat-pin]) {
   color: currentColor !important;
 }
 
@@ -2137,16 +2229,8 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   color: hsl(var(--sidebar-foreground)) !important;
 }
 
-[data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-leading-icon] {
-  fill: currentColor !important;
-}
-
 [data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-unread-badge] {
   display: none;
-}
-
-[data-sidebar-navigation-row][data-navigation-active="false"][data-sidebar-chat-unread="false"] [data-sidebar-chat-leading-icon] {
-  fill: transparent !important;
 }
 
 [data-sidebar-navigation-row][data-navigation-active="true"] [data-sidebar-chat-action] {
@@ -2157,57 +2241,6 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
     hsl(var(--sidebar-primary)) 40%
   ) !important;
 }
-
-/*
- * Admin header chrome. UNLAYERED on purpose: these rules must beat the
- * Tailwind `hover:` and `data-[state=open]:` utilities baked into the header
- * buttons, and layer order beats specificity -- anything inside @layer base
- * loses to any utility, however specific the selector.
- */
-/*
- * Admin's header is the ordinary page surface, not the branded bar, so its
- * controls need the ordinary page treatment: a solid muted fill and a real
- * border instead of the translucent frost that only reads against a
- * saturated background.
- *
- * This is a scope switch rather than per-component conditionals -- every
- * control in the bar already inherits `--topbar-icon-color` and the frost
- * class, so redefining them here restyles the whole bar at once.
- */
-.topbar-admin {
-  /* The operator's brand icon colour belongs to the branded bar. On the
-     white admin bar the controls follow the normal foreground, or they are
-     invisible the moment someone picks a pale brand colour. */
-  --topbar-icon-color: var(--foreground);
-}
-
-.topbar-admin .topbar-frost {
-  background-color: hsl(var(--muted));
-  border-color: hsl(var(--border));
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-/* An open control keeps its pressed look on hover. Without the :not(), this
-   rule outranks the open-state utility and the pressed button reverts to the
-   idle hover fill while the pointer is over it. */
-.topbar-admin .topbar-frost:hover:not([data-state="open"]) {
-  background-color: hsl(var(--accent));
-}
-
-/*
- * An open control keeps its pressed look while hovered. Several of these
- * buttons carry their own `hover:` utility, which sits later in the cascade
- * than the open-state utility and would otherwise repaint the pressed button
- * the moment the pointer landed on it.
- */
-.topbar-admin [data-state="open"].topbar-frost,
-.topbar-admin [data-state="open"].topbar-frost:hover {
-  background-color: hsl(var(--card-foreground));
-  border-color: hsl(var(--card-foreground));
-  color: hsl(var(--card));
-}
-
 
 /* Progress line -- the one-line "what the agent is on now" at the tail of a
    running reply (components/assistant-ui/thread/ProgressLine.tsx). The
@@ -2335,12 +2368,13 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 
 /* The list's inset is the transcript's 12 px (operator, 2026-09-13: "match
    the left gutter margin we just did on the chats to the other pages too -
-   the chat list for instance"). The sidebar sets its rows in from a body
-   wrapper and hugs them to its right edge with a left-rounded pill; here the
-   body's inset goes, each section header and each row starts 12 px in, and a
-   row is a pill on both sides with 4 px of air at either edge. */
+   the chat list for instance"). The sidebar sets its rows 8 px in from a
+   body wrapper on both sides; here the body's inset goes, each section header
+   and each row starts 12 px in, and a row is a pill on both sides with 4 px
+   of air at either edge. */
 [data-presentation="sidebar"] [data-rider-list] [data-sidebar-chat-body] {
   padding-left: 0;
+  padding-right: 0;
 }
 
 [data-presentation="sidebar"] [data-rider-list] [data-push-header] {

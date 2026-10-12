@@ -70,7 +70,7 @@ export default function SiteAssistButton() {
       className="!fixed right-6 w-14 h-14 rounded-full shadow-lg z-40 transition-transform hover:scale-105"
       style={{
         bottom: "calc(env(safe-area-inset-bottom, 0px) + var(--mobile-fab-bottom, 1.5rem))",
-        background: "hsl(var(--brand-950))",
+        background: "hsl(var(--primary))",
       }}
     >
       {/* The rotating brand glow while a surface has real coverage: the
@@ -82,8 +82,8 @@ export default function SiteAssistButton() {
           the ring (z-0): in some browsers a masked gradient paints OVER
           in-flow content and swallows the button (the composer hit the same
           thing -- see composer.tsx's queue-button wrapper, which pairs its
-          glow with a z-[1] child). The mark SVG is transparent, so the navy
-          circle shows through. */}
+          glow with a z-[1] child). The mark SVG is transparent, so the
+          primary-tone circle shows through. */}
       <span className="absolute inset-0 z-[1] rounded-full overflow-hidden flex items-center justify-center">
         <img
           src={EASY_MARK_DATA_URI}

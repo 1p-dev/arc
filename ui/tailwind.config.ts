@@ -93,11 +93,11 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
         /*
-         * Brand indigo (#5354D8) — the vibrant blue-purple the design
-         * team uses for sidebar/topbar nav glyphs. Distinct from the
-         * darker brand-navy (`--brand-950` / sidebar-primary) used for
-         * filled pills and the topbar background. Use `text-brand-icon`
-         * on any Lucide/SVG icon to match the Figma color exactly.
+         * The accent: the primary tone by default (planning/ui-shell
+         * ruling 7 and B24), the tenant's accent colour when one is set.
+         * It was once the design's indigo; that and the navy are retired.
+         * Use `text-brand-icon` for anything meant to follow the tenant's
+         * accent.
          */
         "brand-icon": "hsl(var(--brand-icon))",
       },
@@ -107,6 +107,14 @@ export default {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+      },
+      /* The three elevation tiers (dev-skills/ui-surfaces), one token each in
+       * index.css with a light and a dark value, so `shadow-raised` is the
+       * tier and never a composed shadow. */
+      boxShadow: {
+        surface: "var(--shadow-surface)",
+        raised: "var(--shadow-raised)",
+        floating: "var(--shadow-floating)",
       },
       keyframes: {
         "accordion-down": {

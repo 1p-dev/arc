@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Loader2, MoreHorizontal, Pin } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
@@ -10,9 +10,18 @@ import type { TaggedSessionRow } from "@/monitors/hooks";
 import { SidebarChatDropZone } from "@/components/sidebar/recent-chats/SidebarChatDropZone";
 import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
+import { ChatRowPin, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
 import { displayTitle, sessionRowActions } from "./session-rows";
-import type { ChatRowContext } from "./ChatRow";
+import {
+  chatRowActionsTrigger,
+  chatRowButtonClassName,
+  chatRowClassName,
+  chatRowMenuItems,
+  selectionDisabledReason,
+  type ChatRowContext,
+} from "./ChatRow";
+import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
+import { startsSelectionByClick } from "./useChatSelectionGestures";
 export type PinnedDropTarget = { key: string; position: "before" | "after" } | null;
 
 /**
@@ -21,7 +30,10 @@ export type PinnedDropTarget = { key: string; position: "before" | "after" } | n
  * It draws its own rows rather than reusing ChatRow: a pinned row carries the
  * reorder affordances (drag between rows, move up/down) that an ordinary row
  * has no use for. Everything the two forms DO share arrives as `rowCtx`, the
- * same object ChatRow takes, so the shared half stays in one place.
+ * same object ChatRow takes, and the look, the menu and the selection entry
+ * points come from ChatRow's helpers, so the shared half stays in one place.
+ * The pin is the muted mark at the right of the row (B38), not a glyph before
+ * the title.
  */
 export interface PinnedChatsSectionProps {
   rowCtx: ChatRowContext;
@@ -75,8 +87,9 @@ export function PinnedChatsSection({
     activeKey, activeKeyLookup, liveCallKeys, selectedKeys, busyKeys, draggedChatKeys,
     selectionMode, selectionActions, rename, menuClosedAtRef, folderActionFor,
     projectActionFor, canDragChat, beginChatDrag, setDraggedChatKeys,
-    onMenuAction, openSession, beginSelectionMode, clickSelection,
-    beginSelectionDrag, continueSelectionDrag, helperToggle,
+    onMenuAction, openSession, beginSelectionMode, selectChat, cancelSelection,
+    clickSelection, beginSelectionDrag, continueSelectionDrag, helperToggle,
+    beginSelectionLongPress, moveSelectionLongPress, takeLongPressContextMenu, takeLongPressClick,
   } = rowCtx;
 
   return (
@@ -98,7 +111,7 @@ export function PinnedChatsSection({
             if (selectionMode) clearSelection();
           }}
         >
-          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
+          <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
             <button
               type="button"
               data-sidebar-touch-target
@@ -106,13 +119,11 @@ export function PinnedChatsSection({
                 navigate("/search?scope=sessions&pinned=1");
                 onNavigate?.();
               }}
-              className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
+              className={SIDEBAR_GROUP_HEADING}
             >
-              {filterAgentName ? (
-                <>Pinned <span className="ml-0.5 rounded border border-primary/40 px-1 py-px leading-none text-primary">{filterAgentName}</span></>
-              ) : "Pinned"}
+              {filterAgentName ? <>Pinned – {filterAgentName}</> : "Pinned"}
             </button>
-            <div className="h-px flex-1 bg-sidebar-border" />
+            <div className="flex-1" aria-hidden="true" />
             <button
               type="button"
               data-sidebar-touch-target
@@ -123,7 +134,7 @@ export function PinnedChatsSection({
                 : nextPinnedMode === "minimized"
                   ? "Hide pinned chats"
                   : "Show pinned chats"}
-              className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
+              className={SIDEBAR_GROUP_TOGGLE}
             >
               {pinnedModeLabel}
               {nextPinnedMode === "minimized"
@@ -132,7 +143,7 @@ export function PinnedChatsSection({
             </button>
           </div>
           {pinnedSessions.length > 0 ? (
-            <div className="space-y-0.5">
+            <div>
             {visiblePins.map((s) => {
               const title = displayTitle(sessionTitle(s));
               const isActive = s.key.toLowerCase() === activeKey;
@@ -144,6 +155,7 @@ export function PinnedChatsSection({
               const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
               const isSelected = selectedKeys.has(s.key);
               const selectionDisabled = protectedSession || isRunning;
+              const busy = busyKeys.has(s.key);
               // The open lead's helper list folds away from its own row here
               // too: a pinned lead draws the same mark and answers the same
               // click (lead-helper-collapse).
@@ -155,7 +167,7 @@ export function PinnedChatsSection({
                 : null;
               if (rename.editingKey === s.key) {
                 return (
-                  <div key={s.key} className="px-3 py-1.5">
+                  <div key={s.key} className="px-[9px] py-0.5">
                     <input
                       ref={rename.inputRef}
                       value={rename.value}
@@ -163,7 +175,7 @@ export function PinnedChatsSection({
                       onKeyDown={rename.onKeyDown}
                       onBlur={rename.onBlur}
                       autoFocus
-                      className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+                      className="w-full text-sm bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
                     />
                   </div>
                 );
@@ -179,14 +191,24 @@ export function PinnedChatsSection({
                       projectActionFor(s, isRunning),
                     ],
                   );
-              const contextActions = selectionMode
-                ? (isSelected ? selectionActions : [])
-                : actions;
+              const menuItems = chatRowMenuItems({
+                actions,
+                busy,
+                selectionMode,
+                isSelected,
+                selectionDisabledReason: selectionDisabledReason(protectedSession, isRunning),
+                selectionActions,
+                onSelectChat: () => selectChat(s.key),
+                onCancelSelection: cancelSelection,
+              });
+              // Ctrl or Cmd click and the long press start selection with
+              // this row (B40); never on the Engram chat.
+              const startSelection = protectedSession ? null : () => { void beginSelectionMode(s.key); };
               return (
                 <Fragment key={s.key}>
                 {teamRowsFor ? teamRowsFor(s.key, "above") : null}
                 <RowActionsContextMenu
-                  items={busyKeys.has(s.key) ? [] : contextActions}
+                  items={menuItems}
                   arrow={selectionMode && isSelected}
                   contentClassName="w-52"
                   onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
@@ -244,19 +266,22 @@ export function PinnedChatsSection({
                     setPinnedDropTarget(null);
                   }}
                   data-pinned-order-target={pinnedOrderPosition ?? undefined}
-                  className={`group relative flex items-stretch rounded-l-full ${
-                  selectionMode
-                    ? selectionDisabled
-                      ? "opacity-45"
-                      : isSelected
-                        ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
-                        : "hover:bg-sidebar-accent"
-                    : isActive
-                      ? "bg-sidebar-primary"
-                      : isParent
-                        ? "bg-sidebar-accent"
-                        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
-                } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
+                  // Radix's handler on this element is the row's one
+                  // context-menu handler; this only claims the contextmenu a
+                  // touch long press raises (B40, B41).
+                  onContextMenu={(event) => { takeLongPressContextMenu(event, s.key); }}
+                  onPointerDown={(event) => {
+                    if (startSelection) beginSelectionLongPress(event, s.key, startSelection);
+                  }}
+                  onPointerMove={moveSelectionLongPress}
+                  className={chatRowClassName({
+                    selectionMode,
+                    selectionDisabled,
+                    isSelected,
+                    isActive,
+                    isParent,
+                    isDragged: draggedChatKeys.includes(s.key),
+                  })}
                 >
                   {pinnedOrderPosition ? (
                     <span
@@ -266,63 +291,59 @@ export function PinnedChatsSection({
                       }`}
                     />
                   ) : null}
-                  <SidebarChatSelectButton
-                    title={title}
-                    selectionMode={selectionMode}
-                    selected={isSelected}
-                    disabled={selectionDisabled}
-                    active={isActive}
-                    icon={(
-                      <Pin
-                        data-sidebar-chat-leading-icon
-                        className={`h-4 w-4 ${
-                          isActive || isUnread ? "fill-current" : "fill-transparent"
-                        }`}
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    )}
-                    onBeginSelection={() => { void beginSelectionMode(s.key); }}
-                    onSelectionClick={(event) => clickSelection(event, s.key)}
-                    onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
-                    onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
-                  />
+                  {selectionMode ? (
+                    <SidebarChatSelectButton
+                      title={title}
+                      selected={isSelected}
+                      disabled={selectionDisabled}
+                      onSelectionClick={(event) => clickSelection(event, s.key)}
+                      onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
+                      onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
+                    />
+                  ) : null}
                   <button
                     type="button"
-                    disabled={selectionMode && selectionDisabled}
-                    onClick={(event) => selectionMode
-                      ? clickSelection(event, s.key)
-                      : openSession(s.key, event.currentTarget)}
+                    aria-disabled={selectionMode && selectionDisabled ? true : undefined}
+                    onClick={(event) => {
+                      if (takeLongPressClick(s.key)) return;
+                      if (selectionMode) {
+                        if (!selectionDisabled) clickSelection(event, s.key);
+                        return;
+                      }
+                      if (startSelection && startsSelectionByClick(event)) {
+                        event.preventDefault();
+                        startSelection();
+                        return;
+                      }
+                      openSession(s.key, event.currentTarget);
+                    }}
                     onPointerDown={(event) => {
-                      if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
-                      else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
+                      if (selectionMode) {
+                        if (!selectionDisabled) beginSelectionDrag(event, s.key, isSelected);
+                      } else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
                     }}
                     onPointerEnter={(event) => {
-                      if (selectionMode) continueSelectionDrag(event, s.key);
+                      if (selectionMode && !selectionDisabled) continueSelectionDrag(event, s.key);
                     }}
                     onKeyDown={foldHelpers ? (event) => {
                       if (event.key !== "Enter" && event.key !== " ") return;
                       event.preventDefault();
                       openSession(s.key, event.currentTarget);
                     } : undefined}
-                    className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
-                      selectionMode
-                        ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
-                        : isActive
-                          ? "text-sidebar-primary-foreground"
-                          : "text-sidebar-foreground"
-                    }`}
+                    className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread })}
                     title={selectionMode && isRunning ? `${title} — running` : title}
                     aria-current={!selectionMode && isActive ? "page" : undefined}
                     aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
                     aria-pressed={selectionMode ? isSelected : undefined}
                   >
-                    <span className="truncate flex-1">{title}</span>
+                    <UnreadCountPill count={isUnread ? unreadCount : 0} />
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
                     {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
                     {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
-                    <UnreadCountBadge count={isUnread ? unreadCount : 0} />
+                    <UnreadCountText count={isUnread ? unreadCount : 0} />
+                    <ChatRowPin />
                   </button>
-                  {busyKeys.has(s.key) ? (
+                  {busy ? (
                     <span className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${isActive ? "text-sidebar-primary-foreground/80" : "text-muted-foreground"}`}>
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
@@ -334,18 +355,7 @@ export function PinnedChatsSection({
                       align="end"
                       arrow
                       contentClassName="w-52"
-                      trigger={
-                        <button
-                          data-sidebar-chat-action
-                          data-sidebar-touch-target
-                          type="button"
-                          aria-label={`${title} chat actions`}
-                          onClick={(e) => e.stopPropagation()}
-                          className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
-                        >
-                          <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
-                        </button>
-                      }
+                      trigger={chatRowActionsTrigger(title, isActive)}
                     />
                   ) : null}
                 </div>

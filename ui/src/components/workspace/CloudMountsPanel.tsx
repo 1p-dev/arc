@@ -534,7 +534,7 @@ export default function CloudMountsPanel({
             <button
               type="button"
               onClick={onAddFolders}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-xl bg-brand-icon text-white hover:bg-violet-700 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer"
             >
               <Plus className="h-3 w-3" />
               Add folders

@@ -81,12 +81,20 @@ export default function AudioPlayer({
       }
     }
 
+    // WaveSurfer and the VU meter paint canvases, where var() does not
+    // resolve, so they read the theme's triplets once here: the wave in the
+    // muted text tone, progress and cursor in the primary (planning/ui-shell
+    // ruling 7; it used to be blue).
+    const styles = getComputedStyle(containerRef.current);
+    const mutedTone = styles.getPropertyValue("--muted-foreground").trim() || "45 2% 38%";
+    const primaryTone = styles.getPropertyValue("--primary").trim() || "40 4% 14%";
+
     const ws = WaveSurfer.create({
       container: containerRef.current,
       url,
-      waveColor: "#60a5fa",
-      progressColor: "#1d4ed8",
-      cursorColor: "#1d4ed8",
+      waveColor: `hsl(${mutedTone})`,
+      progressColor: `hsl(${primaryTone})`,
+      cursorColor: `hsl(${primaryTone})`,
       height: 288,
       barWidth: 4,
       barGap: 2,
@@ -159,10 +167,9 @@ export default function AudioPlayer({
 
         for (let i = 0; i < VU_BARS; i++) {
           const norm = Math.min(1, smoothed[i]);
-          const hue = 220 + norm * 70;
           const alpha = (0.04 + norm * 0.18) * alphaScale;
           const halfH = norm * maxBarH * 0.5;
-          x2d.fillStyle = `hsla(${hue}, 85%, 65%, ${alpha.toFixed(3)})`;
+          x2d.fillStyle = `hsl(${mutedTone} / ${alpha.toFixed(3)})`;
 
           const xL = i * (barW + gap);
           const xR = cw - i * (barW + gap) - barW;

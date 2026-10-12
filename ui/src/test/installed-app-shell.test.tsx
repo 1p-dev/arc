@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { StatusBarFill } from "@/components/mobile/StatusBarFill";
 import { INSTALLED_APP_CLASS, isInstalledApp, markInstalledApp } from "@/lib/installed-app";
@@ -81,9 +81,9 @@ describe("the installed app's shell", () => {
     expect(root).toContain("padding-right: env(safe-area-inset-right, 0px);");
   });
 
-  it("paints #root behind the status bar with the header's own colour, the navy when no page gives one", () => {
+  it("paints #root behind the status bar with the shell's colour, the page background when no page gives one", () => {
     expect(rule("html.installed-app #root")).toContain(
-      "background-color: var(--status-bar-colour, hsl(var(--brand-950)));",
+      "background-color: var(--status-bar-colour, hsl(var(--background)));",
     );
   });
 
@@ -113,22 +113,31 @@ describe("StatusBarFill hands its colour to the shell", () => {
   });
 });
 
-describe("the header on a phone", () => {
+describe("the status bar without a top bar (planning/ui-shell, Phase 3b)", () => {
   const layout = read("src/components/Layout.tsx");
 
-  it("is one plain colour, its left-hand colour, while a desktop keeps the gradient", () => {
-    expect(layout).toContain('const topbarBackground = isMobile ? "none" : topbarGradient;');
-    expect(layout).toContain("{ backgroundColor: topbarBg, backgroundImage: topbarBackground }");
-    expect(layout).toContain('const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";');
+  it("continues the page background into the strip, or the tenant's Topbar colour when Branding sets one", () => {
+    expect(layout).toContain('const statusBarColour = siteSettings.topbarColor || "hsl(var(--background))";');
+    expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
+    // The bar and everything that coloured it are gone.
+    expect(layout).not.toMatch(/<header\b/);
+    expect(layout).not.toContain("topbarBg");
+    expect(layout).not.toContain("topbarIsDark");
+    expect(layout).not.toContain("--topbar-icon-color");
+    expect(layout).not.toContain("backgroundImage");
   });
 
-  it("gives the status-bar strip the same colour and no gradient", () => {
-    expect(layout).toContain("<StatusBarFill background={topbarBackground} color={topbarBg} />");
-  });
-
-  it("gives the header's buttons the contrast of the topbar colour they now sit on", () => {
-    expect(layout).toContain(
-      'const topbarIconAutoTriplet = isMobile ? (topbarIsDark ? "0 0% 100%" : "232 21% 6%") : frostIconAutoTriplet;',
-    );
+  it("follows the page background in the theme the page is in, not the one it mounted in", async () => {
+    const { unmount } = render(<StatusBarFill background="none" color="#fdf6e3" />);
+    document.documentElement.style.setProperty("--status-bar-colour", "stale");
+    document.documentElement.classList.add("dark");
+    try {
+      await waitFor(() =>
+        expect(document.documentElement.style.getPropertyValue("--status-bar-colour")).toBe("rgb(253, 246, 227)"),
+      );
+    } finally {
+      document.documentElement.classList.remove("dark");
+      unmount();
+    }
   });
 });

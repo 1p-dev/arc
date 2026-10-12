@@ -21,7 +21,7 @@ import {
   headerStatusFreshness,
   resolveHeaderProviderAlert,
   sortHeaderChipsByProviderOrder,
-} from "./Layout";
+} from "./shell/provider-status/header-chips";
 import {
   firstDegradedProviderTabValue,
   providerStatusTabClassName,

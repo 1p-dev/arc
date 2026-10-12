@@ -12,14 +12,18 @@ import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
  *
  * It keeps two things the pages below depend on: the sidebar-collapse context
  * (Thread and the artifact workspace read it) and the `--mobile-fab-bottom`
- * variable the floating chat controls position themselves against.
+ * variable the floating chat controls position themselves against. The
+ * context here never reads or writes the main app's hidden choice
+ * (`aa:sidebarHidden`), which a compact tab shares an origin with: there is no
+ * sidebar and no top-left icon, so it is never hidden and the chat's top-left
+ * controls keep the pinned inset.
  *
  * Links that open elsewhere are left alone: `target="_blank"` still opens in
  * the system browser, which is the WebView host's job to honour.
  */
 export default function CompactLayout() {
   return (
-    <SidebarCollapseProvider>
+    <SidebarCollapseProvider persistHidden={false}>
       <div
         data-presentation="compact"
         className="flex flex-col overflow-hidden bg-background"

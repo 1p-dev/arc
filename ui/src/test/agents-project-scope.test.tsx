@@ -411,6 +411,18 @@ describe("Agents project scope", () => {
     expect(screen.getByRole("button", { name: "Research 1" })).toBeInTheDocument();
   });
 
+  it("leads the filter strip with Back to Agents on a tag route only, going to the bare list", async () => {
+    renderPage("/agents/tag/Writing");
+    const back = await screen.findByRole("button", { name: "Back to Agents" });
+    expect(back.closest("[data-tab-header-leading]")).not.toBeNull();
+
+    fireEvent.click(back);
+    await waitFor(() => {
+      expect(screen.getByTestId("location")).toHaveTextContent(/^\/agents$/);
+    });
+    expect(screen.queryByRole("button", { name: "Back to Agents" })).not.toBeInTheDocument();
+  });
+
   it("does not mount the cached agent list while project scope is unresolved", () => {
     state.scopeReady = false;
 

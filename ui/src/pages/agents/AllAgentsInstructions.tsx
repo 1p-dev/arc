@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import InstructionsEditor from "@/components/InstructionsEditor";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
@@ -53,19 +54,27 @@ export default function AllAgentsInstructions() {
   return (
     <PageShell
       pageHeader={
-        <PageHeader
-          icon={Globe}
-          title="All agents"
-          description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site. Keep them short: every line adds recurring prompt tokens."
-          actions={(
-            <Button variant="outline" size="sm" asChild>
-              <Link to={AGENTS_ROUTE}>
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                Agents
-              </Link>
-            </Button>
-          )}
-        />
+        /* The page carries its own way back to the list at every width, where
+           the top bar used to (planning/ui-shell, B1 as overturned).
+           The button sits level with the title chip's middle, to the nearest
+           step of the scale. */
+        <div className="flex items-start gap-3">
+          <PageBackButton to={AGENTS_ROUTE} label="Back to Agents" className="mt-2" />
+          <PageHeader
+            className="min-w-0 flex-1"
+            icon={Globe}
+            title="All agents"
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Easy site. Keep them short: every line adds recurring prompt tokens."
+            actions={(
+              <Button variant="outline" size="sm" asChild>
+                <Link to={AGENTS_ROUTE}>
+                  <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                  Agents
+                </Link>
+              </Button>
+            )}
+          />
+        </div>
       }
     >
       <InstructionsEditor

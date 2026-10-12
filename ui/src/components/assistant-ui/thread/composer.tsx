@@ -824,7 +824,7 @@ const StopRestoreGuard = () => {
 
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
 const COMPOSER_FRAME_HANDOFF_CLASS =
-  "data-[preserve-navigation-focus=true]:border-transparent data-[preserve-navigation-focus=true]:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)] data-[preserve-navigation-focus=true]:transition-none";
+  "data-[preserve-navigation-focus=true]:transition-none";
 
 export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideSpeakBack, hideVoiceCall, hideVoiceMessage, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; footnote?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideSpeakBack?: boolean; hideVoiceCall?: boolean; hideVoiceMessage?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   // Which of the three surfaces this is (hooks/use-surface.ts). The Easy
@@ -1459,18 +1459,16 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         data-composer-active-frame={!flat && queuedCount > 0 ? "true" : undefined}
         className={cn(
           !flat && queuedCount > 0 && cn(
-            "relative z-[60] overflow-hidden rounded-t-2xl rounded-b-[40px] border border-border/80 bg-card shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+            "relative z-[60] overflow-hidden rounded-t-2xl rounded-b-[40px] border border-transparent bg-card shadow-raised",
             COMPOSER_FRAME_HANDOFF_CLASS,
-            recorderOpen &&
-              "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
           ),
         )}
       >
         <QueuedMessagesPanel compact={compact} insideComposerFrame={!flat} />
         {/*
-         * The active indigo frame is a static box-shadow with no pseudo-elements.
-         * A lone composer owns it directly. When the queue is present, the shared
-         * wrapper above owns it so the queue and input read as one focused control.
+         * The frame is the raised shadow, with no pseudo-elements and no focus
+         * ring. A lone composer owns it directly. When the queue is present, the
+         * shared wrapper above owns it so the queue and input read as one control.
          * The old `composer-border-glow` pseudo-element is deliberately not used:
          * some browsers rendered it over the typing surface.
          */}
@@ -1490,15 +1488,12 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
               // The shared queue/composer wrapper owns the complete frame.
               ? "rounded-none border-0 shadow-none"
               : cn(
-                // On focus the static border goes transparent so only the
-                // focus ring shows (otherwise the 1px border + ring read as a
-                // doubled border). The border width stays reserved → no shift.
-                "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
-                // Recording replaces the focused mic button, so focus leaves
-                // the form. Keep the same active frame while the recorder is
-                // open instead of letting its thick halo disappear.
-                recorderOpen &&
-                  "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                // The raised tier on its own, as in the shell demo
+                // (planning/ui-shell/shell-mock.html .composer): no visible
+                // border and no focus ring (operator, 2026-10-12: "remove this
+                // thick border that appears around the chat-input"). The
+                // transparent border keeps its width for the drag-over highlight.
+                "border border-transparent shadow-raised",
                 // Standalone floating composer: keep the complete pill curve.
                 "rounded-[40px]",
               ),

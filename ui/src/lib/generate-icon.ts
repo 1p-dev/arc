@@ -1,9 +1,12 @@
-const BG = "#0099ff";
-const FG = "#fff";
+/* The light theme's primary and its foreground (--primary and
+ * --primary-foreground in index.css, planning/ui-shell ruling 7). Written as
+ * hexes because the icon is a standalone SVG and PNG, outside the page's CSS. */
+const BG = "#262523";
+const FG = "#FCFCFA";
 const DEFAULT_NAME = "Easy";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
 
-/** Generate an SVG app icon with a single letter on a blue rounded-rect. */
+/** Generate an SVG app icon with a single letter on a near-black rounded-rect. */
 export function generateIconSvg(letter: string): string {
   const ch = (letter || "A").charAt(0).toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">

@@ -21,6 +21,11 @@ const ACTIONS_EXPAND_GUTTER_PX = 8;
 
 interface ResponsiveTabHeaderProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
+  /**
+   * A control before the tabs, such as a detail page's back button. Measured
+   * with the actions, so the tabs and the actions make room for it.
+   */
+  leading?: ReactNode;
   actions?: ReactNode;
   collapsedActions?: ReactNode;
   persistentActions?: ReactNode;
@@ -56,6 +61,7 @@ function horizontalPadding(element: HTMLElement): number {
  */
 function ResponsiveTabHeader({
   children,
+  leading,
   actions,
   collapsedActions,
   persistentActions,
@@ -68,6 +74,7 @@ function ResponsiveTabHeader({
   ...props
 }: ResponsiveTabHeaderProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const leadingRef = useRef<HTMLDivElement>(null);
   const tabsContentRef = useRef<HTMLDivElement>(null);
   const measureRowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -107,6 +114,7 @@ function ResponsiveTabHeader({
     const availableWidth = () => Math.max(0, root.clientWidth - horizontalPadding(root));
     const requiredWidth = () => (
       tabsContent.scrollWidth
+      + (leadingRef.current?.offsetWidth ?? 0)
       + actionContainer.offsetWidth
       + (persistentActionsRef.current?.offsetWidth ?? 0)
     );
@@ -209,7 +217,8 @@ function ResponsiveTabHeader({
       const widths = Array.from(measureRow.children).map((child) => (
         (child as HTMLElement).offsetWidth
       ));
-      const reserved = (actionsRef.current?.offsetWidth ?? 0)
+      const reserved = (leadingRef.current?.offsetWidth ?? 0)
+        + (actionsRef.current?.offsetWidth ?? 0)
         + (persistentActionsRef.current?.offsetWidth ?? 0);
       const available = root.clientWidth - horizontalPadding(root) - reserved;
       if (available <= 0) return;
@@ -255,6 +264,11 @@ function ResponsiveTabHeader({
       className={cn("relative flex items-stretch border-b border-border bg-card px-[var(--page-gutter)]", className)}
       {...props}
     >
+      {leading ? (
+        <div ref={leadingRef} data-tab-header-leading className="flex shrink-0 items-center">
+          {leading}
+        </div>
+      ) : null}
       <div className={cn("flex min-w-0 flex-1 overflow-x-auto scrollbar-none", tabsClassName)}>
         <div ref={tabsContentRef} data-tab-header-tabs className="flex min-w-max items-stretch">
           {visibleTabs}

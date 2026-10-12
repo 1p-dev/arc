@@ -9,10 +9,13 @@ export function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** Square initial-letter icon used when the tenant has no uploaded logo. */
+/** Square initial-letter icon used when the tenant has no uploaded logo: the
+ *  UI's light primary and its foreground (#262523 on #FCFCFA, --primary in
+ *  ui/src/index.css), the same as ui/src/lib/generate-icon.ts draws, which
+ *  pins the copy. */
 export function fallbackIconSvg(siteName: string): string {
   const letter = (siteName || "Easy").charAt(0).toUpperCase();
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#0099ff"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#fff">${escapeXml(letter)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#262523"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#FCFCFA">${escapeXml(letter)}</text></svg>`;
 }
 
 /** Open Graph / share card. Uses the logo URL when present, else the initial. */

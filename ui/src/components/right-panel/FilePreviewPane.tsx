@@ -24,6 +24,7 @@ import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isPowerPointMime } from "@/lib/file-mime";
+import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
 import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
@@ -499,7 +500,7 @@ export default function FilePreviewPane({
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
-      {/* Floating glass controls. Hidden on mobile -- there the chat/preview
+      {/* Floating controls, on the floating surface (preview-controls.ts). Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}
       {!isMobile && (
@@ -508,14 +509,14 @@ export default function FilePreviewPane({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          className="absolute z-20 flex select-none items-center gap-1 rounded-xl border border-white/15 bg-gray-900/85 px-2 py-1 shadow-md backdrop-blur-md cursor-grab active:cursor-grabbing"
+          className={`absolute z-20 ${PREVIEW_CONTROLS_SURFACE}`}
           style={{ bottom: pillPos.bottom, right: pillPos.right }}
         >
-          <GripVertical className="h-4 w-4 text-white/50" aria-hidden="true" />
+          <GripVertical className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <button
             type="button"
             onClick={handleRefresh}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            className={PREVIEW_CONTROL_BUTTON}
             title="Refresh"
             aria-label="Refresh preview"
           >
@@ -527,7 +528,7 @@ export default function FilePreviewPane({
               void handleDownload();
             }}
             disabled={downloading}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+            className={`${PREVIEW_CONTROL_BUTTON} disabled:opacity-50`}
             title={downloading ? "Downloading..." : "Download"}
             aria-label={`Download ${fileName}`}
           >
@@ -536,7 +537,7 @@ export default function FilePreviewPane({
           <button
             type="button"
             onClick={onToggleMode}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            className={PREVIEW_CONTROL_BUTTON}
             title={mode === "wide" ? "Standard view" : "Wide view"}
             aria-label={mode === "wide" ? "Use standard preview" : "Use wide preview"}
           >
@@ -549,7 +550,7 @@ export default function FilePreviewPane({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+            className={PREVIEW_CONTROL_BUTTON}
             title="Close preview"
             aria-label="Close preview"
           >
@@ -561,10 +562,10 @@ export default function FilePreviewPane({
             trigger={
               <button
                 type="button"
-                className="inline-flex items-center justify-center text-white/70 transition-colors hover:text-white cursor-pointer"
+                className={`${PREVIEW_CONTROL_BUTTON} cursor-pointer`}
                 title="More actions"
               >
-                <MoreVertical className="h-5 w-5" />
+                <MoreVertical className="h-4 w-4" />
               </button>
             }
           />

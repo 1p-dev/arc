@@ -31,7 +31,7 @@ function getPreviewTextColor(hex: string | undefined): string {
   const b = parseInt(norm.slice(4, 6), 16) / 255;
   if ([r, g, b].some((v) => Number.isNaN(v))) return "#ffffff";
   const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 0.55 ? "#ffffff" : "#232351";
+  return luminance < 0.55 ? "#ffffff" : "#111110";
 }
 
 /**
@@ -481,15 +481,15 @@ export function BrandingSettingsForm({
 
           <ColourField
             label="Topbar"
-            description="Background of the topbar across every page. A light colour flips its icons and text to dark for contrast."
+            description="There is no top bar any more. This now colours only the strip under the status bar in the installed phone app, and the browser's theme colour. Leave it empty to match the page."
             value={topbarColor}
             onChange={setTopbarColor}
-            fallback="#232351"
-            placeholder="#232351"
+            fallback="#FCFCFA"
+            placeholder="#FCFCFA"
             preview={(
               <div
                 className="inline-flex min-w-[140px] items-center gap-2 rounded-full border border-border px-4 py-2"
-                style={{ backgroundColor: topbarColor || "hsl(var(--brand-950))" }}
+                style={{ backgroundColor: topbarColor || "hsl(var(--background))" }}
                 aria-label="Topbar preview"
               >
                 <span
@@ -502,14 +502,15 @@ export function BrandingSettingsForm({
             )}
           />
 
-          {/* Directly under Topbar because it only exists to correct that
-              colour's automatic black-or-white icon choice. */}
+          {/* Directly under Topbar because it existed to correct that
+              colour's automatic black-or-white icon choice. Kept so a saved
+              colour is not lost (planning/ui-shell, B2). */}
           <ColourField
             label="Topbar icons"
-            description="Overrides the automatic black-or-white choice above, for mid-tone brand colours where it reads badly."
+            description="Not used at the moment: there is no top bar for these icons any more. A saved colour is kept."
             value={topbarIconColor}
             onChange={setTopbarIconColor}
-            fallback="#FFFFFF"
+            fallback="#111110"
             placeholder="auto"
             resetLabel="Reset to auto"
           />
@@ -521,8 +522,8 @@ export function BrandingSettingsForm({
             description="Drives the accent everywhere: sidebar icons, pills, primary buttons, focus rings and status dots."
             value={accentColor}
             onChange={setAccentColor}
-            fallback="#5354D8"
-            placeholder="#5354D8"
+            fallback="#262523"
+            placeholder="#262523"
           />
         </div>
       )}

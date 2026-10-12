@@ -9,12 +9,14 @@
  *  - Only rendered by Layout when `useIsMobile()` returns true.
  *  - Bottom padding tracks `env(safe-area-inset-bottom)` so the home
  *    indicator strip on notched iPhones never overlaps the icons.
- *  - Background uses backdrop-blur with a translucent fallback for
- *    browsers without `backdrop-filter` support.
+ *  - Opaque page background with a hairline on top, no blur and no
+ *    translucency, and the active pill an opaque hover tone: its labels sit
+ *    on opaque paint, so ClearType holds (planning/ui-shell ruling 4).
+ *    Inactive labels dim through the muted text token, never opacity.
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, MoreVertical, Settings, Zap } from "lucide-react";
+import { Home, MessageSquare, MoreVertical, Settings, Workflow } from "lucide-react";
 import { isAdminPath } from "@/lib/admin-routes";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useProject } from "@/contexts/ProjectContext";
@@ -50,7 +52,7 @@ const TABS: TabDef[] = [
   {
     key: "automations",
     label: "Automation",
-    icon: Zap,
+    icon: Workflow,
     route: "/automations",
     // Active across the whole Automations section (Active / Flows / Jobs /
     // Scheduled), mirroring the desktop sidebar's Automations group.
@@ -139,7 +141,7 @@ export default function BottomTabBar({
       // Slides down out of view (translate-y-full) when collapsed, with a
       // back-out easing so it bounces back up on reveal. Matches the topbar,
       // which slides up at the same time.
-      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-border/60 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/70 transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] ${
+      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-input bg-background transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] ${
         collapsed ? "translate-y-full pointer-events-none" : ""
       }`}
       style={{
@@ -151,7 +153,7 @@ export default function BottomTabBar({
         {activeIndex >= 0 ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-[hsl(var(--brand-icon)/0.12)] transition-all duration-100 ease-out"
+            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-accent transition-all duration-100 ease-out"
             style={pillStyle}
           />
         ) : null}
@@ -175,9 +177,7 @@ export default function BottomTabBar({
                 className="h-[22px] w-[22px] transition-[color,stroke-width] duration-100 ease-out"
                 strokeWidth={isActive ? 2.25 : 2}
               />
-              <span
-                className={`text-[11px] font-medium leading-none transition-opacity duration-100 ease-out ${isActive ? "" : "opacity-80"}`}
-              >
+              <span className="text-[11px] font-medium leading-none">
                 {tab.label}
               </span>
             </button>

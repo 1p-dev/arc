@@ -106,7 +106,7 @@ const EVENT_KIND_COLOUR: Record<string, string> = {
   wait_timed_out:    "text-rose-600",
   operator_prompted: "text-brand-icon",
   operator_answered: "text-brand-icon",
-  goto_followed:     "text-indigo-600",
+  goto_followed:     "text-muted-foreground",
   branch_taken:      "text-[hsl(var(--status-warn))]",
   runtime_log:        "text-muted-foreground",
   runtime_status_updated: "text-[hsl(var(--status-running))]",

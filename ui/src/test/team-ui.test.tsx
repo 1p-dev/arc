@@ -441,6 +441,22 @@ describe("the sidebar cog menu", () => {
     expect(screen.getByLabelText("Filter chats (Lead · Unread)")).toBeTruthy();
   });
 
+  it("is the scope row's 30px sliders button, and a heading's small glyph in the panel", () => {
+    // The demo's `.scope-row .icon-btn` (planning/ui-shell B37): 30px, 2px in
+    // from the row's end, so the 16px glyph ends on the pins' right edge.
+    const { rerender } = render(
+      <SidebarFilterMenu filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    const button = screen.getByLabelText(/^Filter chats/);
+    expect(button).toHaveClass("h-[30px]", "w-[30px]", "mr-[2px]", "rounded-[8px]", "text-muted-foreground");
+    expect(button.querySelector("svg")).toHaveClass("lucide-sliders-horizontal", "h-4", "w-4");
+
+    rerender(
+      <SidebarFilterMenu placement="heading" filter={DEFAULT_SIDEBAR_FILTER} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    expect(screen.getByLabelText(/^Filter chats/)).not.toHaveClass("h-[30px]");
+  });
+
   it("offers every chat option, greys Status under All, and resets to default", async () => {
     const onChange = vi.fn();
     render(
@@ -484,7 +500,7 @@ describe("the sidebar cog menu", () => {
       />,
     );
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
-    const button = await screen.findByText("Mark all read (7)");
+    const button = await screen.findByRole("button", { name: "Mark all read (7)" });
     expect(button.hasAttribute("disabled")).toBe(false);
     fireEvent.click(button);
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
@@ -500,9 +516,107 @@ describe("the sidebar cog menu", () => {
       />,
     );
     fireEvent.click(screen.getByLabelText(/^Filter chats/));
-    const zero = await screen.findByText("Mark all read (0)");
+    const zero = await screen.findByRole("button", { name: "Mark all read (0)" });
     expect(zero.hasAttribute("disabled")).toBe(true);
     expect(zero.getAttribute("title")).toBe("Nothing unread under Helpers");
+    // Greyed by its text colour, never by opacity (ruling 4).
+    expect(zero.className).toContain("disabled:text-muted-foreground");
+    expect(zero.className).not.toMatch(/opacity/);
+  });
+
+  it("wears the demo's menu: a 248px panel, a head, two labelled groups of 32px tick rows, no chips (B51)", async () => {
+    render(
+      <SidebarFilterMenu
+        filter={{ chats: "helpers", status: "unread" }}
+        onChange={() => {}}
+        onMarkAllRead={() => {}}
+        unreadCount={4}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    const chats = await screen.findByRole("radiogroup", { name: "Chats" });
+    const status = screen.getByRole("radiogroup", { name: "Status" });
+
+    const panel = chats.closest("[data-sidebar-filter-menu]") as HTMLElement;
+    expect(panel).toHaveClass("w-[248px]", "p-1.5", "rounded-[14px]", "shadow-floating");
+    const head = screen.getByText("Show in this list");
+    expect(head).toHaveClass("text-sm", "font-semibold");
+    // The group labels are the mock's sentence-case 11px muted headings.
+    for (const label of ["Chats", "Status"]) {
+      const el = screen.getByText(label);
+      expect(el).toHaveClass("text-[11px]", "text-muted-foreground");
+      expect(el.className).not.toMatch(/uppercase|tracking-wider/);
+    }
+
+    const helpers = screen.getByRole("radio", { name: "Helpers" });
+    expect(helpers).toHaveClass("h-8", "rounded-[9px]", "text-sm", "hover:bg-accent");
+    expect(helpers.className).not.toContain("rounded-full");
+    expect(helpers).toHaveAttribute("aria-checked", "true");
+    // The tick box leads the row: filled primary with its tick when chosen,
+    // a Hairline square otherwise.
+    const tick = helpers.querySelector("[data-sidebar-filter-tick]") as HTMLElement;
+    expect(helpers.firstElementChild).toBe(tick);
+    expect(tick).toHaveClass("h-4", "w-4", "rounded-[5px]", "bg-primary", "border-primary", "text-primary-foreground");
+    expect(tick.querySelector("svg")).toHaveClass("visible");
+    const lead = screen.getByRole("radio", { name: "Lead" });
+    expect(lead).toHaveAttribute("aria-checked", "false");
+    const leadTick = lead.querySelector("[data-sidebar-filter-tick]") as HTMLElement;
+    expect(leadTick).toHaveClass("border-input");
+    expect(leadTick).not.toHaveClass("bg-primary");
+    expect(leadTick.querySelector("svg")).toHaveClass("invisible");
+    expect(status.querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(1);
+
+    // Mark all read: a plain row after a hairline, its count muted at the right.
+    const markAll = screen.getByRole("button", { name: "Mark all read (4)" });
+    expect(markAll).toHaveClass("h-8", "rounded-[9px]");
+    expect(markAll.previousElementSibling).toHaveClass("h-px", "bg-input");
+    expect(markAll.lastElementChild).toHaveTextContent("4");
+    expect(markAll.lastElementChild).toHaveClass("text-[11px]", "text-muted-foreground");
+    expect(markAll.querySelector("[data-sidebar-filter-tick]")).toBeNull();
+  });
+
+  it("greys the Status rows under All by colour, not opacity, and ticks none of them", async () => {
+    render(
+      <SidebarFilterMenu filter={{ chats: "all", status: "unread" }} onChange={() => {}} onMarkAllRead={() => {}} />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    const status = await screen.findByRole("radiogroup", { name: "Status" });
+    expect(status).toHaveAttribute("aria-disabled", "true");
+    for (const radio of Array.from(status.querySelectorAll('[role="radio"]'))) {
+      expect(radio).toHaveAttribute("aria-checked", "false");
+      expect(radio.hasAttribute("disabled")).toBe(true);
+      expect(radio.className).toContain("disabled:text-muted-foreground");
+      expect(radio.className).not.toMatch(/opacity/);
+    }
+  });
+
+  it("is one tab stop per group, arrows move without picking, and a pick closes the menu", async () => {
+    const onChange = vi.fn();
+    render(
+      <SidebarFilterMenu filter={{ chats: "scheduled", status: "any" }} onChange={onChange} onMarkAllRead={() => {}} />,
+    );
+    fireEvent.click(screen.getByLabelText(/^Filter chats/));
+    const chats = await screen.findByRole("radiogroup", { name: "Chats" });
+    const radios = Array.from(chats.querySelectorAll<HTMLElement>('[role="radio"]'));
+    expect(radios.map((radio) => radio.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
+
+    const scheduled = screen.getByRole("radio", { name: "Scheduled runs" });
+    scheduled.focus();
+    fireEvent.keyDown(scheduled, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Flow runs" }));
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "All" }));
+    fireEvent.keyDown(document.activeElement!, { key: "Home" });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Lead" }));
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Unread" }));
+    expect(onChange).toHaveBeenCalledWith({ chats: "scheduled", status: "unread" });
+    expect(screen.queryByRole("radiogroup", { name: "Chats" })).toBeNull();
   });
 
   it("tells its owner when it opens, which is when the count is fetched", async () => {

@@ -1,12 +1,15 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { useRef, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import BottomTabBar from "@/components/mobile/BottomTabBar";
 import MobileSidebarDrawer from "@/components/mobile/MobileSidebarDrawer";
+import { SidebarToggle } from "@/components/sidebar/SidebarToggle";
+import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 
 vi.mock("@/hooks/use-haptic", () => ({
   useHaptic: () => vi.fn(),
@@ -74,30 +77,27 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
+/**
+ * Layout's phone wiring (planning/ui-shell, B1 as overturned): the floating
+ * sidebar icon at the top left is the drawer's trigger, the one the bar's
+ * Menu button was, so focus comes back to it when the drawer closes.
+ */
 function MobileNavigationHarness() {
   const [open, setOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   return (
     <MemoryRouter>
-      <button
-        ref={menuButtonRef}
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Menu"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls="mobile-navigation-drawer"
-      >
-        Menu
-      </button>
-      <BottomTabBar />
-      <LocationProbe />
-      <MobileSidebarDrawer
-        open={open}
-        onOpenChange={setOpen}
-        triggerRef={menuButtonRef}
-      />
+      <SidebarCollapseProvider>
+        <SidebarToggle ref={menuButtonRef} drawer={{ open, onOpen: () => setOpen(true) }} />
+        <BottomTabBar />
+        <LocationProbe />
+        <MobileSidebarDrawer
+          open={open}
+          onOpenChange={setOpen}
+          triggerRef={menuButtonRef}
+        />
+      </SidebarCollapseProvider>
     </MemoryRouter>
   );
 }
@@ -113,7 +113,7 @@ function UnmatchedBottomRouteHarness() {
 describe("mobile sidebar drawer", () => {
   beforeEach(installPointerStubs);
 
-  it("opens the shared main sidebar from the header Menu button", async () => {
+  it("opens the shared main sidebar from the floating sidebar icon", async () => {
     render(<MobileNavigationHarness />);
 
     const menuButton = screen.getByRole("button", { name: "Menu" });
@@ -126,6 +126,9 @@ describe("mobile sidebar drawer", () => {
     expect(menuButton).toHaveAttribute("aria-haspopup", "dialog");
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
     expect(menuButton).toHaveAttribute("aria-controls", "mobile-navigation-drawer");
+    // The floating row's surface (B34), not the bar's 44px glyph button.
+    expect(menuButton).toHaveAttribute("data-sidebar-toggle");
+    expect(menuButton).toHaveClass("shell-backed", "h-8", "w-8", "rounded-full", "bg-card", "shadow-raised");
 
     fireEvent.click(menuButton);
 
@@ -151,22 +154,31 @@ describe("mobile sidebar drawer", () => {
     expect(backdrop).toHaveClass("bg-transparent", "cursor-pointer");
     expect(backdrop).not.toHaveClass("bg-black/80");
     const closeButton = screen.getByRole("button", { name: "Close navigation menu" });
+    // The sidebar toggle's phone pill, in tokens (it was white on the dark
+    // sidebar in dark mode): the card tone on the raised tier, hover accent.
     expect(closeButton).toHaveClass(
-      "bg-white",
-      "h-11",
-      "text-slate-600",
-      "w-11",
+      "shell-backed",
+      "h-8",
+      "w-8",
+      "rounded-full",
+      "bg-card",
+      "text-muted-foreground",
+      "shadow-raised",
+      "hover:bg-accent",
     );
-    expect(closeButton.parentElement).toHaveClass("absolute", "right-2");
+    expect(closeButton.className).not.toMatch(/\b(bg-white|slate-|ring-black)/);
+    // A finger still gets about 44px around the 32px round.
+    expect(closeButton.querySelector("[data-shell-touch-reach]")).not.toBeNull();
+    expect(closeButton.parentElement).toHaveClass("absolute", "right-3");
     expect(closeButton.parentElement).toHaveStyle({
-      top: "calc(env(safe-area-inset-top, 0px) + 0.25rem)",
+      top: "calc(env(safe-area-inset-top, 0px) + 0.5rem)",
     });
     await waitFor(() => {
       expect(closeButton).toHaveFocus();
     });
   });
 
-  it("closes after shared-sidebar navigation and restores focus to Menu", async () => {
+  it("closes after shared-sidebar navigation and restores focus to the sidebar icon", async () => {
     render(<MobileNavigationHarness />);
 
     const menuButton = screen.getByRole("button", { name: "Menu" });
@@ -190,6 +202,12 @@ describe("mobile sidebar drawer", () => {
     expect(edge).toHaveStyle({
       left: "calc(env(safe-area-inset-left, 0px) + 1.5rem)",
     });
+    // There is no bar above it any more: the region starts at the top, under
+    // the status bar's inset only (jsdom drops var() and env() from the
+    // style object, so read what React is asked to render).
+    expect(readFileSync("src/components/mobile/MobileSidebarDrawer.tsx", "utf8")).toContain(
+      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
+    );
     expect(edge).toHaveClass("pointer-events-none");
     vi.spyOn(edge as Element, "getBoundingClientRect").mockReturnValue({
       bottom: 600,
@@ -303,13 +321,29 @@ describe("mobile sidebar drawer", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/admin");
   });
 
+  it("puts the bottom bar's labels on opaque paint, with no blur and no dimming by opacity (ruling 4)", () => {
+    render(<MobileNavigationHarness />);
+
+    const bar = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(bar).toHaveClass("bg-background", "border-t", "border-input");
+    expect(bar.className).not.toMatch(/backdrop-blur|bg-background\/|border-border\//);
+    const pill = bar.querySelector("span[aria-hidden]");
+    expect(pill).toHaveClass("bg-accent");
+    expect(pill!.className).not.toContain("/0.");
+    for (const tab of within(bar).getAllByRole("button")) {
+      const label = tab.querySelector("span")!;
+      expect(label.className, tab.getAttribute("aria-label")!).not.toMatch(/opacity/);
+      if (tab.getAttribute("aria-current") !== "page") expect(tab).toHaveClass("text-muted-foreground");
+    }
+  });
+
   it("does not mark Chat active on routes outside the four bottom tabs", () => {
     render(<UnmatchedBottomRouteHarness />);
 
     expect(screen.queryByRole("button", { current: "page" })).not.toBeInTheDocument();
   });
 
-  it("closes on Escape and returns focus to Menu", async () => {
+  it("closes on Escape and returns focus to the sidebar icon", async () => {
     render(<MobileNavigationHarness />);
 
     const menuButton = screen.getByRole("button", { name: "Menu" });

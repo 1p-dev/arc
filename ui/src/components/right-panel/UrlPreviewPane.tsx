@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { shouldReloadWorkspacePreview } from "./preview-utils";
 
@@ -85,7 +86,7 @@ function BrowserDownloadsMenu({ downloads }: { downloads: BrowserLoginDownload[]
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex h-7 items-center justify-center gap-1 rounded-full px-2 text-xs font-medium text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+          className="inline-flex h-7 items-center justify-center gap-1 rounded-full [corner-shape:round] px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           title={`${label} ready to save`}
           aria-label={label}
         >
@@ -720,20 +721,20 @@ export default function UrlPreviewPane({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          className={`absolute z-20 flex select-none items-center gap-1 rounded-xl border border-white/15 bg-gray-900/85 px-2 py-1 shadow-md backdrop-blur-md cursor-grab active:cursor-grabbing ${
+          className={`absolute z-20 ${PREVIEW_CONTROLS_SURFACE} ${
             controlCueNonce > 0
               ? "animate-in zoom-in-95 duration-200 motion-reduce:animate-none"
               : ""
           }`}
           style={{ bottom: pillPos.bottom, right: pillPos.right }}
         >
-          <GripVertical className="h-4 w-4 text-white/50" aria-hidden="true" />
+          <GripVertical className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           {browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
             <BrowserDownloadsMenu downloads={browserDownloads} />
           ) : null}
           {browserLoginStatusUrl && browserViewOnly && !block ? (
             <>
-              <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-white/70">
+              <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
                 <Eye className="h-4 w-4" aria-hidden="true" />
                 View only
               </span>
@@ -745,7 +746,7 @@ export default function UrlPreviewPane({
                   currentBrowserControlState.controlRequested ||
                   !currentBrowserControlState.canRequestControl
                 }
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-gray-950 transition-[background-color,transform] hover:bg-white/90 active:scale-[0.98] disabled:cursor-pointer disabled:opacity-60"
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-primary px-3 text-xs font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.98] disabled:cursor-pointer disabled:opacity-60"
                 title={
                   controlRequestError ??
                   (!currentBrowserControlState.canRequestControl
@@ -766,7 +767,7 @@ export default function UrlPreviewPane({
                 </span>
               </button>
               {controlRequestError ? (
-                <span className="max-w-48 px-1 text-xs text-red-200" role="status">
+                <span className="max-w-48 px-1 text-xs text-destructive" role="status">
                   {controlRequestError}
                 </span>
               ) : null}
@@ -777,7 +778,7 @@ export default function UrlPreviewPane({
               type="button"
               onClick={() => void handleCopyFromBrowser()}
               disabled={loading || clipboardBusy !== null}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+              className={`${PREVIEW_CONTROL_BUTTON} disabled:cursor-wait disabled:opacity-50`}
               title="Copy text from the remote browser"
               aria-label="Copy from browser"
             >
@@ -789,7 +790,7 @@ export default function UrlPreviewPane({
             </button>
           ) : null}
           {browserLoginStatusUrl && !block && clipboardNotice ? (
-            <span className="px-1 text-xs text-white/75" aria-live="polite">
+            <span className="px-1 text-xs text-muted-foreground" aria-live="polite">
               {clipboardNotice}
             </span>
           ) : null}
@@ -799,7 +800,7 @@ export default function UrlPreviewPane({
                 type="button"
                 onClick={() => void handlePasteIntoBrowser()}
                 disabled={loading || clipboardBusy !== null}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-wait disabled:opacity-50"
+                className={`${PREVIEW_CONTROL_BUTTON} disabled:cursor-wait disabled:opacity-50`}
                 title="Paste clipboard text into the remote browser"
                 aria-label="Paste into browser"
               >
@@ -813,7 +814,7 @@ export default function UrlPreviewPane({
                 type="button"
                 onClick={() => void handleHandBack()}
                 disabled={handingBack}
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-red-600 px-3 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
                 title={handBackError ?? "Tell the agent this browser step is done"}
                 aria-label="Tell agent browser step is done"
               >
@@ -830,7 +831,7 @@ export default function UrlPreviewPane({
             <button
               type="button"
               onClick={handleRefresh}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+              className={PREVIEW_CONTROL_BUTTON}
               title="Refresh"
               aria-label="Refresh preview"
             >
@@ -841,7 +842,7 @@ export default function UrlPreviewPane({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+              className={PREVIEW_CONTROL_BUTTON}
               title="Close preview"
               aria-label="Close preview"
             >
@@ -851,7 +852,7 @@ export default function UrlPreviewPane({
         </div>
       )}
       {isMobile && browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
-        <div className="absolute right-2 top-2 z-20 rounded-full border border-white/10 bg-gray-900/80 px-1 py-0.5 shadow-sm backdrop-blur-md">
+        <div className="shell-float absolute right-2 top-2 z-20 flex items-center px-0.5">
           <BrowserDownloadsMenu downloads={browserDownloads} />
         </div>
       ) : null}

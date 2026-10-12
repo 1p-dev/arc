@@ -315,10 +315,11 @@ describe("the recheck's look faults (lane cards-live-fixes-2)", () => {
       const { colour } = theme(dark);
       for (const under of ["--uc-surface", "--uc-bg"]) expect(contrast(colour("--uc-ring"), colour(under)), `${dark ? "dark" : "light"} ${under}`).toBeGreaterThanOrEqual(3);
     }
-    // The soft ring it replaces, for the record: under 2:1 on the page in both themes.
+    // The soft 30% ring it replaced read under 2:1 on the page with the old cyan and navy rings; with the neutral
+    // ring (planning/ui-shell, ruling 7) it reads about 2.4:1, still short of the 3:1 the solid ring gives above.
     for (const dark of [false, true]) {
       const { colour } = theme(dark);
-      expect(contrast(mix(colour("--uc-ring"), colour("--uc-bg"), 0.3), colour("--uc-bg"))).toBeLessThan(2);
+      expect(contrast(mix(colour("--uc-ring"), colour("--uc-bg"), 0.3), colour("--uc-bg"))).toBeLessThan(3);
     }
   });
 

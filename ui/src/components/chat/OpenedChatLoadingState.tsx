@@ -44,8 +44,15 @@ export function OpenedChatLoadingState({
       data-loader-visible={visible}
       aria-busy="true"
       className={cn(
-        "flex h-full min-h-0 w-full flex-1 items-center justify-center bg-background",
-        overlay && "absolute inset-0 z-[50]",
+        "flex h-full min-h-0 w-full flex-1 items-center justify-center",
+        // The route's own fallback stands in for the whole page, so it paints
+        // the page. The overlay covers only the transcript region above the
+        // composer, so it paints nothing: an opaque fill there hid the page's
+        // wash (.page-backdrop) over the transcript and left it showing only in
+        // the composer's row, which read as a strip behind the chat input.
+        // What it covers is hidden by Thread instead (the viewport stays
+        // invisible until the thread is revealed); it still takes the presses.
+        overlay ? "absolute inset-0 z-[50]" : "bg-background",
       )}
     >
       <div

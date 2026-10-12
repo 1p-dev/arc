@@ -1953,16 +1953,17 @@ function ChatArtifactWorkspaceView({
                         // (poking into the chat area). When expanded we
                         // straddle the resize handle so all four corners
                         // round.
-                        "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-[hsl(var(--brand-icon))] text-white shadow-lg hover:bg-[hsl(var(--brand-icon))]/90 transition-all cursor-pointer",
+                        "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-all cursor-pointer",
                         rightPanelVisible
                           ? "left-1/2 -translate-x-1/2 rounded-lg"
                           : "right-0 rounded-l-lg rounded-r-none",
                         // Pulse + idle nudge for first-time users only.
-                        // Stops the moment the operator opens the panel
+                        // Gone the moment the operator opens the panel
                         // (or has opened it in any previous session per
                         // the persisted flag) so it doesn't keep yelling
-                        // at returning users. Animation defined in
-                        // ui/src/index.css below as `pulse-soft`.
+                        // at returning users. Each time it appears it
+                        // breathes three times and then rests on its ring
+                        // (B50); `pulse-soft` in ui/src/index.css.
                         !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
                         !rightPanelVisible && hasOpenedPanel && workspaceActivityAttention && "panel-activity-flash",
                       )}

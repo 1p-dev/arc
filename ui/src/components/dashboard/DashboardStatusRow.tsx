@@ -155,10 +155,6 @@ function BrandingCard() {
       aria-label="Open branding settings"
       className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring 2xl:w-fit 2xl:max-w-[16rem]"
     >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-12 -top-16 h-40 w-40 rounded-full bg-brand-icon/10 blur-2xl"
-      />
       <div className="relative flex min-h-0 flex-1 items-center">
         <BrandLogo
           key={candidateKey}

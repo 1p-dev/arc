@@ -237,7 +237,7 @@ function ToggleableFileSection({
     "plugin flag";
 
   const kindColor =
-    section.kind === "bootstrap" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400" :
+    section.kind === "bootstrap" ? "bg-muted text-muted-foreground" :
     section.kind === "custom" ? "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] dark:text-[hsl(var(--status-done))]" :
     "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] dark:text-[hsl(var(--status-warn))]";
 

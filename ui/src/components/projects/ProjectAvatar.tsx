@@ -17,6 +17,8 @@ const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
   md: "h-5 w-5 rounded text-[9px]",
   header: "h-10 w-10 rounded-xl text-sm",
+  /** The sidebar's project row (planning/ui-shell, the mock's 26px round avatar). */
+  panel: "h-[26px] w-[26px] rounded-full [corner-shape:round] text-[11px]",
   /** Fills PageHeader's icon chip on the project header. */
   chip: "h-[50px] w-[50px] rounded-lg text-lg",
   lg: "h-10 w-10 rounded-lg text-sm",
@@ -45,6 +47,14 @@ export function ProjectAvatar({
     className,
   );
   const headerGlyphClass = "h-[18px] w-[18px] shrink-0";
+  // The header and panel sizes draw a glyph inside a filled box the caller
+  // tones, so the glyph is smaller than the box; every other size is the glyph.
+  const boxedGlyph = size === "header" || size === "panel";
+  const glyphClass = size === "header"
+    ? headerGlyphClass
+    : size === "panel"
+      ? "h-3.5 w-3.5 shrink-0"
+      : baseClass;
 
   if (avatar.kind === "image" && !imageFailed) {
     const src = getProjectAvatarImageUrl({ ...project, avatar });
@@ -84,13 +94,13 @@ export function ProjectAvatar({
       const glyph = (
         <Icon
           className={cn(
-            size === "header" ? headerGlyphClass : baseClass,
+            glyphClass,
             tone === "inherit" ? "text-current" : "text-brand-icon",
           )}
           aria-hidden="true"
         />
       );
-      return size === "header" ? (
+      return boxedGlyph ? (
         <span aria-hidden="true" className={baseClass}>
           {glyph}
         </span>
@@ -102,7 +112,7 @@ export function ProjectAvatar({
         <span
           aria-hidden="true"
           className={cn(
-            size === "header" ? headerGlyphClass : baseClass,
+            glyphClass,
             tone === "inherit" ? "bg-current" : "bg-brand-icon",
           )}
           style={{
@@ -117,7 +127,7 @@ export function ProjectAvatar({
           }}
         />
       );
-      return size === "header" ? (
+      return boxedGlyph ? (
         <span aria-hidden="true" className={baseClass}>
           {glyph}
         </span>
@@ -147,13 +157,13 @@ export function ProjectAvatar({
   const defaultGlyph = (
     <DefaultIcon
       className={cn(
-        size === "header" ? headerGlyphClass : baseClass,
+        glyphClass,
         tone === "inherit" ? "text-current" : "text-brand-icon",
       )}
       aria-hidden="true"
     />
   );
-  return size === "header" ? (
+  return boxedGlyph ? (
     <span aria-hidden="true" className={baseClass}>
       {defaultGlyph}
     </span>

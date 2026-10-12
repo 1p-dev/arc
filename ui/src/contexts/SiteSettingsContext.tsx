@@ -33,25 +33,25 @@ export interface SiteSettings {
    *  `/__branding__/topbar-logo.png`). The heavy dataURL is no longer sent on
    *  the wire; render from `topbarLogoUrl` instead. */
   hasTopbarLogo?: boolean;
-  /** Operator-chosen topbar background color (any CSS color string —
-   *  hex `#232351`, hsl, etc.). When undefined the topbar falls back
-   *  to the default `hsl(var(--brand-950))` so the design stays the
-   *  same out-of-the-box. Set via Settings → Branding → Topbar color. */
+  /** Operator-chosen topbar color (any CSS color string — hex, hsl, etc.),
+   *  set via Settings → Branding → Topbar. There is no top bar any more
+   *  (planning/ui-shell, B1 as overturned, B2): it is stored and kept in the
+   *  form, and colours only the strip under an installed phone app's status
+   *  bar and the browser's theme colour (Layout's StatusBarFill). When
+   *  undefined those follow the page background. */
   topbarColor?: string;
   /** Operator-chosen accent color. Hex string from a native color
    *  picker by default. When set we override the `--brand-icon` CSS
    *  variable on :root so every highlight surface in the app (pills,
    *  sidebar nav icons, the right-panel toggle, voice button, sparkle
    *  FAB) follows the operator's brand instead of the default
-   *  indigo #5354D8. */
+   *  neutral (the primary tone; planning/ui-shell ruling 7). */
   accentColor?: string;
-  /** Optional manual override for the topbar icon / text colour. When
-   *  set, drives a `--topbar-icon-color` CSS variable that the frosted
-   *  search box and Notes / Inbox / Jobs buttons read instead of the
-   *  auto-contrast `--foreground`. Useful when the luminance heuristic
-   *  picks the wrong side for a medium-saturated brand colour (the
-   *  buttons render with near-black glyphs that disappear into the
-   *  topbar gradient). Hex string, same shape as accentColor. */
+  /** Optional manual override for the topbar icon / text colour. Hex
+   *  string, same shape as accentColor. Stored and kept in the Branding
+   *  form (planning/ui-shell, B2), but it colours nothing now: the bar whose
+   *  icons it coloured is gone (B1 as overturned), and the status bar's own
+   *  text is the system's. */
   topbarIconColor?: string;
   /** Deployment-provided help-centre URL (HELP_URL env var on the runtime).
    *  When set, the sidebar Help item opens this instead of the built-in

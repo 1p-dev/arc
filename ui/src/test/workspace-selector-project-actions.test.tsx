@@ -79,9 +79,9 @@ const WORKSPACE = {
   updatedAt: "2026-08-19T00:00:00.000Z",
 };
 
-function PageTree() {
+function PageTree({ entry = "/workspaces" }: { entry?: string }) {
   return (
-    <MemoryRouter initialEntries={["/workspaces"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <TooltipProvider delayDuration={0}>
         <WorkspaceSelector />
       </TooltipProvider>
@@ -185,6 +185,17 @@ describe("WorkspaceSelector connected-storage project guard", () => {
 
     await act(async () => { rejectProjectB(new Error("project-b remotes failed")); });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Google Drive" })).not.toBeInTheDocument());
+  });
+
+  it("leads the filter strip with Back to Workspaces on a filter route only", async () => {
+    render(<PageTree entry="/workspaces/manual" />);
+    const back = await screen.findByRole("button", { name: "Back to Workspaces" });
+    expect(back.closest("[data-tab-header-leading]")).not.toBeNull();
+
+    fireEvent.click(back);
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Back to Workspaces" })).not.toBeInTheDocument();
+    });
   });
 
   it("disables disconnect in All projects with the general action reason", async () => {

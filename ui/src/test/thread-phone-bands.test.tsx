@@ -2,10 +2,12 @@
 // The chat thread's clear bands on a phone (planning/ui-cards/DECISIONS.md 97, lane shell-phone). The layout itself is
 // measured in a browser by ui/e2e/mobile-thread-bands.spec.ts; these pin the structure that layout rests on, fast:
 //
-// - the real Thread, given corner controls: on a phone they sit in a band of their own in flow above the transcript
-//   (so the viewport starts under them), the band steps aside while the composer's field has focus and comes back
-//   when it lets go, and the transcript keeps the pill row's room at its end; on the desktop the corners float as they
-//   always have and nothing of the band is drawn;
+// - the real Thread, given corner controls: on a phone inside the shell they stand in the floating lane's slot
+//   (planning/ui-shell B48), so the thread draws no band of its own and they stay while the composer's field has
+//   focus; outside the shell (no lane: the Bootstrap gate) they sit in a band of their own in flow above the
+//   transcript (so the viewport starts under them), the band steps aside while the composer's field has focus and
+//   comes back when it lets go; the transcript keeps the pill row's room at its end; on the desktop the corners float
+//   as they always have, lane or not, and nothing of the band is drawn;
 // - the reply footer's model and usage: a line of pieces that each carry their own separator, so a piece the line
 //   leaves out takes its "·" with it, in the order model, input, output, cached, calls; the model's name cut with an
 //   ellipsis rather than left out, and the input in a column of its own, so both tooltips stay in reach;
@@ -13,7 +15,7 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
@@ -27,6 +29,8 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SessionProvider } from "@/contexts/SessionContext";
+import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
+import { PhoneLaneSlotContext } from "@/components/shell/phone-lane";
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 
 const surface = vi.hoisted(() => ({ mobile: true }));
@@ -63,9 +67,28 @@ function Chat({ children, messages = MESSAGES }: { children: ReactNode; messages
   );
 }
 
-function renderThread(messages = MESSAGES) {
+/** Layout's phone lane, reduced to what Thread reads of it: the slot the chat's controls stand in (B48). */
+function LaneShell({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <PhoneLaneSlotContext.Provider value={slot}>
+      <div ref={setSlot} data-testid="lane-slot" />
+      {children}
+    </PhoneLaneSlotContext.Provider>
+  );
+}
+
+const Bare = ({ children }: { children: ReactNode }) => <>{children}</>;
+
+function renderThread(messages = MESSAGES, { sidebar = false, lane = false }: { sidebar?: boolean; lane?: boolean } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // The shell's sidebar state, when a test asks for it; otherwise the context's default (pinned).
+  const Shell = sidebar ? SidebarCollapseProvider : Bare;
+  // The phone's lane, when a test asks for it; otherwise none, as outside Layout.
+  const Lane = lane ? LaneShell : Bare;
   return render(
+    <Lane>
+    <Shell>
     <QueryClientProvider client={queryClient}>
       <VoiceSettingsProvider>
         <TooltipProvider>
@@ -86,7 +109,9 @@ function renderThread(messages = MESSAGES) {
           </MemoryRouter>
         </TooltipProvider>
       </VoiceSettingsProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
+    </Shell>
+    </Lane>,
   );
 }
 
@@ -121,7 +146,38 @@ function viewport(): HTMLElement {
   return el;
 }
 
-describe("the corner controls on a phone", () => {
+describe("the chat controls on a phone in the shell's lane (B48)", () => {
+  it("stand in the lane's slot, and the thread draws no band of its own", async () => {
+    renderThread(MESSAGES, { lane: true });
+    const controls = await screen.findByTestId("corner-controls");
+    expect(controls.closest("[data-testid=lane-slot]"), "the controls are in the lane").not.toBeNull();
+    expect(controls.closest("[data-thread-top-left]")?.className).not.toMatch(/\babsolute\b/);
+    expect(document.querySelector("[data-thread-corner-band]"), "no second row for them").toBeNull();
+    // Nothing of the thread is laid out above its transcript region: the thread starts right under the lane.
+    const region = document.querySelector("[data-chat-transcript-region]");
+    expect(region?.previousElementSibling).toBeNull();
+  });
+
+  it("stay in the lane while the composer's field has focus", async () => {
+    renderThread(MESSAGES, { lane: true });
+    const controls = await screen.findByTestId("corner-controls");
+    const field = document.querySelector<HTMLTextAreaElement>(".composer-root textarea");
+    expect(field).not.toBeNull();
+    await act(async () => {
+      field?.focus();
+    });
+    expect(screen.getByTestId("corner-controls")).toBe(controls);
+    for (let el: HTMLElement | null = controls; el; el = el.parentElement) expect(el.className).not.toMatch(/\bhidden\b/);
+  });
+
+  it("leave the pill row's room at the transcript's end", async () => {
+    renderThread(MESSAGES, { lane: true });
+    await screen.findByTestId("corner-controls");
+    expect(viewport().className).toMatch(/\bpb-12\b/);
+  });
+});
+
+describe("the corner controls on a phone outside the shell (no lane: the Bootstrap gate)", () => {
   it("sit in a band of their own in flow above the transcript", async () => {
     renderThread();
     const controls = await screen.findByTestId("corner-controls");
@@ -175,8 +231,38 @@ describe("the corner controls on the desktop", () => {
     renderThread();
     const controls = await screen.findByTestId("corner-controls");
     expect(document.querySelector("[data-thread-corner-band]")).toBeNull();
-    expect(controls.parentElement?.className).toContain("absolute top-2 left-3");
+    // The floating row's 10px top inset, 16px in while the sidebar is pinned (the mock's .chat-controls, B34 and B32).
+    expect(controls.parentElement?.className).toContain("absolute top-2.5 left-4");
     expect(viewport().className).not.toMatch(/\bpb-12\b/);
+  });
+
+  it("float as before with a lane in context: the lane is the phone's alone", async () => {
+    surface.mobile = false;
+    renderThread(MESSAGES, { lane: true });
+    const controls = await screen.findByTestId("corner-controls");
+    expect(controls.closest("[data-testid=lane-slot]")).toBeNull();
+    expect(controls.parentElement?.className).toContain("absolute top-2.5 left-4");
+  });
+
+  it("stand right of the sidebar icon while the sidebar is hidden, and at the page's inset while it is pinned (B34)", async () => {
+    surface.mobile = false;
+    try {
+      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+      renderThread(MESSAGES, { sidebar: true });
+      const hidden = (await screen.findByTestId("corner-controls")).parentElement!;
+      // The mock's 50px: the icon 12px in and 30px wide, then an 8px gap.
+      expect(hidden.className).toContain("absolute top-2.5 left-[50px]");
+      expect(hidden.className).not.toMatch(/\bleft-4\b/);
+      cleanup();
+
+      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "0");
+      renderThread(MESSAGES, { sidebar: true });
+      const pinned = (await screen.findByTestId("corner-controls")).parentElement!;
+      expect(pinned.className).toContain("absolute top-2.5 left-4");
+      expect(pinned.className).not.toContain("left-[50px]");
+    } finally {
+      localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
+    }
   });
 });
 

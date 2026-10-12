@@ -111,6 +111,30 @@ describe("ResponsiveTabHeader", () => {
     expect(screen.getByRole("button", { name: "Always visible" })).toBeInTheDocument();
   });
 
+  it("puts a leading control before the tabs, in the strip's own row", () => {
+    // A detail page's back button leads its tab strip from md up
+    // (planning/ui-shell, B1); it is measured with the actions so the tabs
+    // and the actions make room for it.
+    render(
+      <ResponsiveTabHeader
+        data-testid="tab-header"
+        leading={<button type="button" aria-label="Back to Jobs">Back</button>}
+        actions={<button type="button">Inline actions</button>}
+      >
+        <ResponsiveTab active>Team</ResponsiveTab>
+        <ResponsiveTab>Tasks</ResponsiveTab>
+      </ResponsiveTabHeader>,
+    );
+    const header = screen.getByTestId("tab-header");
+    const leading = header.querySelector("[data-tab-header-leading]");
+    expect(leading).not.toBeNull();
+    expect(leading!.querySelector('button[aria-label="Back to Jobs"]')).not.toBeNull();
+    expect(header.firstElementChild).toBe(leading);
+    const tabs = header.querySelector("[data-tab-header-tabs]");
+    expect(leading!.compareDocumentPosition(tabs!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header.querySelector("[data-tab-header-actions]")).not.toBeNull();
+  });
+
   it("can render a tab as a real link", () => {
     render(
       <ResponsiveTabHeader>

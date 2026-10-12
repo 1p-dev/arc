@@ -1,150 +1,13 @@
 /** @vitest-environment jsdom */
 
-import type { ReactNode } from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
 import { RollingNumber } from "@/components/system-resources/RollingNumber";
-import type { ResourceSnapshot } from "@/monitors/system-resources";
 import { accessibleText } from "./accessible-name";
-
-function resourceSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
-  return {
-    v: 1,
-    atMs: Date.now(),
-    state: "ok",
-    sampleIntervalMs: 10_000,
-    cgroupMode: "v2",
-    memory: {
-      currentBytes: 900_000_000,
-      workingSetBytes: 760_000_000,
-      limitBytes: 2_000_000_000,
-      fraction: 0.38,
-    },
-    cpu: { percent: 12.2, throttledPercent: 0, cpuLimit: 2 },
-    activity: { activeTasks: 2, queuedTasks: 1 },
-    topProcesses: [
-      { pid: 51, ppid: 1, name: "chrome", rssBytes: 180_000_000 },
-    ],
-    projectedMsToLimit: null,
-    disk: {
-      state: "ok",
-      atMs: Date.now(),
-      fraction: 0.42,
-      mounts: [
-        {
-          path: "/data/state",
-          label: "state",
-          totalBytes: 20_000_000_000,
-          freeBytes: 11_600_000_000,
-          fraction: 0.42,
-        },
-      ],
-    },
-    ...overrides,
-  };
-}
-
-class MockGatewayClient {
-  status = "connected";
-  error = null;
-  snapshot = null;
-  serverInfo = null;
-  features: { methods: string[]; events: string[] } | null = {
-    methods: ["system.resources.status", "system.resources.history", "system.resources.events"],
-    events: ["system.resources.pressure"],
-  };
-
-  private statusSubs = new Set<(status: string, error?: string) => void>();
-  private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
-
-  request = vi.fn(async (method: string) => {
-    switch (method) {
-      case "system.resources.status":
-        return {
-          ok: true,
-          payload: {
-            available: true,
-            stale: false,
-            agentsRunning: 4,
-            snapshot: resourceSnapshot(),
-            browser: {
-              sessions: [
-                {
-                  profile: "research",
-                  transportPid: 50,
-                  ageMs: 600_000,
-                  idleMs: 120_000,
-                  ready: true,
-                  activeCalls: 0,
-                  owned: true,
-                },
-              ],
-              recentReleases: [],
-              profiles: [
-                {
-                  profile: "research",
-                  transport: "chrome-mcp",
-                  tabCount: 3,
-                  processCount: 6,
-                  state: "running",
-                  connectionCount: 1,
-                  activeCalls: 0,
-                  idleMs: 120_000,
-                },
-              ],
-              processes: {
-                available: true,
-                count: 6,
-                privateBytes: 420_000_000,
-                measuredCount: 6,
-              },
-            },
-            execReservations: {
-              reservationCount: 1,
-              activeReservedBytes: 536_870_912,
-              reservations: [],
-              reconciliation: { checkedAtMs: Date.now(), released: [] },
-            },
-          },
-        };
-      case "system.resources.history":
-        return { ok: true, payload: { resolution: 0, samples: [] } };
-      default:
-        return { ok: true, payload: {} };
-    }
-  });
-
-  on(event: string, handler: (payload: unknown) => void) {
-    let handlers = this.eventSubs.get(event);
-    if (!handlers) {
-      handlers = new Set();
-      this.eventSubs.set(event, handlers);
-    }
-    handlers.add(handler);
-    return () => {
-      handlers?.delete(handler);
-    };
-  }
-
-  onStatus(handler: (status: string, error?: string) => void) {
-    this.statusSubs.add(handler);
-    return () => {
-      this.statusSubs.delete(handler);
-    };
-  }
-
-  emit(event: string, payload: unknown) {
-    for (const handler of this.eventSubs.get(event) ?? []) handler(payload);
-  }
-}
-
-function LocationProbe() {
-  const location = useLocation();
-  return <output aria-label="Current route">{location.pathname}{location.search}{location.hash}</output>;
-}
+import { LocationProbe, MockGatewayClient, resourceSnapshot } from "./system-resources-fixtures";
 
 function renderChip(gateway: MockGatewayClient) {
   return render(
@@ -179,24 +42,37 @@ describe("SystemResourcesChip", () => {
     expect(getByText("38%")).toBeTruthy();
     expect(queryByText("12%")).toBeNull();
     // Healthy values do not blink.
-    expect(getByText("725M").className).not.toContain("animate-pulse");
-    expect(getByText("38%").className).not.toContain("animate-pulse");
+    expect(getByText("725M").className).not.toContain("alert-text-pulse");
+    expect(getByText("38%").className).not.toContain("alert-text-pulse");
+    // The round trigger is the floating corner's (planning/ui-shell, B21) on
+    // the floating row's one surface (.shell-float, B34) as a 32px circle;
+    // the bar's frost button went with the bar (B1 as overturned).
     const resourceButton = getByLabelText("System resources");
-    expect(resourceButton.className).toContain("topbar-frost");
+    for (const cls of ["shell-float", "w-8", "text-foreground"]) {
+      expect(resourceButton.className, cls).toContain(cls);
+    }
+    expect(resourceButton.className).not.toContain("topbar-frost");
     expect(resourceButton.className).not.toContain("automation-glow");
+    expect(resourceButton.querySelector("[data-testid='header-selected-caret']")).toBeNull();
+    // The form a phone shows (the corner leaves the pill out there), so a
+    // finger gets about 44px around the 32px circle.
+    expect(resourceButton.querySelector("[data-shell-touch-reach]")).not.toBeNull();
 
+    // The badge's 20px pill sits 6px inside its 32px hit area, 4px above the
+    // circle, and -right-3 keeps its overhang short of the next control.
     const activeJobsButton = getByLabelText("Open 3 active jobs");
-    expect(activeJobsButton.className).toContain("-right-3.5");
-    // -top-2.5, not deeper: the shell clips at the 52px bar's top edge, and
-    // the visible pill must stay inside it.
+    expect(activeJobsButton.className).toContain("-right-3");
+    expect(activeJobsButton.className).not.toContain("-right-3.5");
     expect(activeJobsButton.className).toContain("-top-2.5");
     // The badge's glow is the compositor-only ring, never the page-repainting
     // automation-glow: this badge is lit on every page whenever a job runs.
     const activeJobsRing = activeJobsButton.querySelector<HTMLElement>(".spin-glow-ring");
     expect(activeJobsRing).toBeTruthy();
     const activeJobsBadge = activeJobsRing?.parentElement ?? null;
-    expect(activeJobsBadge?.className).toContain("bg-white");
-    expect(activeJobsBadge?.className).toContain("text-[hsl(var(--brand-950))]");
+    expect(activeJobsBadge?.className).toContain("bg-primary");
+    expect(activeJobsBadge?.className).toContain("text-primary-foreground");
+    // A pill and a circle: round, not the global squircle.
+    expect(activeJobsBadge?.className).toContain("[corner-shape:round]");
     expect(activeJobsBadge?.className).not.toContain("automation-glow");
     expect(activeJobsBadge?.style.getPropertyValue("--spin-glow")).toBe("var(--primary)");
     fireEvent.click(activeJobsButton);
@@ -208,14 +84,33 @@ describe("SystemResourcesChip", () => {
         previous: "ok",
       });
     });
+    // The alert rings the circle and pulses its figures, each a finite
+    // animation (B50): the ring is its own span, keyed on the alert so a new
+    // or changed one replays it, never the control's looping ::after.
+    const ripple = () => resourceButton.querySelector<HTMLElement>("[data-alert-ripple]");
     await waitFor(() => {
-      expect(resourceButton.className).toContain("alert-bell-flash");
+      expect(ripple()).not.toBeNull();
       expect(resourceButton.className).toContain("bg-destructive");
     });
+    expect(ripple()!.className).toBe("alert-bell-ripple");
+    expect(ripple()).toHaveAttribute("aria-hidden", "true");
+    expect(resourceButton.className).not.toContain("alert-bell-flash");
+    expect(resourceButton.innerHTML).not.toContain("animate-pulse");
+    const firstRipple = ripple();
+
+    // A changed alert (high -> critical pressure) replays it: a new element.
+    act(() => {
+      gateway.emit("system.resources.pressure", {
+        snapshot: resourceSnapshot({ atMs: Date.now() + 20_000, state: "critical" }),
+        previous: "high",
+      });
+    });
+    await waitFor(() => expect(ripple()).not.toBe(firstRipple));
+    expect(ripple()).not.toBeNull();
 
     fireEvent.click(resourceButton);
     await waitFor(() => {
-      expect(resourceButton.className).not.toContain("alert-bell-flash");
+      expect(ripple()).toBeNull();
     });
     expect(getByText("Commands")).toBeTruthy();
     expect(getByText("2 active · 1 queued")).toHaveAttribute("title", "2 active, 1 queued");
@@ -282,8 +177,9 @@ describe("SystemResourcesChip", () => {
       "/admin/resources#browser-processes",
     );
 
+    // Acknowledged, the button stays red and still.
     await waitFor(() => {
-      expect(resourceButton.className).not.toContain("alert-bell-flash");
+      expect(ripple()).toBeNull();
       expect(resourceButton.className).toContain("bg-destructive");
     });
   });

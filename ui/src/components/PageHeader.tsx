@@ -1,5 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { useInRouterContext, useLocation } from "react-router-dom";
+import { PageFilterInput } from "@/components/shell/PageFilterInput";
+import { pageFilterFor } from "@/components/shell/header-search-pages";
 
 /**
  * PageHeader — canonical SiGMA page-title block.
@@ -24,6 +27,11 @@ import type { ReactNode } from "react";
  * actually balanced it. Change it HERE and every page follows.
  *   gap:        gap-3 between chip and text column
  *   slot:       `actions` renders right-aligned controls (refresh button, etc.)
+ *
+ * On a live-filter route (header-search-pages.ts) the header row also carries
+ * the shared filter input, first in the actions area (planning/ui-shell, B6):
+ * the page writes nothing for it, and a page with a box of its own is marked
+ * in the table instead.
  */
 export interface PageHeaderProps {
   icon: LucideIcon;
@@ -88,13 +96,38 @@ export function PageHeader({
           ) : null}
         </div>
       </div>
-      {actions ? (
-        /* Wraps below the title once they collide, so the title keeps a
-           readable measure and the actions row can flex-wrap freely. */
-        <div className="md:ml-auto md:mt-1.5 flex flex-wrap items-center gap-2">{actions}</div>
-      ) : null}
+      <HeaderActions actions={actions} />
     </div>
   );
+}
+
+/** The router is optional: a PageHeader drawn outside one has no route to filter. */
+function HeaderActions({ actions }: { actions?: ReactNode }) {
+  return useInRouterContext()
+    ? <RoutedHeaderActions actions={actions} />
+    : <HeaderActionsRow>{actions}</HeaderActionsRow>;
+}
+
+function RoutedHeaderActions({ actions }: { actions?: ReactNode }) {
+  const filter = pageFilterFor(useLocation().pathname);
+  return (
+    <HeaderActionsRow>
+      {filter ? (
+        // Beside the buttons on a phone until the row is too narrow, then on
+        // a line of its own; a fixed width from md, where the row sits beside
+        // the title.
+        <PageFilterInput placeholder={filter.placeholder} className="basis-48 flex-1 md:w-64 md:flex-none" />
+      ) : null}
+      {actions}
+    </HeaderActionsRow>
+  );
+}
+
+function HeaderActionsRow({ children }: { children?: ReactNode }) {
+  if (!children || (Array.isArray(children) && children.every((child) => !child))) return null;
+  /* Wraps below the title once they collide, so the title keeps a readable
+     measure and the actions row can flex-wrap freely. */
+  return <div className="md:ml-auto md:mt-1.5 flex flex-wrap items-center gap-2">{children}</div>;
 }
 
 export default PageHeader;

@@ -100,13 +100,19 @@ function itemClassName(action: RowAction): string | undefined {
   return action.destructive ? "text-destructive focus:text-destructive" : undefined;
 }
 
+/**
+ * An item's icon, label and hint, as the demo's `.menu-item` draws them
+ * (planning/ui-shell B51): the 16px icon muted, 10px before the label, and
+ * the hint at 11px. The row's own size comes from the menu primitives. A
+ * destructive item's icon keeps the row's red.
+ */
 function itemBody(action: RowAction): ReactNode {
   const Icon = action.icon;
   return (
     <>
-      {Icon && <Icon className="h-3.5 w-3.5 mr-2" />}
+      {Icon && <Icon className={cn("mr-2.5 h-4 w-4 shrink-0", !action.destructive && "text-muted-foreground")} />}
       {action.label}
-      {action.hint && <span className="ml-auto pl-3 text-xs text-muted-foreground">{action.hint}</span>}
+      {action.hint && <span className="ml-auto pl-3 text-[11px] text-muted-foreground">{action.hint}</span>}
     </>
   );
 }

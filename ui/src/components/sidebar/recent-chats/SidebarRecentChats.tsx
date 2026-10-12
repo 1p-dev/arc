@@ -3,7 +3,7 @@ import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo,
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Archive, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, Users, X } from "lucide-react";
+import { Archive, ArrowDown, ArrowUp, Bot, ChevronDown, ChevronUp, Folder, FolderInput, Loader2, Search, Trash2, X } from "lucide-react";
 import { useActiveSessionKeys } from "@/hooks/useActiveSessionKeys";
 import { useSession } from "@/contexts/SessionContext";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
@@ -42,6 +42,7 @@ import { afterNextPaint, beginSidebarChatNavigation, finishSidebarNavigation, pu
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { isNewChatPath, sessionKeyFromChatPath } from "../nav-items";
 import { UnreadCountBadge } from "./row-parts";
+import { SIDEBAR_GROUP_HEADER, SIDEBAR_GROUP_HEADING, SIDEBAR_GROUP_TOGGLE } from "./list-classes";
 import { SidebarFilterMenu } from "./SidebarFilterMenu";
 import { SidebarTeamRows } from "./SidebarTeamRows";
 import { togglesLeadHelpers, useLeadHelperCollapse } from "./lead-helper-collapse";
@@ -653,6 +654,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     beginSelectionDrag,
     continueSelectionDrag,
     clickSelection,
+    beginSelectionLongPress,
+    moveSelectionLongPress,
+    takeLongPressContextMenu,
+    takeLongPressClick,
   } = useChatSelectionGestures({
     displayedSessions,
     displayedSessionsByKey,
@@ -1225,6 +1230,11 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     );
   }
 
+  // The agent scope row's switcher, the demo's `.scope-row .row` (B37): 30px,
+  // its icon on the nav rows' left edge, a 16px muted bot (or the scoped
+  // agent's 16px avatar), the 13px label and a chevron down right after it.
+  // While it is disabled (agents loading, selection mode) the text greys
+  // rather than the row fading: nothing under text is dimmed by opacity.
   const agentSwitcher = (
     <button
       type="button"
@@ -1236,22 +1246,23 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         if (!pickingAgent) onPickerActivity?.();
         setPickingAgent(!pickingAgent);
       }}
-      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors disabled:cursor-wait disabled:opacity-60 ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      className={`flex h-[30px] min-w-0 flex-1 items-center gap-2.5 rounded-[9px] px-[9px] text-sm font-normal text-sidebar-foreground transition-colors disabled:cursor-wait disabled:text-muted-foreground ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={selectionMode ? "Cancel selection before switching agents" : `Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
       {filterAgent ? (
-        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
+        <img src={getAgentAvatarUrl(filterAgent)} onError={handleAvatarError(filterAgent)} alt="" className="h-4 w-4 shrink-0 rounded-full object-cover" draggable={false} />
       ) : (
-        <Users className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
+        <Bot className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
       )}
-      <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
-      <ChevronRight className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-90" : ""}`} />
+      <span className="min-w-0 truncate text-left">{scopeLabel}</span>
+      <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-180" : ""}`} strokeWidth={1.75} aria-hidden="true" />
     </button>
   );
 
   const filterMenu = (
     <SidebarFilterMenu
+      placement={rider ? "heading" : "scope-row"}
       filter={chatFilter}
       onChange={setChatFilter}
       onMarkAllRead={requestMarkAllRead}
@@ -1437,7 +1448,13 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
+    selectChat: (sessionKey) => {
+      selectionAnchorRef.current = sessionKey;
+      setChatSelected(sessionKey, true);
+    },
+    cancelSelection: clearSelection,
     clickSelection, beginSelectionDrag, continueSelectionDrag,
+    beginSelectionLongPress, moveSelectionLongPress, takeLongPressContextMenu, takeLongPressClick,
     projectOrganisation,
   };
   // Every row sits in the same fragment whether or not it is the active one,
@@ -1487,8 +1504,17 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
         }}
       >
       {topContent}
-      {/* The panel's header is its agent switcher (RiderHeader). */}
-      {!rider && <div className="pl-3 mb-1">{agentSwitcher}</div>}
+      {/* The agent scope row (the demo's `.scope-row`): the switcher, and the
+          filter menu's sliders on the same row at its right edge, where the
+          glyph lines up with the pins below. The panel's header is its agent
+          switcher (RiderHeader), so the panel keeps the filter in its first
+          heading instead. */}
+      {!rider && (
+        <div data-sidebar-scope-row className="flex items-center gap-1 px-2 py-0.5">
+          {agentSwitcher}
+          {filterMenu}
+        </div>
+      )}
       {selectionMode && (
         <SidebarChatSelectionControls
           selectedCount={selectedKeys.size}
@@ -1515,19 +1541,19 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           }}
         />
       )}
-      <div data-sidebar-chat-body className="pl-2">
+      <div data-sidebar-chat-body className="px-2">
       {pickingAgent ? (
         // The CURRENT selection is omitted from this list -- the trigger row
         // above already shows it, so listing it again is a dead choice.
-        <div className="space-y-0.5">
+        <div>
           {projectSelectedAgentId && (
             <button
               type="button"
               onClick={() => pickAgent(null)}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
+              className="w-full flex items-center gap-2.5 px-[9px] py-1 rounded-[9px] hover:bg-sidebar-accent transition-colors min-h-[30px] [@media(pointer:coarse)]:min-h-[44px]"
             >
-              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0">
-                <Users className="w-4 h-4 text-brand-icon" strokeWidth={2} />
+              <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0">
+                <Bot className="w-4 h-4 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
               </span>
               <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
             </button>
@@ -1539,10 +1565,10 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                 key={a.id}
                 type="button"
                 onClick={() => pickAgent(a.id)}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
+                className="w-full flex items-center gap-2.5 px-[9px] py-1 rounded-[9px] hover:bg-sidebar-accent transition-colors min-h-[30px] [@media(pointer:coarse)]:min-h-[44px]"
                 title={name}
               >
-                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" draggable={false} />
+                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className="w-5 h-5 rounded-full object-cover shrink-0" draggable={false} />
                 <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">{name}</span>
               </button>
             );
@@ -1564,25 +1590,25 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           >
             <div
               data-push-header
-              className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}
+              className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}
             >
               <button
                 type="button"
                 data-sidebar-touch-target
                 aria-expanded={!folders.foldersHidden}
                 onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
-                className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground whitespace-nowrap hover:text-foreground transition-colors"
+                className={SIDEBAR_GROUP_HEADING}
               >
                 Folders
               </button>
-              <div className="h-px flex-1 bg-sidebar-border" aria-hidden="true" />
+              <div className="flex-1" aria-hidden="true" />
               <button
                 type="button"
                 data-sidebar-touch-target
                 aria-expanded={!folders.foldersHidden}
                 onClick={() => folders.setFoldersHidden(!folders.foldersHidden)}
                 title={folders.foldersHidden ? "Show folders" : "Hide folders"}
-                className="flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground/50 whitespace-nowrap hover:text-foreground transition-colors"
+                className={SIDEBAR_GROUP_TOGGLE}
               >
                 {folders.foldersHidden ? "Hidden" : "All"}
                 {folders.foldersHidden
@@ -1682,19 +1708,19 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             loads), else at the top of the first day group. */}
         {groups.length === 0 ? (
           <>
-            <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
-              <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
-              <div className="h-px flex-1 bg-sidebar-border" />
-              {filterMenu}
+            <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
+              <span className={SIDEBAR_GROUP_HEADING}>Recent</span>
+              <div className="flex-1" aria-hidden="true" />
+              {rider ? filterMenu : null}
             </div>
             {parentStandIn ? (
-              <div data-testid="sidebar-parent-stand-in" className="space-y-0.5">{renderChatRow(parentStandIn)}</div>
-            ) : loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{sidebarEmptyStateText(chatFilter)}</div>}
+              <div data-testid="sidebar-parent-stand-in">{renderChatRow(parentStandIn)}</div>
+            ) : loading ? <div className="flex-1" /> : <div className="px-[9px] py-4 text-sm text-muted-foreground">{sidebarEmptyStateText(chatFilter)}</div>}
           </>
         ) : (
           groups.map((group, gi) => (
             <div key={group.label}>
-              <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]`}>
+              <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
                 <button
                   type="button"
                   data-sidebar-touch-target
@@ -1702,14 +1728,14 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                     navigate("/search?scope=sessions");
                     onNavigate?.();
                   }}
-                  className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
+                  className={SIDEBAR_GROUP_HEADING}
                 >
                   {group.label}
                 </button>
-                <div className="h-px flex-1 bg-sidebar-border" />
-                {gi === 0 && filterMenu}
+                <div className="flex-1" aria-hidden="true" />
+                {rider && gi === 0 ? filterMenu : null}
               </div>
-              <div className="space-y-0.5">
+              <div>
                 {/* A direct child of the spaced column, like every row, so
                     the gap to its helper rows is the list's own 2px. */}
                 {gi === 0 && parentStandIn ? renderChatRow(parentStandIn) : null}
@@ -1732,7 +1758,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           navigate("/search?scope=sessions");
           onNavigate?.();
         }}
-        className="flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
+        className="flex min-h-[30px] [@media(pointer:coarse)]:min-h-[44px] items-center gap-2 px-[9px] py-1.5 rounded-[9px] text-[12px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-colors w-full"
       >
         <Search className="w-3.5 h-3.5 shrink-0" />
         <span>Search all chats</span>

@@ -1,21 +1,28 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
 export type SidebarAutoCollapseScope = "job-detail" | null;
 
-const SIDEBAR_REVEAL_FALLBACK_MS = 180;
-
-interface SidebarRailState {
-  collapsed: boolean;
-  scope: SidebarAutoCollapseScope;
-  restoreCollapsed: boolean | null;
-}
+/**
+ * How long a deferred click waits for the sidebar's slide-in to end before it
+ * navigates anyway, so a missed transitionend never swallows the click.
+ */
+export const SIDEBAR_REVEAL_FALLBACK_MS = 180;
 
 /**
- * Only a single job's own page collapses the main sidebar, because that page
+ * Only a single job's own page hides the main sidebar, because that page
  * carries a sidebar of its own and the two would compete for the width.
  *
  * The job LIST does not, at any of its views. Those live under /jobs/view/ and
- * would otherwise match the same prefix as a job id, which would collapse the
+ * would otherwise match the same prefix as a job id, which would hide the
  * menu on a plain list page.
  */
 export function sidebarAutoCollapseScope(pathname: string): SidebarAutoCollapseScope {
@@ -24,27 +31,17 @@ export function sidebarAutoCollapseScope(pathname: string): SidebarAutoCollapseS
   return null;
 }
 
-function applyScope(
-  state: SidebarRailState,
-  nextScope: SidebarAutoCollapseScope,
-): SidebarRailState {
-  if (state.scope === nextScope) return state;
-
-  if (nextScope) {
-    return {
-      collapsed: true,
-      scope: nextScope,
-      restoreCollapsed: state.scope ? state.restoreCollapsed : state.collapsed,
-    };
-  }
-
-  return {
-    collapsed: state.restoreCollapsed ?? state.collapsed,
-    scope: null,
-    restoreCollapsed: null,
-  };
-}
-
+/**
+ * The route's say over the sidebar, and the reveal-before-navigate plumbing.
+ *
+ * `collapsed` means hidden (planning/ui-shell, B9): there is no rail any more
+ * (ruling 14), so a job's own page hides the sidebar outright while it is on
+ * and the operator's choice comes back when they leave. The state itself
+ * lives in SidebarCollapseContext, which owns the one `hidden` flag every
+ * surface reads (the aside, the top-left icon, the peek); this hook layers
+ * the page's say on top of it and never touches the persisted choice, so a
+ * visit to a job page cannot rewrite what the operator chose (B8).
+ */
 export function useSidebarRailState(pathname: string): {
   collapsed: boolean;
   setCollapsed: Dispatch<SetStateAction<boolean>>;
@@ -53,25 +50,18 @@ export function useSidebarRailState(pathname: string): {
   runAfterSidebarReveal: (action: () => void) => boolean;
   finishSidebarReveal: () => void;
 } {
+  const { hidden, setHidden, setRouteHidden } = useSidebarCollapse();
   const scope = sidebarAutoCollapseScope(pathname);
-  const [state, setState] = useState<SidebarRailState>(() => ({
-    collapsed: scope !== null,
-    scope,
-    restoreCollapsed: scope ? false : null,
-  }));
 
-  // Route-derived state is updated during render so a newly-entered job page
-  // never commits one expanded-sidebar frame before collapsing.
-  if (state.scope !== scope) {
-    setState(applyScope(state, scope));
-  }
-
-  const setCollapsed = useCallback<Dispatch<SetStateAction<boolean>>>((value) => {
-    setState((current) => {
-      const collapsed = typeof value === "function" ? value(current.collapsed) : value;
-      return collapsed === current.collapsed ? current : { ...current, collapsed };
-    });
-  }, []);
+  // A layout effect applies the page's say before the browser paints, so a
+  // newly entered job page never shows an open-sidebar frame; moving between
+  // one job's own pages keeps whatever the operator did there, and leaving
+  // the scope lifts the say and the operator's choice shows again.
+  useLayoutEffect(() => {
+    if (scope === null) return;
+    setRouteHidden(true);
+    return () => setRouteHidden(null);
+  }, [scope, setRouteHidden]);
 
   const pendingActionRef = useRef<(() => void) | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
@@ -83,7 +73,11 @@ export function useSidebarRailState(pathname: string): {
     action?.();
   }, []);
 
-  const shouldDeferNavigation = scope === "job-detail" && state.collapsed;
+  // A click inside the sidebar while it is hidden can only come through a
+  // peek (rulings 15 to 17). It pins the sidebar first and navigates once the
+  // slide-in has ended (the aside's transitionend, or the fallback), so the
+  // row the operator pressed does not vanish under the pointer mid-journey.
+  const shouldDeferNavigation = hidden;
   const runAfterSidebarReveal = useCallback((action: () => void): boolean => {
     if (!shouldDeferNavigation) {
       action();
@@ -92,26 +86,28 @@ export function useSidebarRailState(pathname: string): {
 
     pendingActionRef.current = action;
     if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
-    setCollapsed(false);
+    setHidden(false);
     fallbackTimerRef.current = window.setTimeout(
       finishSidebarReveal,
       SIDEBAR_REVEAL_FALLBACK_MS,
     );
     return true;
-  }, [finishSidebarReveal, setCollapsed, shouldDeferNavigation]);
+  }, [finishSidebarReveal, setHidden, shouldDeferNavigation]);
 
   useEffect(() => () => {
     if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
     pendingActionRef.current = null;
   }, []);
 
+  // Any other press inside a peeking sidebar (a menu, the filter, the agent
+  // picker) pins it too, so what the operator opened does not slide away.
   const revealOnSidebarInteraction = useCallback(() => {
-    if (scope === "job-detail") setCollapsed(false);
-  }, [scope, setCollapsed]);
+    if (hidden) setHidden(false);
+  }, [hidden, setHidden]);
 
   return {
-    collapsed: state.collapsed,
-    setCollapsed,
+    collapsed: hidden,
+    setCollapsed: setHidden,
     revealOnSidebarInteraction,
     shouldDeferNavigation,
     runAfterSidebarReveal,

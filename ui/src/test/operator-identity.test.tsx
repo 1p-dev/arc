@@ -141,11 +141,10 @@ describe("the operator's identity comes from their contact card", () => {
     expect(screen.getByTestId("picture")).toHaveTextContent("");
   });
 
-  it("the sidebar's user card shows the card's name and line", () => {
+  it("the sidebar's user card shows the card's name, line and picture", () => {
     render(
       <MemoryRouter>
         <SidebarUserCard
-          collapsed={false}
           drawer={false}
           userAvatar={<span>AE</span>}
           operatorName="Ada Example"
@@ -153,15 +152,20 @@ describe("the operator's identity comes from their contact card", () => {
           trashCount={0}
           gateway={{} as never}
           setEmptyTrashOpen={() => undefined}
-          setCollapsed={() => undefined}
-          previewActive={false}
-          requestHide={() => undefined}
           navigateAfterSidebarReveal={() => undefined}
         />
       </MemoryRouter>,
     );
     expect(screen.getByText("Ada Example")).toBeInTheDocument();
     expect(screen.getByText("Head of AI")).toBeInTheDocument();
+    // The picture the frame resolved (card picture, Gravatar, initials) is
+    // rendered as given, decorative beside the name, inside the card's
+    // account-menu trigger: nothing here hides the sidebar any more.
+    const avatar = screen.getByText("AE").closest("[data-sidebar-user-avatar]");
+    expect(avatar).toHaveAttribute("aria-hidden", "true");
+    expect(avatar?.closest("button")).toHaveAttribute("title", "Account menu");
+    expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
   });
 });
 

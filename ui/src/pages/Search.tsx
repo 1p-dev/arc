@@ -7,6 +7,7 @@ import { format, isToday, isYesterday, isThisWeek } from "date-fns";
 import type { DateRange } from "react-day-picker";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import PageShell from "@/components/PageShell";
+import { SearchQueryInput } from "@/components/shell/ShellSearchField";
 import EmptyState from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,15 +53,18 @@ const MSG_COLOURS = [
   "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
 ];
 
-const HIT_TYPE_META: Record<string, { icon: typeof Bot; color: string; badgeBg: string; label: string }> = {
-  job: { icon: Briefcase, color: "text-info", badgeBg: "bg-info/15", label: "Job" },
-  task: { icon: Zap, color: "text-[hsl(var(--status-warn))]", badgeBg: "bg-amber-100 dark:bg-amber-900/30", label: "Task" },
-  workspace_file: { icon: FileText, color: "text-rose-500", badgeBg: "bg-rose-100 dark:bg-rose-900/30", label: "File" },
-  agent: { icon: Bot, color: "text-brand-icon", badgeBg: "bg-purple-100 dark:bg-purple-900/30", label: "Agent" },
-  skill: { icon: Sparkles, color: "text-[hsl(var(--status-done))]", badgeBg: "bg-emerald-100 dark:bg-emerald-900/30", label: "Skill" },
-  session: { icon: MessageSquare, color: "text-[hsl(var(--status-running))]", badgeBg: "bg-sky-100 dark:bg-sky-900/30", label: "Chat" },
-  session_message: { icon: MessageSquare, color: "text-warning", badgeBg: "bg-warning/15", label: "Message" },
-  compaction_report: { icon: Sparkles, color: "text-brand-icon", badgeBg: "bg-purple-100 dark:bg-purple-900/30", label: "Summary" },
+// A result's type is told by its icon and its label chip, both neutral: a type
+// is not a status, so it takes no colour (planning/ui-shell ruling 7). The
+// agent avatars above keep their pastels.
+const HIT_TYPE_META: Record<string, { icon: typeof Bot; label: string }> = {
+  job: { icon: Briefcase, label: "Job" },
+  task: { icon: Zap, label: "Task" },
+  workspace_file: { icon: FileText, label: "File" },
+  agent: { icon: Bot, label: "Agent" },
+  skill: { icon: Sparkles, label: "Skill" },
+  session: { icon: MessageSquare, label: "Chat" },
+  session_message: { icon: MessageSquare, label: "Message" },
+  compaction_report: { icon: Sparkles, label: "Summary" },
 };
 
 function timeAgo(value: string | number): string {
@@ -422,12 +426,12 @@ function ChatFilterButtons({
 
 type Scope = "all" | "jobs" | "agents" | "sessions" | "files";
 
-const scopeMeta: Record<Scope, { label: string; color: string; meiliType?: string }> = {
-  all: { label: "All", color: "bg-foreground text-background" },
-  agents: { label: "Agents", color: "bg-purple-100 text-brand-icon dark:bg-purple-900/30 dark:text-brand-icon", meiliType: "agent" },
-  jobs: { label: "Jobs", color: "bg-info/15 text-info", meiliType: "job" },
-  sessions: { label: "Chats", color: "bg-sky-100 text-[hsl(var(--status-running))] dark:bg-sky-900/30 dark:text-[hsl(var(--status-running))]", meiliType: "session" },
-  files: { label: "Files", color: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400", meiliType: "workspace_file" },
+const scopeMeta: Record<Scope, { label: string; meiliType?: string }> = {
+  all: { label: "All" },
+  agents: { label: "Agents", meiliType: "agent" },
+  jobs: { label: "Jobs", meiliType: "job" },
+  sessions: { label: "Chats", meiliType: "session" },
+  files: { label: "Files", meiliType: "workspace_file" },
 };
 
 const SEARCH_ASSIST_DEF = defineAssist({
@@ -455,16 +459,31 @@ const SEARCH_ASSIST_DEF = defineAssist({
 export default function SearchPage() {
   useAssistDefinition(SEARCH_ASSIST_DEF, "page");
   const { ready } = useProject();
-  if (!ready) {
-    return (
-      <PageShell>
-        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
-          Loading project scope...
-        </div>
-      </PageShell>
-    );
-  }
-  return <ResolvedSearchPage />;
+  return (
+    // One page wash behind the input row and the results: each page-backdrop anchors its gradients to its own box,
+    // so a row and a PageShell each wearing one met in a visible seam under the input (index.css, .search-page).
+    <div className="search-page page-backdrop flex h-full flex-col bg-background">
+      {/* The page's own input (planning/ui-shell, B6), at every width. It
+          sits above the result branches rather than inside them, so the
+          first keystroke (which swaps the browse view for the results) and
+          the project scope arriving never remount it and drop the caret. It
+          does not scroll: the results scroll in their own shell below. The
+          gutter keeps its right end clear of the bell from 640px up, as the
+          page shell's rows are, and the measure matches the scope strip. */}
+      <div className="shrink-0 px-[var(--page-gutter)] pt-4">
+        <SearchQueryInput className="mx-auto max-w-3xl" />
+      </div>
+      <div className="relative min-h-0 flex-1">
+        {ready ? <ResolvedSearchPage /> : (
+          <PageShell>
+            <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+              Loading project scope...
+            </div>
+          </PageShell>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function ResolvedSearchPage() {
@@ -788,9 +807,9 @@ function ResolvedSearchPage() {
                           sit under it rather than above, where they pushed the
                           thing being looked for down a line. */}
                       <div className="flex items-start gap-1.5">
-                        <MessageSquare className="mt-1 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-running))]" />
+                        <MessageSquare className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <div
-                          className="min-w-0 flex-1 text-base font-medium text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
+                          className="min-w-0 flex-1 text-base font-medium text-foreground hover:underline line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                           dangerouslySetInnerHTML={{ __html: title }}
                         />
                       </div>
@@ -835,7 +854,7 @@ function ResolvedSearchPage() {
                                     </span>
                                   )}
                                   {msg.type === "compaction_report" && (
-                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-100 text-brand-icon dark:bg-purple-900/30 font-medium shrink-0">
+                                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium shrink-0">
                                       Summary
                                     </span>
                                   )}
@@ -860,7 +879,7 @@ function ResolvedSearchPage() {
                           <button
                             onClick={() => handleHitClick(firstHit)}
                             disabled={!mainRoute}
-                            className="text-xs text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))] enabled:hover:underline py-1 pl-5 disabled:cursor-default disabled:text-muted-foreground"
+                            className="text-xs text-foreground enabled:hover:underline py-1 pl-5 disabled:cursor-default disabled:text-muted-foreground"
                           >
                             +{result.messages.length - 3} more messages
                           </button>
@@ -900,8 +919,8 @@ function ResolvedSearchPage() {
           {agentHits.length > 0 && (
             <section>
               <div className="flex items-center gap-2 mb-3">
-                <div className="w-5 h-5 rounded bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                  <Bot className="w-3 h-3 text-brand-icon dark:text-brand-icon" />
+                <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
+                  <Bot className="w-3 h-3 text-muted-foreground" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Agents</h2>
                 <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{agentHits.length}</span>
@@ -1014,12 +1033,12 @@ function ResolvedSearchPage() {
                       {/* Title first, meta below: same reasoning as the chat
                           SERP above -- readers scan for the title, not who/when. */}
                       <div className="flex items-start gap-1.5">
-                        <Icon className={`mt-1 h-3.5 w-3.5 shrink-0 ${meta.color}`} />
+                        <Icon className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                         <div
                           className="min-w-0 flex-1 text-sm font-medium text-card-foreground line-clamp-1 [&_mark]:bg-yellow-200 dark:[&_mark]:bg-yellow-800/60 [&_mark]:rounded-lg [&_mark]:px-0.5"
                           dangerouslySetInnerHTML={{ __html: title }}
                         />
-                        <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ${meta.badgeBg} ${meta.color}`}>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-muted text-muted-foreground">
                           {meta.label}
                         </span>
                       </div>
@@ -1087,8 +1106,8 @@ function ResolvedSearchPage() {
         {/* Summary stat cards */}
         <div className="grid grid-cols-3 gap-3">
           <div className="bg-card rounded-xl border border-border p-4 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center">
-              <Users className="w-4 h-4 text-primary" />
+            <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center">
+              <Users className="w-4 h-4 text-muted-foreground" />
             </div>
             <div>
               <div className="text-lg font-bold text-foreground">{agents.length}</div>
@@ -1096,8 +1115,8 @@ function ResolvedSearchPage() {
             </div>
           </div>
           <div className="bg-card rounded-xl border border-border p-4 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-info/10 flex items-center justify-center">
-              <Zap className="w-4 h-4 text-info" />
+            <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center">
+              <Zap className="w-4 h-4 text-muted-foreground" />
             </div>
             <div>
               <div className="text-lg font-bold text-foreground">{activeJobs}</div>
@@ -1105,8 +1124,8 @@ function ResolvedSearchPage() {
             </div>
           </div>
           <div className="bg-card rounded-xl border border-border p-4 flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-warning/10 flex items-center justify-center">
-              <MessageSquare className="w-4 h-4 text-warning" />
+            <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center">
+              <MessageSquare className="w-4 h-4 text-muted-foreground" />
             </div>
             <div>
               <div className="text-lg font-bold text-foreground">{unreadMessages}</div>
@@ -1119,8 +1138,8 @@ function ResolvedSearchPage() {
         {recentAgents.length > 0 && (
           <section>
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-5 h-5 rounded bg-purple-100 dark:bg-purple-900/30 flex items-center justify-center">
-                <Bot className="w-3 h-3 text-brand-icon dark:text-brand-icon" />
+              <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
+                <Bot className="w-3 h-3 text-muted-foreground" />
               </div>
               <h2 className="text-sm font-semibold text-foreground">Agents</h2>
               <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">{agents.length}</span>
@@ -1154,8 +1173,8 @@ function ResolvedSearchPage() {
           {recentJobs.length > 0 && (
             <section>
               <div className="flex items-center gap-2 mb-3">
-                <div className="w-5 h-5 rounded bg-info/10 flex items-center justify-center">
-                  <Briefcase className="w-3 h-3 text-info" />
+                <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
+                  <Briefcase className="w-3 h-3 text-muted-foreground" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Recent Jobs</h2>
               </div>
@@ -1196,8 +1215,8 @@ function ResolvedSearchPage() {
           {recentMessages.length > 0 && (
             <section>
               <div className="flex items-center gap-2 mb-3">
-                <div className="w-5 h-5 rounded bg-warning/10 flex items-center justify-center">
-                  <MessageSquare className="w-3 h-3 text-warning" />
+                <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
+                  <MessageSquare className="w-3 h-3 text-muted-foreground" />
                 </div>
                 <h2 className="text-sm font-semibold text-foreground">Recent Messages</h2>
               </div>
@@ -1242,8 +1261,8 @@ function ResolvedSearchPage() {
         {(recentSessions.length > 0 || (sessionsLoading && showSessions)) && (
           <section>
             <div className="flex items-center gap-2 mb-3">
-              <div className="w-5 h-5 rounded bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center">
-                <MessageSquare className="w-3 h-3 text-[hsl(var(--status-running))]" />
+              <div className="w-5 h-5 rounded bg-muted flex items-center justify-center">
+                <MessageSquare className="w-3 h-3 text-muted-foreground" />
               </div>
               <h2 className="text-sm font-semibold text-foreground">Recent Chats</h2>
             </div>
@@ -1272,8 +1291,8 @@ function ResolvedSearchPage() {
                       onClick={() => { void continueSession(sessionKey); navigate(chatRoute(sessionKey)); }}
                       className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-accent transition-colors"
                     >
-                      <div className="w-7 h-7 rounded-lg bg-sky-100 dark:bg-sky-900/30 flex items-center justify-center shrink-0">
-                        <MessageSquare className="w-3.5 h-3.5 text-[hsl(var(--status-running))]" />
+                      <div className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                        <MessageSquare className="w-3.5 h-3.5 text-muted-foreground" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-card-foreground truncate">{title}</div>

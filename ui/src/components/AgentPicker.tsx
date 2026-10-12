@@ -27,6 +27,15 @@ function displayName(agent: AgentEntry): string {
 }
 
 /**
+ * A list row in the filter menu's size (planning/ui-shell B51, the demo's
+ * `.menu-item`): 32px at 13px with 9px corners, inset in the list's 6px
+ * padding, a 10px gap to the 20px avatar. On a phone it stays 44px for the
+ * thumb. A two-line description grows the row past its floor.
+ */
+const ROW =
+  "flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left tracking-normal transition-colors md:min-h-8";
+
+/**
  * The house agent picker (same look as the homepage composer selector): a
  * compact trigger showing the chosen agent, opening a nub-anchored popover
  * with a flush search box and avatar + name + description rows.
@@ -150,7 +159,7 @@ export function AgentPicker({
       <PopoverContent align="start" side="bottom" arrow collisionPadding={8} className="w-72 p-0">
         <div
           className={cn(
-            "relative z-10 rounded-t-xl bg-popover transition-shadow",
+            "relative z-10 rounded-t-[14px] bg-popover transition-shadow",
             scrolled && "shadow-[0_5px_8px_-4px_rgba(0,0,0,0.18)]",
           )}
         >
@@ -161,37 +170,37 @@ export function AgentPicker({
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search agents..."
             aria-label="Search agents"
-            className="w-full rounded-t-xl bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+            className="w-full rounded-t-[14px] bg-transparent py-2.5 pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground"
           />
         </div>
         <div
-          className="max-h-72 overflow-y-auto rounded-b-xl"
+          className="max-h-72 overflow-y-auto rounded-b-[14px]"
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         >
-          <div className="py-1">
+          <div className="p-1.5">
             {specialOption ? (
               <button
                 type="button"
                 onClick={() => pick(specialOption.value)}
                 className={cn(
-                  "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                  specialSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                  ROW,
+                  specialSelected ? "bg-primary" : "hover:bg-accent",
                 )}
               >
                 <span
                   className={cn(
-                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
-                    specialSelected ? "bg-white/10 text-white" : "bg-muted text-muted-foreground",
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                    specialSelected ? "bg-primary-foreground/10 text-primary-foreground" : "bg-muted text-muted-foreground",
                   )}
                 >
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Users className="h-3 w-3" aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className={cn("truncate text-[13px] font-medium", specialSelected ? "text-white" : "text-foreground")}>
+                  <div className={cn("truncate text-sm font-medium", specialSelected ? "text-primary-foreground" : "text-foreground")}>
                     {specialOption.label}
                   </div>
                   {specialOption.hint ? (
-                    <div className={cn("truncate text-[11px]", specialSelected ? "text-white/70" : "text-muted-foreground")}>
+                    <div className={cn("truncate text-[11px]", specialSelected ? "text-primary-foreground/70" : "text-muted-foreground")}>
                       {specialOption.hint}
                     </div>
                   ) : null}
@@ -203,25 +212,25 @@ export function AgentPicker({
                 type="button"
                 onClick={() => pick(AGENT_PICKER_ALL_TRUSTED)}
                 className={cn(
-                  "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                  allTrustedSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                  ROW,
+                  allTrustedSelected ? "bg-primary" : "hover:bg-accent",
                 )}
               >
                 <span
                   className={cn(
-                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
-                    allTrustedSelected ? "bg-white/10 text-white" : "bg-muted text-muted-foreground",
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                    allTrustedSelected ? "bg-primary-foreground/10 text-primary-foreground" : "bg-muted text-muted-foreground",
                   )}
                 >
-                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Users className="h-3 w-3" aria-hidden="true" />
                 </span>
                 <div
                   className={cn(
                     "min-w-0 flex-1 text-[11px] leading-snug",
-                    allTrustedSelected ? "text-white/70" : "text-muted-foreground",
+                    allTrustedSelected ? "text-primary-foreground/70" : "text-muted-foreground",
                   )}
                 >
-                  <span className={cn("text-[13px] font-medium", allTrustedSelected ? "text-white" : "text-foreground")}>
+                  <span className={cn("text-sm font-medium", allTrustedSelected ? "text-primary-foreground" : "text-foreground")}>
                     All trusted agents
                   </span>{" "}
                   Every trusted ordinary agent
@@ -237,23 +246,23 @@ export function AgentPicker({
                   key={agent.id}
                   onClick={() => pick(agent.id)}
                   className={cn(
-                    "flex min-h-[3rem] w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                    isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                    ROW,
+                    isSelected ? "bg-primary" : "hover:bg-accent",
                   )}
                 >
                   <img
                     src={getAgentAvatarUrl(agent)}
                     onError={handleAvatarError(agent)}
                     alt={agentName}
-                    className="h-7 w-7 shrink-0 rounded-full object-cover"
+                    className="h-5 w-5 shrink-0 rounded-full object-cover"
                   />
                   <div
                     className={cn(
                       "line-clamp-2 min-w-0 flex-1 text-[11px] leading-snug",
-                      isSelected ? "text-white/70" : "text-muted-foreground",
+                      isSelected ? "text-primary-foreground/70" : "text-muted-foreground",
                     )}
                   >
-                    <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>
+                    <span className={cn("text-sm font-medium", isSelected ? "text-primary-foreground" : "text-foreground")}>
                       {agentName}
                     </span>{" "}
                     {/* Where it runs is part of choosing it: a shared agent

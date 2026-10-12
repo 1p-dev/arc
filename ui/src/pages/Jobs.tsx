@@ -4,6 +4,7 @@ import { ListChecks, X } from "lucide-react";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useJobActivities, useJobDetail, useJobsApi, type RichChatMessage, type Run, type Task } from "@/gateway/jobsApi";
@@ -710,6 +711,9 @@ export default function Jobs() {
 
   const stickyHeader = (
     <ResponsiveTabHeader
+      // The page carries its own way back to the list at every width, where
+      // the top bar used to (planning/ui-shell, B1 as overturned).
+      leading={<PageBackButton to="/jobs" label="Back to Jobs" className="mr-2" />}
       actions={renderJobHeaderActions()}
       persistentActions={(
         <JobDotsMenu

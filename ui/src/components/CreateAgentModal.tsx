@@ -10,6 +10,7 @@ import {
 import { GatewayContext } from "@/gateway/store";
 import { agentsMonitor } from "@/monitors/instances";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
+import { CATEGORY_CHIP_CLASS } from "@/lib/templates";
 import { toast } from "sonner";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
@@ -53,26 +54,6 @@ const FALLBACK_TEMPLATES: TemplateSummary[] = [
   { id: "xr-interface-architect", name: "XR Interface Architect", domain: "code", description: "Designs spatial computing interfaces for VR/AR/MR platforms.", emoji: "🥽", category: "spatial-computing", source: "bundled" },
 ];
 
-// ---------------------------------------------------------------------------
-// Category colours
-// ---------------------------------------------------------------------------
-
-const CATEGORY_COLOURS: Record<string, string> = {
-  engineering: "bg-blue-100 text-blue-700",
-  design: "bg-purple-100 text-brand-icon",
-  marketing: "bg-amber-100 text-[hsl(var(--status-warn))]",
-  research: "bg-emerald-100 text-[hsl(var(--status-done))]",
-  writing: "bg-rose-100 text-rose-700",
-  product: "bg-teal-100 text-teal-700",
-  "project-management": "bg-indigo-100 text-indigo-700",
-  custom: "bg-stone-100 text-stone-700",
-  general: "bg-stone-100 text-stone-700",
-};
-
-function categoryColour(cat: string): string {
-  return CATEGORY_COLOURS[cat] ?? CATEGORY_COLOURS.general;
-}
-
 function categoryLabel(cat: string): string {
   return cat
     .split("-")
@@ -106,7 +87,7 @@ function TemplateCard({
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
           <span className="text-sm font-medium truncate">{t.name}</span>
-          <span className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${categoryColour(t.category)}`}>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${CATEGORY_CHIP_CLASS}`}>
             {t.domain}
           </span>
         </div>
@@ -430,7 +411,7 @@ export function CreateAgentModal({
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Sparkles className="w-3.5 h-3.5" />
                   Template: <span className="font-medium text-foreground">{selectedTemplate.name}</span>
-                  <span className={`px-1.5 py-0.5 rounded-full ${categoryColour(selectedTemplate.category)}`}>
+                  <span className={`px-1.5 py-0.5 rounded-full ${CATEGORY_CHIP_CLASS}`}>
                     {selectedTemplate.domain}
                   </span>
                 </div>

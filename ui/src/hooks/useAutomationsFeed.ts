@@ -164,6 +164,8 @@ export interface AutomationsFeed {
   cards: AutomationCard[];
   loading: boolean;
   hasMore: boolean;
+  /** True only while a further page is being fetched (the infinite-scroll spinner). */
+  loadingMore: boolean;
   loadMore: () => void;
   /** Enabled cron jobs that are armed but not currently running (empty-state footnote). */
   armedCronCount: number;
@@ -191,6 +193,9 @@ export function useAutomationsFeed(tab: AutomationTab, scope: AutomationsFeedSco
   const [loadedScopeKey, setLoadedScopeKey] = useState(scopeKey);
   const reqId = useRef(0);
   const loadingMore = useRef(false);
+  // The ref guards re-entry; the state drives the spinner, which shows only
+  // while a page is in flight rather than whenever more pages exist.
+  const [loadingMorePage, setLoadingMorePage] = useState(false);
   // True once the operator has paged past the first page. While paged, we don't
   // auto-collapse the list back to page 0 on every live event (that would yank a
   // scrolled-down reader to the top); live refresh resumes on tab switch.
@@ -223,13 +228,24 @@ export function useAutomationsFeed(tab: AutomationTab, scope: AutomationsFeedSco
     if (gw.status !== "connected") return;
     if (!jobs.hasMore && !flows.hasMore && !cronRuns.hasMore) return;
     loadingMore.current = true;
+    setLoadingMorePage(true);
     const id = reqId.current;
-    const [j, f, c] = await Promise.all([
-      jobs.hasMore ? fetchJobs(gw, jobsViewsFor(tab), jobs.offset, projectId) : Promise.resolve(null),
-      flows.hasMore ? fetchFlows(gw, tab, flows.offset, projectId) : Promise.resolve(null),
-      cronRuns.hasMore ? fetchCronRuns(gw, tab, cronRuns.offset, projectId) : Promise.resolve(null),
-    ]);
-    loadingMore.current = false;
+    let pages: [SourceState | null, SourceState | null, SourceState | null];
+    try {
+      pages = await Promise.all([
+        jobs.hasMore ? fetchJobs(gw, jobsViewsFor(tab), jobs.offset, projectId) : Promise.resolve(null),
+        flows.hasMore ? fetchFlows(gw, tab, flows.offset, projectId) : Promise.resolve(null),
+        cronRuns.hasMore ? fetchCronRuns(gw, tab, cronRuns.offset, projectId) : Promise.resolve(null),
+      ]);
+    } catch {
+      // A failed page keeps hasMore as it was, so the next scroll retries it.
+      // It used to leave the re-entry guard set, so no page ever loaded again.
+      return;
+    } finally {
+      loadingMore.current = false;
+      setLoadingMorePage(false);
+    }
+    const [j, f, c] = pages;
     if (reqId.current !== id) return; // a reset happened mid-flight; drop this page
     pagedRef.current = true;
     if (j) setJobs((prev) => ({ cards: [...prev.cards, ...j.cards], offset: j.offset, hasMore: j.hasMore }));
@@ -288,6 +304,7 @@ export function useAutomationsFeed(tab: AutomationTab, scope: AutomationsFeedSco
     cards: scopeReady ? cards : [],
     loading: !ready || loading || !scopeReady,
     hasMore: scopeReady && (jobs.hasMore || flows.hasMore || cronRuns.hasMore),
+    loadingMore: scopeReady && loadingMorePage,
     loadMore: stableLoadMore,
     armedCronCount: scopeReady ? armedCronCount : 0,
   };

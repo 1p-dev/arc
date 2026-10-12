@@ -408,7 +408,7 @@ const SECTION_BODY_CLASS = "mt-6 sm:pl-12";
 /** One hue per segment, distinct at 12px and in both themes. Free space is
  *  never in here: it is the empty track, or destructive when nearly full. */
 const STORAGE_PALETTE = [
-  "hsl(var(--brand-icon))",
+  "hsl(var(--brand-500))",
   "hsl(var(--status-running))",
   "hsl(var(--status-active))",
   "hsl(var(--status-done))",

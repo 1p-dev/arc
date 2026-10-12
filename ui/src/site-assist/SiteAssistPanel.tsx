@@ -12,7 +12,7 @@
 
 import { ArrowUp, ChevronRight, Maximize2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
 import {
   AgentRuntimeProvider,
@@ -23,11 +23,11 @@ import {
 import Thread from "@/components/assistant-ui/thread";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { SHELL_PHONE_ROW_PX, usePhoneShellRow } from "@/components/shell/usePhoneShellRow";
 import { useGateway } from "@/gateway/hooks";
 import { loadSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { assignInitialSessionProject } from "@/monitors/projects";
 import { ensureSidebarChatInDefaultProject } from "./sidebarChatProject";
-import { isAdminPath } from "@/lib/admin-routes";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { useAgentList } from "@/monitors/hooks";
@@ -191,10 +191,8 @@ export default function SiteAssistPanel() {
   const isMobile = useIsMobile();
   const gateway = useGateway();
   const mobileTabsVisible = useMobileAssistTabsVisible();
+  const inShellRow = usePhoneShellRow();
   const navigate = useNavigate();
-  // Read with the other hooks, above every early return: the panel returns null
-  // when closed, and a hook below that changes hook order between renders.
-  const { pathname } = useLocation();
   const dragRef = useRef<{ startX: number; startW: number } | null>(null);
   // Whether the transcript has content passing under the title bar. Reported by
   // Thread, which owns the scroll viewport. Gates the title-bar shadow and the
@@ -278,20 +276,22 @@ export default function SiteAssistPanel() {
   //          applies the margin). Modal-aware offsetting of dialog portals
   //          is a rollout-phase follow-up -- dialogs still centre on the
   //          full viewport for now.
-  // squeeze: sits below the topbar; only the content area narrows.
+  // squeeze: only the content area narrows.
   // overlay: same geometry as squeeze but floats above the page (shadow,
   //          no reflow).
-  // Admin has no header, so reserving its height leaves a gap at the top.
-  const topbarOffset = isAdminPath(pathname) ? "0px" : "var(--topbar-height)";
+  // There is no top bar at any width (planning/ui-shell, B1 as overturned),
+  // so every presentation starts at the top.
   // On a phone the chat takes the content area, so it starts below the tab
   // strip that switches back to the page -- otherwise it would cover the only
-  // way out of itself.
-  const mobileTabsOffset = mobileTabsVisible ? ` + ${MOBILE_ASSIST_TABS_HEIGHT_PX}px` : "";
+  // way out of itself -- and below the floating row's lane, which the strip
+  // shares where the row is on screen (usePhoneShellRow). Fixed, so it adds
+  // the status bar's inset itself.
+  const mobileTop = inShellRow
+    ? SHELL_PHONE_ROW_PX
+    : mobileTabsVisible ? MOBILE_ASSIST_TABS_HEIGHT_PX : 0;
   const top = isMobile
-    ? `calc(var(--debug-panel-h, 0px) + ${topbarOffset}${mobileTabsOffset})`
-    : presentation === "push"
-      ? "var(--debug-panel-h, 0px)"
-      : `calc(var(--debug-panel-h, 0px) + ${topbarOffset})`;
+    ? `calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px) + ${mobileTop}px)`
+    : "var(--debug-panel-h, 0px)";
 
   return (
     <aside

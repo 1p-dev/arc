@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ProjectPicker", () => ({
   ProjectPicker: ({
@@ -36,6 +36,8 @@ vi.mock("@/components/sidebar/recent-chats/FolderPicker", () => ({
 }));
 
 import { SidebarChatSelectionControls } from "@/components/sidebar/recent-chats/SidebarChatSelectionControls";
+import { SELECTION_LONG_PRESS_MS } from "@/components/sidebar/recent-chats/useChatSelectionGestures";
+import { ChatRowsHarness, chatSession, installRowStubs } from "./helpers/sidebar-chat-rows";
 
 describe("SidebarChatSelectionControls", () => {
   it("offers the bounded bulk actions without a select-all control", () => {
@@ -149,5 +151,132 @@ describe("sidebar delete progress minimising", () => {
     fireEvent.click(screen.getByRole("button", { name: "Minimise progress" }));
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The ways into selection mode now that the row's leading glyph is gone
+ * (planning/ui-shell B40): Select in the row's menu, Ctrl or Cmd click, and a
+ * long press on touch. Once in, the checkbox shows on every row and the bar's
+ * gestures work as before; the right-click menu's way out is Cancel selection.
+ */
+describe("starting selection from a chat row (B40)", () => {
+  const ALPHA = chatSession("agent:main:chat:alpha", "Alpha chat");
+  const BETA = chatSession("agent:main:chat:beta", "Beta chat");
+  const ENGRAM = chatSession("agent:engram:main", "Engram memory");
+  const selection = () => screen.getByTestId("selection");
+  const rowOf = (title: string) => screen.getByTitle(title).closest("[data-sidebar-navigation-row]") as HTMLElement;
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows no checkbox and no leading glyph until selection starts, then a checkbox on every row", () => {
+    installRowStubs();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} />);
+    expect(screen.queryByRole("button", { name: /^(Select|Deselect) / })).toBeNull();
+
+    fireEvent.click(screen.getByTitle("Alpha chat"), { ctrlKey: true });
+    expect(screen.getByRole("button", { name: "Deselect Alpha chat" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select Beta chat" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("starts with the row from Select in its right-click menu", () => {
+    installRowStubs();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} />);
+
+    fireEvent.contextMenu(screen.getByText("Beta chat"));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Select" }));
+    expect(selection()).toHaveTextContent(BETA.key);
+  });
+
+  it("starts with the row from Select in its hover dots menu", () => {
+    installRowStubs();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} />);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Alpha chat chat actions" }), { key: "Enter" });
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "Select" }));
+    expect(selection()).toHaveTextContent(ALPHA.key);
+  });
+
+  it("starts with the row on Ctrl or Cmd click instead of opening the chat, and Ctrl click then adds", () => {
+    installRowStubs();
+    const openSession = vi.fn();
+    const { unmount } = render(<ChatRowsHarness rows={[ALPHA, BETA]} openSession={openSession} />);
+
+    fireEvent.click(screen.getByTitle("Beta chat"), { ctrlKey: true });
+    expect(selection()).toHaveTextContent(BETA.key);
+    fireEvent.click(screen.getByTitle("Alpha chat"), { ctrlKey: true });
+    expect(selection()).toHaveTextContent(`${BETA.key},${ALPHA.key}`);
+    expect(openSession).not.toHaveBeenCalled();
+    unmount();
+
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} openSession={openSession} />);
+    fireEvent.click(screen.getByTitle("Alpha chat"), { metaKey: true });
+    expect(selection()).toHaveTextContent(ALPHA.key);
+    expect(openSession).not.toHaveBeenCalled();
+
+    // A plain click still opens a chat outside selection mode.
+    cleanup();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} openSession={openSession} />);
+    fireEvent.click(screen.getByTitle("Alpha chat"));
+    expect(openSession).toHaveBeenCalledWith(ALPHA.key, expect.anything());
+    expect(selection()).toHaveTextContent("off");
+  });
+
+  it("starts with the row on a long touch press, and the lifting tap does not deselect it", () => {
+    installRowStubs();
+    vi.useFakeTimers();
+    const openSession = vi.fn();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} openSession={openSession} />);
+
+    fireEvent.pointerDown(rowOf("Beta chat"), { pointerType: "touch", clientX: 40, clientY: 12 });
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS));
+    expect(selection()).toHaveTextContent(BETA.key);
+    fireEvent.pointerUp(rowOf("Beta chat"), { pointerType: "touch" });
+    fireEvent.click(screen.getByTitle("Beta chat"));
+    expect(selection()).toHaveTextContent(BETA.key);
+    expect(openSession).not.toHaveBeenCalled();
+
+    // A short tap in selection mode toggles as before.
+    fireEvent.pointerDown(rowOf("Alpha chat"), { pointerType: "touch" });
+    fireEvent.pointerUp(rowOf("Alpha chat"), { pointerType: "touch" });
+    fireEvent.click(screen.getByTitle("Alpha chat"));
+    expect(selection()).toHaveTextContent(`${BETA.key},${ALPHA.key}`);
+  });
+
+  it("does not start on a short tap, a mouse press held long, or the Engram chat", () => {
+    installRowStubs();
+    vi.useFakeTimers();
+    const openSession = vi.fn();
+    render(<ChatRowsHarness rows={[ALPHA, ENGRAM]} openSession={openSession} />);
+
+    fireEvent.pointerDown(rowOf("Alpha chat"), { pointerType: "touch" });
+    fireEvent.pointerUp(rowOf("Alpha chat"), { pointerType: "touch" });
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(selection()).toHaveTextContent("off");
+
+    fireEvent.pointerDown(rowOf("Alpha chat"), { pointerType: "mouse" });
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(selection()).toHaveTextContent("off");
+
+    fireEvent.pointerDown(rowOf("Engram memory"), { pointerType: "touch" });
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    fireEvent.click(screen.getByTitle("Engram memory"), { ctrlKey: true });
+    expect(selection()).toHaveTextContent("off");
+  });
+
+  it("leaves selection mode from the right-click menu's Cancel selection", () => {
+    installRowStubs();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} initialSelected={[ALPHA.key]} />);
+
+    fireEvent.contextMenu(screen.getByText("Beta chat"));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Select" })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Cancel selection" }));
+    expect(selection()).toHaveTextContent("off");
+    expect(screen.queryByRole("button", { name: /^(Select|Deselect) / })).toBeNull();
   });
 });

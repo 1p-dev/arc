@@ -375,7 +375,7 @@ export default function Webhooks() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, URL, flow, owner..."
-            className="w-full rounded-md border border-slate-200 px-3 py-1.5 text-sm"
+            className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm"
           />
         </div>
 
@@ -395,7 +395,7 @@ export default function Webhooks() {
             horizontally instead of clipping. */}
         <div className={`overflow-x-auto rounded-lg border border-border bg-card shadow-sm ${rows.length === 0 ? "hidden" : ""}`}>
           <table className="w-full text-sm min-w-[720px]">
-            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+            <thead className="bg-muted text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">Kind</th>
                 <th className="px-3 py-2 font-medium">Name</th>
@@ -445,19 +445,19 @@ export default function Webhooks() {
                 }
                 return (
                 <RowActionsContextMenu key={`${r.kind}:${r.name}:${r.subscriptionId ?? r.correlationId ?? r.runId ?? r.url}`} items={rowActions}>
-                <tr className="border-t border-slate-100">
+                <tr className="border-t border-border">
                   <td className="px-3 py-2">
-                    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium border ${KIND_BADGE[r.kind]}`}>
+                    <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium border ${KIND_BADGE_CLASS}`}>
                       {labelForKind(r.kind)}
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">{r.name}</td>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-1.5">
-                      <code className="font-mono text-xs text-slate-600 truncate max-w-[280px]" title={r.url}>{r.url}</code>
+                      <code className="font-mono text-xs text-muted-foreground truncate max-w-[280px]" title={r.url}>{r.url}</code>
                       <button
                         onClick={() => copy(r.url)}
-                        className="text-slate-400 hover:text-slate-700"
+                        className="text-muted-foreground hover:text-foreground"
                         title="Copy URL"
                       >
                         <Copy size={14} />
@@ -466,14 +466,14 @@ export default function Webhooks() {
                         href={r.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-slate-400 hover:text-slate-700"
+                        className="text-muted-foreground hover:text-foreground"
                         title="Open in new tab (GET returns 200 hint)"
                       >
                         <ExternalLink size={14} />
                       </a>
                     </div>
                   </td>
-                  <td className="px-3 py-2 text-xs text-slate-600">
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
                     {r.kind === "flow_trigger" && r.flowName}
                     {r.kind === "one_shot" && (r.runId ? <span className="font-mono">run:{shortId(r.runId)}</span> : null)}
                     {r.kind === "consumer" && (r.ownerTag || (r.consumer ? renderConsumer(r.consumer) : null))}
@@ -483,16 +483,16 @@ export default function Webhooks() {
                     {r.signed ? (
                       <span className="inline-flex items-center gap-1 text-emerald-700">
                         <ShieldCheck size={14} /> HMAC
-                        {r.signingHeader && <span className="text-slate-400 font-mono">{r.signingHeader}</span>}
+                        {r.signingHeader && <span className="text-muted-foreground font-mono">{r.signingHeader}</span>}
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-slate-400">
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
                         <ShieldOff size={14} /> path-as-secret
                       </span>
                     )}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.fireCount}</td>
-                  <td className="px-3 py-2 text-xs text-slate-500">
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
                     <div>{r.lastFiredAt ? relativeTime(r.lastFiredAt) : "never"}</div>
                     {r.lastError && (
                       <div className="text-red-500 truncate max-w-[160px]" title={r.lastError}>
@@ -500,7 +500,7 @@ export default function Webhooks() {
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-xs text-slate-500">
+                  <td className="px-3 py-2 text-xs text-muted-foreground">
                     <div>created {relativeTime(r.createdAt)}</div>
                     {r.expiresAt && (
                       <div className={r.expiresAt - Date.now() < 60_000 ? "text-amber-600" : ""}>
@@ -515,7 +515,7 @@ export default function Webhooks() {
                           onClick={() => setEnabled(r, r.enabled === false)}
                           className={`text-xs font-medium rounded-full px-2 py-0.5 border transition-colors ${
                             r.enabled === false
-                              ? "border-slate-300 text-slate-500 hover:bg-slate-100"
+                              ? "border-border text-muted-foreground hover:bg-muted"
                               : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
                           }`}
                           title={r.enabled === false ? "Enable this endpoint" : "Disable this endpoint (stops handling POSTs)"}
@@ -533,12 +533,12 @@ export default function Webhooks() {
                         </button>
                       )}
                       {!r.revocable && r.kind === "flow_trigger" && (
-                        <span className="text-xs text-slate-400" title="Owned by flow.build lifecycle — remove the flow to revoke">
+                        <span className="text-xs text-muted-foreground" title="Owned by flow.build lifecycle — remove the flow to revoke">
                           flow-owned
                         </span>
                       )}
                       {!r.revocable && r.source === "config" && (
-                        <span className="text-xs text-slate-400" title="Declared in hooks.mappings — disable here (a DB override that survives reload) or edit config to remove">
+                        <span className="text-xs text-muted-foreground" title="Declared in hooks.mappings — disable here (a DB override that survives reload) or edit config to remove">
                           config
                         </span>
                       )}
@@ -552,14 +552,14 @@ export default function Webhooks() {
           </table>
         </div>
 
-        <div className="text-xs text-slate-500 leading-relaxed">
-          <p className="font-medium text-slate-700 mb-1">About the kinds</p>
+        <div className="text-xs text-muted-foreground leading-relaxed">
+          <p className="font-medium text-foreground mb-1">About the kinds</p>
           <ul className="list-disc list-inside space-y-1 pl-1">
-            <li><span className="font-medium text-slate-700">notify</span>: a runtime <code className="font-mono">/webhooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Minted by the <code className="font-mono">webhook</code> tool or declared in <code className="font-mono">hooks.mappings</code>.</li>
-            <li><span className="font-medium text-slate-700">agent turn</span>: a runtime <code className="font-mono">/webhooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code>, a minted one, or a mapping) that runs an isolated agent turn on the payload.</li>
-            <li><span className="font-medium text-slate-700">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
-            <li><span className="font-medium text-slate-700">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
-            <li><span className="font-medium text-slate-700">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>
+            <li><span className="font-medium text-foreground">notify</span>: a runtime <code className="font-mono">/webhooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Minted by the <code className="font-mono">webhook</code> tool or declared in <code className="font-mono">hooks.mappings</code>.</li>
+            <li><span className="font-medium text-foreground">agent turn</span>: a runtime <code className="font-mono">/webhooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code>, a minted one, or a mapping) that runs an isolated agent turn on the payload.</li>
+            <li><span className="font-medium text-foreground">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
+            <li><span className="font-medium text-foreground">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
+            <li><span className="font-medium text-foreground">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>
           </ul>
         </div>
       </div>
@@ -567,13 +567,9 @@ export default function Webhooks() {
   );
 }
 
-const KIND_BADGE: Record<WebhookKind, string> = {
-  one_shot:     "bg-blue-100 text-blue-700 border-blue-200",
-  flow_trigger: "bg-emerald-100 text-emerald-700 border-emerald-200",
-  consumer:     "bg-violet-100 text-violet-700 border-violet-200",
-  notify:       "bg-amber-100 text-amber-700 border-amber-200",
-  agent_turn:   "bg-sky-100 text-sky-700 border-sky-200",
-};
+// One neutral outline badge for every kind: the label carries the kind, and a
+// kind is not a status, so it takes no colour (planning/ui-shell ruling 7).
+const KIND_BADGE_CLASS = "border-border text-muted-foreground";
 
 function labelForKind(k: "all" | WebhookKind): string {
   switch (k) {

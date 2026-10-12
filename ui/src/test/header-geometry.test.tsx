@@ -1,90 +1,415 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { useEffect } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
 
-import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
-import {
-  HEADER_ICON_BUTTON_PX,
-  HEADER_POPOVER_SIDE_OFFSET,
-  TOPBAR_HEIGHT_PX,
-  headerNubPopoverSideOffset,
-} from "@/lib/header-popover";
+import * as headerPopover from "@/lib/header-popover";
+import { PageBackButton } from "@/components/shell/PageBackButton";
+import { SHELL_PILL_CLASS } from "@/components/shell/ShellSearch";
+import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
+import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "@/components/shell/usePhoneShellRow";
+import { MOBILE_NAVIGATION_DRAWER_ID, SidebarToggle } from "@/components/sidebar/SidebarToggle";
+import { SIDEBAR_HIDDEN_STORAGE_KEY, SidebarCollapseProvider, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
-// The global top bar is 52px (operator, 2026-09-23; it was 64px). The height
-// has one CSS owner, `--topbar-height`; the popover offsets are numbers Radix
-// needs, so they are derived from a JS mirror that this file pins to the CSS.
+/**
+ * The shell's geometry (planning/ui-shell, B1 as overturned, Phase 3b). There
+ * is no top bar at any width: no `<header>`, no `--topbar-height`, nothing
+ * hanging under a bar. The sidebar icon floats at the top left and the status
+ * corner at the top right, 10px down and 12px in, on the desktop and on a
+ * phone alike; on a phone the icon opens the drawer and the page column starts
+ * below the floating row's lane.
+ */
 
 const src = path.resolve(__dirname, "..");
 const read = (rel: string) => readFileSync(path.join(src, rel), "utf8");
 
-describe("top bar height", () => {
-  it("is 52px in the token every header surface reads", () => {
-    const match = read("styles/figma-tokens.css").match(/--topbar-height:\s*(\d+)px;/);
-    expect(match?.[1]).toBe("52");
+describe("there is no top bar", () => {
+  const layout = read("components/Layout.tsx");
+
+  it("has no height token, in CSS or in JS", () => {
+    expect(read("styles/figma-tokens.css")).not.toMatch(/--topbar-height\s*:/);
+    expect(read("index.css")).not.toContain("--topbar-height");
+    expect(headerPopover).not.toHaveProperty("TOPBAR_HEIGHT_PX");
+    // The bar's popover geometry went with it; the floating row's stays.
+    expect(headerPopover).not.toHaveProperty("HEADER_POPOVER_SIDE_OFFSET");
+    expect(headerPopover).not.toHaveProperty("headerNubPopoverSideOffset");
+    expect(headerPopover.CORNER_POPOVER_SIDE_OFFSET).toBe(8);
   });
 
-  it("has a JS mirror that matches the CSS token", () => {
-    const match = read("styles/figma-tokens.css").match(/--topbar-height:\s*(\d+)px;/);
-    expect(Number(match?.[1])).toBe(TOPBAR_HEIGHT_PX);
-  });
-
-  it("is read from the token by the header and everything anchored under it", () => {
-    // A literal height in any of these would leave it behind the next change.
-    expect(read("components/Layout.tsx")).toContain("h-[var(--topbar-height)]");
-    expect(read("components/HeaderMenuScrim.tsx")).toContain("top-[var(--topbar-height)]");
-    expect(read("components/mobile/MobileSidebarDrawer.tsx")).toContain("var(--topbar-height)");
-    expect(read("site-assist/SiteAssistPanel.tsx")).toContain('"var(--topbar-height)"');
-    expect(read("site-assist/SiteAssistMobileTabs.tsx")).toContain('"var(--topbar-height)"');
-  });
-});
-
-describe("popovers hanging off the bar", () => {
-  it("drop an icon button's popover by its gutter, onto the bar's bottom edge", () => {
-    // Measured in Chromium at 1440px and 430px: the 40px buttons sit 5.5px
-    // from the top, and their panels start at y=52.
-    expect(HEADER_ICON_BUTTON_PX).toBe(40);
-    expect(HEADER_POPOVER_SIDE_OFFSET).toBe(6);
-  });
-
-  it("lands the project picker flush for both its desktop and phone pills", () => {
-    // Radix adds the nub's height to the offset. Measured: -2 lands the 40px
-    // desktop pill's panel at y=52 and -4 the 44px phone pill's; the old
-    // fixed 4 left it 6px below the new bar.
-    expect(headerNubPopoverSideOffset(40)).toBe(-2);
-    expect(headerNubPopoverSideOffset(44)).toBe(-4);
-    expect(read("components/ProjectSelector.tsx")).toContain(
-      "sideOffset={headerNubPopoverSideOffset(",
-    );
-  });
-});
-
-describe("the selected caret", () => {
-  it("bridges the gutter by a length derived from the token, not a fixed pixel", () => {
-    render(
-      <button type="button" className="group relative" data-state="open">
-        <HeaderSelectedCaret />
-      </button>,
-    );
-    const caret = screen.getByTestId("header-selected-caret");
-    expect(caret.className).toContain(
-      "border-t-[length:calc((var(--topbar-height)_-_2.5rem)/2_+_1px)]",
-    );
-    expect(caret.className).toContain("group-data-[state=open]:block");
-    expect(caret).toHaveAttribute("aria-hidden");
-  });
-
-  it("is the one caret every header trigger uses", () => {
+  it("starts everything that hung under the bar at the top", () => {
     for (const file of [
       "components/Layout.tsx",
+      "components/mobile/MobileSidebarDrawer.tsx",
+      "site-assist/SiteAssistPanel.tsx",
+      "site-assist/SiteAssistMobileTabs.tsx",
+      "site-assist/DeferredSiteAssistPanel.tsx",
+    ]) {
+      expect(read(file), file).not.toContain("--topbar-height");
+    }
+    expect(read("components/mobile/MobileSidebarDrawer.tsx")).toContain(
+      'top: "calc(var(--debug-panel-h, 0px) + env(safe-area-inset-top, 0px))",',
+    );
+    expect(read("site-assist/DeferredSiteAssistPanel.tsx")).toContain('top: "var(--debug-panel-h, 0px)"');
+  });
+
+  it("renders no bar, no scrim and none of the bar's scopes, at any width", () => {
+    expect(layout).not.toMatch(/<header\b/);
+    expect(layout).not.toContain("HeaderMenuScrim");
+    expect(layout).not.toMatch(/topbar-(dark|light|frost)/);
+    expect(layout).not.toContain("--topbar-icon-color");
+    expect(layout).not.toContain("mobilePreviewActive ? \" mt-");
+    const css = read("index.css");
+    expect(css).not.toMatch(/\.topbar-(dark|light|frost|admin)\b/);
+    expect(css).not.toContain("--topbar-icon-color");
+  });
+
+  it("mounts the status strip on every page of the shell, in the page background unless Branding sets a Topbar colour", () => {
+    expect(layout).toContain('const statusBarColour = siteSettings.topbarColor || "hsl(var(--background))";');
+    expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
+    // Not gated on a phone or on Admin: there is no bar for it to continue.
+    const at = layout.indexOf("<StatusBarFill");
+    expect(layout.lastIndexOf("isMobile && !isAdminSurface", at)).toBe(-1);
+  });
+
+  it("mounts the pill and the corner in the page column, the corner at every width", () => {
+    const column = layout.indexOf("data-shell-page-column");
+    const search = layout.indexOf("data-shell-search-layer");
+    const corner = layout.indexOf("data-shell-corner-layer");
+    // The element, not a comment that names it.
+    const main = layout.search(/<main\s+data-sidebar-page-surface/);
+    expect(column).toBeGreaterThan(-1);
+    expect(search).toBeGreaterThan(column);
+    expect(corner).toBeGreaterThan(search);
+    expect(main).toBeGreaterThan(corner);
+    const cornerLayer = layout.slice(corner, main);
+    // At every width: no md: gate. Positioned against the page column's own
+    // top, never in its flow, so on /search the bell sits at the page's 10px
+    // inset over the scope strip rather than below it, on the desktop as in
+    // the phone's lane.
+    expect(cornerLayer).not.toContain("md:block");
+    expect(cornerLayer).toContain('className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0"');
+    expect(cornerLayer).not.toMatch(/"relative"|\brelative\b z-30/);
+    // 10px down on the chat pages; away from chat the bell alone is centred
+    // on the page's first header row from md up (B49).
+    expect(cornerLayer).toMatch(/data-shell-corner-anchor=\{isFullCornerRoute\(location\.pathname\) \? "full" : "bell"\}/);
+    expect(cornerLayer).toContain('? "absolute right-3 top-2.5"');
+    expect(cornerLayer).toContain(': "absolute right-3 top-2.5 md:top-[var(--shell-bell-top)]"');
+    // The column is the box it is positioned against.
+    expect(layout).toMatch(/data-shell-page-column\s+className=\{`flex-1 flex flex-col min-w-0 relative/);
+    // The pill is the new-chat page's launcher on wide screens only (B6).
+    expect(layout.slice(search, corner)).toContain("hidden h-0 shrink-0 lg:block");
+    expect(layout).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
+    // The desktop icon: Sidebar mounts it beside its aside. The holder carries
+    // the position: `.shell-backed` makes the button itself `position:
+    // relative`, which would beat `absolute` on it.
+    expect(read("components/sidebar/Sidebar.tsx")).toMatch(
+      /<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*<SidebarToggle ref=\{iconRef\} \/>/,
+    );
+    expect(read("components/shell/ShellCorner.tsx")).toContain("data-shell-corner-root");
+    expect(read("components/shell/ShellSearch.tsx")).toContain("data-shell-search");
+  });
+
+  it("puts the phone's icon at the same spot, as the drawer's trigger, and starts the phone's page below the row", () => {
+    expect(layout).toMatch(
+      /\{phoneShellRow \? \(\s*<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*<SidebarToggle\s+ref=\{mobileMenuButtonRef\}\s+drawer=\{\{ open: mobileSidebarOpen, onOpen: openMobileSidebar \}\}/,
+    );
+    // The drawer returns focus to it, and its tap is the Menu button's.
+    expect(layout).toContain("triggerRef={mobileMenuButtonRef}");
+    expect(layout).toMatch(/const openMobileSidebar = useCallback\(\(\) => \{\s*haptic\("light"\);\s*setMobileSidebarOpen\(true\);/);
+    // The lane: the row's 10px inset, 32px controls and 10px under them.
+    expect(SHELL_PHONE_ROW_PX).toBe(10 + 32 + 10);
+    expect(SHELL_PHONE_ROW_CLEAR_PX).toBe(12 + 32 + 6);
+    expect(layout).toContain("style={phoneShellRow ? { paddingTop: `${SHELL_PHONE_ROW_PX}px` } : undefined}");
+    // The lane is no bar: it wears the pages' own wash from the top, so no
+    // seam shows where the page begins under it.
+    expect(layout).toContain('phoneShellRow ? " page-backdrop" : ""');
+  });
+});
+
+describe("the one sidebar icon", () => {
+  it("floats as a round raised control that hides, shows and restores", () => {
+    localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
+    function Probe() {
+      const { hidden, overrideHidden } = useSidebarCollapse();
+      return <output data-testid="state">{overrideHidden ? "override" : hidden ? "hidden" : "pinned"}</output>;
+    }
+    function Hide() {
+      const { requestHide } = useSidebarCollapse();
+      useEffect(() => { requestHide(); }, [requestHide]);
+      return null;
+    }
+    const { rerender } = render(
+      <SidebarCollapseProvider>
+        <SidebarToggle />
+        <Probe />
+      </SidebarCollapseProvider>,
+    );
+    // Pinned: the icon hides. The surface is the floating row's (B34).
+    const button = screen.getByRole("button", { name: "Hide sidebar" });
+    expect(button).toHaveAttribute("title", "Hide sidebar");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button.className).toContain("shell-backed");
+    expect(button.className).toContain("h-8 w-8");
+    expect(button.className).toContain("rounded-full");
+    expect(button.className).toContain("bg-card");
+    expect(button.className).toContain("shadow-raised");
+    expect(button.className).not.toContain("text-white");
+    expect(button.className).not.toContain("opacity");
+    expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    // On the desktop the demo's plain .peek-btn: 30px, 8px corners under the
+    // hover tone (--radius-md; Tailwind's rounded-md is 14px here).
+    for (const cls of ["md:h-[30px]", "md:w-[30px]", "md:rounded-[var(--radius-md)]", "md:bg-transparent"]) {
+      expect(button.className, cls).toContain(cls);
+    }
+    expect(button.className).not.toContain("md:rounded-lg");
+
+    // Hidden: the same element, now the way back (B8 persists the choice).
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toBe(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByTestId("state")).toHaveTextContent("hidden");
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("1");
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Hide sidebar" })).toBe(button);
+    expect(screen.getByTestId("state")).toHaveTextContent("pinned");
+
+    // A wide preview has the sidebar's room (B10): the icon brings it back
+    // without touching the operator's hidden choice.
+    rerender(
+      <SidebarCollapseProvider>
+        <Hide />
+        <SidebarToggle />
+        <Probe />
+      </SidebarCollapseProvider>,
+    );
+    expect(screen.getByTestId("state")).toHaveTextContent("override");
+    const restore = screen.getByRole("button", { name: "Show sidebar" });
+    expect(restore).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(restore);
+    expect(screen.getByTestId("state")).toHaveTextContent("pinned");
+    expect(screen.getByRole("button", { name: "Hide sidebar" })).toBe(restore);
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+  });
+
+  it("on a phone opens the drawer with the bar's Menu button's contract, and never touches the hidden state", () => {
+    localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
+    const onOpen = vi.fn();
+    function Probe() {
+      const { hidden } = useSidebarCollapse();
+      return <output data-testid="state">{hidden ? "hidden" : "pinned"}</output>;
+    }
+    const { rerender } = render(
+      <SidebarCollapseProvider>
+        <SidebarToggle drawer={{ open: false, onOpen }} />
+        <Probe />
+      </SidebarCollapseProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Menu" });
+    const storedBefore = localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY);
+    expect(button).toHaveAttribute("aria-haspopup", "dialog");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAttribute("aria-controls", MOBILE_NAVIGATION_DRAWER_ID);
+    expect(MOBILE_NAVIGATION_DRAWER_ID).toBe("mobile-navigation-drawer");
+    // The same floating surface as on the desktop (B34), with a finger's
+    // reach of about 44px around the 32px circle on a touch screen.
+    for (const cls of ["shell-backed", "h-8", "w-8", "rounded-full", "bg-card", "shadow-raised"]) {
+      expect(button.className, cls).toContain(cls);
+    }
+    const reach = button.querySelector("[data-shell-touch-reach]");
+    expect(reach).toHaveAttribute("aria-hidden", "true");
+    expect(reach?.className).toContain("-inset-1.5");
+    expect(reach?.className).toContain("[@media(pointer:coarse)]:block");
+
+    fireEvent.click(button);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("state")).toHaveTextContent("pinned");
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe(storedBefore);
+
+    rerender(
+      <SidebarCollapseProvider>
+        <SidebarToggle drawer={{ open: true, onOpen }} />
+        <Probe />
+      </SidebarCollapseProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+describe("back buttons", () => {
+  it("give each detail page its own back control at every width, with the bar's icon and label", () => {
+    expect(read("pages/Jobs.tsx")).toContain('<PageBackButton to="/jobs" label="Back to Jobs"');
+    expect(read("pages/AgentDetail.tsx")).toContain('<PageBackButton to="/agents" label="Back to Agents" />');
+    expect(read("pages/WorkspaceFiles.tsx")).toContain('<PageBackButton to="/workspaces" label="Back to Workspaces" />');
+    // The bar's copies are gone with the bar.
+    for (const label of ["Back to Jobs", "Back to Agents", "Back to Workspaces"]) {
+      expect(read("components/Layout.tsx")).not.toContain(`aria-label="${label}"`);
+    }
+
+    function Where() {
+      return <output data-testid="where">{useLocation().pathname}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/jobs/abc"]}>
+        <PageBackButton to="/jobs" label="Back to Jobs" />
+        <Where />
+      </MemoryRouter>,
+    );
+    const button = screen.getByRole("button", { name: "Back to Jobs" });
+    expect(button).toHaveAttribute("title", "Back to Jobs");
+    // No width gate: a phone shows it as the desktop does.
+    expect(button.className).toMatch(/^inline-flex /);
+    expect(button.className).not.toMatch(/\bhidden\b/);
+    expect(button.className).not.toMatch(/\bmd:/);
+    expect(button.querySelector("svg")).not.toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByTestId("where").textContent).toBe("/jobs");
+  });
+
+  it("give the list pages' sub-routes the back control the bar's prefix match gave them", () => {
+    // The bar showed Back on every /jobs/, /agents/ and /workspaces/ path, so
+    // each page mounts its own on exactly those sub-routes, leading the strip
+    // or the header row.
+    expect(read("pages/JobSelector.tsx")).toContain(
+      'leading={viewSlug ? <PageBackButton to="/jobs" label="Back to Jobs" className="mr-2" /> : undefined}',
+    );
+    expect(read("pages/Agents.tsx")).toContain(
+      'leading={routeTag ? <PageBackButton to="/agents" label="Back to Agents" className="mr-2" /> : undefined}',
+    );
+    const workspaces = read("pages/WorkspaceSelector.tsx");
+    expect(workspaces).toContain('useLocation().pathname.startsWith("/workspaces/")');
+    expect(workspaces).toContain(
+      'leading={onFilterRoute ? <PageBackButton to="/workspaces" label="Back to Workspaces" className="mr-2" /> : undefined}',
+    );
+    expect(read("pages/agents/AllAgentsInstructions.tsx")).toContain(
+      '<PageBackButton to={AGENTS_ROUTE} label="Back to Agents"',
+    );
+  });
+});
+
+describe("the floating row's popups", () => {
+  it("hang below their trigger and keep their rounding, with no caret and no bar form left", () => {
+    for (const file of [
       "components/OperatorInbox.tsx",
-      "components/notes/NotesButton.tsx",
+      "components/shell/provider-status/ProviderStatusIndicator.tsx",
       "components/system-resources/SystemResourcesChip.tsx",
+      "components/notes/NotesPopover.tsx",
+      "components/ProjectSelector.tsx",
     ]) {
       const source = read(file);
-      expect(source, file).toContain("<HeaderSelectedCaret />");
-      // The 13px caret was sized for the 64px bar's 12px gutter.
-      expect(source, file).not.toContain("border-t-[13px]");
+      // The corner's own popups take its placement and nub (B45); the
+      // sidebar's project row keeps its plain 8px.
+      expect(source, file).toContain(
+        file === "components/ProjectSelector.tsx" ? "sideOffset={CORNER_POPOVER_SIDE_OFFSET}" : "{...CORNER_POPUP_PLACEMENT}",
+      );
+      expect(source, file).toContain('data-shell-corner=""');
+      expect(source, file).not.toContain("rounded-t-none");
+      expect(source, file).not.toContain("HeaderSelectedCaret");
+      expect(source, file).not.toContain("topbar-frost");
+      expect(source, file).not.toMatch(/variant\??: "bar"|variant = "bar"/);
     }
+    // The bar's popups were squared against it; nothing is any more.
+    expect(read("index.css")).not.toContain(":not([data-shell-corner])");
+  });
+
+  it("hang the corner's menu 8px below the 32px row, not below the 24px chevron inside it", () => {
+    // The mock's .menu: top = control height + 8px. The chevron is centred in
+    // the row, 4px above its bottom edge, so its offset is 4px more.
+    const corner = read("components/shell/ShellCorner.tsx");
+    expect(corner).toContain("const CHEVRON_ROW_INSET_PX = (32 - 24) / 2;");
+    expect(corner).toContain("{...CORNER_POPUP_PLACEMENT}");
+    expect(corner).toContain("sideOffset={CORNER_POPUP_PLACEMENT.sideOffset + CHEVRON_ROW_INSET_PX}");
+  });
+
+  it("place every corner popup with its nub on the trigger, the tip 8px under the row and the panel clear of its rounded corner (B45)", () => {
+    // Radix adds the nub's measured box (8px) to sideOffset and the svg stands
+    // 1px beyond it, so the tip lands CORNER_POPOVER_SIDE_OFFSET under the
+    // trigger. Measured live on 2026-10-12: tip 8px below, panel 17px below,
+    // the chevron's nub 16px in from the menu's right edge, the bell's 24px.
+    expect(CORNER_POPUP_PLACEMENT).toEqual({
+      side: "bottom",
+      align: "end",
+      alignOffset: -8,
+      sideOffset: headerPopover.CORNER_POPOVER_SIDE_OFFSET + 1,
+      collisionPadding: 8,
+      arrow: true,
+      arrowPadding: 6,
+    });
+    expect(headerPopover.CORNER_POPOVER_SIDE_OFFSET).toBe(8);
+    // The shared nub keeps the geometry that arithmetic rests on.
+    for (const file of ["components/ui/popover.tsx", "components/ui/dropdown-menu.tsx"]) {
+      const source = read(file);
+      expect(source, file).toContain('<svg data-popup-arrow viewBox="0 -2 20 12" className="relative z-10 block !-my-px">');
+      expect(source, file).toMatch(/Arrow asChild width=\{20\} height=\{10\}/);
+    }
+    // A caller's offset survives the arrow in both primitives.
+    expect(read("components/ui/dropdown-menu.tsx")).toContain("sideOffset={sideOffset ?? (arrow ? 0 : 4)}");
+    expect(read("components/ui/popover.tsx")).toContain("sideOffset={sideOffset ?? (arrow ? 0 : 4)}");
+  });
+
+  it("centre the bell on the page's first header row away from chat (B49)", () => {
+    // One offset: the tab strip is --subtab-height tall from the column's top,
+    // the bell 32px, so its top is half the difference (5px at 42px).
+    const css = read("index.css");
+    expect(css).toMatch(/:root \{\s*--shell-bell-top: calc\(\(var\(--subtab-height\) - 2rem\) \/ 2\);\s*\}/);
+    expect(css).toContain("--subtab-height: 42px;");
+  });
+});
+
+describe("the floating row's one surface (B34)", () => {
+  const tokens = (classes: string) => classes.split(/\s+/);
+  // What .shell-float owns; a host restating any of it would be a second copy of the surface.
+  const OWNED = ["shell-backed", "h-8", "rounded-full", "bg-card", "shadow-raised"];
+
+  it("is one class in index.css: h-8, a full radius with round ends, opaque card on the raised tier, with the square backing", () => {
+    const css = read("index.css");
+    // Round ends, as the demo draws its pills: the global squircle would
+    // square them off beside the round bell and chevron. An alert's ring is
+    // its own span now (B50), a circle with them.
+    expect(css).toMatch(/\.shell-float \{\s*@apply relative isolate h-8 rounded-full bg-card shadow-raised;\s*corner-shape: round;\s*\}/);
+    expect(css).toMatch(/\.alert-bell-ripple \{[^}]*border-radius: inherit;\s*corner-shape: round;/);
+    expect(css).toMatch(/\.shell-float::before \{[^}]*inset: 10px;[^}]*background-color: inherit;/);
+  });
+
+  it("is worn by the search pill, the corner's pill and the chat controls' container, and by nothing else's copy", () => {
+    for (const [name, classes] of [["search pill", SHELL_PILL_CLASS], ["corner pill", CORNER_PILL_CLASS]] as const) {
+      expect(tokens(classes), name).toContain("shell-float");
+      for (const cls of OWNED) expect(tokens(classes), `${name}: ${cls}`).not.toContain(cls);
+    }
+    expect(read("components/assistant-ui/thread/ChatHeaderControls.tsx")).toContain(
+      '"shell-float pointer-events-auto flex items-center gap-1 px-1"',
+    );
+    // The search pill's round fallback and the corner's round items: the same surface as 32px circles.
+    expect(read("components/shell/ShellSearch.tsx")).toContain('"shell-float pointer-events-auto flex w-8 shrink-0');
+    for (const file of [
+      "components/OperatorInbox.tsx",
+      "components/system-resources/SystemResourcesChip.tsx",
+      "components/shell/provider-status/ProviderStatusIndicator.tsx",
+    ]) {
+      expect(read(file), file).toContain('"shell-float w-8",');
+    }
+    expect(read("components/notes/NotesButton.tsx")).toContain('"shell-float group flex w-8 items-center justify-center');
+  });
+
+  it("puts all three 10px down: the chat controls 16px in (50px with the sidebar hidden), the pill centred, the corner 12px in", () => {
+    const layout = read("components/Layout.tsx");
+    expect(layout).toMatch(/<div className="absolute inset-x-0 top-2\.5">\s*<ShellSearch model=\{shellSearch\} \/>/);
+    expect(layout).toContain('? "absolute right-3 top-2.5"');
+    const thread = read("components/assistant-ui/thread/Thread.tsx");
+    expect(thread).toContain('"pointer-events-none absolute top-2.5",');
+    // The mock's .chat-controls: left 16px while the sidebar is pinned.
+    expect(thread).toContain('topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",');
+    expect(thread).toContain("const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);");
+  });
+
+  it("leaves the pinned sidebar at the shell row's left edge, with nothing in the row's flow before it", () => {
+    // The row has no padding of its own, and the one icon floats in an absolute holder.
+    expect(read("components/Layout.tsx")).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
+    const sidebar = read("components/sidebar/Sidebar.tsx");
+    const aside = sidebar.slice(sidebar.indexOf("ref={asideRef}"), sidebar.indexOf("onClickCapture={handleDesktopSidebarClickCapture}"));
+    expect(aside).toContain('"hidden h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground md:flex"');
+    expect(aside).toContain(': "relative z-20"');
+    expect(aside).not.toMatch(/\b-?m[lx]-|\bp[lx]-|\bleft-(?!0\b)/);
   });
 });

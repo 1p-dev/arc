@@ -29,6 +29,15 @@ export interface ProjectPickerPanelProps {
   specialOption?: ProjectPickerSpecialOption;
 }
 
+/**
+ * A list row in the filter menu's size (planning/ui-shell B51, the demo's
+ * `.menu-item`): 32px at 13px with 9px corners, inset in the list's 6px
+ * padding, a 10px gap after the 20px avatar. On a phone it stays 44px for the
+ * thumb.
+ */
+const ROW =
+  "flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal transition-colors md:min-h-8";
+
 /** ProjectAvatar requires the avatar key; fall back to the default glyph. */
 function withAvatar(project: ProjectPickerItem): Pick<Project, "id" | "name" | "avatar"> {
   return { ...project, avatar: project.avatar ?? { kind: "default" } };
@@ -78,7 +87,7 @@ export function ProjectPickerPanel({
   };
 
   return (
-    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover">
+    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover">
       <div
         className={cn(
           "relative z-10 bg-popover transition-shadow",
@@ -98,21 +107,21 @@ export function ProjectPickerPanel({
           }}
           placeholder="Search projects..."
           aria-label="Search projects"
-          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
       <div
         className="max-h-72 overflow-y-auto"
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
       >
-        <div className="py-1">
+        <div className="p-1.5">
           {specialOption ? (
             <button
               type="button"
               onClick={() => choose(specialOption.value)}
               className={cn(
-                "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                value === specialOption.value ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                ROW,
+                value === specialOption.value ? "bg-primary" : "hover:bg-accent",
               )}
             >
               {/* In the same 20 px box a project's avatar takes, so the
@@ -122,16 +131,16 @@ export function ProjectPickerPanel({
                 <Globe
                   className={cn(
                     "h-4 w-4",
-                    value === specialOption.value ? "text-white" : "text-brand-icon",
+                    value === specialOption.value ? "text-primary-foreground" : "text-brand-icon",
                   )}
                 />
               </span>
               <div className="min-w-0 flex-1">
-                <div className={cn("truncate text-[13px] font-medium", value === specialOption.value ? "text-white" : "text-foreground")}>
+                <div className={cn("truncate", value === specialOption.value ? "text-primary-foreground" : "text-foreground")}>
                   {specialOption.label}
                 </div>
                 {specialOption.hint ? (
-                  <div className={cn("truncate text-[11px]", value === specialOption.value ? "text-white/70" : "text-muted-foreground")}>
+                  <div className={cn("truncate text-[11px]", value === specialOption.value ? "text-primary-foreground/70" : "text-muted-foreground")}>
                     {specialOption.hint}
                   </div>
                 ) : null}
@@ -141,23 +150,24 @@ export function ProjectPickerPanel({
           {filtered.map((project, index) => {
             const isSelected = project.id === value;
             // The pinned group is already first (orderProjectsByPinned); the
-            // band under it is the site's own, from its header selector
-            // (operator, 2026-09-13: "put the pinned projects first, as they
-            // have on the web's real project picker - with a separator").
+            // separator under it is the filter menu's hairline (B51), as in
+            // the sidebar's project picker (operator, 2026-09-13: "put the
+            // pinned projects first, as they have on the web's real project
+            // picker - with a separator").
             const pinned = pinnedProjectIds.has(project.id);
             const separatesPinnedGroup =
               index > 0 && pinned !== pinnedProjectIds.has(filtered[index - 1].id);
             return (
               <Fragment key={project.id}>
               {separatesPinnedGroup ? (
-                <div data-testid="pinned-projects-separator" className="h-2 w-full bg-muted/30" aria-hidden="true" />
+                <div data-testid="pinned-projects-separator" className="mx-1.5 my-1 h-px bg-input" aria-hidden="true" />
               ) : null}
               <button
                 type="button"
                 onClick={() => choose(project.id)}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors",
-                  isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                  ROW,
+                  isSelected ? "bg-primary" : "hover:bg-accent",
                 )}
               >
                 <ProjectAvatar project={withAvatar(project)} size="md" />
@@ -167,7 +177,7 @@ export function ProjectPickerPanel({
                     list.. it's causing layout madness"). It stays as the
                     row's tooltip. */}
                 <div
-                  className={cn("min-w-0 flex-1 truncate text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}
+                  className={cn("min-w-0 flex-1 truncate", isSelected ? "text-primary-foreground" : "text-foreground")}
                   title={project.description || undefined}
                 >
                   {project.name}

@@ -5,7 +5,8 @@
  * Modes used: Tokens=Blue Theme, Radius=Radius, Foundations=Light Mode
  *
  * Confirmed in-Figma (Properties panel, click-inspect):
- *   brand/950   #232351   topbar bg, active nav pill
+ *   brand/950   #232351   once the top bar and the active nav pill;
+ *                         both are retired (planning/ui-shell ruling 7)
  *   base/white  #FFFFFF   sidebar, cards
  *   gray/100    #F3F4F6   page bg
  *   gray/200    #E5E7EB   borders / dividers
@@ -16,14 +17,19 @@
  *
  * Values are stored as HSL triplets (no `hsl()` wrapper) so they can be
  * consumed via `hsl(var(--token))` and composited with alpha:
- *   color: hsl(var(--brand-950));
- *   background: hsl(var(--brand-950) / 0.08);
+ *   color: hsl(var(--gray-500));
+ *   background: hsl(var(--gray-900) / 0.08);
+ *
+ * These are primitives. Components read the semantic layer in index.css
+ * (`--primary`, `--muted`, `--brand-icon` and the rest), never this file.
  */
 
 :root {
   /* -----------------------------------------------------------
-   * Brand (navy / blue theme)
-   * 950 confirmed = #232351
+   * Brand ramp (the old navy / blue theme). A chart-only primitive
+   * now: --chart-1..3 and the storage bar read it. Nothing in the
+   * chrome does; the primary is the warm near-black and near-white
+   * (planning/ui-shell ruling 7, B26). 950 confirmed = #232351.
    * --------------------------------------------------------- */
   --brand-50:  240 67% 97%;
   --brand-100: 240 60% 94%;
@@ -38,12 +44,10 @@
   --brand-950: 240 41% 23%; /* #232351 confirmed */
 
   /* -----------------------------------------------------------
-   * Brand icon color — the brighter indigo used by the design
-   * team in the sidebar/topbar glyphs (sampled directly from a
-   * Figma export). NOT the same as brand-500 because Figma's icon
-   * hue is more saturated than the surrounding navy palette. Use
-   * this for sidebar nav icons, brand call-to-action glyphs, and
-   * anywhere the design specifies that exact indigo.
+   * Brand icon colour: a fallback only. index.css overrides
+   * --brand-icon with the neutral primary in each theme (B24), and
+   * a tenant's accent wins over both. The indigo below was the
+   * design's old glyph colour and is retired with the navy.
    *   hex   #5354D8
    *   hsl   239 63% 58%
    * --------------------------------------------------------- */
@@ -101,6 +105,7 @@
   /* Topbar accent chips (61-9 orange, 3-41 purple) */
   --accent-orange: 24 95% 53%;    /* orange-500 #F97316 */
   --accent-purple: 258 90% 66%;   /* violet-500 #8B5CF6 */
+  --accent-purple-400: 255 92% 76%; /* violet-400 #A78BFA: the dark custom-permission hue, 3:1 on the lighter dark card */
 
   /* Darker shades of the green and orange above, for small icons that must
      reach 3:1 on a light surface (the permission modes' light-mode colours). */
@@ -139,9 +144,12 @@
   --shadow-lg: 0 8px 24px -4px hsl(var(--gray-900) / 0.08), 0 2px 6px hsl(var(--gray-900) / 0.04);
 
   /* -----------------------------------------------------------
-   * Topbar / Sidebar geometry (referenced by Layout & PageShell)
+   * Sidebar geometry. There is no top bar at any width
+   * (planning/ui-shell, B1 as overturned), so the bar's height
+   * token is gone: everything that hung under the bar starts at
+   * the top, and the phone's floating row keeps its own lane
+   * (components/shell/usePhoneShellRow.ts).
    * --------------------------------------------------------- */
-  --topbar-height: 52px;
   --sidebar-width: 393px;
   --sidebar-width-collapsed: 72px;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Brain,
   Cloud,
@@ -36,6 +36,7 @@ import {
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import PageHeader from "@/components/PageHeader";
 import { useTabRoute } from "@/lib/tab-routes";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
@@ -442,6 +443,11 @@ export default function WorkspaceSelector() {
     tabs: WORKSPACE_TYPE_FILTERS,
     defaultTab: "all",
   });
+  // A filter route (/workspaces/<filter>) carries its own way back to the bare
+  // list at every width, as the top bar did for every /workspaces/ path
+  // (planning/ui-shell, B1 as overturned); /workspaces itself has nowhere to go
+  // back to.
+  const onFilterRoute = useLocation().pathname.startsWith("/workspaces/");
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
   // search when the local input is empty so URL `?q=` deep links still
   // work without having to bypass the header context.
@@ -777,6 +783,7 @@ export default function WorkspaceSelector() {
 
   const stickyHeader = (
     <ResponsiveTabHeader
+      leading={onFilterRoute ? <PageBackButton to="/workspaces" label="Back to Workspaces" className="mr-2" /> : undefined}
       actions={inlineWorkspaceActions}
       collapsedActions={collapsedWorkspaceActions}
       actionsClassName="gap-2 sm:gap-3"

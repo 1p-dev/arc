@@ -90,19 +90,29 @@ export type PreviewCardTheme = {
   soft: string;
 };
 
+// One neutral accent for every section: the title and the icon name the
+// section, so its edge, icon and fill take no colour of their own
+// (planning/ui-shell ruling 7). The keys stay so each section keeps a theme
+// to hang a meaningful colour on later.
+const NEUTRAL_PREVIEW_CARD_THEME: PreviewCardTheme = {
+  border: "border-l-border",
+  icon: "text-muted-foreground",
+  soft: "bg-muted",
+};
+
 export const PREVIEW_CARD_THEMES: Record<string, PreviewCardTheme> = {
-  default: { border: "border-l-slate-300 dark:border-l-slate-600", icon: "text-slate-500 dark:text-slate-400", soft: "bg-slate-100 dark:bg-slate-800/60" },
-  forcedSkills: { border: "border-l-rose-400 dark:border-l-rose-500", icon: "text-rose-500 dark:text-rose-400", soft: "bg-rose-50 dark:bg-rose-950/50" },
-  availableSkills: { border: "border-l-amber-400 dark:border-l-amber-500", icon: "text-amber-500 dark:text-amber-400", soft: "bg-amber-50 dark:bg-amber-950/50" },
-  personality: { border: "border-l-emerald-400 dark:border-l-emerald-500", icon: "text-emerald-500 dark:text-emerald-400", soft: "bg-emerald-50 dark:bg-emerald-950/50" },
-  approach: { border: "border-l-sky-400 dark:border-l-sky-500", icon: "text-sky-500 dark:text-sky-400", soft: "bg-sky-50 dark:bg-sky-950/50" },
-  strengths: { border: "border-l-teal-400 dark:border-l-teal-500", icon: "text-teal-500 dark:text-teal-400", soft: "bg-teal-50 dark:bg-teal-950/50" },
-  capabilities: { border: "border-l-blue-400 dark:border-l-blue-500", icon: "text-blue-500 dark:text-blue-400", soft: "bg-blue-50 dark:bg-blue-950/50" },
-  antiPatterns: { border: "border-l-orange-400 dark:border-l-orange-500", icon: "text-orange-500 dark:text-orange-400", soft: "bg-orange-50 dark:bg-orange-950/50" },
-  knowledge: { border: "border-l-violet-400 dark:border-l-violet-500", icon: "text-violet-500 dark:text-violet-400", soft: "bg-violet-50 dark:bg-violet-950/50" },
-  tools: { border: "border-l-indigo-400 dark:border-l-indigo-500", icon: "text-indigo-500 dark:text-indigo-400", soft: "bg-indigo-50 dark:bg-indigo-950/50" },
-  channel: { border: "border-l-cyan-400 dark:border-l-cyan-500", icon: "text-cyan-500 dark:text-cyan-400", soft: "bg-cyan-50 dark:bg-cyan-950/50" },
-  source: { border: "border-l-stone-400 dark:border-l-stone-500", icon: "text-stone-500 dark:text-stone-400", soft: "bg-stone-100 dark:bg-stone-800/60" },
+  default: NEUTRAL_PREVIEW_CARD_THEME,
+  forcedSkills: NEUTRAL_PREVIEW_CARD_THEME,
+  availableSkills: NEUTRAL_PREVIEW_CARD_THEME,
+  personality: NEUTRAL_PREVIEW_CARD_THEME,
+  approach: NEUTRAL_PREVIEW_CARD_THEME,
+  strengths: NEUTRAL_PREVIEW_CARD_THEME,
+  capabilities: NEUTRAL_PREVIEW_CARD_THEME,
+  antiPatterns: NEUTRAL_PREVIEW_CARD_THEME,
+  knowledge: NEUTRAL_PREVIEW_CARD_THEME,
+  tools: NEUTRAL_PREVIEW_CARD_THEME,
+  channel: NEUTRAL_PREVIEW_CARD_THEME,
+  source: NEUTRAL_PREVIEW_CARD_THEME,
 };
 
 // ---------------------------------------------------------------------------
@@ -379,7 +389,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       Icon: ListChecks,
       count: caps.length,
       teaser: <TextTeaser text={caps.slice(0, 2).join(" · ")} />,
-      body: <AccentBulletList items={caps} Icon={Check} tone="text-blue-500 dark:text-blue-400" splitLead />,
+      body: <AccentBulletList items={caps} Icon={Check} tone="text-muted-foreground" splitLead />,
     });
   }
 
@@ -393,7 +403,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       Icon: Ban,
       count: ap.length,
       teaser: <TextTeaser text={ap.slice(0, 2).join(" · ")} />,
-      body: <AccentBulletList items={ap} Icon={X} tone="text-orange-500 dark:text-orange-400" />,
+      body: <AccentBulletList items={ap} Icon={X} tone="text-muted-foreground" />,
     });
   }
 
@@ -454,7 +464,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       Icon: Radio,
       teaser: <span className="font-mono text-[11px] text-foreground/80">{channel}</span>,
       body: (
-        <div className="inline-flex rounded-xl border border-cyan-200/70 bg-white/65 px-3 py-2 text-sm font-mono dark:border-cyan-900/70 dark:bg-black/10">
+        <div className="inline-flex rounded-xl border border-border bg-muted px-3 py-2 text-sm font-mono">
           {channel}
         </div>
       ),

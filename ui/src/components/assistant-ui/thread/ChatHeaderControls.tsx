@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { InviteToChatDialog } from "@/components/chat/InviteToChatDialog";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
+import { SEGMENT_ICON_STROKE, ShellTouchReach } from "@/components/shell/corner-segments";
 import { FolderPickerPanel } from "@/components/sidebar/recent-chats/FolderPicker";
 import { RowActionSheet, useSubmenusAsSheets } from "@/components/RowActionsMenu";
 import { ProjectPickerPanel } from "@/components/ProjectPicker";
@@ -99,6 +100,13 @@ interface ChatHeaderControlsProps {
    *  transcript. */
   flat?: boolean;
 }
+
+/**
+ * The floating triggers' touch reach: 9px above and below the 26px circle
+ * (44px tall), and only half the 4px gap to each side, so neighbours never
+ * take each other's presses.
+ */
+const FLOATING_REACH = "-bottom-[9px] -left-0.5 -right-0.5 -top-[9px]";
 
 const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -356,7 +364,16 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
     }
   }, [continueSession, forkBusy, forkSession, navigate, sessionKey]);
 
-  const triggerClass = "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
+  // Floating, the controls are the mock's .chat-controls: 26px circles in the
+  // muted tone, the hover tone under the pointer and while their panel is open,
+  // with the corner's 16px glyphs at its 1.75 stroke (B34). A touch screen gets
+  // a finger's reach of about 44px tall (FLOATING_REACH). Flat, in the Easy
+  // Rider panel's chat bar, they keep that bar's sizes.
+  const triggerClass = flat
+    ? "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
+    : "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
+  const iconStroke = flat ? undefined : SEGMENT_ICON_STROKE;
+  const reach = flat ? null : <ShellTouchReach className={FLOATING_REACH} />;
 
   // The two pickers, as the desktop's side-opening submenus or, on a phone
   // and in the Easy Rider panel, as bottom sheets (RowActionSheet: a Radix
@@ -400,9 +417,13 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
   return (
     <div
       data-testid="chat-header-controls"
+      // Floating, the pill is the floating row's one surface (.shell-float in
+      // index.css, B34): h-8, rounded-full, opaque bg-card on the raised tier
+      // with the inset square backing; 4px in at the sides, 4px between the
+      // buttons, as the mock's .chat-controls.
       className={flat
         ? "pointer-events-auto flex items-center"
-        : "pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"}
+        : "shell-float pointer-events-auto flex items-center gap-1 px-1"}
     >
       {liveCall ? <LiveCallBadge text="Live call" className="pl-2 pr-1.5" /> : null}
       {onOpenPreview && (
@@ -419,7 +440,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
             onOpenPreview();
           }}
         >
-          <PanelRight className="h-4 w-4" />
+          <PanelRight className="h-4 w-4" strokeWidth={iconStroke} />
+          {reach}
         </Button>
       )}
 
@@ -442,7 +464,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               if (actionsOpen) panelHandoffRef.current = "info";
             }}
           >
-            <Info className="h-4 w-4" />
+            <Info className="h-4 w-4" strokeWidth={iconStroke} />
+            {reach}
           </Button>
         </PopoverTrigger>
         <PopoverContent
@@ -535,7 +558,8 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
               if (infoOpen) panelHandoffRef.current = "actions";
             }}
           >
-            <MoreVertical className="h-4 w-4" />
+            <MoreVertical className="h-4 w-4" strokeWidth={iconStroke} />
+            {reach}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

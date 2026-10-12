@@ -4,14 +4,16 @@
 // shell around it: a native Easy Rider window or the extension side panel
 // brings its own chrome (planning/easy-rider/INTEGRATION.md).
 
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import CompactLayout from "@/components/CompactLayout";
 import { PresentationProvider, usePresentation } from "@/contexts/PresentationContext";
+import { SIDEBAR_HIDDEN_STORAGE_KEY, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
 });
 
 function PresentationProbe() {
@@ -41,6 +43,36 @@ describe("CompactLayout", () => {
     expect(container.querySelector("header")).toBeNull();
     expect(container.querySelector("nav")).toBeNull();
     expect(container.querySelector("[data-presentation='compact']")).toBeTruthy();
+  });
+
+  it("never reads or writes the main app's hidden sidebar choice", () => {
+    // A compact tab shares the app's origin storage. Reading it hid a sidebar
+    // compact never renders, and moved the chat's top-left controls to clear
+    // an icon that is not there.
+    const probe: { current: ReturnType<typeof useSidebarCollapse> | null } = { current: null };
+    function CollapseProbe() {
+      probe.current = useSidebarCollapse();
+      return null;
+    }
+    for (const stored of ["1", "0"]) {
+      localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, stored);
+      render(
+        <MemoryRouter initialEntries={["/chat/main?presentation=compact"]}>
+          <PresentationProvider>
+            <Routes>
+              <Route element={<CompactLayout />}>
+                <Route path="/chat/*" element={<CollapseProbe />} />
+              </Route>
+            </Routes>
+          </PresentationProvider>
+        </MemoryRouter>,
+      );
+      expect(probe.current!.hidden, `stored ${stored}`).toBe(false);
+      expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe(stored);
+      act(() => probe.current!.setHidden(true));
+      expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe(stored);
+      cleanup();
+    }
   });
 
   it("hands the page the surface and environment from the URL", () => {

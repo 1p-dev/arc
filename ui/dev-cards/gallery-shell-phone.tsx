@@ -1,7 +1,7 @@
 /**
  * The shell-phone gallery (planning/ui-cards/lanes/shell-phone.md, DECISIONS 97): the real chat thread (`Thread.tsx`:
  * its scroll viewport, the floating chat controls' slot, the reply footers, the "Start of reply" and jump pills and
- * the composer) inside a stand-in for the app shell around it (`Layout.tsx`'s top bar, its `<main>` padding with the
+ * the composer) inside a stand-in for the app shell around it (`Layout.tsx`'s phone lane, its `<main>` padding with the
  * bottom tab bar on a phone, and `pages/Index.tsx`'s page wash), fed by an assistant-ui external store. Nothing here
  * ships; it sits outside the app's entry graph and is served by `vite` from `ui/` at
  * `/dev-cards/gallery-shell-phone.html`. `ui/e2e/mobile-thread-bands.spec.ts` drives it.
@@ -14,6 +14,8 @@
  * - `model=<provider/id>`: the replies' model (default `anthropic/claude-opus-4-6`), for a footer with a long name.
  * - `when=old`: every message three days old, so a footer's time carries its date ("9:41 AM (Oct 9)") and leaves the
  *   model and usage a narrower line.
+ * - `rounds=<n>`: how many round widgets the lane's corner stand-in shows before its bell and chevron (default 2, a
+ *   phone's provider status and resources), so a corner wide enough to reach the chat controls can be set up.
  *
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
@@ -23,16 +25,18 @@
  * box, which is the same.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useMemo, useState, type ReactNode } from "react";
+import { StrictMode, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { Info, MoreVertical, PanelRight } from "lucide-react";
+import { Activity, Bell, ChevronDown, Info, MoreVertical, PanelLeft, PanelRight } from "lucide-react";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
 import { Button } from "../src/components/ui/button";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { useKeyboardOpen } from "../src/hooks/use-keyboard-open";
+import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "../src/components/shell/usePhoneShellRow";
+import { PhoneLaneSlotContext, usePhoneLaneCornerLean } from "../src/components/shell/phone-lane";
 import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SessionProvider } from "../src/contexts/SessionContext";
 import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
@@ -45,6 +49,7 @@ const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const threadKind = params.get("thread") === "short" ? "short" : "long";
 const withControls = params.get("controls") !== "0";
+const ROUNDS = Math.max(0, Math.min(6, Number(params.get("rounds") ?? 2) || 0));
 document.documentElement.classList.toggle("dark", theme === "dark");
 
 /** Five minutes ago at load, so every footer reads "5m ago" in every shot; or, with `when=old`, 9:41 three days ago. */
@@ -173,39 +178,88 @@ function Chat({ children }: { children: ReactNode }) {
 
 /** A copy of ChatHeaderControls' panel: its classes and its three triggers (preview, information, more). */
 function ControlsStandIn() {
-  const triggerClass = "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
+  const triggerClass =
+    "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
   return (
-    <div
-      data-testid="chat-header-controls"
-      className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
-    >
+    <div data-testid="chat-header-controls" className="shell-float pointer-events-auto flex items-center gap-1 px-1">
       <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Open preview panel">
-        <PanelRight className="h-4 w-4" />
+        <PanelRight className="h-4 w-4" strokeWidth={1.75} />
       </Button>
       <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat information">
-        <Info className="h-4 w-4" />
+        <Info className="h-4 w-4" strokeWidth={1.75} />
       </Button>
       <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat actions">
-        <MoreVertical className="h-4 w-4" />
+        <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
       </Button>
     </div>
   );
 }
 
-/** Layout.tsx's frame: the top bar, `<main>` with the tab bar's room on a phone (none while the keyboard is open). */
+/**
+ * The lane's status corner (ShellCorner on a phone): `rounds` round widgets, the bell and the chevron, giving way to
+ * the chat controls through the real hook (usePhoneLaneCornerLean), so it keeps only the bell and the chevron where
+ * its full set would reach them (planning/ui-shell, B48). Drawn, not live: the real one reads the gateway.
+ */
+function CornerStandIn() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keys = Array.from({ length: ROUNDS }, (_, i) => `round-${i}`);
+  const lean = usePhoneLaneCornerLean(rootRef, keys.join(" "));
+  const round = "shell-float flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground";
+  return (
+    <div
+      ref={rootRef}
+      data-shell-corner-root
+      data-shell-corner-lean={lean ? "" : undefined}
+      className="pointer-events-auto flex items-center gap-2"
+    >
+      {lean ? null : keys.map((key) => (
+        <span key={key} data-corner-round className={round}>
+          <Activity className="h-4 w-4" strokeWidth={1.75} />
+        </span>
+      ))}
+      <span data-corner-bell className={round}>
+        <Bell className="h-4 w-4" strokeWidth={1.75} />
+      </span>
+      <span data-corner-chevron className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground">
+        <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Layout.tsx's frame on a phone: no top bar (planning/ui-shell, B1 as overturned), the floating row's lane with the
+ * sidebar icon at the left, the corner at the right and, between them, the slot the chat's controls stand in (B48);
+ * the page column starting below the lane; and `<main>` with the tab bar's room (none while the keyboard is open).
+ */
 function Shell({ children }: { children: ReactNode }) {
   const isMobile = useIsMobile();
   const keyboardOpen = useKeyboardOpen();
   const showBar = isMobile && !keyboardOpen;
+  const [laneSlot, setLaneSlot] = useState<HTMLDivElement | null>(null);
   return (
-    <div className="flex flex-col bg-background text-foreground" style={{ height: "100dvh" }}>
+    <PhoneLaneSlotContext.Provider value={isMobile ? laneSlot : null}>
+    <div
+      className="relative flex flex-col bg-background text-foreground"
+      style={{ height: "100dvh", paddingTop: isMobile ? SHELL_PHONE_ROW_PX : undefined }}
+    >
+      {isMobile ? (
+        <>
+          <span data-sidebar-toggle-holder className="shell-float absolute left-3 top-2.5 z-50 flex w-8 items-center justify-center text-muted-foreground">
+            <PanelLeft className="h-4 w-4" strokeWidth={1.75} />
+          </span>
+          <div
+            ref={setLaneSlot}
+            data-shell-phone-lane-slot
+            className="pointer-events-none absolute top-2.5 z-50 flex h-8 items-center"
+            style={{ left: SHELL_PHONE_ROW_CLEAR_PX }}
+          />
+          <div className="pointer-events-none absolute right-3 top-2.5 z-30">
+            <CornerStandIn />
+          </div>
+        </>
+      ) : null}
       {/* Inline styles for the stand-ins: dev-cards is outside tailwind's content globs, so only classes the app uses exist. */}
-      <header
-        className="relative z-30 shrink-0 border-b border-border shadow-sm"
-        style={{ height: "var(--topbar-height)", display: "flex", alignItems: "center", padding: "0 16px", fontWeight: 600, fontSize: 14 }}
-      >
-        Easy
-      </header>
       <main
         className="relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden"
         style={{ paddingBottom: !isMobile ? undefined : keyboardOpen ? "0px" : "calc(env(safe-area-inset-bottom) + 64px)" }}
@@ -225,6 +279,7 @@ function Shell({ children }: { children: ReactNode }) {
         </nav>
       ) : null}
     </div>
+    </PhoneLaneSlotContext.Provider>
   );
 }
 

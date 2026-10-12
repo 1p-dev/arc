@@ -2,6 +2,7 @@ import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronRight, Circle } from "lucide-react";
 
+import { POPUP_ARROW_EDGE } from "@/components/ui/popover";
 import { popupCollisionBoundary } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +27,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "flex cursor-default select-none items-center rounded-lg px-2 py-1.5 text-sm outline-none data-[state=open]:bg-accent focus:bg-accent",
+      "flex cursor-default select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal outline-none data-[state=open]:bg-accent focus:bg-accent",
       inset && "pl-8",
       className,
     )}
@@ -55,8 +56,8 @@ const DropdownMenuSubContent = React.forwardRef<
       // "underneath the file row" which is the exact symptom of a
       // not-enough-flip-space collision.
       arrow
-        ? "z-[60] min-w-[8rem] overflow-visible rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-        : "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        ? "z-[60] min-w-[8rem] overflow-visible rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+        : "z-[60] min-w-[8rem] overflow-hidden rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
       className,
     )}
     collisionPadding={8}
@@ -70,7 +71,7 @@ const DropdownMenuSubContent = React.forwardRef<
       <DropdownMenuPrimitive.Arrow asChild width={20} height={10}>
         <svg data-popup-arrow viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
           <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover-arrow, var(--popover)))" />
-          <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
+          <polyline points="0,0 10,10 20,0" fill="none" stroke={POPUP_ARROW_EDGE} strokeWidth="1" strokeLinejoin="round" />
         </svg>
       </DropdownMenuPrimitive.Arrow>
     )}
@@ -81,11 +82,15 @@ DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayNam
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { arrow?: boolean }
->(({ className, sideOffset = 4, arrow, children, ...props }, ref) => (
+>(({ className, sideOffset, arrow, children, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
-      sideOffset={arrow ? 0 : sideOffset}
+      // With an arrow the content sits flush against the trigger by default so
+      // the nub bridges the gap. A caller that passes its own offset gets it
+      // either way, as PopoverContent does: the status corner's menu hangs its
+      // nub 8px below the floating row (planning/ui-shell B45).
+      sideOffset={sideOffset ?? (arrow ? 0 : 4)}
       arrowPadding={arrow ? 40 : undefined}
       // collisionPadding=8 lets Radix flip the menu above the trigger
       // when it would otherwise land off-screen past a scroll-container
@@ -100,8 +105,8 @@ const DropdownMenuContent = React.forwardRef<
         // ReconnectingBanner overlay) so portal'd menus aren't visually
         // covered.
         arrow
-          ? "z-[60] min-w-[8rem] overflow-visible rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
-          : "z-[60] min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1 text-popover-foreground shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+          ? "z-[60] min-w-[8rem] overflow-visible rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          : "z-[60] min-w-[8rem] overflow-hidden rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         className,
       )}
       {...props}
@@ -110,10 +115,11 @@ const DropdownMenuContent = React.forwardRef<
       {arrow && (
         <DropdownMenuPrimitive.Arrow asChild width={20} height={10}>
           <svg data-popup-arrow viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
-            {/* filled triangle — extends 2px past base to cover content border */}
+            {/* filled triangle — extends 2px past base to cover the panel's edge */}
             <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover-arrow, var(--popover)))" />
-            {/* only the two angled sides get a border stroke */}
-            <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
+            {/* only the two angled sides get an edge, in the tone the floating
+                shadow gives the panel's own edge (popover.tsx) */}
+            <polyline points="0,0 10,10 20,0" fill="none" stroke={POPUP_ARROW_EDGE} strokeWidth="1" strokeLinejoin="round" />
           </svg>
         </DropdownMenuPrimitive.Arrow>
       )}
@@ -131,7 +137,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center rounded-lg px-2 py-1.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      "relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
       inset && "pl-8",
       className,
     )}
@@ -147,7 +153,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center rounded-lg py-1.5 pl-8 pr-2 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      "relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
       className,
     )}
     checked={checked}
@@ -170,7 +176,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center rounded-lg py-1.5 pl-8 pr-2 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      "relative flex cursor-default select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
       className,
     )}
     {...props}
@@ -193,7 +199,7 @@ const DropdownMenuLabel = React.forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn("px-2 py-1.5 text-sm font-semibold", inset && "pl-8", className)}
+    className={cn("px-2 pb-1 pt-2 text-[11px] font-normal tracking-[0.02em] text-muted-foreground", inset && "pl-8", className)}
     {...props}
   />
 ));
@@ -203,7 +209,7 @@ const DropdownMenuSeparator = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Separator>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <DropdownMenuPrimitive.Separator ref={ref} className={cn("-mx-1 my-1 h-px bg-muted", className)} {...props} />
+  <DropdownMenuPrimitive.Separator ref={ref} className={cn("mx-1.5 my-1 h-px bg-input", className)} {...props} />
 ));
 DropdownMenuSeparator.displayName = DropdownMenuPrimitive.Separator.displayName;
 

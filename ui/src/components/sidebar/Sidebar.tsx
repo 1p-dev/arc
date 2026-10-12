@@ -1,8 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Loader2, MessageSquare, Settings } from "lucide-react";
-import NavMenu from "@/components/nav/NavMenu";
+import { Loader2, Plus, Search } from "lucide-react";
+import NavMenu, { COLUMN_ICON, COLUMN_ICON_STROKE, COLUMN_INACTIVE, COLUMN_LEAF_ACTIVE, COLUMN_ROW } from "@/components/nav/NavMenu";
 import { filterNavTree, type NavNode } from "@/components/nav/nav-tree";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -10,8 +10,12 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
-import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
+import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { searchLauncherTarget, shellSearchShortcutLabel } from "@/components/shell/useShellSearch";
+import { useSidebarPeek, type SidebarPeekOptions } from "@/hooks/useSidebarPeek";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
+import { cn } from "@/lib/utils";
+import { SidebarToggle } from "./SidebarToggle";
 import { SidebarUserCard } from "./SidebarUserCard";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
@@ -24,6 +28,7 @@ import { GatewayContext } from "@/gateway/store";
 import { chatTitleOrDefault } from "@/components/session-helpers";
 
 import { useProject } from "@/contexts/ProjectContext";
+import { ProjectSelector } from "@/components/ProjectSelector";
 import { listAllTrashedChats, permanentlyDeleteChat, trashSubtreeRoots } from "@/lib/chat-trash";
 import { describeTrashFailures, errorMessage, showPersistentTrashError, type TrashOperationFailure } from "@/lib/trash-notifications";
 import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation, clearSidebarChatContextHandoff, finishSidebarNavigation } from "@/lib/sidebar-navigation";
@@ -45,26 +50,29 @@ export default function Sidebar({
   const drawer = presentation === "drawer";
   const {
     overrideHidden,
-    previewActive,
-    requestHide,
+    peeking,
     sidebarWidth,
     setSidebarWidth,
   } = useSidebarCollapse();
   const location = useLocation();
   const navigate = useNavigate();
   const {
-    collapsed: desktopCollapsed,
-    setCollapsed: setDesktopCollapsed,
+    collapsed: desktopHidden,
     revealOnSidebarInteraction,
     shouldDeferNavigation,
     runAfterSidebarReveal,
     finishSidebarReveal,
   } = useSidebarRailState(location.pathname);
-  // The phone drawer is the expanded desktop sidebar, not the route-aware
-  // collapsed rail. Keep the persisted desktop rail state untouched while the
-  // drawer is open on Settings and job-detail pages.
-  const collapsed = drawer ? false : desktopCollapsed;
-  const setCollapsed = setDesktopCollapsed;
+  // The phone drawer is the pinned desktop column: the sheet is open or
+  // closed instead, so it never reads the hidden state and never writes it.
+  const hidden = drawer ? false : desktopHidden;
+  // The one icon and the aside, for the peek controller (rulings 15 to 17).
+  const iconRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
+  // The wordmark is the tenant's site name, the one the tab title shows
+  // (ruling 20: text only, no mark).
+  const { settings: siteSettings } = useSiteSettings();
+  const siteName = siteSettings.siteName.trim() || "Easy";
   const activeFlowRunCount = useActiveFlowRunCount();
   const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {
@@ -209,15 +217,6 @@ export default function Sidebar({
       return next;
     });
   }, [drawer]);
-
-  // In the collapsed rail a group row has nowhere to expand into, so it opens
-  // the sidebar and lands on that section instead of toggling in place.
-  const handleCollapsedGroupClick = useCallback((key: string) => {
-    setMenuPulse((p) => p + 1);
-    setCollapsed(false);
-    setOpenMenu(key);
-    if (!drawer) localStorage.setItem(OPEN_MENU_KEY, key);
-  }, [drawer, setCollapsed]);
 
   // The route's parent menu section follows navigation: landing anywhere
   // inside a section — from its own child rows, an in-page link, or a deep
@@ -374,14 +373,16 @@ export default function Sidebar({
     visibleNavItems,
   ]);
 
-  const handleDesktopSidebarTransitionEnd = useCallback((event: React.TransitionEvent<HTMLElement>) => {
-    if (event.target === event.currentTarget && event.propertyName === "width") {
-      finishSidebarReveal();
-    }
-  }, [finishSidebarReveal]);
+  // A click inside a peeking sidebar pins it first (runAfterSidebarReveal)
+  // and its navigation waits for the reveal to land. Pinning moves the aside
+  // from its peek into the flow with no transition to wait for, so the commit
+  // that pins is the reveal: what was waiting runs once it has painted.
+  useEffect(() => {
+    if (!hidden) finishSidebarReveal();
+  }, [hidden, finishSidebarReveal]);
 
-  // Expanded, "New chat" renders as the pinned row above the scroller instead
-  // of inside the nav, so it is dropped from the tree there.
+  // "New chat" renders as the pinned row above the scroller instead of inside
+  // the nav, so it is dropped from the tree.
   const navTree = useMemo(
     () => filterNavTree(visibleNavItems, {
       projects: projectsEnabled,
@@ -389,8 +390,8 @@ export default function Sidebar({
       advanced: devMode,
       development: showDevelopmentMenu,
       promptCapture: promptCaptureEnabled,
-    }).filter((node) => collapsed || node.to !== "/"),
-    [collapsed, concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
+    }).filter((node) => node.to !== "/"),
+    [concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
   );
 
   const navBadgeCounts = useMemo(
@@ -408,9 +409,11 @@ export default function Sidebar({
     [scopedAgentId],
   );
 
+  // The scoped agent's name dims through the opaque muted tone on every row
+  // state (ruling 4: no alpha on text); it holds its contrast on the active tone.
   const navLabelSuffix = useCallback(
-    (node: NavNode, active: boolean) => (node.to === "/" && scopedAgentName ? (
-      <span className={active ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
+    (node: NavNode) => (node.to === "/" && scopedAgentName ? (
+      <span className="text-muted-foreground"> – {scopedAgentName}</span>
     ) : null),
     [scopedAgentName],
   );
@@ -431,40 +434,36 @@ export default function Sidebar({
     });
   }, [collapseMenus, handleSidebarRouteClick, navTree, resetChat, scopedAgentId]);
 
-  // The nav block. Rendered directly in the icon rail when collapsed;
-  // when expanded it is passed into SidebarRecentChats as topContent so the
-  // whole sidebar body (nav + agent scope + chats) shares one scroller.
-  // pb-1 (not py-2's 8px) so the agent-scope row below the nav sits the
-  // same 4px (space-y-1) gap the nav items keep between themselves.
+  // The nav block, passed into SidebarRecentChats as topContent so the whole
+  // sidebar body (nav + agent scope + chats) shares one scroller. The mock's
+  // single column (.nav): rows 1px apart inside an 8px gutter.
   const navSection = (
-      <nav className={`${collapsed ? "pt-1.5 pb-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
-        {/* Expanded: "New chat" is NOT in this (scrolling) list -- it renders
-            as the pinned newChatRow above the scroller so it stays at the top
-            however deep the chat list is scrolled. (CSS sticky can't do this:
-            a sticky row can never escape its parent nav's box, which scrolls
-            away entirely.) The collapsed icon rail doesn't scroll, so there
-            it stays inline. */}
+      <nav data-sidebar-nav className="shrink-0 space-y-px px-2 pt-px">
+        {/* "New chat" is NOT in this (scrolling) list -- it renders as the
+            pinned newChatRow above the scroller so it stays at the top however
+            deep the chat list is scrolled. (CSS sticky can't do this: a sticky
+            row can never escape its parent nav's box, which scrolls away
+            entirely.) */}
         <NavMenu
           tree={navTree}
           pathname={location.pathname}
           openKey={openMenu}
           onToggle={toggleMenu}
-          collapsed={collapsed}
-          onCollapsedGroupClick={handleCollapsedGroupClick}
           onNavigate={handleNavMenuClick}
           isLeafActive={navLeafActive}
           destinationFor={navDestination}
           renderLabelSuffix={navLabelSuffix}
           badgeCounts={navBadgeCounts}
+          shape="row"
         />
       </nav>
   );
-  // Pinned desktop "New chat" row (expanded sidebar only): sits ABOVE the scroller so
-  // it stays at the top of the sidebar no matter how far the list below is
-  // scrolled. Same behaviour as the old in-nav row: fresh chat for the scoped
-  // agent, bare "/" for main.
+  // Pinned "New chat" row: sits ABOVE the scroller so it stays at the top of
+  // the sidebar no matter how far the list below is scrolled, and is the same
+  // row as the nav's (COLUMN_ROW). Fresh chat for the scoped agent, bare "/"
+  // for main.
   const newChatRow = (
-    <div className="shrink-0">
+    <div className="shrink-0 px-2">
       <NavLink
         to="/"
         data-sidebar-navigation-row
@@ -482,18 +481,16 @@ export default function Sidebar({
             collapseMenus();
           },
         )}
-        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal ${
-          isNewChatActive
-            ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"
-            : "text-sidebar-foreground hover:bg-sidebar-accent"
-        }`}
+        className={`${COLUMN_ROW} ${isNewChatActive ? COLUMN_LEAF_ACTIVE : COLUMN_INACTIVE}`}
         title={scopedAgentName ? `New chat – ${scopedAgentName}` : undefined}
       >
-        <MessageSquare className={`w-5 h-5 shrink-0 ${isNewChatActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+        {/* The demo's `+` (shell-mock.html, the single column's New chat). */}
+        <Plus className={COLUMN_ICON} strokeWidth={COLUMN_ICON_STROKE} aria-hidden="true" />
         <span className="flex-1 min-w-0 truncate">
           New chat
+          {/* Dimmed through the opaque muted tone, active or not (ruling 4). */}
           {scopedAgentName && (
-            <span className={isNewChatActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
+            <span className="text-muted-foreground"> – {scopedAgentName}</span>
           )}
         </span>
       </NavLink>
@@ -514,48 +511,59 @@ export default function Sidebar({
       }}
     />
   ) : (
-    <span className="text-sm font-bold tracking-wider">{operator.initials}</span>
+    // The mock's 26px avatar: 11px semibold initials.
+    <span className="text-[11px] font-semibold leading-none">{operator.initials}</span>
+  );
+
+  // The title row (ruling 20: the wordmark is text, no mark; ruling 8 and B6:
+  // the search icon is the entry everywhere but the new-chat page). On the
+  // desktop the row starts 46px in, after the floating icon (12px in, 32px
+  // wide); the drawer has no icon over it, but its close button stands at the
+  // right, so the search icon keeps clear of it there.
+  const titleRow = (
+    <div
+      data-sidebar-title-row
+      className={cn(
+        "flex h-12 shrink-0 items-center gap-0.5",
+        drawer ? "pl-3.5 pr-14" : "pl-[46px] pr-2",
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em] text-sidebar-foreground">
+        {siteName}
+      </span>
+      <button
+        type="button"
+        data-sidebar-touch-target
+        onClick={() => navigateAfterSidebarReveal(searchLauncherTarget(location.pathname))}
+        aria-label="Search"
+        title={`Search (${shellSearchShortcutLabel()})`}
+        className="flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-[8px] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+      >
+        <Search className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </div>
   );
 
   const sidebarContent = (
     <>
-      {/* Collapsed rail: the nav renders here on its own (the chats section
-          below is hidden). Expanded: New chat pins above the scroller and the
-          rest of the nav rides inside SidebarRecentChats' scroller as
-          topContent, so exactly one copy of each exists. */}
-      {collapsed ? (
-        <div className="pt-2 shrink-0">
-          {navSection}
-        </div>
-      ) : showPinnedNewChat ? (
-        <div className="pt-2 pl-3 shrink-0 space-y-1">
-          {newChatRow}
-        </div>
-      ) : null}
+      {titleRow}
+      {/* The project row (ruling 12, B1 as overturned): the avatar opens the
+          Dashboard and the name opens the same picker the bar had, in both
+          presentations. */}
+      <ProjectSelector />
+      {/* New chat pins above the scroller; the rest of the nav rides inside
+          SidebarRecentChats' scroller as topContent, so exactly one copy of
+          each exists. The drawer has no New chat row (the bottom bar has it). */}
+      {showPinnedNewChat ? newChatRow : null}
 
-      {/* Recent chats -- fills remaining space. Kept mounted and merely
-          hidden when collapsed (display:none via `hidden`, layout-
-          transparent via `contents` when shown) so expanding doesn't re-mount
-          and re-fetch the list -- that re-draw was the jerk on open. */}
-      <div className={collapsed ? "hidden" : "contents"}>
-        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed ? null : navSection} />
-      </div>
+      {/* Recent chats -- fills the remaining space. Mounted once, in every
+          state (B29): hiding, peeking and pinning never remount it, so the
+          list never refetches and never jerks. */}
+      <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={handleSidebarNavigate} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={navSection} />
 
-      {/*
-       * Bottom-pinned unified user card. One row: avatar + name/role
-       * stacked + settings + logout + collapse, all together so it
-       * reads as a single "you" block instead of a floating card with
-       * orphaned icons underneath (first iteration of this move had a
-       * gap between card and icon row — looked broken). Matches the
-       * Slack/Discord/VS Code pattern of one consolidated identity
-       * footer. Avatar click still doubles as collapse trigger so the
-       * gesture operators already know keeps working.
-       *
-       * `mt-auto` pins the whole block to the bottom of the flex
-       * column when the recent-chats list above is short.
-       */}
+      {/* The person's card and Trash (rulings 12 and 13): `mt-auto` pins the
+          row to the bottom of the column when the chat list above is short. */}
       <SidebarUserCard
-        collapsed={collapsed}
         drawer={drawer}
         userAvatar={userAvatar}
         operatorName={operator.displayName}
@@ -563,13 +571,9 @@ export default function Sidebar({
         trashCount={trashCount}
         gateway={gateway}
         setEmptyTrashOpen={setEmptyTrashOpen}
-        setCollapsed={setCollapsed}
-        previewActive={previewActive}
-        requestHide={requestHide}
         navigateAfterSidebarReveal={navigateAfterSidebarReveal}
         onNavigate={onNavigate}
       />
-
     </>
   );
 
@@ -583,44 +587,56 @@ export default function Sidebar({
         >
           {sidebarContent}
         </aside>
-      ) : !overrideHidden ? <aside
-        data-sidebar-navigation-scope
-        className={`hidden md:flex flex-col bg-sidebar border-r border-sidebar-border shadow-[4px_0_10px_-6px_rgba(13,13,18,0.10)] h-full overflow-hidden relative z-20 shrink-0 transition-[width,border] [transition-duration:90ms] ${
-          collapsed ? "w-[54px]" : ""
-        }`}
-        style={!collapsed ? { width: sidebarWidth } : undefined}
-        onClickCapture={handleDesktopSidebarClickCapture}
-        onTransitionEnd={handleDesktopSidebarTransitionEnd}
-      >
-        {sidebarContent}
-        {/* The floating scrollbar uses z-30. Keep the outer 4px seam above it
-            so resizing remains available while leaving the inner track draggable. */}
-        {!collapsed && (
-          <div
-            onMouseDown={onDragStart}
-            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize bg-primary/0 transition-colors duration-200 hover:bg-primary/20"
-          />
-        )}
-      </aside> : null}
-
-      {/* Edge toggle tab — mirrors the right-panel pill but smaller,
-          sits at the sidebar's right seam, follows branding via
-          --brand-icon. Replaces the in-header collapse button. */}
-      {!drawer && !overrideHidden && (
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          style={{ left: collapsed ? SIDEBAR_RAIL_WIDTH : sidebarWidth }}
-          // The `left` x is the sidebar's right edge (the seam). Expanded: centre
-          // the tab on it (-translate-x-1/2). Collapsed: nudge it right so ~3/4
-          // sits past the seam (-translate-x-1/4).
-          className={`${SIDEBAR_TAB_CLASSES} bottom-20 ${collapsed ? "-translate-x-1/4" : "-translate-x-1/2"}`}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed
-            ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-            : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
-        </button>
+      ) : (
+        <>
+          {/* The one icon (ruling 19): over the title row's left end while the
+              sidebar is pinned, at the page's top left while it is hidden, the
+              same spot in both, above the aside so a peek slides in under it.
+              The peek controller watches it (rulings 15 to 17). The holder
+              carries the position: the toggle's own `shell-backed` rule
+              (index.css, after the utilities) makes the button
+              `position: relative`, which beats `absolute` on the button and
+              would put it in the row's flow, 32px in front of the aside. */}
+          <div data-sidebar-toggle-holder className="absolute left-3 top-2.5 z-50">
+            <SidebarToggle ref={iconRef} />
+          </div>
+          <SidebarPeekController iconRef={iconRef} asideRef={asideRef} />
+          {/* A wide preview takes the sidebar's room outright (B10). Otherwise
+              the aside stays mounted in every state: pinned it is in the flow
+              with its drag seam; hidden it is off the left edge of the shell
+              row, out of the tab order; peeking it slides over the page on the
+              floating tier (rulings 14 to 17, the mock's .hidden-side). */}
+          {!overrideHidden && (
+            <aside
+              ref={asideRef}
+              data-sidebar-navigation-scope
+              data-sidebar-state={hidden ? (peeking ? "peek" : "hidden") : "pinned"}
+              aria-hidden={hidden && !peeking ? true : undefined}
+              {...({ inert: hidden && !peeking ? "" : undefined } as Record<string, unknown>)}
+              className={cn(
+                "hidden h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground md:flex",
+                hidden
+                  ? "absolute bottom-0 left-0 top-0 z-40 transition-transform duration-[160ms] ease-out motion-reduce:transition-none"
+                  : "relative z-20",
+                hidden && !peeking && "-translate-x-full",
+                hidden && peeking && "translate-x-0 shadow-floating",
+              )}
+              style={{ width: sidebarWidth }}
+              onClickCapture={handleDesktopSidebarClickCapture}
+            >
+              {sidebarContent}
+              {/* The floating scrollbar uses z-30. Keep the outer 4px seam above
+                  it so resizing remains available while leaving the inner track
+                  draggable. */}
+              {!hidden && (
+                <div
+                  onMouseDown={onDragStart}
+                  className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize bg-primary/0 transition-colors duration-200 hover:bg-primary/20"
+                />
+              )}
+            </aside>
+          )}
+        </>
       )}
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={(open) => { if (!emptyingTrash) setEmptyTrashOpen(open); }}>
@@ -649,4 +665,13 @@ export default function Sidebar({
       </AlertDialog>
     </>
   );
+}
+
+/**
+ * Runs the peek controller (useSidebarPeek) for the desktop presentation only:
+ * the drawer has no icon to rest on and no hidden state to peek from.
+ */
+function SidebarPeekController({ iconRef, asideRef }: SidebarPeekOptions) {
+  useSidebarPeek({ iconRef, asideRef });
+  return null;
 }

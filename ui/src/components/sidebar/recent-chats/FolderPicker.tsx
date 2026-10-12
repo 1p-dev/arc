@@ -26,8 +26,17 @@ import {
 } from "@/hooks/useChatFolders";
 import { cn } from "@/lib/utils";
 
-const ROW_HEIGHT = 36;
-const MAX_LIST_HEIGHT = 252;
+/**
+ * A row in the filter menu's size (planning/ui-shell B51, the demo's
+ * `.menu-item`): 32px at 13px with 9px corners and a 10px gap after the 16px
+ * glyph, inset in the list's 6px padding. On a phone it stays 44px for the
+ * thumb, and the virtual list's estimate follows (ROW_HEIGHT).
+ */
+const ROW =
+  "flex min-h-11 w-full items-center gap-2.5 rounded-[9px] px-2 py-1 text-left text-sm tracking-normal text-foreground transition-colors hover:bg-accent md:min-h-8";
+const ROW_HEIGHT = { desktop: 32, phone: 44 } as const;
+/** The list's inset, the filter menu's 6px padding (p-1.5). */
+const LIST_INSET = 6;
 const VIRTUAL_LIST_THRESHOLD = 30;
 
 interface FolderPickerOption {
@@ -78,14 +87,16 @@ export function FolderPickerPanel({
     return rows;
   }, [ordered, search]);
 
+  const rowHeight = isMobile ? ROW_HEIGHT.phone : ROW_HEIGHT.desktop;
   const virtualizer = useVirtualizer({
     count: options.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
+    paddingStart: LIST_INSET,
+    paddingEnd: LIST_INSET,
     overscan: 6,
   });
   const virtualised = options.length > VIRTUAL_LIST_THRESHOLD;
-  const listHeight = Math.min(options.length * ROW_HEIGHT, MAX_LIST_HEIGHT);
 
   useEffect(() => {
     if (isMobile) return;
@@ -124,14 +135,14 @@ export function FolderPickerPanel({
         // rows (operator, 2026-09-13: "remove the dark background when
         // selected - on both regular web and mobile menu - just leave the
         // check mark").
-        className="flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left text-foreground transition-colors hover:bg-accent"
+        className={ROW}
       >
         <span
-          className="flex min-w-0 flex-1 items-center gap-2"
+          className="flex min-w-0 flex-1 items-center gap-2.5"
           style={{ paddingLeft: option.id === null ? 0 : option.depth * 12 }}
         >
           <Icon className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-          <span className="truncate text-[13px] font-medium">{option.name}</span>
+          <span className="truncate">{option.name}</span>
         </span>
         {selected ? <Check className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" /> : null}
       </button>
@@ -139,7 +150,7 @@ export function FolderPickerPanel({
   };
 
   return (
-    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl bg-popover">
+    <div className="w-72 max-w-[calc(100vw-1rem)] overflow-hidden rounded-[14px] bg-popover">
       <div
         className={cn(
           "relative z-10 bg-popover transition-shadow",
@@ -162,15 +173,19 @@ export function FolderPickerPanel({
           }}
           placeholder="Search folders..."
           aria-label="Search folders"
-          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
+          className="w-full bg-transparent py-2.5 pl-9 pr-3 text-sm tracking-normal text-foreground outline-none placeholder:text-muted-foreground"
         />
       </div>
 
       {options.length > 0 ? (
+        // A short list takes its own height up to the 252px cap (seven and a
+        // half desktop rows in the 6px inset, so the cut row says it
+        // scrolls); a virtual one needs the cap as its height to measure
+        // against. Both are classes rather than inline sizes so the bottom
+        // sheet (RowActionSheet) can lift the cap and let the list fill it.
         <div
           ref={scrollRef}
-          className="overflow-y-auto"
-          style={{ height: listHeight }}
+          className={cn("overflow-y-auto", virtualised ? "h-[252px]" : "max-h-[252px]")}
           onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         >
           {virtualised ? (
@@ -188,11 +203,11 @@ export function FolderPickerPanel({
                     data-index={virtualRow.index}
                     ref={virtualizer.measureElement}
                     style={{
-                      left: 0,
+                      left: LIST_INSET,
                       position: "absolute",
+                      right: LIST_INSET,
                       top: 0,
                       transform: `translateY(${virtualRow.start}px)`,
-                      width: "100%",
                     }}
                   >
                     {renderOption(option)}
@@ -201,7 +216,7 @@ export function FolderPickerPanel({
               })}
             </div>
           ) : (
-            <div>{options.map(renderOption)}</div>
+            <div className="p-1.5">{options.map(renderOption)}</div>
           )}
         </div>
       ) : (
@@ -210,9 +225,11 @@ export function FolderPickerPanel({
         </div>
       )}
 
-      <div className="border-t border-border">
+      {/* The filter menu's hairline and a plain row under it (B51). */}
+      <div aria-hidden="true" className="mx-3 h-px bg-input" />
+      <div className="p-1.5">
         {creating ? (
-          <div className="flex min-h-9 items-center gap-1 px-2">
+          <div className="flex min-h-11 items-center gap-1 md:min-h-8">
             <input
               ref={createRef}
               value={draftName}
@@ -225,13 +242,13 @@ export function FolderPickerPanel({
               aria-label="New folder name"
               placeholder="Folder name"
               maxLength={MAX_FOLDER_NAME_LENGTH}
-              className="min-w-0 flex-1 rounded-lg bg-accent px-2 py-1.5 text-sm outline-none ring-1 ring-primary"
+              className="min-w-0 flex-1 rounded-[9px] bg-accent px-2 py-1.5 text-sm tracking-normal outline-none ring-1 ring-primary"
             />
             <button
               type="button"
               onClick={commitCreate}
               aria-label="Create folder"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-accent"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] text-primary hover:bg-accent md:h-8 md:w-8"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -239,7 +256,7 @@ export function FolderPickerPanel({
               type="button"
               onClick={() => setCreating(false)}
               aria-label="Cancel new folder"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[9px] text-muted-foreground hover:bg-accent hover:text-foreground md:h-8 md:w-8"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -248,10 +265,10 @@ export function FolderPickerPanel({
           <button
             type="button"
             onClick={beginCreate}
-            className="flex min-h-9 w-full items-center gap-2 px-2.5 py-1 text-left text-foreground transition-colors hover:bg-accent"
+            className={ROW}
           >
-            <FolderPlus className="h-4 w-4 text-brand-icon" aria-hidden="true" />
-            <span className="truncate text-[13px] font-medium">New folder</span>
+            <FolderPlus className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+            <span className="truncate">New folder</span>
           </button>
         )}
       </div>

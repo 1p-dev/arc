@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 
 import type { HTMLAttributes, ReactNode } from "react";
-import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -364,5 +366,66 @@ describe("Automations project scope", () => {
       expect(params).not.toHaveProperty("projectId");
     }
     expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
+  });
+});
+
+// planning/ui-shell B50: an idle page commits nothing. The list's spinner used
+// to turn whenever more pages existed, so an Automations page that had not
+// been scrolled to its end spun forever; it turns only while a page loads.
+describe("the infinite-scroll spinner", () => {
+  it("reports loadingMore only while a page is in flight, and lets go when a page fails", async () => {
+    let flowCalls = 0;
+    let failPage = false;
+    let releasePage: (() => void) | undefined;
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "flow.runs.list") {
+        flowCalls += 1;
+        if (flowCalls > 1) {
+          await new Promise<void>((resolve) => { releasePage = resolve; });
+          if (failPage) throw new Error("page failed");
+        }
+        return { ok: true, payload: { runs: [], total: 50 } };
+      }
+      if (method === "job.list") return { ok: true, payload: { jobs: [], total: 0 } };
+      if (method === "cron.runs") return { ok: true, payload: { entries: [], total: 0 } };
+      if (method === "cron.list") return { ok: true, payload: { jobs: [] } };
+      throw new Error(`Unexpected method: ${method}`);
+    });
+    const { result } = renderHook(
+      () => useAutomationsFeed("overview", contextFeedScope()),
+      { wrapper: Wrapper },
+    );
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    // More pages exist, but none is loading: nothing to spin.
+    expect(result.current.loadingMore).toBe(false);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.loadingMore).toBe(true));
+    await act(async () => { releasePage?.(); });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    expect(result.current.hasMore).toBe(true);
+
+    // A failed page clears the flag and the re-entry guard, so the next
+    // scroll can load again.
+    failPage = true;
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.loadingMore).toBe(true));
+    await act(async () => { releasePage?.(); });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    failPage = false;
+    const before = flowCalls;
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(flowCalls).toBe(before + 1));
+    await act(async () => { releasePage?.(); });
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+  });
+
+  it("renders the spinner in the list's end row only while a page loads", () => {
+    const page = readFileSync(path.resolve(__dirname, "../pages/AutomationsHub.tsx"), "utf8");
+    const row = page.slice(page.indexOf("data-automations-more"));
+    // The row keeps its height while more pages exist; the spinner inside it
+    // is conditional on the page fetch, not on hasMore alone.
+    expect(row).toMatch(/^data-automations-more[^>]*>\s*\{loadingMore \? \(\s*<Loader2 className="h-5 w-5 animate-spin/);
+    expect(page.match(/animate-spin/g)).toHaveLength(1);
   });
 });

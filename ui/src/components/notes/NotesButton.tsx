@@ -1,20 +1,23 @@
 import { useState } from "react";
 import { NotebookPen } from "lucide-react";
 import { useNotes } from "@/contexts/useNotes";
+import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { NotesDrawer } from "./NotesDrawer";
 import { NotesPopover } from "./NotesPopover";
 import { useStickerCapable } from "./useStickerCapable";
 import { cn } from "@/lib/utils";
-import { HeaderSelectedCaret } from "@/components/HeaderSelectedCaret";
 
+/**
+ * The Notes widget of the floating status corner: its h-8 round trigger
+ * (planning/ui-shell rulings 4 and 22, B21) on the floating row's one surface
+ * (.shell-float in index.css, B34: opaque bg-card on the raised tier with the
+ * inset square backing), and the not-ready state dimmed through colour rather
+ * than opacity.
+ */
 const buttonClass = (ready: boolean) =>
   cn(
-    "group relative h-10 w-10 rounded-xl topbar-frost flex items-center justify-center transition-all",
-    // When the popover is open the icon reads as "selected": white chip with a
-    // black glyph, and a white caret beneath it pointing down to the panel that
-    // squares up against the header's bottom edge.
-    "data-[state=open]:bg-[hsl(var(--card-foreground))] data-[state=open]:text-[hsl(var(--card))] data-[state=open]:border-[hsl(var(--card-foreground))]",
-    !ready && "opacity-50 cursor-not-allowed",
+    "shell-float group flex w-8 items-center justify-center text-foreground transition-all hover:bg-accent data-[state=open]:bg-accent",
+    !ready && "cursor-not-allowed text-muted-foreground",
   );
 
 export function NotesButton() {
@@ -33,8 +36,8 @@ export function NotesButton() {
             aria-label="Notes"
             title="Notes"
           >
-            <NotebookPen className="w-5 h-5" />
-            <HeaderSelectedCaret />
+            <NotebookPen className="h-4 w-4" />
+            <ShellTouchReach />
           </button>
         }
       />
@@ -56,7 +59,8 @@ function NotesDrawerButton({ ready }: { ready: boolean }) {
         aria-label="Notes"
         title="Notes"
       >
-        <NotebookPen className="w-5 h-5" />
+        <NotebookPen className="h-4 w-4" />
+        <ShellTouchReach />
       </button>
       <NotesDrawer open={open} onOpenChange={setOpen} />
     </>

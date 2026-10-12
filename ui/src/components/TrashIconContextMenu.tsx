@@ -41,18 +41,20 @@ export function TrashIconContextMenu({
         side={collapsed ? "right" : "top"}
         align="center"
         arrow
-        className="w-48 overflow-visible p-1"
+        className="w-48 overflow-visible p-1.5"
       >
+        {/* The filter menu's row (planning/ui-shell B51): 32px at 13px with
+            9px corners and a 10px gap, 44px on a phone for the thumb. */}
         <button
           type="button"
           role="menuitem"
-          className="flex min-h-11 w-full cursor-pointer items-center rounded-lg px-2 py-1.5 text-left text-sm text-destructive outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-[9px] px-2 py-1.5 text-left text-sm tracking-normal text-destructive outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
           onClick={() => {
             setOpen(false);
             onEmpty();
           }}
         >
-          <Trash2 className="mr-2 h-4 w-4" />
+          <Trash2 className="h-4 w-4 shrink-0" />
           Empty Trash now
         </button>
       </PopoverContent>

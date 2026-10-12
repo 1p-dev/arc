@@ -6,8 +6,9 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 /**
  * Dashboard page — operator-overview entry from the sidebar nav.
  *
- * Manages its own scroll surface rather than using PageShell, and reuses the
- * same radial backdrop. Horizontal padding and vertical rhythm deliberately
+ * Manages its own scroll surface rather than using PageShell, and wears the
+ * pages' shared wash (`.page-backdrop` in index.css, the demo's cool and warm
+ * washes). Horizontal padding and vertical rhythm deliberately
  * mirror PageShell's (`--page-gutter`, `py-10`): the dashboard sits beside the
  * same nav as every other page, so content that starts at a different left
  * edge reads as a bug rather than a different layout.
@@ -17,8 +18,6 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
  */
 const backdropStyle: CSSProperties = {
   scrollbarGutter: "stable",
-  backgroundImage:
-    "radial-gradient(1200px 600px at 100% 0%, hsl(var(--brand-icon) / 0.08), transparent 60%), radial-gradient(900px 700px at 0% 100%, hsl(var(--brand-icon) / 0.05), transparent 55%)",
 };
 
 const DASHBOARD_ASSIST_DEF = defineAssist({
@@ -47,7 +46,7 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
 export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
   return (
-    <div className="h-full overflow-auto bg-background" style={backdropStyle}>
+    <div className="page-backdrop h-full overflow-auto bg-background" style={backdropStyle}>
       <div className="pt-10 pb-10">
         <DashboardHome />
       </div>

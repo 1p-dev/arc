@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { headerSearchGroup, isHeaderFilterablePath } from "./header-search-pages";
+
+/**
+ * The shell's search rules (planning/ui-shell, B6 and B7), mounted once in
+ * AppShellLayout so the ones that span pages keep running whichever page is
+ * up. Since B6 there is no one shell input any more; there are three
+ * surfaces, each drawn where it belongs:
+ *
+ * - the launcher pill on the new-chat page only (ShellSearch), which opens
+ *   /search;
+ * - /search's own input in the page (SearchQueryInput), bound to `?q=` by
+ *   useSearchQuery below;
+ * - the live-filter pages' input in the page header row (PageFilterInput),
+ *   bound to HeaderSearchContext, for every route in HEADER_SEARCH_PAGES.
+ *
+ * What stays here: the clear-on-leave for the filter context, Ctrl K, and the
+ * `?q=` binding for the phone bar's inline /search input while that bar
+ * lasts.
+ */
+export interface ShellSearchModel {
+  /** The launcher pill shows on the new-chat page only (B6). */
+  showPill: boolean;
+  /** `?q=` (see useSearchQuery); the phone bar's inline /search input renders it. */
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  /** The launcher rule: /search?scope=sessions from a chat route, /search elsewhere. */
+  openSearch: () => void;
+  isOnSearch: boolean;
+}
+
+/** The pill's words, the mock's: it opens the whole search, not one scope. */
+export const SHELL_SEARCH_LAUNCHER_LABEL = "Search everything…";
+
+/**
+ * Marks the one control Ctrl K focuses: the launcher pill on the new-chat
+ * page, /search's own input there. Wherever none is on screen the key opens
+ * /search instead (B7).
+ */
+export const SHELL_SEARCH_TARGET_ATTR = "data-shell-search-target";
+
+const SEARCH_SCOPE_PLACEHOLDERS: Record<string, string> = {
+  agents: "Search agents...",
+  jobs: "Search jobs...",
+  sessions: "Search chats...",
+  messages: "Search messages...",
+  files: "Search files...",
+};
+
+export function isChatRoute(pathname: string): boolean {
+  return pathname === "/" || pathname.startsWith("/chat/");
+}
+
+/** Where the sidebar's search icon (and Ctrl K with no target on screen) takes the operator. */
+export function searchLauncherTarget(pathname: string): string {
+  return isChatRoute(pathname) ? "/search?scope=sessions" : "/search";
+}
+
+/** /search's placeholder: the scope's own words, "Search everything..." without one. */
+export function searchScopePlaceholder(scope: string): string {
+  return SEARCH_SCOPE_PLACEHOLDERS[scope] ?? "Search everything...";
+}
+
+export function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform = `${navigator.platform ?? ""} ${navigator.userAgent ?? ""}`;
+  return /Mac|iPhone|iPad|iPod/i.test(platform);
+}
+
+/** The hint the pill shows: the platform's own modifier, as every command palette does. */
+export function shellSearchShortcutLabel(): string {
+  return isApplePlatform() ? "⌘K" : "Ctrl K";
+}
+
+/** Ctrl K (Cmd K on Apple platforms), with no other modifier held. */
+export function isSearchShortcut(event: KeyboardEvent): boolean {
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return false;
+  if (event.metaKey && event.ctrlKey) return false;
+  return event.key.toLowerCase() === "k";
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+/**
+ * The pill is in the DOM below lg (its layer is display: none) and focus() on
+ * a hidden control does nothing, so the shortcut falls back to opening /search
+ * there. checkVisibility is missing in jsdom, where everything counts as shown.
+ */
+function isShown(element: HTMLElement): boolean {
+  const probe = element as HTMLElement & { checkVisibility?: () => boolean };
+  return typeof probe.checkVisibility === "function" ? probe.checkVisibility() : true;
+}
+
+function shownSearchTarget(): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>(`[${SHELL_SEARCH_TARGET_ATTR}]`)) {
+    if (isShown(element)) return element;
+  }
+  return null;
+}
+
+/**
+ * The `?q=` binding /search's input wears: the value is the URL's, and typing
+ * writes it with `replace: true`, deleting the key when empty, so the page
+ * reads the query from the URL and Back does not step through keystrokes.
+ * The local copy keeps the caret steady while the navigation lands; it follows
+ * the URL when that changes under the input (Back, a deep link), at render
+ * time rather than one painted frame late in an effect.
+ */
+export function useSearchQuery(): { value: string; onChange: (value: string) => void; placeholder: string } {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlValue = searchParams.get("q") ?? "";
+  const [value, setValue] = useState(urlValue);
+  const [seenUrlValue, setSeenUrlValue] = useState(urlValue);
+  if (seenUrlValue !== urlValue) {
+    setSeenUrlValue(urlValue);
+    setValue(urlValue);
+  }
+
+  const onChange = useCallback((next: string) => {
+    setValue(next);
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (next) params.set("q", next); else params.delete("q");
+      return params;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  return { value, onChange, placeholder: searchScopePlaceholder(searchParams.get("scope") ?? "") };
+}
+
+export function useShellSearch(): ShellSearchModel {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const path = location.pathname;
+  const isOnSearch = path === "/search";
+  const setContextQuery = useHeaderSearch().setQuery;
+  const query = useSearchQuery();
+
+  // Clear the shared filter on leaving a filterable page for a page outside
+  // its group. Switching tabs within one list is not leaving it, so the query
+  // stays; arriving on a filterable page from elsewhere clears nothing.
+  const prevPathRef = useRef(path);
+  useEffect(() => {
+    const prevPath = prevPathRef.current;
+    prevPathRef.current = path;
+    const wasFilterable = isHeaderFilterablePath(prevPath);
+    if (wasFilterable && headerSearchGroup(prevPath) !== headerSearchGroup(path)) {
+      setContextQuery("");
+    }
+  }, [path, setContextQuery]);
+
+  const openSearch = useCallback(() => {
+    navigate(searchLauncherTarget(path));
+  }, [navigate, path]);
+
+  // Ctrl K / Cmd K (B7): focus the search target when one is on screen (the
+  // pill on the new-chat page, /search's input, selected so typing replaces
+  // the query), otherwise open /search by the launcher rule. Another editable
+  // element keeps the key for itself, and a handler that already claimed it
+  // is left alone.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isSearchShortcut(event)) return;
+      const target = shownSearchTarget();
+      if (isEditableTarget(event.target) && event.target !== target) return;
+      event.preventDefault();
+      if (target) {
+        target.focus();
+        if (target instanceof HTMLInputElement) target.select();
+        return;
+      }
+      // On /search with its input not on screen, a second navigation there
+      // would only drop the query.
+      if (!isOnSearch) openSearch();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOnSearch, openSearch]);
+
+  return {
+    showPill: path === "/",
+    value: query.value,
+    onChange: query.onChange,
+    placeholder: query.placeholder,
+    openSearch,
+    isOnSearch,
+  };
+}

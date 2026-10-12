@@ -83,9 +83,13 @@ vi.mock("@/contexts/ChatModelContext", () => ({
 vi.mock("@/contexts/VoiceSessionContext", () => ({
   useGlobalVoiceSession: () => mocks.voice,
 }));
-vi.mock("@/contexts/SidebarCollapseContext", () => ({
-  useSidebarCollapse: () => mocks.sidebar,
-}));
+vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
+  return {
+    ...actual,
+    useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, ...mocks.sidebar }),
+  };
+});
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
 vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
 vi.mock("@/components/ui/resizable", () => ({

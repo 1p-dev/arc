@@ -14,7 +14,7 @@ import {
   FileKey2,
   FileText,
   FlaskConical,
-  FolderOpen,
+  Folder,
   Globe,
   HardDrive,
   Home,
@@ -22,7 +22,6 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
-  LayoutGrid,
   Link2,
   MessageCircle,
   MessageSquare,
@@ -43,7 +42,6 @@ import {
   Webhook,
   Workflow,
   Wrench,
-  Zap,
 } from "lucide-react";
 import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
@@ -97,7 +95,7 @@ export const MAIN_NAV: NavNode[] = [
     key: "automations",
     to: "/automations",
     label: "Automations",
-    icon: Zap,
+    icon: Workflow,
     badge: "activeFlowRuns",
     children: [
       { key: "automations-active", to: "/automations", label: "Active", icon: Activity },
@@ -109,11 +107,11 @@ export const MAIN_NAV: NavNode[] = [
   {
     key: "manage",
     label: "Manage",
-    icon: LayoutGrid,
+    icon: Folder,
     children: [
-      { key: "agents", to: "/agents", label: "Agents", icon: MessageCircle },
-      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Bot },
-      { key: "project", to: PROJECT_ROUTE, label: "Project", icon: FolderOpen, gate: ["projects", "concreteProject"] },
+      { key: "agents", to: "/agents", label: "Agents", icon: Bot },
+      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Activity },
+      { key: "project", to: PROJECT_ROUTE, label: "Project", icon: Folder, gate: ["projects", "concreteProject"] },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },
       { key: "contacts", to: "/manage/contacts", label: "Contacts", icon: Contact },

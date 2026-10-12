@@ -38,7 +38,7 @@ describe("each mode's icon and colour (plan section 5)", () => {
       conservative: { icon: "ShieldCheck", token: "--permission-conservative", hue: "--status-done", lightHue: "--status-done-600" },
       "most-things": { icon: "ShieldHalf", token: "--permission-most-things", hue: "--status-running", lightHue: "--status-running" },
       everything: { icon: "Zap", token: "--permission-everything", hue: "--accent-orange", lightHue: "--accent-orange-600" },
-      custom: { icon: "SlidersHorizontal", token: "--permission-custom", hue: "--accent-purple", lightHue: "--accent-purple" },
+      custom: { icon: "SlidersHorizontal", token: "--permission-custom", hue: "--accent-purple-400", lightHue: "--accent-purple" },
     });
     expect(PERMISSION_MODE_ICONS).toEqual({
       conservative: ShieldCheck,

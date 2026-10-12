@@ -10,6 +10,16 @@ const PopoverAnchor = PopoverPrimitive.Anchor;
 
 const PopoverTrigger = PopoverPrimitive.Trigger;
 
+/**
+ * The nub's two angled sides, in the tone the floating shadow gives a popup's
+ * own edge (planning/ui-shell B36, B45): popups have no border, so the old
+ * --border line drew an outline the panel lacks, and in the dark theme it was
+ * darker than the panel itself. The text colour at 10% is the dark theme's
+ * white hairline ring (rgb 255 / 0.1 in --shadow-floating) and, in the light
+ * theme, about the darkening the shadow leaves at the panel's edge.
+ */
+export const POPUP_ARROW_EDGE = "hsl(var(--foreground) / 0.1)";
+
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> & { arrow?: boolean }
@@ -28,7 +38,7 @@ const PopoverContent = React.forwardRef<
       // (lib/popup-boundary.ts); Radix's own default elsewhere.
       collisionBoundary={popupCollisionBoundary() ?? undefined}
       className={cn(
-        "z-50 w-72 rounded-xl border bg-popover p-4 text-popover-foreground shadow-md outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        "z-50 w-72 rounded-[14px] border-0 bg-popover p-4 text-popover-foreground shadow-floating outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         className,
       )}
       {...props}
@@ -45,7 +55,7 @@ const PopoverContent = React.forwardRef<
             <polyline
               points="0,0 10,10 20,0"
               fill="none"
-              stroke="hsl(var(--border))"
+              stroke={POPUP_ARROW_EDGE}
               strokeWidth="1"
               strokeLinejoin="round"
             />

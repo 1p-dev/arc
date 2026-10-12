@@ -23,6 +23,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { defineAssist } from "@/site-assist/schema";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -86,17 +87,6 @@ const AGENTS_ASSIST_DEF = defineAssist({
   ],
 });
 
-const CARD_COLORS = [
-  "bg-sky-100",
-  "bg-teal-100",
-  "bg-purple-100",
-  "bg-amber-100",
-  "bg-rose-100",
-  "bg-emerald-100",
-  "bg-indigo-100",
-  "bg-orange-100",
-];
-
 // Banner wash gradients, mirrored from the dashboard AgentRow so an agent's
 // card reads the same on both surfaces. Indexed by the agent's position.
 const BANNER_GRADIENTS = [
@@ -129,10 +119,6 @@ const PAGE_SIZE = 24;
 const AGENTS_LEAD =
   "Train an agent for a particular job and let it build up its own process, experience and "
   + "knowledge as it goes. In Easy, the agents you train are yours to keep for good.";
-
-function cardColor(index: number): string {
-  return CARD_COLORS[index % CARD_COLORS.length];
-}
 
 /** Stable subtle colour for a tag chip, hashed from the tag name. */
 function tagColor(tag: string): string {
@@ -639,6 +625,11 @@ function ResolvedAgents() {
           <ResponsiveTabHeader
             role="navigation"
             aria-label="Agent filters"
+            // A tag route (/agents/tag/<tag>) carries its own way back to the
+            // bare list at every width, as the top bar did for every /agents/
+            // path (planning/ui-shell, B1 as overturned); /agents itself has
+            // nowhere to go.
+            leading={routeTag ? <PageBackButton to="/agents" label="Back to Agents" className="mr-2" /> : undefined}
             data-assist-surface={`Agents › ${effectiveActiveTab}`}
             persistentActions={(
               <div className="flex items-center gap-2">
@@ -773,8 +764,8 @@ function ResolvedAgents() {
               className="bg-card rounded-2xl border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer relative flex flex-col"
               onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/agents/${agent.id}`); }}
             >
-              {/* Navy banner with a gradient wash — clips its own rounded top. */}
-              <div className="h-24 rounded-t-2xl relative overflow-hidden" style={{ backgroundColor: "hsl(var(--brand-950))" }}>
+              {/* Primary-tone banner with a gradient wash — clips its own rounded top. */}
+              <div className="h-24 rounded-t-2xl relative overflow-hidden" style={{ backgroundColor: "hsl(var(--primary))" }}>
                 <div className={`absolute inset-0 bg-gradient-to-br ${gradient} opacity-50`} />
               </div>
 

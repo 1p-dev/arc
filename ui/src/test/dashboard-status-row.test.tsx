@@ -126,6 +126,7 @@ beforeEach(() => {
     ],
     loading: false,
     hasMore: false,
+    loadingMore: false,
     loadMore: vi.fn(),
     armedCronCount: 0,
   };

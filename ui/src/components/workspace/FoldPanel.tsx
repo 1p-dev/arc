@@ -224,7 +224,7 @@ export default function FoldPanel({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Semantic search..."
-                    className="w-full h-8 pl-7 pr-8 text-xs rounded-xl border border-border bg-background focus:outline-none focus:ring-1 focus:ring-violet-500"
+                    className="w-full h-8 pl-7 pr-8 text-xs rounded-xl border border-border bg-background focus:outline-none focus:ring-1 focus:ring-ring"
                   />
                   {(searchQuery || searchResults !== null) && (
                     <button

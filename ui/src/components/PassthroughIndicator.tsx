@@ -153,11 +153,11 @@ export function PassthroughTabLabel({ clients }: { clients: GatewayClientUsage[]
   return (
     <span className="flex flex-col items-center gap-0.5">
       <span
-        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-neutral-900 ${
+        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary ${
           active ? "motion-safe:animate-pulse ring-2 ring-primary/40" : ""
         }`}
       >
-        <Plug className="h-3 w-3 text-white" strokeWidth={2.5} aria-hidden />
+        <Plug className="h-3 w-3 text-primary-foreground" strokeWidth={2.5} aria-hidden />
       </span>
       <span className={`text-[10px] tabular-nums ${active ? "text-primary" : "text-muted-foreground"}`}>
         {clients === null ? "…" : active ? `${summary.activeClients}` : "idle"}
@@ -188,11 +188,11 @@ export function PassthroughIndicatorView({
     <section aria-label="Background service usage">
       <div className="flex items-center gap-2.5 border-b border-border px-3 py-2.5">
         <span
-          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-neutral-900 ${
+          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary ${
             active ? "motion-safe:animate-pulse ring-2 ring-primary/40" : ""
           }`}
         >
-          <Plug className="h-4 w-4 text-white" strokeWidth={2.5} aria-hidden />
+          <Plug className="h-4 w-4 text-primary-foreground" strokeWidth={2.5} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-semibold text-foreground">Background services</span>

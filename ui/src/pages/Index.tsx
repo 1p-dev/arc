@@ -241,12 +241,12 @@ function AgentSelector({
               // line. Name is inline and the description flows after it, wrapping
               // onto a second line (clamped at 2). Selected = dark, hover = grey.
               "w-full flex items-center gap-2 px-2.5 min-h-[3rem] py-1.5 text-left transition-colors",
-              isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+              isSelected ? "bg-primary" : "hover:bg-accent",
             )}
           >
             <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
-            <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
-              <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+            <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-primary-foreground/70" : "text-muted-foreground")}>
+              <span className={cn("text-[13px] font-medium", isSelected ? "text-primary-foreground" : "text-foreground")}>{aName}</span>
               {/* Where a person chooses who to talk to, so where it matters
                   most that an agent running on somebody else's installation is
                   not picked by mistake. Inline and `align-middle`, the way the
@@ -444,12 +444,12 @@ function AgentPickerPanel({
                 onClick={() => onSelect(index)}
                 className={cn(
                   "w-full flex items-center gap-2 px-2.5 min-h-[3rem] py-1.5 text-left transition-colors",
-                  isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
+                  isSelected ? "bg-primary" : "hover:bg-accent",
                 )}
               >
                 <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
-                <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
-                  <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
+                <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-primary-foreground/70" : "text-muted-foreground")}>
+                  <span className={cn("text-[13px] font-medium", isSelected ? "text-primary-foreground" : "text-foreground")}>{aName}</span>
                   {isRemoteAgent(agent) && <><RemoteAgentBadge className="align-middle" />{" "}</>}
                   {isSelected && (
                     <span className="inline-block align-middle mx-1.5 w-1.5 h-1.5 rounded-full bg-white" />

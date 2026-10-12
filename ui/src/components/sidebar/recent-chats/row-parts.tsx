@@ -1,19 +1,61 @@
 /** The small controls a chat row is built from. */
-import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Check, ChevronDown, Pin } from "lucide-react";
+
+/**
+ * A chat's unread count as the small pill: the primary tone, opaque, 10px
+ * tabular figures, round ends (`corner-shape: round`, as badges are). Drawn
+ * only; the words a screen reader hears are `UnreadCountText`, so a row can
+ * put the pill before its title while the title is still read first.
+ */
+export function UnreadCountPill({ count }: { count: number }) {
+  if (!(count > 0)) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-sidebar-chat-unread-badge
+      className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground [corner-shape:round]"
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+/** The unread count in words, for a screen reader only. */
+export function UnreadCountText({ count }: { count: number }) {
+  if (!(count > 0)) return null;
+  return <span className="sr-only">{count} unread agent {count === 1 ? "message" : "messages"}</span>;
+}
+
+/**
+ * The count and its words together, where the pill follows its label (a
+ * folder heading). A chat row splits them (planning/ui-shell B47): the pill
+ * at the left of the title, where it was before the restyle, and the words
+ * after the title, so the row is read title first.
+ */
 export function UnreadCountBadge({ count }: { count: number }) {
-  if (count <= 0) return null;
+  if (!(count > 0)) return null;
   return (
     <>
-      <span className="sr-only">{count} unread agent {count === 1 ? "message" : "messages"}</span>
-      <span
-        aria-hidden="true"
-        data-sidebar-chat-unread-badge
-        className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
-      >
-        {count > 99 ? "99+" : count}
-      </span>
+      <UnreadCountText count={count} />
+      <UnreadCountPill count={count} />
     </>
+  );
+}
+
+/**
+ * The muted pin at the right end of a pinned chat's row (planning/ui-shell
+ * B38, the mock's `.recents .row .pin`): a mark, not a control, so the row's
+ * own button and menu stay the only targets.
+ */
+export function ChatRowPin() {
+  return (
+    <Pin
+      data-sidebar-chat-pin
+      className="ml-1 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+      strokeWidth={1.75}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -24,14 +66,14 @@ export function UnreadCountBadge({ count }: { count: number }) {
  * what the fold hid.
  */
 export function HiddenHelpersBadge({ count }: { count: number }) {
-  if (count <= 0) return null;
+  if (!(count > 0)) return null;
   return (
     <>
       <span className="sr-only">{count} helper {count === 1 ? "chat" : "chats"} hidden</span>
       <span
         aria-hidden="true"
         data-sidebar-chat-helpers-hidden
-        className="flex shrink-0 items-center gap-0.5 text-[10px] font-medium leading-none tabular-nums opacity-70"
+        className="flex shrink-0 items-center gap-0.5 text-[10px] font-medium leading-none tabular-nums text-muted-foreground"
       >
         <ChevronDown className="h-3 w-3" strokeWidth={2} />
         {count > 99 ? "99+" : count}
@@ -52,10 +94,10 @@ export function SidebarSelectionCheckbox({
       aria-hidden="true"
       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
         disabled
-          ? "border-muted-foreground/25 bg-muted/30"
+          ? "border-sidebar-border bg-sidebar"
           : selected
             ? "border-primary bg-primary text-primary-foreground"
-            : "border-muted-foreground/60 bg-background"
+            : "border-muted-foreground bg-background"
       }`}
     >
       {selected ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
@@ -63,25 +105,26 @@ export function SidebarSelectionCheckbox({
   );
 }
 
+/**
+ * The checkbox at the left of a chat row in selection mode. Outside selection
+ * mode a row has no leading control at all (B38); selection starts from the
+ * row's menu, Ctrl or Cmd click, or a long press (B40, useChatSelectionGestures).
+ *
+ * A row that cannot be selected keeps the box, greyed, and says so with
+ * `aria-disabled` rather than `disabled`: it stays part of the row, so a
+ * right-click on it still reaches the row's menu (B41).
+ */
 export function SidebarChatSelectButton({
   title,
-  selectionMode,
   selected,
   disabled,
-  active,
-  icon,
-  onBeginSelection,
   onSelectionClick,
   onSelectionPointerDown,
   onSelectionPointerEnter,
 }: {
   title: string;
-  selectionMode: boolean;
   selected: boolean;
   disabled: boolean;
-  active: boolean;
-  icon: ReactNode;
-  onBeginSelection: () => void;
   onSelectionClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onSelectionPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onSelectionPointerEnter: (event: ReactPointerEvent<HTMLButtonElement>) => void;
@@ -90,33 +133,27 @@ export function SidebarChatSelectButton({
     <button
       type="button"
       data-sidebar-touch-target
-      disabled={disabled}
+      data-sidebar-chat-select
+      aria-disabled={disabled || undefined}
       aria-label={`${selected ? "Deselect" : "Select"} ${title}`}
-      aria-pressed={selectionMode ? selected : undefined}
+      aria-pressed={selected}
       title={`Select ${title}`}
       onClick={(event) => {
         event.stopPropagation();
-        if (selectionMode) onSelectionClick(event);
-        else onBeginSelection();
+        if (!disabled) onSelectionClick(event);
       }}
       onPointerDown={(event) => {
         event.stopPropagation();
-        if (selectionMode) onSelectionPointerDown(event);
+        if (!disabled) onSelectionPointerDown(event);
       }}
       onPointerEnter={(event) => {
-        if (selectionMode) onSelectionPointerEnter(event);
+        if (!disabled) onSelectionPointerEnter(event);
       }}
-      className={`shrink-0 py-1.5 pl-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
-        disabled
-          ? "cursor-not-allowed text-muted-foreground"
-          : active
-            ? "text-sidebar-primary-foreground"
-            : "text-brand-icon"
+      className={`flex shrink-0 items-center self-stretch pl-[9px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+        disabled ? "cursor-not-allowed" : "cursor-default"
       }`}
     >
-      {selectionMode
-        ? <SidebarSelectionCheckbox selected={selected} disabled={disabled} />
-        : icon}
+      <SidebarSelectionCheckbox selected={selected} disabled={disabled} />
     </button>
   );
 }

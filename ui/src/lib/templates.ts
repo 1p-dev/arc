@@ -49,25 +49,11 @@ export const FALLBACK_TEMPLATES: TemplateSummary[] = [
   { id: "xr-interface-architect", name: "XR Interface Architect", domain: "code", description: "Designs spatial computing interfaces for VR/AR/MR platforms.", emoji: "\u{1F97D}", category: "spatial-computing", source: "bundled" },
 ];
 
-export const CATEGORY_COLOURS: Record<string, string> = {
-  engineering: "bg-blue-100 text-blue-700",
-  design: "bg-purple-100 text-brand-icon",
-  marketing: "bg-amber-100 text-[hsl(var(--status-warn))]",
-  research: "bg-emerald-100 text-[hsl(var(--status-done))]",
-  writing: "bg-rose-100 text-rose-700",
-  product: "bg-teal-100 text-teal-700",
-  "project-management": "bg-indigo-100 text-indigo-700",
-  testing: "bg-orange-100 text-[hsl(var(--status-warn))]",
-  support: "bg-cyan-100 text-cyan-700",
-  specialized: "bg-stone-100 text-stone-700",
-  "spatial-computing": "bg-violet-100 text-brand-icon",
-  custom: "bg-stone-100 text-stone-700",
-  general: "bg-stone-100 text-stone-700",
-};
-
-export function categoryColour(cat: string): string {
-  return CATEGORY_COLOURS[cat] ?? CATEGORY_COLOURS.general;
-}
+/** The category chip on a template. One neutral chip for every category: the
+ *  label names the category, and a category is not a status, so it takes no
+ *  colour (planning/ui-shell ruling 7). The old per-category pastels had no
+ *  dark values and put near-white text on lilac in dark mode. */
+export const CATEGORY_CHIP_CLASS = "bg-muted text-foreground";
 
 export function categoryLabel(cat: string): string {
   return cat

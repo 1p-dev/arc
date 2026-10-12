@@ -29,7 +29,9 @@ import { useMinuteNow } from "@/hooks/useMinuteNow";
 function usageBarColor(percent: number): string {
   if (percent >= 85) return "bg-destructive";
   if (percent >= 60) return "bg-[hsl(var(--status-warn))]";
-  return "bg-blue-500";
+  // Below the warning band the fill is the primary, not a hue: nothing is
+  // wrong yet (planning/ui-shell ruling 7).
+  return "bg-primary";
 }
 
 /** How long until this window's allowance refreshes, e.g. "Resets in 3h".

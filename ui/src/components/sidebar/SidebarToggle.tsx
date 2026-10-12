@@ -1,0 +1,99 @@
+import { forwardRef } from "react";
+import { PanelLeft } from "lucide-react";
+import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import { cn } from "@/lib/utils";
+
+/** The phone drawer the toggle opens there (MobileSidebarDrawer's id). */
+export const MOBILE_NAVIGATION_DRAWER_ID = "mobile-navigation-drawer";
+
+// Desktop: the demo's plain .peek-btn (planning/ui-shell B32, B42), 30px with
+// 8px corners (--radius-md) under the hover tone; phone: the floating pill.
+const TOGGLE_CLASS =
+  "shell-backed flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full [corner-shape:round] bg-card text-muted-foreground shadow-raised transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-[30px] md:w-[30px] md:rounded-[var(--radius-md)] md:[corner-shape:squircle] md:bg-transparent md:shadow-none md:hover:bg-sidebar-accent md:before:hidden";
+
+export interface SidebarToggleProps {
+  className?: string;
+  /**
+   * A phone (planning/ui-shell, B1 as overturned, B13): the sidebar is the
+   * drawer there, so the same icon opens it instead of hiding or pinning the
+   * column. `open` is the drawer's state; `onOpen` opens it.
+   */
+  drawer?: { open: boolean; onOpen: () => void };
+}
+
+/**
+ * The one sidebar icon (planning/ui-shell rulings 14, 15 and 19, B10, B34):
+ * it sits at the top left of the shell row in every state and never moves.
+ * Pinned, it hides the sidebar; hidden, resting on it peeks the sidebar
+ * (useSidebarPeek watches this element) and pressing it pins. While a wide
+ * preview has the sidebar's room (`overrideHidden`, B10) it is the one way
+ * back, so it calls `requestShow` instead; while a preview is on and the
+ * sidebar is pinned, it hides through `requestHide`, the preview's own hide,
+ * never the persisted choice. A sidebar the operator hid stays theirs to pin.
+ *
+ * On a phone it is the drawer's trigger with the contract the bar's Menu
+ * button had: a dialog opener (`aria-haspopup`, `aria-expanded`,
+ * `aria-controls`) the drawer returns focus to on close, with the finger's
+ * reach of about 44px around its 32px circle.
+ *
+ * On a phone it wears the floating row's surface (B34): h-8, round, opaque
+ * card tone on the raised tier with the inset square backing so its glyph sits
+ * on opaque paint (ruling 4), the same as the chat's own controls and the
+ * corner, since it floats over content there. On the desktop it is the
+ * demo's plain 30px icon (B42) on the sidebar's own paint, with the 8px hover
+ * shape of the mock's .peek-btn.
+ */
+export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
+  function SidebarToggle({ className, drawer }, ref) {
+    const { hidden, setHidden, overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
+    if (drawer) {
+      return (
+        <button
+          ref={ref}
+          type="button"
+          data-sidebar-toggle
+          onClick={drawer.onOpen}
+          aria-label="Menu"
+          title="Menu"
+          aria-haspopup="dialog"
+          aria-expanded={drawer.open}
+          aria-controls={MOBILE_NAVIGATION_DRAWER_ID}
+          className={cn(TOGGLE_CLASS, className)}
+        >
+          <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          <ShellTouchReach />
+        </button>
+      );
+    }
+    const shown = !hidden && !overrideHidden;
+    const label = shown ? "Hide sidebar" : "Show sidebar";
+    return (
+      <button
+        ref={ref}
+        type="button"
+        data-sidebar-toggle
+        onClick={() => {
+          // During a preview the icon drives the preview's own hide (B10), as
+          // the avatar did before the bar went: hiding flattens the composer
+          // and the thread and the sidebar comes back when the preview ends,
+          // and the operator's persisted choice is never written.
+          if (overrideHidden) requestShow();
+          else if (previewActive && !hidden) requestHide();
+          // Pinning ends a peek in the same commit (SidebarCollapseContext).
+          else setHidden((current) => !current);
+        }}
+        aria-label={label}
+        title={label}
+        aria-expanded={shown}
+        className={cn(TOGGLE_CLASS, className)}
+      >
+        <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+        {/* A tablet wide enough for the column gets the same reach. */}
+        <ShellTouchReach />
+      </button>
+    );
+  },
+);
+
+export default SidebarToggle;

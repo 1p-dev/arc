@@ -1,20 +1,27 @@
-import { Loader2, MessageSquare, MoreHorizontal, Pin, Users } from "lucide-react";
-import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from "react";
+import { CheckSquare, Loader2, MoreHorizontal, Users, X } from "lucide-react";
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, MutableRefObject, PointerEvent as ReactPointerEvent, ReactElement, ReactNode, RefObject } from "react";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { sessionTitle } from "@/components/session-helpers";
 import { isEngramSession } from "@/lib/agent-detail-policy";
 import { preserveSidebarComposerFocusFrame } from "@/lib/sidebar-navigation";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
-import { HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountBadge } from "./row-parts";
+import { ChatRowPin, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
 import type { LeadHelperToggle } from "./lead-helper-collapse";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
+import { startsSelectionByClick } from "./useChatSelectionGestures";
 /**
  * One chat in the sidebar list.
  *
  * The row is drawn in three places -- pinned, inside a folder, and in the day
  * groups -- so its inputs arrive as one context object rather than twenty props
  * repeated at each call site. The list builds that object once per render.
+ *
+ * Its look is the demo's (planning/ui-shell B37, B38): a 30px row of 13px text
+ * with 9px corners, no glyph before the title, the pin muted at the right of a
+ * pinned chat, and an unread chat told by its title's weight and by its count
+ * in a small pill at the left of the title (B47, where it sat before the
+ * restyle). A read chat has nothing before its title.
  */
 export interface ChatRowContext {
   /** Lower-cased key of the chat currently open, or null. */
@@ -56,10 +63,170 @@ export interface ChatRowContext {
   onMenuAction: (action: SessionMenuAction, key: string, isPinned: boolean, title: string) => void;
   openSession: (key: string, target: HTMLElement) => void;
   beginSelectionMode: (sessionKey: string) => Promise<void>;
+  /** In selection mode: add one row to the selection (its menu's "Select this chat"). */
+  selectChat: (sessionKey: string) => void;
+  /** Leave selection mode, the same exit the selection bar's close uses. */
+  cancelSelection: () => void;
   clickSelection: (event: ReactMouseEvent<HTMLElement>, sessionKey: string) => void;
   beginSelectionDrag: (event: ReactPointerEvent<HTMLElement>, sessionKey: string, selected: boolean) => void;
   continueSelectionDrag: (event: ReactPointerEvent<HTMLElement>, sessionKey: string) => void;
+  beginSelectionLongPress: (event: ReactPointerEvent<HTMLElement>, sessionKey: string, onLongPress: () => void) => void;
+  moveSelectionLongPress: (event: ReactPointerEvent<HTMLElement>) => void;
+  takeLongPressContextMenu: (event: ReactMouseEvent<HTMLElement>, sessionKey: string) => boolean;
+  takeLongPressClick: (sessionKey: string) => boolean;
   projectOrganisation: boolean;
+}
+
+/**
+ * What a chat row's right-click menu holds. Never empty (B41): a row handed
+ * an empty list used to get no menu trigger at all (RowActionsContextMenu
+ * renders a bare row for one), so the browser's own menu opened on a busy row,
+ * on the Engram chat and, in selection mode, on every row that was not
+ * selected. Now:
+ *
+ * - a busy row has one disabled line;
+ * - in selection mode a selected row has the selection's actions, and any
+ *   other row has "Select this chat" (B40) and "Cancel selection", the Select
+ *   item having become the way out;
+ * - a row with no actions of its own (the Engram chat) says so in one
+ *   disabled line;
+ * - otherwise the row's actions, whose first item is Select.
+ */
+export function chatRowMenuItems({
+  actions,
+  busy,
+  selectionMode,
+  isSelected,
+  selectionDisabledReason,
+  selectionActions,
+  onSelectChat,
+  onCancelSelection,
+}: {
+  actions: RowAction[];
+  busy: boolean;
+  selectionMode: boolean;
+  isSelected: boolean;
+  /** Why this row cannot join a selection, or null when it can. */
+  selectionDisabledReason: string | null;
+  selectionActions: RowAction[];
+  onSelectChat: () => void;
+  onCancelSelection: () => void;
+}): RowAction[] {
+  if (busy) return [{ key: "busy", label: "Working…", icon: Loader2, disabled: true }];
+  if (selectionMode) {
+    if (isSelected && selectionActions.length > 0) return selectionActions;
+    return [
+      {
+        key: "select-chat",
+        label: "Select this chat",
+        icon: CheckSquare,
+        disabled: selectionDisabledReason !== null,
+        hint: selectionDisabledReason ?? undefined,
+        onSelect: onSelectChat,
+      },
+      {
+        key: "cancel-selection",
+        label: "Cancel selection",
+        icon: X,
+        separatorBefore: true,
+        onSelect: onCancelSelection,
+      },
+    ];
+  }
+  if (actions.length === 0) return [{ key: "no-actions", label: "No actions for this chat", disabled: true }];
+  return actions;
+}
+
+/** Why a row cannot be selected: running chats and the Engram chat stay out. */
+export function selectionDisabledReason(protectedSession: boolean, isRunning: boolean): string | null {
+  if (isRunning) return "Running";
+  if (protectedSession) return "Reserved";
+  return null;
+}
+
+/**
+ * The row root's classes, shared by the recent, folder and pinned rows. The
+ * selected chat wears the demo's Active tone (`--sidebar-primary`, the mock's
+ * `.row[aria-current]`), a hover the Hover tone; a selected row in selection
+ * mode takes the Active tone too, and a row that cannot be selected greys its
+ * text. All of it opaque paint (ruling 4: no translucent fill under text, no
+ * dimming by opacity).
+ */
+export function chatRowClassName({
+  selectionMode,
+  selectionDisabled,
+  isSelected,
+  isActive,
+  isParent,
+  isDragged,
+}: {
+  selectionMode: boolean;
+  selectionDisabled: boolean;
+  isSelected: boolean;
+  isActive: boolean;
+  isParent: boolean;
+  isDragged: boolean;
+}): string {
+  const state = selectionMode
+    ? selectionDisabled
+      ? "text-muted-foreground"
+      : isSelected
+        ? "bg-sidebar-primary text-sidebar-primary-foreground"
+        : "hover:bg-sidebar-accent"
+    : isActive
+      ? "bg-sidebar-primary text-sidebar-primary-foreground"
+      : isParent
+        ? "bg-sidebar-accent"
+        : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent";
+  return `group relative flex h-8 items-stretch rounded-[9px] py-px bg-clip-content ${state}${isDragged ? " select-none opacity-70" : ""}`;
+}
+
+/**
+ * The classes of the row's own button (the title and its markers). 13px, the
+ * title's weight carrying the state: medium on the open chat (the mock's
+ * `.row[aria-current]`), semibold on an unread one (B38), whose count pill
+ * leads the title (B47).
+ */
+export function chatRowButtonClassName({
+  selectionMode,
+  selectionDisabled,
+  isActive,
+  isUnread,
+}: {
+  selectionMode: boolean;
+  selectionDisabled: boolean;
+  isActive: boolean;
+  isUnread: boolean;
+}): string {
+  const tone = selectionMode
+    ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
+    : isActive
+      ? "text-sidebar-primary-foreground"
+      : "text-sidebar-foreground";
+  // Unread reads as bold (planning/ui-shell B38): semibold, a clear step above the open chat's medium, which also carries the Active fill.
+  const weight = isUnread ? "font-semibold" : !selectionMode && isActive ? "font-medium" : "font-normal";
+  return `flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm ${selectionMode ? "pl-2.5" : "pl-[9px]"} pr-[9px] ${weight} ${tone}`;
+}
+
+/**
+ * The hover dots at the row's right end, as they were before the restyle; the
+ * square right end it had against the row's old full-bleed edge now follows
+ * the row's 9px corner. An element, not a component: Radix's trigger clones it
+ * and needs its ref on the button itself.
+ */
+export function chatRowActionsTrigger(title: string, isActive: boolean): ReactElement {
+  return (
+    <button
+      data-sidebar-chat-action
+      data-sidebar-touch-target
+      type="button"
+      aria-label={`${title} chat actions`}
+      onClick={(e) => e.stopPropagation()}
+      className={`absolute right-0 top-px bottom-px flex items-center rounded-r-[8px] pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card"}`}
+    >
+      <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
+    </button>
+  );
 }
 
 export function renderChatRow(
@@ -72,7 +239,8 @@ export function renderChatRow(
     draggedChatKeys, selectionMode, selectionActions, rename, menuClosedAtRef,
     folderActionFor, projectActionFor, canDragChat, beginChatDrag,
     setDraggedChatKeys, onMenuAction, openSession, beginSelectionMode,
-    clickSelection, beginSelectionDrag, continueSelectionDrag,
+    selectChat, cancelSelection, clickSelection, beginSelectionDrag, continueSelectionDrag,
+    beginSelectionLongPress, moveSelectionLongPress, takeLongPressContextMenu, takeLongPressClick,
     projectOrganisation,
   } = ctx;
     const raw = sessionTitle(s);
@@ -87,6 +255,7 @@ export function renderChatRow(
     const hasLiveCall = liveCallKeys.has(s.key.toLowerCase());
     const isSelected = selectedKeys.has(s.key);
     const selectionDisabled = protectedSession || isRunning;
+    const busy = busyKeys.has(s.key);
     // The fold belongs to this row only when this row is the lead it hangs
     // off; every other row draws and behaves as it always did.
     const foldHelpers = !selectionMode && helperToggle && helperToggle.key === s.key.toLowerCase()
@@ -94,7 +263,7 @@ export function renderChatRow(
       : null;
     if (rename.editingKey === s.key) {
       return (
-        <div key={s.key} className="px-3 py-1.5" style={padLeft ? { paddingLeft: padLeft } : undefined}>
+        <div key={s.key} className="px-[9px] py-0.5" style={padLeft ? { paddingLeft: padLeft } : undefined}>
           <input
             ref={rename.inputRef}
             value={rename.value}
@@ -102,7 +271,7 @@ export function renderChatRow(
             onKeyDown={rename.onKeyDown}
             onBlur={rename.onBlur}
             autoFocus
-            className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+            className="w-full text-sm bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
           />
         </div>
       );
@@ -118,13 +287,23 @@ export function renderChatRow(
           ],
           { includePin: projectOrganisation },
         );
-    const contextActions = selectionMode
-      ? (isSelected ? selectionActions : [])
-      : actions;
+    const menuItems = chatRowMenuItems({
+      actions,
+      busy,
+      selectionMode,
+      isSelected,
+      selectionDisabledReason: selectionDisabledReason(protectedSession, isRunning),
+      selectionActions,
+      onSelectChat: () => selectChat(s.key),
+      onCancelSelection: cancelSelection,
+    });
+    // Ctrl or Cmd click and the long press start selection with this row
+    // (B40); the Engram chat is never selectable, so it starts nothing.
+    const startSelection = protectedSession ? null : () => { void beginSelectionMode(s.key); };
     return (
       <RowActionsContextMenu
         key={s.key}
-        items={busyKeys.has(s.key) ? [] : contextActions}
+        items={menuItems}
         arrow={selectionMode && isSelected}
         contentClassName="w-52"
         onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
@@ -139,54 +318,57 @@ export function renderChatRow(
         draggable={canDragChat(s.key, isSelected)}
         onDragStart={(event) => beginChatDrag(event, s.key, title, isSelected)}
         onDragEnd={() => setDraggedChatKeys([])}
-        className={`group relative flex items-stretch rounded-l-full ${
-          selectionMode
-            ? selectionDisabled
-              ? "opacity-45"
-              : isSelected
-                ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
-                : "hover:bg-sidebar-accent"
-            : isActive
-              ? "bg-sidebar-primary"
-              : isParent
-                ? "bg-sidebar-accent"
-                : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"
-        } ${draggedChatKeys.includes(s.key) ? "select-none opacity-70" : ""}`}
+        // The row's one context-menu handler is Radix's, on this element
+        // (RowActionsContextMenu); this runs before it and only claims the
+        // contextmenu a touch long press raises.
+        onContextMenu={(event) => { takeLongPressContextMenu(event, s.key); }}
+        onPointerDown={(event) => {
+          if (startSelection) beginSelectionLongPress(event, s.key, startSelection);
+        }}
+        onPointerMove={moveSelectionLongPress}
+        className={chatRowClassName({
+          selectionMode,
+          selectionDisabled,
+          isSelected,
+          isActive,
+          isParent,
+          isDragged: draggedChatKeys.includes(s.key),
+        })}
         style={padLeft ? { paddingLeft: padLeft } : undefined}
       >
-        <SidebarChatSelectButton
-          title={title}
-          selectionMode={selectionMode}
-          selected={isSelected}
-          disabled={selectionDisabled}
-          active={isActive}
-          icon={(
-            <MessageSquare
-              data-sidebar-chat-leading-icon
-              className={`h-4 w-4 ${
-                isActive || isUnread ? "fill-current" : "fill-transparent"
-              }`}
-              strokeWidth={2}
-              aria-hidden="true"
-            />
-          )}
-          onBeginSelection={() => { void beginSelectionMode(s.key); }}
-          onSelectionClick={(event) => clickSelection(event, s.key)}
-          onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
-          onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
-        />
+        {selectionMode ? (
+          <SidebarChatSelectButton
+            title={title}
+            selected={isSelected}
+            disabled={selectionDisabled}
+            onSelectionClick={(event) => clickSelection(event, s.key)}
+            onSelectionPointerDown={(event) => beginSelectionDrag(event, s.key, isSelected)}
+            onSelectionPointerEnter={(event) => continueSelectionDrag(event, s.key)}
+          />
+        ) : null}
         <button
           type="button"
-          disabled={selectionMode && selectionDisabled}
-          onClick={(event) => selectionMode
-            ? clickSelection(event, s.key)
-            : openSession(s.key, event.currentTarget)}
+          aria-disabled={selectionMode && selectionDisabled ? true : undefined}
+          onClick={(event) => {
+            if (takeLongPressClick(s.key)) return;
+            if (selectionMode) {
+              if (!selectionDisabled) clickSelection(event, s.key);
+              return;
+            }
+            if (startSelection && startsSelectionByClick(event)) {
+              event.preventDefault();
+              startSelection();
+              return;
+            }
+            openSession(s.key, event.currentTarget);
+          }}
           onPointerDown={(event) => {
-            if (selectionMode) beginSelectionDrag(event, s.key, isSelected);
-            else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
+            if (selectionMode) {
+              if (!selectionDisabled) beginSelectionDrag(event, s.key, isSelected);
+            } else preserveSidebarComposerFocusFrame(event.currentTarget.ownerDocument);
           }}
           onPointerEnter={(event) => {
-            if (selectionMode) continueSelectionDrag(event, s.key);
+            if (selectionMode && !selectionDisabled) continueSelectionDrag(event, s.key);
           }}
           onKeyDown={foldHelpers ? (event) => {
             if (event.key !== "Enter" && event.key !== " ") return;
@@ -196,30 +378,21 @@ export function renderChatRow(
             event.preventDefault();
             openSession(s.key, event.currentTarget);
           } : undefined}
-          className={`min-w-0 flex-1 py-1.5 pl-2.5 pr-2.5 text-left text-sm font-normal flex items-center ${
-            selectionMode
-              ? `select-none ${selectionDisabled ? "cursor-not-allowed text-muted-foreground" : "cursor-default text-sidebar-foreground"}`
-              : isActive
-                ? "text-sidebar-primary-foreground"
-                : "text-sidebar-foreground"
-          }`}
+          className={chatRowButtonClassName({ selectionMode, selectionDisabled, isActive, isUnread })}
           title={selectionMode && isRunning ? `${title} — running` : title}
           aria-current={!selectionMode && isActive ? "page" : undefined}
           aria-expanded={foldHelpers ? foldHelpers.expanded : undefined}
           aria-pressed={selectionMode ? isSelected : undefined}
         >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 min-w-0">
-              {isPinned && projectOrganisation && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-              <span className="min-w-0 flex-1 truncate">{title}</span>
-              {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-              {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
-              {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
-              <UnreadCountBadge count={isUnread ? unreadCount : 0} />
-            </div>
-          </div>
+          <UnreadCountPill count={isUnread ? unreadCount : 0} />
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          {s.room === "team" && <Users data-sidebar-chat-team-room role="img" aria-label="Team room" className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
+          {hasLiveCall && <LiveCallBadge className={isActive ? "text-sidebar-primary-foreground" : undefined} />}
+          {foldHelpers && !foldHelpers.expanded ? <HiddenHelpersBadge count={foldHelpers.hiddenCount} /> : null}
+          <UnreadCountText count={isUnread ? unreadCount : 0} />
+          {isPinned && projectOrganisation ? <ChatRowPin /> : null}
         </button>
-        {busyKeys.has(s.key) ? (
+        {busy ? (
           <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
             <Loader2 className="w-3 h-3 animate-spin" />
           </span>
@@ -231,18 +404,7 @@ export function renderChatRow(
             align="end"
             arrow
             contentClassName="w-52"
-            trigger={
-              <button
-                data-sidebar-chat-action
-                data-sidebar-touch-target
-                type="button"
-                aria-label={`${title} chat actions`}
-                onClick={(e) => e.stopPropagation()}
-                className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
-              >
-                <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
-              </button>
-            }
+            trigger={chatRowActionsTrigger(title, isActive)}
           />
         ) : null}
       </div>

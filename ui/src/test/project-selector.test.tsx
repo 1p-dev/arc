@@ -23,10 +23,13 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.value }));
+/** A phone: the row is in the drawer there (Layout mounts the column nowhere else). */
+const viewport = vi.hoisted(() => ({ phone: false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.phone }));
 
 import { accessibleText } from "./accessible-name";
 import { ProjectSelector } from "@/components/ProjectSelector";
-import { HeaderMenuScrim } from "@/components/HeaderMenuScrim";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 
 const project = {
   id: "project-1",
@@ -48,6 +51,7 @@ const project = {
 
 beforeEach(() => {
   localStorage.clear();
+  viewport.phone = false;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -110,17 +114,19 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
+/**
+ * The sidebar's project row (planning/ui-shell ruling 12, the mock's `.proj`),
+ * the one form left now that the top bar is gone (B1 as overturned): the
+ * desktop column and the phone drawer render it alike (B13).
+ */
 function renderSelector(
   includeLocation = false,
   initialEntry = "/",
-  showDashboardButton = true,
 ) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
-      <header className="group/header peer/header">
-        <ProjectSelector showDashboardButton={showDashboardButton} />
-      </header>
-      <HeaderMenuScrim />
+      <ProjectSelector />
+      <div data-testid="outside" />
       {includeLocation ? <LocationProbe /> : null}
     </MemoryRouter>,
   );
@@ -143,6 +149,35 @@ function getAllProjectsTrigger() {
 
 function getDashboardButton(projectName: string) {
   return screen.getByLabelText(`Open ${projectName} dashboard`);
+}
+
+/** The row inside the phone drawer's primitive: a modal Radix Sheet. */
+function renderInDrawer() {
+  return render(
+    <MemoryRouter>
+      <Sheet open>
+        <SheetContent side="left">
+          <SheetTitle>Navigation menu</SheetTitle>
+          <ProjectSelector />
+        </SheetContent>
+      </Sheet>
+    </MemoryRouter>,
+  );
+}
+
+/**
+ * Gives the picker's list the overflow and the size of a list taller than its
+ * box (jsdom applies no classes and lays nothing out), then turns the wheel
+ * over it and says whether a scroll lock cancelled the scroll.
+ */
+function wheelCancelled(list: HTMLElement): boolean {
+  list.style.overflowX = "hidden";
+  list.style.overflowY = "auto";
+  Object.defineProperty(list, "scrollHeight", { configurable: true, value: 2000 });
+  Object.defineProperty(list, "clientHeight", { configurable: true, value: 400 });
+  const event = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+  list.dispatchEvent(event);
+  return event.defaultPrevented;
 }
 
 describe("ProjectSelector", () => {
@@ -228,21 +263,20 @@ describe("ProjectSelector", () => {
 
     const trigger = getAllProjectsTrigger();
     expect(trigger).toHaveTextContent("All projects");
-    expect(trigger).toHaveClass(
-      "bg-red-700",
-      "text-white",
-      "hover:bg-red-800",
-      "hover:opacity-100",
-      "focus-visible:ring-ring",
-    );
-    expect(trigger).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
+    // The row's name reads red and its avatar is the red Globe box; the row
+    // itself is never a filled red pill.
+    expect(screen.getByText("All projects")).toHaveClass("text-destructive");
+    expect(trigger).not.toHaveClass("bg-red-700");
+    expect(trigger).not.toHaveClass("bg-primary");
+    expect(trigger).toHaveClass("focus-visible:ring-ring");
     const dashboardButton = getDashboardButton("All projects");
-    expect(dashboardButton).toHaveClass(
+    const avatar = dashboardButton.querySelector("[data-project-panel-avatar]");
+    expect(avatar).toHaveClass(
       "bg-red-700",
       "text-white",
       "hover:bg-red-800",
       "hover:opacity-100",
-      "focus-visible:ring-ring",
+      "rounded-full",
     );
     expect(dashboardButton.querySelector("svg")).toHaveAttribute(
       "aria-hidden",
@@ -262,102 +296,87 @@ describe("ProjectSelector", () => {
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(project.id);
   });
 
-  it("dims only below the header and dismisses the picker as an outside press", async () => {
+  it("dismisses the picker as an outside press, with no scrim (planning/ui-shell, B20)", async () => {
     renderSelector();
 
     const trigger = getPickerTrigger("Client Launch");
     fireEvent.click(trigger);
     await screen.findByText("Create Project");
 
-    const scrim = screen.getByTestId("header-menu-scrim");
-    expect(scrim).toHaveClass(
-      "top-[var(--topbar-height)]",
-      "z-[45]",
-      "bg-black/10",
-      "opacity-0",
-      "delay-100",
-      "peer-has-[[data-state=open]]/header:opacity-100",
-      "peer-has-[[data-state=open]]/header:pointer-events-auto",
-      "peer-has-[[data-state=open]]/header:delay-0",
-    );
-    expect(scrim.className).not.toContain("backdrop-blur");
-
-    fireEvent.pointerDown(scrim);
+    expect(screen.queryByTestId("header-menu-scrim")).not.toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByTestId("outside"));
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
   });
 
-  it("uses an uncluttered avatar, clipped name and chevron header trigger", () => {
+  it("is the mock's project row: 26px round avatar, clipped name and a muted chevron", () => {
     renderSelector();
 
     const trigger = getPickerTrigger("Client Launch");
     const dashboardButton = getDashboardButton("Client Launch");
-    expect(screen.getByTestId("project-selector-shell")).toHaveClass(
-      "animate-in",
-      "fade-in-0",
-      "duration-200",
-      "motion-reduce:animate-none",
+    // The mock's .proj: 9px gaps, 7px by 8px padding, 10px corners, the hover
+    // tone, inside the column's 8px gutter.
+    const shell = screen.getByTestId("project-selector-shell");
+    expect(shell).toHaveAttribute("data-project-selector-variant", "panel");
+    expect(shell).toHaveClass(
+      "mx-2",
+      "mb-1.5",
+      "mt-0.5",
+      "gap-[9px]",
+      "rounded-[10px]",
+      "px-2",
+      "py-[7px]",
+      "hover:bg-sidebar-accent",
     );
     expect(trigger).not.toHaveAttribute("title");
-    expect(trigger).toHaveClass("min-w-0", "max-w-full");
-    expect(trigger).not.toHaveClass("topbar-frost");
-    expect(dashboardButton).toHaveClass(
-      "h-10",
-      "w-10",
-      "rounded-xl",
-      "bg-[hsl(var(--brand-950)/0.9)]",
-      "text-[hsl(var(--base-white))]",
-      "ring-1",
+    expect(trigger).toHaveClass("min-w-0", "flex-1", "rounded-[8px]", "text-left");
+    expect(trigger).not.toHaveClass("bg-primary");
+    // The avatar is the Dashboard button: the default project's glyph in the
+    // primary box, a 26px circle.
+    expect(dashboardButton).toHaveClass("h-[26px]", "w-[26px]");
+    const avatar = dashboardButton.querySelector("[data-project-panel-avatar]");
+    expect(avatar).toHaveClass(
+      "h-[26px]",
+      "w-[26px]",
+      "rounded-full",
+      "[corner-shape:round]",
+      "bg-primary",
+      "text-primary-foreground",
     );
+    expect(avatar).toHaveAttribute("aria-hidden", "true");
     expect(dashboardButton.querySelector(".lucide-folder-kanban")).toHaveClass(
-      "h-[18px]",
-      "w-[18px]",
+      "h-3.5",
+      "w-3.5",
     );
-    expect(
-      dashboardButton.querySelector(".lucide-folder-kanban")?.parentElement,
-    ).toHaveClass("h-10", "w-10", "rounded-xl");
     const chevron = trigger.querySelector(".lucide-chevron-down");
-    expect(chevron).toHaveClass("shrink-0");
+    expect(chevron).toHaveClass("shrink-0", "text-muted-foreground");
     expect(trigger).toHaveTextContent("Client Launch");
     const projectName = screen.getByText("Client Launch");
+    expect(projectName).toHaveClass("truncate", "text-sm", "font-medium");
     const anchor = screen.getByTestId("project-selector-anchor");
     expect(anchor).toContainElement(trigger);
     expect(anchor).not.toContainElement(dashboardButton);
     expect(anchor.previousElementSibling).toBe(dashboardButton);
-    expect(anchor).toHaveClass(
-      "w-fit",
-      "max-w-full",
-      "shrink",
-      "md:w-auto",
-      "md:flex-1",
-    );
-    expect(anchor).not.toHaveClass("flex-1");
-    expect(projectName).toHaveClass(
-      "min-w-0",
-      "truncate",
-    );
-    expect(trigger).toHaveClass(
-      "inline-flex",
-      "h-10",
-      "min-w-0",
-      "gap-1",
-      "rounded-xl",
-      "pl-3",
-      "pr-2",
-      "md:w-full",
-      "bg-[hsl(var(--brand-950)/0.9)]",
-      "text-[hsl(var(--base-white))]",
-    );
-    expect(projectName.nextElementSibling).toBe(chevron);
+    // The drawer raises both to a finger's 44px (Sidebar's drawer aside).
+    expect(dashboardButton).toHaveAttribute("data-sidebar-touch-target");
+    expect(trigger).toHaveAttribute("data-sidebar-touch-target");
   });
 
-  it("keeps project switching while hiding the mobile dashboard avatar", async () => {
-    renderSelector(false, "/", false);
+  it("shows the project's description as the row's muted line, and none when it has none", () => {
+    const described = { ...project, description: "Launch plan for the client" };
+    state.value = {
+      ...state.value,
+      projects: [described],
+      selectedProject: described,
+    };
+    const { unmount } = renderSelector();
+    const line = screen.getByText("Launch plan for the client");
+    expect(line).toHaveClass("truncate", "text-[11px]", "text-muted-foreground");
+    expect(getPickerTrigger("Client Launch")).toContainElement(line);
+    unmount();
 
-    fireEvent.click(getPickerTrigger("Client Launch"));
-    expect(screen.queryByTestId("project-dashboard-button")).not.toBeInTheDocument();
-    expect(screen.getByTestId("project-selector-shell")).toHaveClass("gap-0");
-    expect(getPickerTrigger("Client Launch")).toHaveClass("h-11");
-    expect(await screen.findByText("Create Project")).toBeInTheDocument();
+    state.value = { ...state.value, projects: [project], selectedProject: project };
+    renderSelector();
+    expect(getPickerTrigger("Client Launch").querySelector(".text-\\[11px\\]")).toBeNull();
   });
 
   it("opens the dashboard from the avatar without opening the project picker", () => {
@@ -391,7 +410,7 @@ describe("ProjectSelector", () => {
     ).not.toBeNull();
   });
 
-  it("keeps uploaded project avatars full-size in the header control", () => {
+  it("keeps uploaded project avatars full-size in the row's circle", () => {
     const imageProject = {
       ...project,
       avatar: { kind: "image" as const, value: "revision-1" },
@@ -405,12 +424,11 @@ describe("ProjectSelector", () => {
     renderSelector();
 
     const dashboardButton = getDashboardButton("Client Launch");
-    expect(dashboardButton).not.toHaveClass("topbar-frost");
-    expect(dashboardButton).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
+    expect(dashboardButton.querySelector("[data-project-panel-avatar]")).not.toHaveClass("bg-primary");
     expect(dashboardButton.querySelector("img")).toHaveClass(
-      "h-10",
-      "w-10",
-      "rounded-xl",
+      "h-[26px]",
+      "w-[26px]",
+      "rounded-full",
     );
   });
 
@@ -443,7 +461,7 @@ describe("ProjectSelector", () => {
     ).not.toBeNull();
   });
 
-  it("opens a viewport-safe header popover and selects another project", async () => {
+  it("opens a viewport-safe popover below the row and selects another project", async () => {
     const secondProject = {
       ...project,
       id: "project-2",
@@ -467,10 +485,18 @@ describe("ProjectSelector", () => {
     );
     expect(panel).toHaveAttribute("data-side", "bottom");
     expect(panel).toHaveAttribute("data-align", "start");
+    // The floating tier's popup (B36): 14px corners, no border, kept round
+    // over its opaque backing (data-shell-corner), no nub.
     expect(panel).toHaveClass(
-      "max-h-[90dvh]",
+      "max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))]",
       "w-[min(24rem,calc(100vw-1rem))]",
+      "rounded-[14px]",
+      "border-0",
+      "shadow-floating",
     );
+    expect(panel).toHaveAttribute("data-header-popover", "");
+    expect(panel).toHaveAttribute("data-shell-corner", "");
+    expect(panel?.querySelector("[data-popup-arrow]")).toBeNull();
     const secondProjectOption = screen.getByRole("option", {
       name: "Second Project",
     });
@@ -489,7 +515,7 @@ describe("ProjectSelector", () => {
     );
     expect(
       screen.getByRole("button", { name: "Edit Second Project" }),
-    ).toHaveClass("h-11", "w-11", "md:h-9", "md:w-8");
+    ).toHaveClass("h-11", "w-11", "md:h-8", "md:w-8");
 
     fireEvent.click(screen.getByRole("option", { name: "Second Project" }));
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
@@ -633,17 +659,18 @@ describe("ProjectSelector", () => {
     expect(screen.getAllByRole("option")).toHaveLength(options.size);
     expect(screen.getByText("Project 21")).toBeInTheDocument();
     expect(screen.queryByText("Project 22")).not.toBeInTheDocument();
+    // The filter menu's row (planning/ui-shell B51): 32px at 13px with 9px
+    // corners, 44px on a phone, and no divider under each row.
     expect(option("Project 02")).toHaveClass(
       "cursor-pointer",
-      "rounded-none",
+      "rounded-[9px]",
       "w-full",
+      "min-h-11",
+      "md:min-h-8",
+      "text-sm",
     );
-    expect(option("Project 02").parentElement).toHaveClass(
-      "w-full",
-      "after:inset-x-3",
-      "after:border-dashed",
-      "after:border-border/40",
-    );
+    expect(option("Project 02").parentElement).toHaveClass("w-full");
+    expect(option("Project 02").parentElement?.className).not.toMatch(/border-dashed/);
     expect(option("Project 02")).not.toHaveAttribute("title");
     expect(screen.getByLabelText("Pin Project 02")).toHaveClass("cursor-pointer");
     const desktopControls = screen
@@ -712,15 +739,13 @@ describe("ProjectSelector", () => {
     const createButton = await screen.findByText("Create Project");
     const panel = createButton.closest('[role="dialog"]');
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger).toHaveClass("h-10", "overflow-hidden", "rounded-xl");
-    expect(trigger).toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
-    expect(trigger).not.toHaveClass("bg-sidebar-accent");
-    expect(trigger).not.toHaveClass("topbar-frost");
+    expect(trigger).toHaveClass("rounded-[8px]");
+    expect(trigger).not.toHaveClass("bg-primary");
     expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
     expect(panel).toHaveAttribute("data-align", "start");
     expect(panel).toHaveAttribute("data-side", "bottom");
     expect(panel).toHaveClass(
-      "max-h-[90dvh]",
+      "max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))]",
       "w-[min(24rem,calc(100vw-1rem))]",
     );
     expect(createButton.parentElement).toHaveClass("grid", "grid-cols-2");
@@ -778,7 +803,7 @@ describe("ProjectSelector", () => {
     for (const separator of screen.getAllByTestId(
       "pinned-projects-separator",
     )) {
-      expect(separator).toHaveClass("h-2", "bg-muted/30");
+      expect(separator).toHaveClass("h-px", "bg-input");
     }
     expect(state.value.setSelectedProjectId).not.toHaveBeenCalled();
     expect(state.value.setProjectPinned).toHaveBeenCalledWith("project-20", true);
@@ -838,5 +863,61 @@ describe("ProjectSelector", () => {
     await screen.findByRole("option", { name: "Second" });
     expect(screen.queryByRole("button", { name: "Pin Second" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit Second" })).toBeInTheDocument();
+  });
+});
+
+describe("ProjectSelector in the phone drawer", () => {
+  // The drawer is a modal Sheet whose scroll lock cancels every wheel and touch
+  // move that starts outside its content, and the picker is portalled to body.
+  // Found by the shell audit: the list scrolled 0px by finger in the drawer.
+  it("lets its list scroll inside the drawer, because it is modal there", async () => {
+    viewport.phone = true;
+    renderInDrawer();
+
+    const trigger = getPickerTrigger("Client Launch");
+    fireEvent.click(trigger);
+    const list = screen.getByRole("listbox");
+    // The picker is outside the sheet's content, as before; its own lock is
+    // what lets the list scroll.
+    const sheet = screen.getByText("Navigation menu").closest("[role='dialog']")!;
+    expect(sheet.contains(trigger)).toBe(true);
+    expect(sheet.contains(list)).toBe(false);
+    expect(wheelCancelled(list)).toBe(false);
+    // The sheet's lock still holds everywhere else.
+    const outside = document.createElement("div");
+    document.body.appendChild(outside);
+    try {
+      const event = new WheelEvent("wheel", { deltaY: 120, bubbles: true, cancelable: true });
+      outside.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it("is the case that needed it: a non-modal picker in the sheet cannot scroll", async () => {
+    // A control, so the test above cannot pass for a reason other than the
+    // picker's own lock: the same list without it is cancelled by the sheet.
+    viewport.phone = false;
+    renderInDrawer();
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    expect(wheelCancelled(screen.getByRole("listbox"))).toBe(true);
+  });
+
+  it("still selects a project from the drawer and closes", async () => {
+    viewport.phone = true;
+    state.value = {
+      ...state.value,
+      projects: [project, { ...project, id: "project-2", name: "Second Project" }],
+    };
+    renderInDrawer();
+
+    const trigger = getPickerTrigger("Client Launch");
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("option", { name: "Second Project" }));
+
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith("project-2");
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
   });
 });

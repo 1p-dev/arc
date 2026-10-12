@@ -21,6 +21,8 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
+import { createPortal } from "react-dom";
+import { usePhoneLaneSlot } from "@/components/shell/phone-lane";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine";
@@ -60,6 +62,7 @@ import {
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
 import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart } from "./reply-start-hold";
+import { createThreadLanding } from "./thread-landing";
 import { registerScrollerHold } from "@/lib/keep-in-place";
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
@@ -652,7 +655,7 @@ const Thread = ({
   hideVoiceMessage,
   hideVoiceCall,
 }: ThreadProps) => {
-  const { overrideHidden: sidebarHidden } = useSidebarCollapse();
+  const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
   const { riderPanel } = useSurface();
   // This is the same focus signal Layout uses to slide the mobile tab bar out.
@@ -861,6 +864,17 @@ const Thread = ({
   // until they're back at the very bottom (sending or tapping the pill both land
   // there and re-arm it).
   const lockReleasedRef = useRef(false);
+  // Opening a chat lands at its newest message (planning/ui-shell B52). Until
+  // the person acts on the transcript or a run starts once it is on screen,
+  // the chat is landing: the lock above holds whatever the distance, and the
+  // reply-start hold stands aside, so a card in the transcript that draws
+  // after the reveal is followed to the bottom instead of holding the view
+  // where its reply starts (thread-landing.ts). Thread remounts per session,
+  // so every open lands afresh.
+  const [landing] = useState(() => createThreadLanding(threadIsRunning));
+  useLayoutEffect(() => {
+    landing.observeRun(threadIsRunning, threadRevealed);
+  }, [landing, threadIsRunning, threadRevealed]);
   // A tab switch in a card holds its track on screen (lib/keep-in-place.ts). The thread offers that hold for its
   // viewport: a one-frame skip of the follow below, and room under the last message when the card is last and the
   // switch shrank the range (reply-start-hold.ts). The room goes as it leaves the view and with the next message.
@@ -903,7 +917,7 @@ const Thread = ({
     let lastHeight = el.scrollHeight;
     const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
     const recompute = () => {
-      stickToBottomRef.current = !lockReleasedRef.current && dist() <= SCROLL_LOCK_PX;
+      stickToBottomRef.current = !lockReleasedRef.current && (landing.active || dist() <= SCROLL_LOCK_PX);
       if (stickToBottomRef.current) readerAnchorRef.current = null;
     };
     // The release must only fire for scrolls the OPERATOR made. The browser
@@ -918,7 +932,8 @@ const Thread = ({
     // scroll events well after the last touchmove.
     let lastInputAt = 0;
     let scrollbarDrag = false;
-    const markInput = () => { lastInputAt = Date.now(); };
+    // Scroll input is the person acting on the transcript: the landing is over.
+    const markInput = () => { lastInputAt = Date.now(); landing.end(); };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
     const releaseFollow = () => {
       lockReleasedRef.current = true;
@@ -931,6 +946,9 @@ const Thread = ({
     };
     navigationScrollIntentRef.current = registerScrollIntent;
     const onPointerDown = (e: PointerEvent) => {
+      // Any press in the transcript ends the landing: what the person presses
+      // (a card's tab, a link) is theirs to keep in view.
+      landing.end();
       // Only a press on the scrollbar itself is scroll intent (target is the
       // viewport, offsetX past clientWidth = the scrollbar strip). Content
       // clicks must not open a release window.
@@ -944,6 +962,7 @@ const Thread = ({
       if (scrollbarDrag) { scrollbarDrag = false; markInput(); }
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      landing.end();
       if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) markInput();
     };
     const onScroll = () => {
@@ -989,7 +1008,7 @@ const Thread = ({
         navigationScrollIntentRef.current = () => undefined;
       }
     };
-  }, []);
+  }, [landing]);
 
   // Jump to the bottom -- fired by the composer on any send (click, Enter,
   // double-Enter-to-queue) and by the "scroll to end" pill. A single scrollTo
@@ -1068,8 +1087,10 @@ const Thread = ({
   // One exception: a card anywhere in the current turn that grows so tall that
   // following would carry its row's start off the top of the view
   // (reply-start-hold.ts) holds the view instead, whatever rows follow it, and
-  // the follow lets go as if the operator had scrolled up. Not while the thread
-  // settles at load: the reveal pins the bottom itself.
+  // the follow lets go as if the operator had scrolled up. Not while the chat
+  // lands (thread-landing.ts): a card already in the transcript draws from its
+  // placeholder when its record comes in, often after the reveal, and opening
+  // the chat must still end at its newest message (B52).
   const turnStartIdRef = useRef(latestOperatorMessageId);
   turnStartIdRef.current = latestOperatorMessageId;
   const threadRevealedRef = useRef(threadRevealed);
@@ -1093,7 +1114,7 @@ const Thread = ({
         return;
       }
       if (stickToBottomRef.current) {
-        if (grown && threadRevealedRef.current && holdsReplyStart(el, grown)) {
+        if (grown && threadRevealedRef.current && !landing.active && holdsReplyStart(el, grown)) {
           lockReleasedRef.current = true;
           stickToBottomRef.current = false;
           readerAnchorRef.current = captureThreadReaderAnchor(el);
@@ -1116,7 +1137,7 @@ const Thread = ({
     });
     ro.observe(content);
     return () => ro.disconnect();
-  }, [followSkip]);
+  }, [followSkip, landing]);
   useEffect(() => {
     const slot = aboveComposerRef.current;
     if (!slot || !viewportRef.current) return;
@@ -1255,23 +1276,46 @@ const Thread = ({
   const ribbonsActive = Boolean(threadIsRunning || (voiceMode && voiceResponseActive));
 
   // The corner controls on a phone (DECISIONS 97). The thread spans the
-  // screen's width there, so controls floating over its top corners sit on
-  // whatever reaches the top of the view: a card's heading, a reply after a
-  // "Start of reply" jump. On a phone the corners get a band of their own
-  // above the transcript instead; the viewport starts under the controls, so
-  // nothing in the thread ever passes beneath them and every jump that lands
-  // a message at the top of the view lands it in the open. The desktop keeps
-  // its floating corners: its centred reading column clears them.
-  const cornerBand = isMobile && !centered && (topLeft != null || topRight != null);
+  // screen's width there, so controls floating over its top corners would sit
+  // on whatever reaches the top of the view: a card's heading, a reply after a
+  // "Start of reply" jump. In the app shell the chat's own controls (topLeft)
+  // stand in the floating lane instead, between the sidebar icon and the
+  // status corner on the same 10px row (planning/ui-shell B48,
+  // shell/phone-lane): the page already starts under the lane, so the thread
+  // starts right under it with no row of its own for them, and nothing in it
+  // ever passes beneath them. Where there is no lane (outside Layout: the
+  // Bootstrap gate with its providers button at topRight) the corners keep a
+  // band of their own in flow above the transcript, so the viewport starts
+  // under them there too and every jump that lands a message at the top of
+  // the view lands it in the open. The desktop keeps its floating corners:
+  // its centred reading column clears them.
+  const phoneLaneSlot = usePhoneLaneSlot();
+  const controlsInLane = isMobile && !centered && topLeft != null && phoneLaneSlot != null;
+  const cornerBand = isMobile && !centered && ((topLeft != null && !controlsInLane) || topRight != null);
   // While the person types in the composer on a phone the keyboard is up and
-  // the thread is a sliver between the top bar and the composer (64 px at 320
-  // by 568 with a four-line draft), so the band steps aside, as the tab bar
-  // does (Layout.tsx), and comes back when the composer's field lets go of
-  // focus. Hidden rather than unmounted, so the controls keep their state.
-  // It goes and comes back with the keyboard, which moves everything anyway;
-  // a thread pinned to its end stays pinned (the viewport's resize re-pins).
+  // the thread is a sliver above the composer (64 px at 320 by 568 with a
+  // four-line draft), so the band steps aside, as the tab bar does
+  // (Layout.tsx), and comes back when the composer's field lets go of focus.
+  // Hidden rather than unmounted, so the controls keep their state. It goes
+  // and comes back with the keyboard, which moves everything anyway; a thread
+  // pinned to its end stays pinned (the viewport's resize re-pins). The
+  // controls in the lane stay: the lane stays while typing (the sidebar icon
+  // and the corner hold it), so hiding them would give the thread nothing.
   const [composerTyping, setComposerTyping] = useState(false);
   const cornerBandAside = cornerBand && keyboardOpen && composerTyping;
+  // The desktop's floating corners (planning/ui-shell, Phase 3 and B34). The
+  // transcript keeps a clear band at its top so its first message never sits
+  // under the floating chrome (the mock's .thread: 64px of top padding; the
+  // phone has its lane or its band instead). The top-left cluster is the floating
+  // row's chat controls pill (B34): 10px down, as the search pill and the
+  // corner are, and 16px in while the sidebar is pinned (the mock's
+  // .chat-controls, which wins over B34's 12px under B32); right
+  // of the one sidebar icon (12px in, 30px wide, an 8px gap: the mock's 50px)
+  // once the sidebar is hidden or peeking (`hidden` covers both) or a wide
+  // preview has its room, because that icon then stands at the page's top
+  // left. The Rider panel has its own header and no icon.
+  const floatingCorners = !isMobile && !riderPanel && !centered && (topLeft != null || topRight != null);
+  const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
@@ -1286,6 +1330,17 @@ const Thread = ({
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
+      {controlsInLane && phoneLaneSlot
+        // The phone's lane (see controlsInLane): the controls in the lane's
+        // middle, still children of the thread, so their state and context
+        // are the thread's, as everywhere else.
+        ? createPortal(
+          <div data-thread-top-left className="pointer-events-none flex items-center gap-2">
+            {topLeft}
+          </div>,
+          phoneLaneSlot,
+        )
+        : null}
       {cornerBand ? (
         // The phone's band (see cornerBand): the same corners, in flow, at the
         // same inset from the top and the sides as the floating ones, and 4 px
@@ -1298,16 +1353,23 @@ const Thread = ({
             cornerBandAside && "hidden",
           )}
         >
-          <div className="flex items-center gap-2">{topLeft}</div>
+          <div className="flex items-center gap-2">{controlsInLane ? null : topLeft}</div>
           <div className="flex items-center gap-2">{topRight}</div>
         </div>
       ) : (
         <>
-          {topLeft != null && (
+          {topLeft != null && !controlsInLane && (
             // Floats over the top-left of the chat. pointer-events-none so the
             // wrapper never absorbs clicks meant for the chat behind it -- only the
             // button inside (pointer-events-auto) is clickable.
-            <div className="pointer-events-none absolute top-2 left-3 z-[60] flex items-center gap-2">
+            <div
+              data-thread-top-left
+              className={cn(
+                "pointer-events-none absolute top-2.5",
+                topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
+                "z-[60] flex items-center gap-2",
+              )}
+            >
               {topLeft}
             </div>
           )}
@@ -1324,7 +1386,7 @@ const Thread = ({
           "relative flex min-h-0 min-w-0 flex-col",
           !centered && "flex-1",
           // The selected composer draws a 3px halo outside its own box. Keep
-          // the opaque loading overlay clear of that top edge.
+          // the loading overlay, which takes presses, clear of that top edge.
           openedChatPending && "mb-1",
         )}
       >
@@ -1383,6 +1445,12 @@ const Thread = ({
                 : compact
                   ? "px-1 py-4"
                   : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),
+            // The clear band under the floating corners (see floatingCorners).
+            floatingCorners && "pt-16",
+            // While an opened chat settles, nothing in the transcript shows:
+            // the loading overlay above paints no fill of its own, so the
+            // page's wash runs unbroken behind the transcript and the composer.
+            openedChatPending && "invisible",
           )}
           style={{ flexGrow: centered ? 0 : 1 }}
           // Our input-aware latch below is the sole owner of live content

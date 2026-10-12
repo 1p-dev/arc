@@ -28,6 +28,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useProject } from "@/contexts/ProjectContext";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { orderProjectsByPinned } from "@/lib/project-ordering";
@@ -38,28 +39,46 @@ import {
   shouldOpenProjectDashboardAfterSwitch,
 } from "@/lib/project-routes";
 import { ALL_PROJECTS_TRIGGER_CLASS } from "@/lib/all-projects-tone";
-import {
-  HEADER_ICON_BUTTON_PX,
-  HEADER_POPOVER_MARKER,
-  headerNubPopoverSideOffset,
-} from "@/lib/header-popover";
+import { CORNER_POPOVER_SIDE_OFFSET, HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
-/** The phone trigger is `h-11`; the desktop one matches the 40px icon buttons. */
-const PHONE_TRIGGER_PX = 44;
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 const PROJECT_HEADER_DARK_CLASS =
-  "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
+  "bg-primary text-primary-foreground shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
 const ALL_PROJECTS_HEADER_CLASS = ALL_PROJECTS_TRIGGER_CLASS;
+/**
+ * The picker's rows in the filter menu's size (planning/ui-shell B51, the
+ * demo's `.menu-item`): 32px at 13px with 9px corners and a 10px gap, inset
+ * in the list's 6px padding. On a phone they stay 44px for the thumb.
+ */
+const PICKER_ROW =
+  "min-h-11 min-w-0 w-full cursor-pointer gap-2.5 rounded-[9px] py-0 text-sm tracking-normal md:min-h-8";
+/** The filter menu's hairline (the mock's --hair), inset 12px from the panel's edges. */
+const PICKER_HAIRLINE = "mx-1.5 my-1 h-px bg-input";
+const FOOTER_ROW =
+  "flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2.5 rounded-[9px] px-2 text-sm tracking-normal hover:bg-accent md:min-h-8";
 
-interface ProjectSelectorProps {
-  showDashboardButton?: boolean;
-}
-
-export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorProps) {
+/**
+ * The sidebar's project row (planning/ui-shell ruling 12, the mock's `.proj`),
+ * in the desktop column and the phone drawer alike (B13): the avatar is the
+ * Dashboard button, the name with a muted line under it when the project has
+ * one and a chevron open the picker below the row, with the All projects
+ * scope. The top bar's pill went with the bar (B1 as overturned).
+ *
+ * On a phone the row lives in the drawer, a modal Radix Sheet, and the picker
+ * is portalled to body, outside the sheet's content. The sheet's scroll lock
+ * (react-remove-scroll) cancels every wheel and touch move that starts outside
+ * its content, so a non-modal picker there could not be scrolled by finger at
+ * all. There the picker is modal: it takes its own lock, which sits on top of
+ * the sheet's and lets its list scroll, and it traps focus and closes on an
+ * outside press as the sheet's other menus do. The desktop column has no
+ * dialog around it, so the picker stays non-modal there.
+ */
+export function ProjectSelector() {
   const navigate = useNavigate();
   const location = useLocation();
+  const inDrawer = useIsMobile();
   const {
     enabled,
     projects,
@@ -140,6 +159,9 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
     allProjects ||
     (selectedProject!.avatar?.kind !== "image" &&
       selectedProject!.avatar?.kind !== "initials");
+  // The row's muted line: the project's description, when it has one. All
+  // projects has none.
+  const panelSubLine = allProjects ? null : selectedProject!.description?.trim() || null;
 
   const close = () => {
     setOpen(false);
@@ -196,7 +218,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                 setVisibleCount(PROJECT_PAGE_SIZE);
                 setListScrolled(false);
               }}
-              className={query ? "pr-11" : undefined}
+              className={cn("text-sm tracking-normal", query && "pr-11")}
               placeholder="Search projects..."
             />
             {query ? (
@@ -223,7 +245,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
           <CommandList
             ref={listRef}
             className={cn(
-              "scrollbar-none min-w-0 w-full max-h-[calc(90dvh-5.5rem)] overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
+              "scrollbar-none min-w-0 w-full max-h-[calc(90dvh-5.5rem)] overflow-y-auto p-1.5 [&_[cmdk-list-sizer]]:w-full",
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -250,7 +272,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                   navigate(PROJECT_DASHBOARD_ROUTE);
                 }
               }}
-              className="min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none border-b border-dashed border-border/40 px-3 py-0"
+              className={cn(PICKER_ROW, "px-2")}
             >
               <Globe2
                 className="h-4 w-4 shrink-0 text-destructive"
@@ -258,6 +280,15 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
               />
               <span className="min-w-0 flex-1 truncate">All projects</span>
             </CommandItem>
+            {/* The scope apart from the projects: a hairline, where the rows
+                under it no longer carry dividers of their own. */}
+            {visibleProjects.length > 0 ? (
+              <div
+                data-testid="all-projects-separator"
+                className={PICKER_HAIRLINE}
+                aria-hidden="true"
+              />
+            ) : null}
             {visibleProjects.map((project, index) => {
               const pinned = pinnedProjectIds.has(project.id);
               const previousPinned =
@@ -265,26 +296,18 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                 pinnedProjectIds.has(visibleProjects[index - 1].id);
               const separatesPinnedGroup =
                 index > 0 && (pinned !== previousPinned);
-              const nextProject = visibleProjects[index + 1];
-              const showRowDivider =
-                nextProject !== undefined &&
-                pinned === pinnedProjectIds.has(nextProject.id);
               return (
                 <Fragment key={project.id}>
                   {separatesPinnedGroup ? (
                     <div
                       data-testid="pinned-projects-separator"
-                      className="h-2 w-full bg-muted/30"
+                      className={PICKER_HAIRLINE}
                       aria-hidden="true"
                     />
                   ) : null}
-                  <div
-                    className={cn(
-                      "relative min-h-11 w-full",
-                      showRowDivider &&
-                        "after:pointer-events-none after:absolute after:inset-x-3 after:bottom-0 after:border-b after:border-dashed after:border-border/40",
-                    )}
-                  >
+                  {/* No divider under each row: the filter menu's rows stand
+                      apart by their hover tone alone (B51). */}
+                  <div className="relative w-full">
                     <CommandItem
                       value={project.id}
                       onPointerLeave={() => setHighlightedProjectId("")}
@@ -298,7 +321,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                         }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
-                      className="group min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none py-0 pl-3 pr-0"
+                      className={cn(PICKER_ROW, "group pl-2 pr-0")}
                     >
                       <ProjectAvatar project={project} size="sm" />
                       <span className="min-w-0 flex-1 truncate">
@@ -314,8 +337,8 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                         <button
                           type="button"
                           className={cn(
-                            "flex shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                            "h-11 w-11 md:h-9 md:w-8",
+                            "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            "h-11 w-11 md:h-8 md:w-8",
                           )}
                           aria-label={`Edit ${project.name}`}
                           title="Manage project"
@@ -333,8 +356,8 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
                             type="button"
                             disabled={pendingPinIds.has(project.id)}
                             className={cn(
-                              "flex shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
-                              "h-11 w-11 md:h-9 md:w-8",
+                              "flex shrink-0 cursor-pointer items-center justify-center rounded-[9px] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
+                              "h-11 w-11 md:h-8 md:w-8",
                               pinned ? "text-primary" : "text-muted-foreground",
                             )}
                             aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
@@ -370,13 +393,17 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
         </div>
       </Command>
 
+      {/* The footer under the filter menu's hairline: two plain rows side by
+          side at the rows' own size. */}
       <div
-        className="grid shrink-0 grid-cols-2 border-t border-border"
+        className="shrink-0 px-1.5 pb-1.5"
         onMouseEnter={() => setHighlightedProjectId("")}
       >
+        <div className={cn(PICKER_HAIRLINE, "mt-0")} aria-hidden="true" />
+        <div className="grid grid-cols-2 gap-1">
         <button
           type="button"
-          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
+          className={FOOTER_ROW}
           onClick={() => {
             close();
             navigate(PROJECT_ROUTE);
@@ -387,7 +414,7 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
         </button>
         <button
           type="button"
-          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 border-l border-border px-3 text-sm hover:bg-accent"
+          className={FOOTER_ROW}
           onClick={() => {
             close();
             setCreateOpen(true);
@@ -396,29 +423,27 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
           <Plus className="h-4 w-4 text-muted-foreground" />
           Create Project
         </button>
+        </div>
       </div>
     </>
   );
 
-  const trigger = (
-    <div
-      data-testid="project-selector-shell"
-      className={cn(
-        "flex h-full min-w-0 flex-1 animate-in items-center overflow-hidden fade-in-0 duration-200 motion-reduce:animate-none",
-        showDashboardButton ? "gap-2" : "gap-0",
-      )}
-    >
-      {showDashboardButton ? (
+  // The sidebar's row: the mock's .proj, 26px round avatar,
+  // 9px gaps, 7px by 8px padding, 10px corners, the hover tone. The avatar is
+  // the Dashboard button, the name and its line are the picker's trigger, and
+  // the popover anchors to the whole row so it opens below it.
+  const panelTrigger = (
+    <PopoverAnchor asChild>
+      <div
+        data-testid="project-selector-shell"
+        data-project-selector-variant="panel"
+        className="mx-2 mb-1.5 mt-0.5 flex min-w-0 items-center gap-[9px] rounded-[10px] px-2 py-[7px] transition-colors hover:bg-sidebar-accent"
+      >
         <button
           type="button"
           data-testid="project-dashboard-button"
-          className={cn(
-            "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            headerAvatarUsesIconBox &&
-              (allProjects
-                ? ALL_PROJECTS_HEADER_CLASS
-                : PROJECT_HEADER_DARK_CLASS),
-          )}
+          data-sidebar-touch-target
+          className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title="Dashboard"
           aria-label={`Open ${triggerName} dashboard`}
           onClick={() => {
@@ -426,41 +451,35 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
             navigate(PROJECT_DASHBOARD_ROUTE);
           }}
         >
-          {allProjects ? (
-            <span
-              aria-hidden="true"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-            >
-              <Globe2
-                className="h-[18px] w-[18px] shrink-0"
-                aria-hidden="true"
+          <span
+            aria-hidden="true"
+            data-project-panel-avatar
+            className={cn(
+              "flex h-[26px] w-[26px] shrink-0 items-center justify-center overflow-hidden rounded-full [corner-shape:round]",
+              headerAvatarUsesIconBox &&
+                (allProjects
+                  ? ALL_PROJECTS_HEADER_CLASS
+                  : PROJECT_HEADER_DARK_CLASS),
+            )}
+          >
+            {allProjects ? (
+              <Globe2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <ProjectAvatar
+                project={selectedProject!}
+                size="panel"
+                tone="inherit"
               />
-            </span>
-          ) : (
-            <ProjectAvatar
-              project={selectedProject!}
-              size="header"
-              tone="inherit"
-            />
-          )}
+            )}
+          </span>
         </button>
-      ) : null}
-      <PopoverAnchor asChild>
-        <span
-          data-testid="project-selector-anchor"
-          className="inline-flex w-fit min-w-0 max-w-full shrink md:w-auto md:flex-1"
-        >
+        <span data-testid="project-selector-anchor" className="flex min-w-0 flex-1">
           <PopoverTrigger asChild>
             <button
               type="button"
               data-testid="project-selector-trigger"
-              className={cn(
-                "group inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
-                showDashboardButton ? "h-10" : "h-11",
-                allProjects
-                  ? ALL_PROJECTS_HEADER_CLASS
-                  : PROJECT_HEADER_DARK_CLASS,
-              )}
+              data-sidebar-touch-target
+              className="group flex min-w-0 flex-1 cursor-pointer items-center gap-[9px] rounded-[8px] text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title={triggerName.length > 40 ? triggerName : undefined}
               aria-label={
                 allProjects
@@ -469,21 +488,38 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
               }
               aria-expanded={open}
             >
-              <span className="min-w-0 truncate text-left text-sm font-medium">
-                {triggerName}
+              <span className="min-w-0 flex-1 leading-[1.2]">
+                <span
+                  className={cn(
+                    "block truncate text-sm font-medium",
+                    allProjects ? "text-destructive" : "text-sidebar-foreground",
+                  )}
+                >
+                  {triggerName}
+                </span>
+                {panelSubLine ? (
+                  <span className="block truncate text-[11px] font-normal text-muted-foreground">
+                    {panelSubLine}
+                  </span>
+                ) : null}
               </span>
-              <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+              <ChevronDown
+                className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
             </button>
           </PopoverTrigger>
         </span>
-      </PopoverAnchor>
-    </div>
+      </div>
+    </PopoverAnchor>
   );
 
   return (
     <>
       <Popover
         open={open}
+        modal={inDrawer}
         onOpenChange={(nextOpen) => {
           setOpen(nextOpen);
           if (!nextOpen) {
@@ -495,21 +531,19 @@ export function ProjectSelector({ showDashboardButton = true }: ProjectSelectorP
           }
         }}
       >
-        {trigger}
+        {panelTrigger}
         <PopoverContent
           side="bottom"
           align="start"
-          // Flush with the bar's bottom edge, for the 40px desktop pill and
-          // the 44px phone one alike (measured at the 52px bar). The marker
-          // squares the top, where the panel meets the bar.
-          sideOffset={headerNubPopoverSideOffset(
-            showDashboardButton ? HEADER_ICON_BUTTON_PX : PHONE_TRIGGER_PX,
-          )}
+          // A plain 8px drop below the row with no nub; the corner marker
+          // keeps the rounding while the opaque backing stays (index.css,
+          // data-shell-corner).
+          sideOffset={CORNER_POPOVER_SIDE_OFFSET}
           {...HEADER_POPOVER_MARKER}
-          arrow
+          data-shell-corner=""
           collisionPadding={8}
           onOpenAutoFocus={() => setContentReady(true)}
-          className="flex max-h-[90dvh] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden p-0 shadow-lg"
+          className="flex max-h-[min(90dvh,calc(var(--radix-popover-content-available-height,90dvh)-8px))] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-[14px] border-0 p-0 shadow-floating"
         >
           {projectPicker}
         </PopoverContent>

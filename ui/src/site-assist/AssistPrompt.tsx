@@ -96,8 +96,9 @@ interface AssistExplainButtonProps {
  *
  * One definition so the affordance reads the same everywhere it appears -- an
  * operator who learns it on one page recognises it on the next. It shines
- * every so often (see .assist-shine) because a button that never moves is a
- * button nobody notices; the sweep is compositor-only and respects
+ * twice as the page arrives (see .assist-shine) because a button that never
+ * moves is a button nobody notices, then rests, since an idle page commits
+ * nothing (planning/ui-shell B50); the sweep is compositor-only and respects
  * prefers-reduced-motion.
  */
 /**

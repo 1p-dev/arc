@@ -41,9 +41,15 @@ function rowContext(overrides: Partial<ChatRowContext> = {}): ChatRowContext {
     onMenuAction: vi.fn(),
     openSession: vi.fn(),
     beginSelectionMode: vi.fn(async () => {}),
+    selectChat: vi.fn(),
+    cancelSelection: vi.fn(),
     clickSelection: vi.fn(),
     beginSelectionDrag: vi.fn(),
     continueSelectionDrag: vi.fn(),
+    beginSelectionLongPress: vi.fn(),
+    moveSelectionLongPress: vi.fn(),
+    takeLongPressContextMenu: vi.fn(() => false),
+    takeLongPressClick: vi.fn(() => false),
     projectOrganisation: false,
     ...overrides,
   };
@@ -60,7 +66,7 @@ const LEAD: TaggedSessionRow = {
 } as unknown as TaggedSessionRow;
 
 /** The row's own button: the one a click or a keypress lands on. Its title is
- *  the chat's name; the select button's is "Select ..." and the menu's button
+ *  the chat's name; the select button (selection mode only) is "Select ..." and the menu's button
  *  carries an aria-label instead. */
 function leadButton(): HTMLElement {
   return screen.getByTitle("Lead chat");

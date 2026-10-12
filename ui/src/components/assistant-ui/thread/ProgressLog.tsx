@@ -105,7 +105,7 @@ function StatusMark({ status }: { status: ProgressEntry["status"] }) {
 function NoteRow({ entry }: { entry: ProgressEntry }) {
   return (
     <div className={cn(ROW, "text-foreground")}>
-      <Sparkles className={cn(ROW_ICON, "text-cyan-600 dark:text-cyan-400")} aria-hidden="true" />
+      <Sparkles className={cn(ROW_ICON, "text-muted-foreground")} aria-hidden="true" />
       <EntryLabel entry={entry} className="min-w-0 break-words" />
     </div>
   );

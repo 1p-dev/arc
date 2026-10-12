@@ -1,0 +1,637 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The shell's sidebar as the single column (planning/ui-shell rulings 12 to
+ * 14, 19 and 20, B8 to B11, B13, B15, B29, B32, B34): the title row, the
+ * project row, the nav as the mock's rows, the person's card with its account
+ * menu and Trash, the one icon at the top left with its labels per state, the
+ * aside that stays mounted while it hides and peeks, the hidden choice under
+ * aa:sidebarHidden, a job page's own say over it, and the drawer as the same
+ * column. The chat list is a stub with a mount counter: the frame mounts it
+ * once and never again, and it has tests of its own.
+ */
+
+const scope = vi.hoisted(() => {
+  const project = {
+    id: "project-1",
+    name: "Client Launch",
+    description: "Launch plan",
+    avatar: { kind: "default" as const },
+    createdAt: "2026-07-11T00:00:00.000Z",
+    updatedAt: "2026-07-11T00:00:00.000Z",
+    counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
+  };
+  const concrete = () => ({
+    enabled: true,
+    projects: [project],
+    loading: false,
+    ready: true,
+    allProjects: false,
+    lastProjectId: project.id,
+    selectedProject: project,
+    selectedProjectId: project.id,
+    scopeProjectId: project.id,
+    pinnedProjectIds: new Set<string>(),
+    canPinProjects: true,
+    setProjectPinned: vi.fn(async () => undefined),
+    setSelectedProjectId: vi.fn(),
+    setAllProjects: vi.fn(),
+  });
+  return { project, concrete, value: concrete() as Record<string, unknown> };
+});
+const trash = vi.hoisted(() => ({ count: 0 }));
+/** How many times the chat list stub has mounted since the test began. */
+const chatList = vi.hoisted(() => ({ mounts: 0 }));
+
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({
+    settings: { siteName: "Acme", siteDescription: "", helpUrl: "", hasSiteLogo: false, hasSiteIcon: false, hasTopbarLogo: false },
+    ready: true,
+    update: vi.fn(),
+  }),
+}));
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => ({ resetChat: vi.fn(), selectedAgentId: "main" }),
+}));
+vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => scope.value }));
+vi.mock("@/monitors/hooks", () => ({
+  useAgentsMonitor: () => ({ data: { agents: [] }, loading: false }),
+}));
+vi.mock("@/hooks/useProjectLinks", () => ({
+  useProjectScopedAgentsState: (agents: unknown[]) => ({ agents, ready: true }),
+}));
+vi.mock("@/hooks/useChatTrashCount", () => ({ useChatTrashCount: () => trash.count }));
+vi.mock("@/hooks/useFlowRuns", () => ({ useActiveFlowRunCount: () => 0 }));
+vi.mock("@/contexts/DevModeContext", () => ({ useDevMode: () => ({ devMode: false }) }));
+vi.mock("@/contexts/DevelopmentModeContext", () => ({
+  DEVELOPMENT_ENABLED: false,
+  useDevelopmentMode: () => ({ developmentMode: false }),
+}));
+vi.mock("@/hooks/usePromptCaptureEnabled", () => ({ usePromptCaptureEnabled: () => ({ enabled: false }) }));
+vi.mock("@/contexts/OperatorIdentityContext", () => ({
+  useOperatorIdentity: () => ({
+    displayName: "Ada Example",
+    description: "Head of AI",
+    initials: "AE",
+    cardPath: "/manage/contacts",
+  }),
+}));
+vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", async () => {
+  const { useEffect } = await import("react");
+  return {
+    SidebarRecentChats: ({ topContent }: { topContent?: ReactNode }) => {
+      useEffect(() => {
+        chatList.mounts += 1;
+      }, []);
+      return <div data-testid="chat-list" data-sidebar-chat-list>{topContent}</div>;
+    },
+  };
+});
+
+import NavMenu from "@/components/nav/NavMenu";
+import { MAIN_NAV } from "@/components/nav/nav-tree";
+import Sidebar from "@/components/sidebar/Sidebar";
+import {
+  SIDEBAR_HIDDEN_STORAGE_KEY,
+  SidebarCollapseProvider,
+  useSidebarCollapse,
+} from "@/contexts/SidebarCollapseContext";
+
+function Probe() {
+  const location = useLocation();
+  const { hidden, peeking, overrideHidden } = useSidebarCollapse();
+  return (
+    <output data-testid="probe">
+      {location.pathname}{location.search}|{overrideHidden ? "override" : hidden ? "hidden" : "pinned"}|{peeking ? "peek" : "rest"}
+    </output>
+  );
+}
+
+/** Hooks a test can drive the context and the route with, as the peek controller, the preview and a page do. */
+function Controls() {
+  const { setPeeking, requestHide, setPreviewActive } = useSidebarCollapse();
+  const navigate = useNavigate();
+  return (
+    <>
+      <button type="button" onClick={() => setPeeking(true)}>start peek</button>
+      <button type="button" onClick={() => requestHide()}>wide preview</button>
+      <button type="button" onClick={() => setPreviewActive(true)}>preview on</button>
+      <button type="button" onClick={() => navigate("/jobs/job-7")}>open a job</button>
+      <button type="button" onClick={() => navigate("/dashboard")}>leave the job</button>
+    </>
+  );
+}
+
+function Harness({ path = "/dashboard", presentation }: { path?: string; presentation?: "desktop" | "drawer" }) {
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <SidebarCollapseProvider>
+        <div className="relative">
+          <Sidebar presentation={presentation} />
+        </div>
+        <Controls />
+        <Probe />
+      </SidebarCollapseProvider>
+    </MemoryRouter>
+  );
+}
+
+const aside = () => document.querySelector<HTMLElement>("aside[data-sidebar-navigation-scope]")!;
+const state = () => screen.getByTestId("probe").textContent;
+
+beforeEach(() => {
+  localStorage.clear();
+  trash.count = 0;
+  chatList.mounts = 0;
+  scope.value = scope.concrete();
+  for (const name of ["ResizeObserver", "IntersectionObserver", "MutationObserver"]) {
+    vi.stubGlobal(name, class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() { return []; }
+    });
+  }
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+});
+afterEach(cleanup);
+
+describe("the title row", () => {
+  it("is the site's name as text and the search icon, starting after the floating icon", () => {
+    render(<Harness />);
+    const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
+    expect(row.className).toContain("h-12");
+    expect(row.className).toContain("pl-[46px]");
+    expect(screen.getByText("Acme").className).toContain("text-[15px] font-semibold");
+    // Ruling 20: text only, no mark.
+    expect(row.querySelector("img")).toBeNull();
+    const search = within(row as HTMLElement).getByRole("button", { name: "Search" });
+    expect(search).toHaveAttribute("title", "Search (Ctrl K)");
+    expect(search.className).toContain("h-[30px] w-[30px]");
+    expect(search.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("opens the chat search from the chat routes and the plain search elsewhere (B6)", () => {
+    for (const [from, to] of [
+      ["/", "/search?scope=sessions"],
+      ["/chat/main", "/search?scope=sessions"],
+      ["/dashboard", "/search"],
+      ["/manage/memories", "/search"],
+    ]) {
+      render(<Harness path={from} />);
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect(state(), from).toBe(`${to}|pinned|rest`);
+      cleanup();
+    }
+  });
+});
+
+describe("the column", () => {
+  it("is the title row, the project row, New chat, the chat list with the nav at its top, and the person's row (ruling 12)", () => {
+    render(<Harness path="/" />);
+    const column = aside();
+    const parts = [
+      column.querySelector("[data-sidebar-title-row]"),
+      screen.getByLabelText("Choose project. Current project: Client Launch"),
+      screen.getByRole("link", { name: /^New chat/ }),
+      screen.getByTestId("chat-list"),
+      // The nav rides inside the list as its top content (one scroller).
+      screen.getByRole("link", { name: "Dashboard" }),
+      column.querySelector("[data-sidebar-user-row]"),
+    ];
+    for (const part of parts) {
+      expect(part).not.toBeNull();
+      expect(column.contains(part)).toBe(true);
+    }
+    for (let i = 1; i < parts.length; i += 1) {
+      // Each part follows the one before it, or sits inside it (the list holds the nav).
+      const relation = parts[i - 1]!.compareDocumentPosition(parts[i]!);
+      expect(relation & (Node.DOCUMENT_POSITION_FOLLOWING | Node.DOCUMENT_POSITION_CONTAINED_BY), `part ${i}`).not.toBe(0);
+    }
+    expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: "Dashboard" }))).toBe(true);
+    expect(column.querySelector("[data-sidebar-user-row]")!.contains(screen.getByRole("button", { name: /Ada Example/ }))).toBe(true);
+  });
+});
+
+describe("the one icon and the aside", () => {
+  it("hides and pins from the same spot, keeping the chat list mounted (rulings 14, 19, B29)", () => {
+    render(<Harness />);
+    const icon = screen.getByRole("button", { name: "Hide sidebar" });
+    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    // Not on the button: its `.shell-backed` rule sets position: relative,
+    // which beats `absolute` there and puts the icon in the row's flow.
+    expect(icon.className).not.toMatch(/(^|\s)(absolute|left-3|top-2\.5)(\s|$)/);
+    expect(icon).toHaveAttribute("aria-expanded", "true");
+    const list = screen.getByTestId("chat-list");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(aside().className).toContain("relative z-20");
+    expect(aside().querySelector(".cursor-col-resize")).not.toBeNull();
+    expect(aside().style.width).toBe("272px");
+
+    fireEvent.click(icon);
+    expect(state()).toContain("|hidden|rest");
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toBe(icon);
+    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    for (const cls of ["absolute", "left-0", "top-0", "bottom-0", "z-40", "-translate-x-full", "transition-transform", "duration-[160ms]"]) {
+      expect(aside().className, cls).toContain(cls);
+    }
+    expect(aside().className).not.toContain("shadow-floating");
+    // Out of the page and out of the tab order, still mounted, same width.
+    expect(aside()).toHaveAttribute("aria-hidden", "true");
+    expect(aside()).toHaveAttribute("inert");
+    expect(aside().style.width).toBe("272px");
+    expect(aside().querySelector(".cursor-col-resize")).toBeNull();
+    expect(screen.getByTestId("chat-list")).toBe(list);
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("1");
+
+    fireEvent.click(icon);
+    expect(state()).toContain("|pinned|rest");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(aside()).not.toHaveAttribute("aria-hidden");
+    expect(aside()).not.toHaveAttribute("inert");
+    expect(screen.getByTestId("chat-list")).toBe(list);
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+  });
+
+  it("mounts the chat list once, through hide, peek and pin (B29)", () => {
+    render(<Harness />);
+    const list = screen.getByTestId("chat-list");
+    expect(chatList.mounts).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "start peek" }));
+    expect(state()).toContain("|hidden|peek");
+    expect(screen.getByTestId("chat-list")).toBe(list);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(state()).toContain("|pinned|rest");
+    expect(screen.getByTestId("chat-list")).toBe(list);
+    expect(chatList.mounts).toBe(1);
+  });
+
+  it("labels the icon for what a press does in each state, with aria-expanded for the sidebar", () => {
+    render(<Harness />);
+    const icon = screen.getByRole("button", { name: "Hide sidebar" });
+    expect(icon).toHaveAttribute("title", "Hide sidebar");
+    expect(icon).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(icon);
+    expect(icon).toHaveAttribute("aria-label", "Show sidebar");
+    expect(icon).toHaveAttribute("title", "Show sidebar");
+    expect(icon).toHaveAttribute("aria-expanded", "false");
+
+    // A peek is not the sidebar shown: pressing the icon pins it (ruling 15).
+    fireEvent.click(screen.getByRole("button", { name: "start peek" }));
+    expect(state()).toContain("|hidden|peek");
+    expect(icon).toHaveAttribute("aria-label", "Show sidebar");
+    expect(icon).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(icon);
+    expect(state()).toContain("|pinned|rest");
+    expect(icon).toHaveAttribute("aria-label", "Hide sidebar");
+    expect(icon).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+    expect(icon).toHaveAttribute("aria-label", "Show sidebar");
+    expect(icon).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("peeks over the page on the floating tier, and a press inside pins it (rulings 15 to 17)", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+    fireEvent.click(screen.getByRole("button", { name: "start peek" }));
+    expect(state()).toContain("|hidden|peek");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+    expect(aside().className).toContain("translate-x-0 shadow-floating");
+    expect(aside().className).not.toContain("-translate-x-full");
+    expect(aside()).not.toHaveAttribute("aria-hidden");
+    expect(aside()).not.toHaveAttribute("inert");
+
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    expect(state()).toContain("|pinned|rest");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+  });
+
+  it("starts hidden when the browser remembers it so (B8)", () => {
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+    render(<Harness />);
+    expect(state()).toContain("|hidden|rest");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toHaveAttribute("aria-expanded", "false");
+    // A stale or foreign value reads as shown.
+    cleanup();
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "yes");
+    render(<Harness />);
+    expect(state()).toContain("|pinned|rest");
+  });
+
+  it("hides on a job's own page and restores the choice on leaving, without writing it (B9)", () => {
+    render(<Harness />);
+    expect(state()).toContain("/dashboard|pinned|rest");
+
+    fireEvent.click(screen.getByRole("button", { name: "open a job" }));
+    expect(state()).toContain("/jobs/job-7|hidden|rest");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
+    expect(screen.getByRole("button", { name: "Show sidebar" })).toBeInTheDocument();
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+
+    fireEvent.click(screen.getByRole("button", { name: "leave the job" }));
+    expect(state()).toContain("/dashboard|pinned|rest");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(screen.getByRole("button", { name: "Hide sidebar" })).toBeInTheDocument();
+  });
+
+  it("is the way back from a wide preview, which unmounts the aside (B10)", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+    expect(state()).toContain("|override|");
+    expect(document.querySelector("aside[data-sidebar-navigation-scope]")).toBeNull();
+    const icon = screen.getByRole("button", { name: "Show sidebar" });
+    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    fireEvent.click(icon);
+    expect(state()).toContain("|pinned|");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+  });
+
+  it("hides again during a preview through the preview's own hide, never the persisted choice (B10)", () => {
+    // As the avatar did before the bar went: the preview's hide flattens the
+    // composer and the thread, and the sidebar comes back when it ends.
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "preview on" }));
+    fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+    const icon = screen.getByRole("button", { name: "Show sidebar" });
+
+    fireEvent.click(icon);
+    expect(state()).toContain("|pinned|");
+    expect(icon).toHaveAttribute("aria-label", "Hide sidebar");
+
+    fireEvent.click(icon);
+    expect(state()).toContain("|override|");
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+    expect(icon).toHaveAttribute("aria-label", "Show sidebar");
+
+    fireEvent.click(icon);
+    expect(state()).toContain("|pinned|");
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+  });
+
+  it("leaves a sidebar the operator hid theirs to pin during a preview", () => {
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "preview on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(state()).toContain("|pinned|");
+    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
+  });
+
+  describe("a menu opened from inside a peek", () => {
+    // Shell audit: the account menu opens on pointerdown and blocks pointer
+    // events on body, so the aside's click pin never ran; a right-click raises
+    // no click. The peek then closed under the open menu.
+    class TestPointerEvent extends MouseEvent {
+      readonly pointerId = 1;
+      readonly pointerType: string;
+      constructor(type: string, props: PointerEventInit = {}) {
+        super(type, props);
+        this.pointerType = props.pointerType ?? "mouse";
+      }
+    }
+    let savedPointerEvent: typeof window.PointerEvent | undefined;
+    beforeEach(() => {
+      savedPointerEvent = window.PointerEvent;
+      window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+    });
+    afterEach(() => {
+      window.PointerEvent = savedPointerEvent as typeof PointerEvent;
+    });
+
+    function peek() {
+      render(<Harness />);
+      fireEvent.click(screen.getByRole("button", { name: "Hide sidebar" }));
+      fireEvent.click(screen.getByRole("button", { name: "start peek" }));
+      expect(state()).toContain("|hidden|peek");
+    }
+
+    it("pins it when the account menu opens, and the menu opens", async () => {
+      peek();
+      const card = screen.getByRole("button", { name: /Ada Example/ });
+      fireEvent.pointerDown(card, { button: 0, ctrlKey: false, pointerType: "mouse" });
+      expect(state()).toContain("|pinned|rest");
+      expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+      expect(await screen.findByRole("menu")).toBeInTheDocument();
+    });
+
+    it("pins it on a right-click inside it", () => {
+      peek();
+      fireEvent.contextMenu(screen.getByRole("link", { name: "Dashboard" }));
+      expect(state()).toContain("|pinned|rest");
+    });
+  });
+
+  it("has no Admin row, no gear, no edge tab and no rail (rulings 13 and 14)", () => {
+    const { container } = render(<Harness />);
+    expect(screen.queryByRole("button", { name: "Admin" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /collapse sidebar|expand sidebar/i })).toBeNull();
+    expect(container.querySelector('a[href="/admin"]')).toBeNull();
+    expect(aside().className).not.toContain("w-[54px]");
+    expect(aside().className).not.toContain("border-r");
+  });
+});
+
+describe("the nav", () => {
+  it("renders the mock's rows: 34px with 9px corners, 30px sub-rows indented 26px, muted icons", () => {
+    render(<Harness path="/" />);
+    const newChat = screen.getByRole("link", { name: /^New chat/ });
+    expect(newChat.className).toContain("h-[34px]");
+    expect(newChat.className).toContain("rounded-[9px]");
+    expect(newChat.className).toContain("bg-sidebar-primary font-medium text-sidebar-primary-foreground");
+    expect(newChat.className).not.toContain("rounded-l-full");
+    expect(newChat.querySelector("svg")?.getAttribute("class")).toContain("text-muted-foreground");
+
+    const dashboard = screen.getByRole("link", { name: "Dashboard" });
+    expect(dashboard.className).toContain("h-[34px]");
+    expect(dashboard.className).toContain("rounded-[9px] px-[9px] text-sm");
+    expect(dashboard.className).toContain("hover:bg-sidebar-accent");
+    expect(dashboard.className).not.toContain("rounded-l-full");
+    const icon = dashboard.querySelector("svg")!;
+    expect(icon.getAttribute("class")).toContain("h-4 w-4 shrink-0 text-muted-foreground");
+    expect(icon).toHaveAttribute("stroke-width", "1.75");
+    expect(screen.getByTestId("chat-list").querySelector("[data-sidebar-nav]")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    const block = document.querySelector("[data-sidebar-navigation-children]")!;
+    expect(block.className).toContain("pl-[26px]");
+    expect(block.className).toContain("gap-px");
+    const memories = within(block as HTMLElement).getByRole("link", { name: "Memories" });
+    expect(memories.className).toContain("h-[30px]");
+    expect(memories.className).toContain("text-[13px]");
+    expect(memories.className).toContain("rounded-[9px]");
+  });
+
+  it("is New chat, Dashboard, Automations and Manage, in the column's order (ruling 12)", () => {
+    render(<Harness path="/" />);
+    const names = [...aside().querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")]
+      .map((row) => row.textContent?.trim());
+    expect(names).toEqual(["New chat", "Dashboard", "Automations", "Manage"]);
+    // New chat is pinned above the scroller; the rest ride inside the chat list.
+    expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: /^New chat/ }))).toBe(false);
+    expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: "Dashboard" }))).toBe(true);
+  });
+
+  it("keeps the Admin menu's pills: the shape is opt-in", () => {
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <NavMenu tree={MAIN_NAV} pathname="/dashboard" onToggle={() => undefined} onNavigate={() => undefined} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("rounded-l-full");
+    unmount();
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <NavMenu tree={MAIN_NAV} pathname="/dashboard" onToggle={() => undefined} onNavigate={() => undefined} shape="row" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).toContain("rounded-[9px]");
+  });
+});
+
+describe("the project row", () => {
+  it("is the avatar as the Dashboard button, the name with its line, and the picker below the row", async () => {
+    render(<Harness />);
+    const dashboard = screen.getByLabelText("Open Client Launch dashboard");
+    const avatar = dashboard.querySelector("[data-project-panel-avatar]")!;
+    expect(avatar.className).toContain("h-[26px] w-[26px]");
+    expect(avatar.className).toContain("rounded-full");
+    expect(avatar.className).toContain("bg-primary");
+    const trigger = screen.getByLabelText("Choose project. Current project: Client Launch");
+    expect(trigger).toHaveTextContent("Client Launch");
+    expect(screen.getByText("Client Launch").className).toContain("text-sm font-medium");
+    expect(screen.getByText("Launch plan").className).toContain("text-[11px]");
+    expect(trigger.className).not.toContain("topbar");
+    expect(trigger.className).not.toContain("bg-primary");
+    // The row sits between the title row and New chat, as the mock has it.
+    const row = trigger.closest("[data-sidebar-title-row] ~ *")!;
+    expect(row.compareDocumentPosition(screen.getByRole("link", { name: /^New chat/ }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    fireEvent.click(dashboard);
+    expect(state()).toContain("/dashboard|");
+
+    fireEvent.click(trigger);
+    const option = await screen.findByRole("option", { name: "All projects" });
+    const content = option.closest("[data-header-popover]")!;
+    expect(content).toHaveAttribute("data-shell-corner", "");
+    expect(content.className).toContain("rounded-[14px]");
+    expect(content.className).toContain("shadow-floating");
+    expect(content.querySelector("[data-popup-arrow]")).toBeNull();
+  });
+
+  it("reads red under All projects, with no line", () => {
+    scope.value = { ...scope.concrete(), allProjects: true, selectedProject: null };
+    render(<Harness />);
+    const dashboard = screen.getByLabelText("Open All projects dashboard");
+    expect(dashboard.querySelector("[data-project-panel-avatar]")!.className).toContain("bg-red-700");
+    expect(screen.getByText("All projects").className).toContain("text-destructive");
+    expect(screen.queryByText("Launch plan")).toBeNull();
+  });
+});
+
+describe("the footer", () => {
+  it("opens the account menu from the person's card: who, Admin, the often used pages, Help, Log out (ruling 13)", async () => {
+    render(<Harness />);
+    const card = screen.getByRole("button", { name: /Ada Example/ });
+    expect(card).toHaveAttribute("title", "Account menu");
+    expect(card.querySelector("[data-sidebar-user-avatar]")!.className).toContain("h-[26px] w-[26px]");
+    expect(screen.getByText("Head of AI").className).toContain("text-[11px]");
+
+    fireEvent.keyDown(card, { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    expect(menu.className).toContain("w-[256px]");
+    expect(menu.className).toContain("rounded-[14px]");
+    expect(menu.className).toContain("shadow-floating");
+    const head = menu.querySelector("[data-account-menu-head]")!;
+    expect(head).toHaveTextContent("Ada Example");
+    expect(head).toHaveTextContent("Head of AI");
+    expect(within(menu).getByText("Often used")).toBeInTheDocument();
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "AdminOverview",
+      "Runtime",
+      "Providers",
+      "Agent Models",
+      "Usage",
+      "Resources",
+      "Help",
+      "Log out",
+    ]);
+    for (const item of within(menu).getAllByRole("menuitem")) {
+      expect(item.className).toContain("h-8");
+      expect(item.className).toContain("text-sm");
+    }
+    // Log out is plain, as the mock's is: the row's own foreground and the
+    // muted icon. The red it wore read at about 1.3:1 in dark.
+    const logOut = within(menu).getByRole("menuitem", { name: "Log out" });
+    expect(logOut.className).not.toMatch(/text-destructive/);
+    expect(logOut.querySelector("svg")?.getAttribute("class")).toContain("text-muted-foreground");
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Runtime" }));
+    await waitFor(() => expect(state()).toContain("/admin/gateway|"));
+  });
+
+  it("opens Admin's overview from its row", async () => {
+    render(<Harness />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Ada Example/ }), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^Admin/ }));
+    await waitFor(() => expect(state()).toContain("/admin|"));
+  });
+
+  it("shows Trash only while it holds something, counted, and lit on /trash (B11)", () => {
+    render(<Harness />);
+    expect(screen.queryByRole("button", { name: /^Trash/ })).toBeNull();
+    cleanup();
+
+    trash.count = 3;
+    render(<Harness />);
+    const trashButton = screen.getByRole("button", { name: "Trash, 3 chats" });
+    expect(trashButton).toHaveAttribute("title", "Trash (3)");
+    expect(trashButton.className).toContain("h-8 w-8");
+    expect(trashButton).toHaveTextContent("3");
+    expect(trashButton).not.toHaveAttribute("aria-current");
+    fireEvent.click(trashButton);
+    expect(state()).toContain("/trash|");
+    expect(screen.getByRole("button", { name: "Trash, 3 chats" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Trash, 3 chats" }).className).toContain("bg-sidebar-accent");
+  });
+});
+
+describe("the drawer", () => {
+  it("is the same column with the title and project rows, without the toggle, New chat or Dashboard (B13)", () => {
+    render(<Harness presentation="drawer" />);
+    const drawer = document.querySelector("aside[data-mobile-sidebar-drawer]")!;
+    expect(drawer).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /sidebar/i })).toBeNull();
+    const row = screen.getByText("Acme").closest("[data-sidebar-title-row]")!;
+    expect(row.className).toContain("pl-3.5");
+    expect(within(row as HTMLElement).getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Choose project. Current project: Client Launch")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^New chat/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /^Automations/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage" })).toBeInTheDocument();
+    expect(screen.getByTestId("chat-list")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ada Example/ })).toBeInTheDocument();
+  });
+
+  it("never reads or writes the hidden choice", () => {
+    localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, "1");
+    render(<Harness presentation="drawer" />);
+    const drawer = document.querySelector("aside[data-mobile-sidebar-drawer]")!;
+    expect(drawer).not.toHaveAttribute("aria-hidden");
+    expect(drawer).not.toHaveAttribute("inert");
+    expect(drawer.className).not.toContain("translate");
+  });
+});

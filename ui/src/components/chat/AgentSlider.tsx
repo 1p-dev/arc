@@ -289,7 +289,7 @@ export function MemberDetail({ member, now }: { member: StripMember; now: number
               is correctly unmarked rather than guessed at. */}
           {isRemoteAgent(agent) && <RemoteAgentBadge />}
           {isParent && (
-            <span className="shrink-0 rounded-full border border-blue-400/30 bg-blue-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-blue-600 dark:text-blue-400">
+            <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
               Parent chat
             </span>
           )}

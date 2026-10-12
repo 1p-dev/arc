@@ -120,7 +120,7 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
       <div
         className={`flex items-center gap-2 px-3 py-2 bg-muted/50 ${hasChildren || data.remainder ? "border-b border-border" : ""}`}
       >
-        <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+        <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground shrink-0" />
         <span className="text-xs font-medium text-foreground">
           {data.taskLabel || "Subagent Results"}
         </span>

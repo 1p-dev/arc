@@ -279,7 +279,7 @@ function FolderTreeInner<Row>(
       autoFocus
       maxLength={MAX_FOLDER_NAME_LENGTH}
       placeholder={placeholder}
-      className="w-full text-[13px] bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
+      className="w-full text-sm bg-sidebar-accent rounded px-2 py-1 outline-none ring-1 ring-primary"
     />
   );
 
@@ -306,8 +306,11 @@ function FolderTreeInner<Row>(
     };
     const isRenaming = draft?.mode === "rename" && draft.id === f.id;
     const isAddingSub = draft?.mode === "new" && draft.parentId === f.id;
+    // A folder row is the demo's 30px, 13px row (planning/ui-shell B37): its
+    // chevron sits in the nav rows' 16px icon column, so its name starts on
+    // the nav labels' edge, and a chat filed in it starts there too.
     const headPad = depth * 12;
-    const rowPad = headPad + 14;
+    const rowPad = headPad + 26;
     // Hide move targets that would cycle (the hook rejects them too).
     const forbidden = subtreeIds(folders.folders, f.id);
     const otherFolders = ordered.filter((o) => (
@@ -510,13 +513,13 @@ function FolderTreeInner<Row>(
               setDraggedFolderId(null);
             }}
             data-sidebar-navigation-row
-            className={`relative flex items-center gap-1.5 rounded-l-full pr-2 transition-colors ${
+            className={`group/folder-row relative flex h-8 items-center rounded-[9px] py-px bg-clip-content pr-[9px] transition-colors ${
               isDropTarget
                 ? "bg-primary/10 ring-1 ring-inset ring-primary/30"
                 : isFolderNestTarget
                   ? "bg-primary/10 ring-1 ring-inset ring-primary/40"
                 : isActive
-                  ? "bg-sidebar-primary hover:bg-sidebar-primary/90"
+                  ? "bg-sidebar-primary"
                   : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"
             } ${draggedFolderId === f.id ? "select-none opacity-70" : ""
             }`}
@@ -540,20 +543,17 @@ function FolderTreeInner<Row>(
                 onClick={() => folders.toggleCollapsed(f.id)}
                 aria-expanded={!f.collapsed}
                 aria-label={accessibleFolderName === f.name ? undefined : accessibleFolderName}
-                className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left text-sm font-normal transition-colors ${
-                  isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"
+                className={`flex h-full min-w-0 flex-1 items-center gap-2.5 pl-[9px] text-left text-sm font-normal transition-colors ${
+                  isActive ? "font-medium text-sidebar-primary-foreground" : "text-sidebar-foreground"
                 }`}
               >
                 <ChevronRight
-                  className={`w-4 h-4 shrink-0 transition-transform ${
-                    isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"
-                  } ${f.collapsed ? "" : "rotate-90"}`}
+                  className={`mx-px h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${f.collapsed ? "" : "rotate-90"}`}
+                  strokeWidth={1.75}
                   aria-hidden="true"
                 />
                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                <span className={`text-[10px] ${
-                  isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground/50"
-                }`}>{stats.chatCount}</span>
+                <span className="text-[11px] font-normal tabular-nums text-muted-foreground">{stats.chatCount}</span>
                 {renderUnreadBadge?.(stats.unreadCount)}
               </button>
               {!managementDisabled ? (
@@ -565,18 +565,20 @@ function FolderTreeInner<Row>(
                   ariaLabel={`${accessibleFolderName} folder actions`}
                   contentClassName="min-w-[160px]"
                   trigger={(
+                  // Over the row's right end on hover, as a chat row's dots
+                  // are, so the count keeps the pins' right edge at rest.
                   <button
                     type="button"
                     data-sidebar-touch-target
                     aria-label={`${accessibleFolderName} folder actions`}
                     onClick={(e) => e.stopPropagation()}
-                    className={`opacity-0 group-hover/fold:opacity-100 data-[state=open]:opacity-100 p-0.5 transition-opacity ${
+                    className={`absolute bottom-0 right-0 top-0 flex items-center rounded-r-[9px] bg-gradient-to-r from-transparent to-40% pl-5 pr-1.5 opacity-0 transition-opacity focus:outline-none focus-visible:opacity-100 group-hover/folder-row:opacity-100 data-[state=open]:opacity-100 ${
                       isActive
-                        ? "text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground"
-                        : "text-muted-foreground hover:text-foreground"
+                        ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground"
+                        : "to-sidebar-accent text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" /></span>
                   </button>
                   )}
                 />
@@ -586,7 +588,7 @@ function FolderTreeInner<Row>(
           </div>
         </RowActionsContextMenu>
         {!f.collapsed && (
-          <div className="space-y-0.5">
+          <div>
             {onFolderVisible && !page.loaded ? (
               <FolderPageTrigger
                 loading={page.loading}
@@ -616,7 +618,7 @@ function FolderTreeInner<Row>(
   return (
     <ErrorBoundary label="sidebar-folders" fallback={null}>
       {draft?.mode === "new" && !draft.parentId && (
-        <div className="px-2 py-0.5">{nameInput("New folder name")}</div>
+        <div className="px-[9px] py-0.5">{nameInput("New folder name")}</div>
       )}
       {rootFolders.map((f) => renderNode(f, 0, new Set()))}
     </ErrorBoundary>

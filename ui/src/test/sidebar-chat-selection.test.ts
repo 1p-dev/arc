@@ -2,9 +2,13 @@
 
 import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useChatSelectionGestures } from "@/components/sidebar/recent-chats/useChatSelectionGestures";
+import {
+  SELECTION_LONG_PRESS_MS,
+  startsSelectionByClick,
+  useChatSelectionGestures,
+} from "@/components/sidebar/recent-chats/useChatSelectionGestures";
 import {
   nextSidebarChatSelection,
   retainAvailableSidebarChatSelection,
@@ -13,9 +17,9 @@ import {
 const order = ["one", "two", "three", "four"];
 const selectionRows = order.map((key) => ({ key, agentId: "main" })) as never;
 
-function useSelectionScopeHarness(scopeIdentity: string) {
-  const [selectedKeys, setSelectedKeys] = useState(new Set(["one"]));
-  const [selectionMode, setSelectionMode] = useState(true);
+function useSelectionScopeHarness(scopeIdentity: string, startInSelection = true) {
+  const [selectedKeys, setSelectedKeys] = useState(new Set(startInSelection ? ["one"] : []));
+  const [selectionMode, setSelectionMode] = useState(startInSelection);
   const [draggedChatKeys, setDraggedChatKeys] = useState(["one"]);
   const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(true);
   const gestures = useChatSelectionGestures({
@@ -128,5 +132,105 @@ describe("sidebar selection scope", () => {
       } as never, "two");
     });
     expect(result.current.selectedKeys.size).toBe(0);
+  });
+});
+
+/** A pointer event as the row hands it to the gestures. */
+function press(over: Record<string, unknown> = {}) {
+  return {
+    pointerType: "touch",
+    button: 0,
+    clientX: 40,
+    clientY: 100,
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    preventDefault: vi.fn(),
+    ...over,
+  } as never as Parameters<ReturnType<typeof useChatSelectionGestures>["beginSelectionLongPress"]>[0] & { preventDefault: ReturnType<typeof vi.fn> };
+}
+
+describe("the ways into selection mode (planning/ui-shell B40)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("Ctrl or Cmd with a plain left click starts selection; a bare click or another button does not", () => {
+    expect(startsSelectionByClick({ button: 0, ctrlKey: true, metaKey: false })).toBe(true);
+    expect(startsSelectionByClick({ button: 0, ctrlKey: false, metaKey: true })).toBe(true);
+    expect(startsSelectionByClick({ button: 0, ctrlKey: false, metaKey: false })).toBe(false);
+    expect(startsSelectionByClick({ button: 1, ctrlKey: true, metaKey: false })).toBe(false);
+    expect(startsSelectionByClick({ button: 2, ctrlKey: false, metaKey: true })).toBe(false);
+  });
+
+  it("a touch held still for the long press starts selection once, and the click that ends it is swallowed", () => {
+    const { result } = renderHook(() => useSelectionScopeHarness("scope", false));
+    const onLongPress = vi.fn();
+    const event = press();
+
+    act(() => result.current.beginSelectionLongPress(event, "two", onLongPress));
+    // Radix's own 700 ms context-menu press stands down for a prevented event.
+    expect(event.preventDefault).toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS - 1));
+    expect(onLongPress).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onLongPress).toHaveBeenCalledOnce();
+
+    expect(result.current.takeLongPressClick("two")).toBe(true);
+    expect(result.current.takeLongPressClick("two")).toBe(false);
+  });
+
+  it("a press that lifts early, or moves like a scroll, is not a long press", () => {
+    const { result } = renderHook(() => useSelectionScopeHarness("scope", false));
+    const onLongPress = vi.fn();
+
+    act(() => result.current.beginSelectionLongPress(press(), "two", onLongPress));
+    act(() => { window.dispatchEvent(new Event("pointerup")); });
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(onLongPress).not.toHaveBeenCalled();
+
+    act(() => result.current.beginSelectionLongPress(press(), "two", onLongPress));
+    act(() => result.current.moveSelectionLongPress(press({ clientY: 130 })));
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(onLongPress).not.toHaveBeenCalled();
+    expect(result.current.takeLongPressClick("two")).toBe(false);
+  });
+
+  it("a mouse press, or any press already in selection mode, leaves the long press alone", () => {
+    const outside = renderHook(() => useSelectionScopeHarness("scope", false));
+    const onLongPress = vi.fn();
+    const mouse = press({ pointerType: "mouse" });
+    act(() => outside.result.current.beginSelectionLongPress(mouse, "two", onLongPress));
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(onLongPress).not.toHaveBeenCalled();
+    expect(mouse.preventDefault).not.toHaveBeenCalled();
+
+    const inside = renderHook(() => useSelectionScopeHarness("scope", true));
+    const touch = press();
+    act(() => inside.result.current.beginSelectionLongPress(touch, "two", onLongPress));
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(onLongPress).not.toHaveBeenCalled();
+    // In selection mode Radix keeps its own long press, which opens the menu.
+    expect(touch.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("the contextmenu a touch long press raises starts selection at once instead of opening the menu", () => {
+    const { result } = renderHook(() => useSelectionScopeHarness("scope", false));
+    const onLongPress = vi.fn();
+    act(() => result.current.beginSelectionLongPress(press(), "two", onLongPress));
+
+    const contextMenu = { preventDefault: vi.fn() } as never as Parameters<ReturnType<typeof useChatSelectionGestures>["takeLongPressContextMenu"]>[0] & { preventDefault: ReturnType<typeof vi.fn> };
+    let taken = false;
+    act(() => { taken = result.current.takeLongPressContextMenu(contextMenu, "two"); });
+    expect(taken).toBe(true);
+    expect(contextMenu.preventDefault).toHaveBeenCalled();
+    expect(onLongPress).toHaveBeenCalledOnce();
+    act(() => vi.advanceTimersByTime(SELECTION_LONG_PRESS_MS * 2));
+    expect(onLongPress).toHaveBeenCalledOnce();
+
+    // A right-click with no press under way is the row's menu, untouched.
+    const mouseMenu = { preventDefault: vi.fn() } as never as typeof contextMenu;
+    act(() => result.current.beginSelectionLongPress(press({ pointerType: "mouse" }), "three", onLongPress));
+    expect(result.current.takeLongPressContextMenu(mouseMenu, "three")).toBe(false);
+    expect(mouseMenu.preventDefault).not.toHaveBeenCalled();
   });
 });

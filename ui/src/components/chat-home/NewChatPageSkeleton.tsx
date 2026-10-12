@@ -29,7 +29,7 @@ export function NewChatComposerSkeleton() {
     >
       <div
         data-skeleton="composer-shell"
-        className="flex min-h-[84px] w-full border-t border-border bg-card md:min-h-[118px] md:rounded-[40px] md:border md:border-border/80 md:shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)]"
+        className="flex min-h-[84px] w-full border-t border-border bg-card md:min-h-[118px] md:rounded-[40px] md:border md:border-transparent md:shadow-raised"
       >
         <div className="flex min-w-0 flex-1 items-end justify-between gap-2 px-3 pb-2 pt-2.5">
           <Skeleton data-skeleton="composer-avatar" className="h-9 w-9 shrink-0 rounded-full" />

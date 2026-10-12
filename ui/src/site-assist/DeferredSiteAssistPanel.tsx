@@ -12,7 +12,6 @@
  */
 import { Suspense, useEffect } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { isAdminPath } from "@/lib/admin-routes";
 import { LazySiteAssistPanel, preloadSiteAssistPanel } from "./panel-chunk";
 import { useSiteAssist } from "./SiteAssistContext";
 
@@ -26,23 +25,18 @@ import { useSiteAssist } from "./SiteAssistContext";
  * that could differ from the real one a frame later; the panel fades its own in
  * when it mounts.
  *
- * Reads window.location rather than useLocation: this renders inside a Suspense
- * fallback that must not require a Router, and a one-frame placeholder has
- * nothing to stay reactive to.
+ * It starts at the top in every presentation, as the panel does: there is no
+ * top bar (planning/ui-shell, B1 as overturned).
  */
 function PanelFramePlaceholder() {
-  const { widthPx, presentation } = useSiteAssist();
+  const { widthPx } = useSiteAssist();
   const isMobile = useIsMobile();
   if (isMobile) return null;
-  const topbarOffset = isAdminPath(window.location.pathname) ? "0px" : "var(--topbar-height)";
-  const top = presentation === "push"
-    ? "var(--debug-panel-h, 0px)"
-    : `calc(var(--debug-panel-h, 0px) + ${topbarOffset})`;
   return (
     <aside
       aria-hidden
       className="fixed right-0 bottom-0 z-40 flex flex-col bg-card border-l border-border"
-      style={{ width: widthPx, top }}
+      style={{ width: widthPx, top: "var(--debug-panel-h, 0px)" }}
     >
       <div className="h-[calc(var(--subtab-height)+1px)] shrink-0 bg-primary/5 border-b border-border" />
     </aside>

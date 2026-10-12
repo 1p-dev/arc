@@ -32,7 +32,12 @@ const KIND_BORDER: Record<FlowCardKind, string> = {
   timeout:       "#d94a4a",
 };
 
-const SELECTED_BORDER = "#4f6ef7";
+// The selected card takes the focus ring's tone (--ring: near-black in light,
+// near-white in dark). rough.js writes the stroke as an SVG attribute, where
+// var() does not resolve, so it strokes currentColor and the overlay's own
+// `text-ring` supplies the colour, which also follows a theme switch without a
+// redraw.
+const SELECTED_BORDER = "currentColor";
 const ENTRY_BORDER = "#10b981"; // emerald-500
 const EXIT_BORDER = "#dc2626";  // red-600
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -163,7 +168,7 @@ function FlowCardImpl({
       data-card-kind={card.kind}
       data-step-name={card.stepName}
     >
-      <svg ref={svgRef} className="fc-rough-border" xmlns={SVG_NS} />
+      <svg ref={svgRef} className="fc-rough-border text-ring" xmlns={SVG_NS} />
       {hubBadge && (
         <span
           className="fc-hub-badge"

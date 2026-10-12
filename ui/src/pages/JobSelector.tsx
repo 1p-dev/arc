@@ -5,6 +5,7 @@ import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, Part
 import PageHeader from "@/components/PageHeader";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useJobList, type JobSummary, type ListJobsParams } from "@/gateway/jobsApi";
 import { useAgentsMonitor } from "@/monitors/hooks";
@@ -370,6 +371,11 @@ function ResolvedJobSelector() {
   );
   const stickyHeader = (
     <ResponsiveTabHeader
+      // A view route (/jobs/view/<slug>) carries its own way back to the bare
+      // list at every width, as the top bar did for every /jobs/ path
+      // (planning/ui-shell, B1 as overturned); /jobs itself has nowhere to go
+      // back to.
+      leading={viewSlug ? <PageBackButton to="/jobs" label="Back to Jobs" className="mr-2" /> : undefined}
       actions={headlineTotal > 0 ? (
         <span className="text-xs text-muted-foreground">
           {headlineTotal} job{headlineTotal !== 1 ? "s" : ""}

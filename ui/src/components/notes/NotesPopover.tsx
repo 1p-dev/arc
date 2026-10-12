@@ -26,12 +26,17 @@ import {
   NOTES_STICKER_LIMIT,
   type NoteEntry,
 } from "@/contexts/useNotes";
-import { HEADER_POPOVER_MARKER, HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { CORNER_POPUP_PLACEMENT } from "@/components/shell/corner-segments";
+import { HEADER_POPOVER_MARKER } from "@/lib/header-popover";
 import { LazyNotesPopoverEditor, preloadNotesPopoverEditor } from "./editor-chunks";
 import { NoteEditorPlaceholder } from "./NoteEditorPlaceholder";
 import { NoteListRow } from "./NoteListRow";
 
 interface NotesPopoverProps {
+  /** The corner's Notes trigger; the panel opens below it at the corner's
+   *  placement, its nub pointing at the trigger and all four corners rounded
+   *  (CORNER_POPUP_PLACEMENT, B45; data-shell-corner) while the
+   *  HEADER_POPOVER_MARKER backing stays. */
   trigger: ReactNode;
 }
 
@@ -162,10 +167,10 @@ export const NotesPopover = forwardRef<HTMLDivElement, NotesPopoverProps>(
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent
-          align="end"
-          sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          {...CORNER_POPUP_PLACEMENT}
           {...HEADER_POPOVER_MARKER}
-          className="w-[24rem] p-0 rounded-t-none"
+          data-shell-corner=""
+          className="w-[24rem] p-0"
         >
           {view === "list" ? (
             <ListView

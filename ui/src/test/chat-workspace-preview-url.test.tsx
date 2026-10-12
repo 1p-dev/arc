@@ -97,9 +97,13 @@ vi.mock("@/contexts/SessionContext", () => ({
 vi.mock("@/contexts/VoiceSessionContext", () => ({
   useGlobalVoiceSession: () => mocks.voice,
 }));
-vi.mock("@/contexts/SidebarCollapseContext", () => ({
-  useSidebarCollapse: () => mocks.sidebar,
-}));
+vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
+  return {
+    ...actual,
+    useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, ...mocks.sidebar }),
+  };
+});
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/right-panel", () => ({
   RightPanel: () => null,

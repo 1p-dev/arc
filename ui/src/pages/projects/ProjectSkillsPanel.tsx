@@ -57,9 +57,9 @@ const VISIBILITY_LABELS: Record<ProjectSkillVisibility, string> = {
 
 const VISIBILITY_STYLES: Record<ProjectSkillVisibility, string> = {
   force: "border-primary/20 bg-primary/10 text-primary",
-  hint: "border-blue-500/20 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  hint: "border-border bg-muted text-muted-foreground",
   search: "border-border bg-muted text-muted-foreground",
-  routed: "border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  routed: "border-border bg-muted text-muted-foreground",
 };
 
 function projectSkillKey(skill: ProjectSkillMetadata): string {

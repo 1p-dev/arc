@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
  *
  * The default border uses --border (gray/200) so the input visually
  * lines up with cards and other surfaces. The focus ring uses --ring
- * which now points at --brand-950 (navy), so focused inputs get the
+ * which points at the primary tone, so focused inputs get the
  * navy accent matching the Figma highlight.
  */
 const inputVariants = cva(

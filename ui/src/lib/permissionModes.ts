@@ -79,7 +79,7 @@ export const PERMISSION_MODE_PRESENTATION: Readonly<
   custom: {
     icon: "SlidersHorizontal",
     token: "--permission-custom",
-    hue: "--accent-purple",
+    hue: "--accent-purple-400",
     lightHue: "--accent-purple",
   },
 };

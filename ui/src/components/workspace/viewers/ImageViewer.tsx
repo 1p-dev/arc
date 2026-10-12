@@ -34,7 +34,7 @@ export default function ImageViewer({
 
   const src = directUrl || imageSrc(content, mime);
   const zoomBtnCls =
-    "inline-flex h-7 w-7 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer";
+    "inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer";
   return (
     <div
       className={cn(
@@ -70,7 +70,7 @@ export default function ImageViewer({
                 draggable={false}
               />
             </TransformComponent>
-            <div className="absolute bottom-4 right-4 z-10 flex gap-0.5 rounded-xl border border-border bg-card/80 p-1 shadow-lg backdrop-blur-sm">
+            <div className="absolute bottom-4 right-4 z-10 flex gap-0.5 rounded-xl bg-card p-1 shadow-raised">
               <button
                 type="button"
                 onClick={() => zoomOut()}

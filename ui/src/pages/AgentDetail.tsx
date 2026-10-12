@@ -3,6 +3,7 @@ import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, Clock, FolderOpen
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
@@ -486,6 +487,9 @@ function AgentDetailContent({
   const agentHeaderJSX = (
     <>
       <div className={`flex items-start transition-all duration-150 ease-in-out ${compact ? "gap-3 items-center" : "gap-3 sm:gap-5"}`}>
+        {/* The page carries its own way back to the list at every width,
+            where the top bar used to (planning/ui-shell, B1 as overturned). */}
+        <PageBackButton to="/agents" label="Back to Agents" />
         <div className={`relative shrink-0 transition-all duration-150 ease-in-out ${compact ? "scale-[0.35] origin-top-left -mr-[88px] -mb-[88px]" : ""}`}>
           {/* Render md on mobile (64×64), lg on sm+ (136×136). Two
               AvatarEditable instances rather than a CSS scale so the
@@ -1433,7 +1437,7 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
                         {projectOwned && (
                           <button
                             type="button"
-                            className="max-w-48 truncate rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 hover:bg-violet-500/15 dark:text-violet-300"
+                            className="max-w-48 truncate rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-accent"
                             title={`Managed by project ${projectName || s.projectId}`}
                             onClick={(event) => {
                               event.stopPropagation();

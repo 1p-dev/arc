@@ -1619,7 +1619,7 @@ export function RoutingSection() {
                 : "Set up routing together in the side panel"
             }
             icon={<Wand2 className="w-4 h-4 shrink-0" />}
-            className="flex items-center gap-2 px-6 py-3 rounded-full bg-brand-icon text-white text-sm font-semibold shadow-md hover:bg-brand-icon/90 hover:scale-[1.04] active:scale-[0.98] transition-all"
+            className="flex items-center gap-2 px-6 py-3 rounded-full bg-primary text-primary-foreground text-sm font-semibold shadow-md hover:bg-primary/90 hover:scale-[1.04] active:scale-[0.98] transition-all"
           >
             {assistCta.button}
           </AssistPromptButton>
