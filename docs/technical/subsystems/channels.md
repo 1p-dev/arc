@@ -89,5 +89,6 @@ Everything the gateway delivers to Slack goes through the Slack plugin's outboun
 - [Agents and Forge](agents.md)
 - [Voice](voice.md)
 - [Site Assist](site-assist.md)
+- [UI cards](ui-cards.md), for how a card is projected to Telegram with buttons
 - [Triggers and providers](../flowdown/triggers.md)
 - Customer page: [Channels and communication](https://docs.host.example.com/parts/channels/)

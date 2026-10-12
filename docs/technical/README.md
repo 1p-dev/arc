@@ -44,6 +44,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Coding harness](subsystems/coding-harness.md)
 - [Easy MCP server](subsystems/easy-mcp.md)
 - [Managed browser](subsystems/browser.md)
+- [UI cards](subsystems/ui-cards.md)
 
 ## Flowdown
 
