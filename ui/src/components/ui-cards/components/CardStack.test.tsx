@@ -212,8 +212,10 @@ describe("CardStack", () => {
 
   it("covers the fan with the opened card at every width: the other cards leave the screen and the tab order until it is put back", async () => {
     // The live check on mai (planning/ui-cards/lanes/live-check-2.md, item 8): at 390 the fanned cards showed beneath
-    // the opened one. The opened card is the reading surface (DECISIONS 54); the fan behind it is hidden, at any width.
-    for (const width of [390, 1280]) {
+    // the opened one. The opened card is the reading surface (DECISIONS 54); the fan behind it is hidden, at any width
+    // the fan is drawn (under 700 px the deck opens as a strip, DECISIONS 95: CardStack.strip.test.tsx).
+    const was = window.innerWidth;
+    for (const width of [700, 1280]) {
       window.innerWidth = width;
       const view = render(
         <CardStack {...host("stack")} label="3 car sites">
@@ -243,6 +245,7 @@ describe("CardStack", () => {
       }
       view.unmount();
     }
+    window.innerWidth = was;
   });
 
   it("Choose emits the action with the chosen id, closes, and puts the chosen card on top of the deck", async () => {

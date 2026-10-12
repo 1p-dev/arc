@@ -35,6 +35,15 @@ const quarter = (from: number, to: number): Keyframe[] => [{ transform: `perspec
 
 /** The widest a flashcard opens: a card to turn over, not a page to read (DECISIONS 88). */
 const FLIP_W = 420;
+/** The widest a card of the strip is drawn on a phone or a narrow window: about a phone's column, a reading surface. */
+const STRIP_W = 560;
+
+/**
+ * Under this width an opened deck is a strip, not a fan (DECISIONS 95): a fan of five or more cards ran past a 390 px
+ * screen (twelve: eight cards outside, by up to 155 px), and one fitted in would be a pile. The fan's own phone
+ * geometry (a step of 34 px) is gone with it.
+ */
+const PHONE = 700;
 
 type Item = { id: string; node: ReactNode };
 
@@ -163,6 +172,12 @@ const FaceBody = memo(function FaceBody({ node, opened }: { node: ReactNode; ope
  * the other cards stay where they lie in the fan and fade out, out of the
  * tab order and the accessibility tree, until it is put back. Choose is the
  * small button; the chosen card is on top as the fan collapses.
+ *
+ * Under the phone breakpoint (`PHONE`) the opened deck is a strip instead (DECISIONS 95): every card a reading surface
+ * one card wide in its own order, the next peeking, swiped by touch or stepped by the arrows under it and the keys, the
+ * browser's scroll snapping to each card (no layout read while it moves: an IntersectionObserver says which card is in
+ * place), the place and a flashcard deck's counts in the bar. It rises and fades in, and out, as one compositor move;
+ * under reduced motion it neither rises nor slides between cards.
  */
 export default function CardStack(props: ComponentProps<CardStackProps>) {
   const { id, choose, action, label, answered, busy, readOnly, children } = props;
@@ -210,8 +225,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const [centred, setCentred] = useState(false);
   const [deckRect, setDeckRect] = useState<{ left: number; top: number } | null>(null);
   const [w, setW] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1024));
+  const phone = w < PHONE;
   const deckBtn = useRef<HTMLButtonElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  // The strip of a phone (DECISIONS 95): its scroller, and the card an arrow or a key sent it to, while it slides there.
+  const stripRef = useRef<HTMLDivElement>(null);
+  const heading = useRef<string | null>(null);
   // The fan's own controls (its bar, an opened card's marks and links) pressed on a touch screen, fitted as the card's are.
   useHitAreas(overlay, open);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -316,11 +335,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     closing.current = false;
     setView("fan");
     setCentred(false);
-    // A deck that turns over opens straight onto the first card not marked yet, in the one move to the fan.
+    // A deck that turns over opens straight onto the first card not marked yet, in the one move to the fan; a phone's
+    // strip opens on a card too, the chosen one or the first.
     if (flip) {
       setTurned(false);
       setFocus(unmarked(marks) ?? items[0].id);
-    }
+    } else if (phone) setFocus(chosen ?? items[0].id);
     openRef.current = true;
     setOpen(true);
     const first = requestAnimationFrame(() => {
@@ -366,7 +386,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     // The cards travel back, an opened one with them, once the blur has left: no frame blurs while they move.
     const back = () => {
       if (!current()) return;
-      setFocus(null);
+      // A strip leaves with its card in place; the fan puts an opened card back with the rest.
+      if (!stripRef.current) setFocus(null);
       setCentred(false);
       giveUp(reduce ? 50 : 800);
     };
@@ -375,7 +396,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     giveUp(1000);
     // A card still moving (one opened a moment ago) lands first; then the blur leaves, and then the cards go back.
     afterAnimations(
-      stage.current,
+      stripRef.current ?? stage.current,
       () => {
         if (!current()) return;
         flushSync(() => setBlurred(false));
@@ -388,7 +409,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     if (closing.current && !centredRef.current) closeNow();
     // Landed: the blur arrives once every card has, over a fan that stands still.
     else if (!reduce && centredRef.current && !closing.current) {
-      afterAnimations(stage.current, () => {
+      afterAnimations(stripRef.current ?? stage.current, () => {
         if (centredRef.current && !closing.current) setBlurred(true);
       }, { subtree: true });
     }
@@ -410,6 +431,59 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     };
   }, [open]);
 
+  // The strip's card in place, before the strip is first drawn (no slide from the first card): its snap place, read from
+  // the layout once, as the deck opens or the grid gives way to the strip.
+  const stripLaid = phone && view === "fan";
+  const stripShown = open && stripLaid;
+  useLayoutEffect(() => {
+    const box = stripRef.current;
+    const card = focusRef.current ? cardRefs.current[focusRef.current] : null;
+    if (!stripShown || !box || !card) return;
+    heading.current = null;
+    box.scrollLeft = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2;
+  }, [stripShown]);
+  // Which card a swipe has brought into place: the one that shows most, once more than half of it shows, as the browser's
+  // observer reports it. Nothing here reads the layout, so a swipe and the snap after it run on the compositor alone
+  // (DECISIONS 83). A card an arrow or a key sent the strip to keeps the place until it has arrived.
+  useEffect(() => {
+    const box = stripRef.current;
+    if (!stripShown || !box || typeof IntersectionObserver === "undefined") return;
+    const ids = new Map<Element, string>();
+    const shown = new Map<string, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const cardId = ids.get(entry.target);
+          if (cardId) shown.set(cardId, entry.intersectionRatio);
+        }
+        if (heading.current) {
+          // Arrived: the card is in place already.
+          if ((shown.get(heading.current) ?? 0) >= 0.99) heading.current = null;
+          return;
+        }
+        let most = 0.5;
+        let best: string | null = null;
+        for (const [cardId, ratio] of shown) {
+          if (ratio > most) [best, most] = [cardId, ratio];
+        }
+        if (best && best !== focusRef.current) {
+          setTurned(false);
+          setFocus(best);
+          // Keyboard focus on the card that left goes with the card that came (it is out of reach once it has gone).
+          if (box.contains(document.activeElement)) cardRefs.current[best]?.focus({ preventScroll: true });
+        }
+      },
+      { root: box, threshold: [0, 0.25, 0.5, 0.75, 0.99, 1] },
+    );
+    for (const it of items) {
+      const card = cardRefs.current[it.id];
+      if (!card) continue;
+      ids.set(card, it.id);
+      observer.observe(card);
+    }
+    return () => observer.disconnect();
+  }, [stripShown, items]);
+
   // Escape, the focus trap, and the first focus once the fan has landed.
   useEffect(() => {
     if (!open) return;
@@ -418,7 +492,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         e.preventDefault();
         // On its way out: nothing else moves until the cards have gone back.
         if (closing.current) return;
-        if (focusRef.current) {
+        if (focusRef.current && !stripRef.current) {
           setFocus(null);
           setTurned(false);
         } else closeCurrent();
@@ -426,6 +500,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         // A turned card is marked from the keyboard: Not yet on the left, Knew it on the right, as the buttons sit.
         e.preventDefault();
         markRef.current(e.key === "ArrowRight" ? KNEW : NOT_YET);
+      } else if (stripRef.current && !closing.current && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End")) {
+        // The strip steps a card with the arrows, to its ends with Home and End, and keyboard focus goes with the card.
+        e.preventDefault();
+        const at = items.findIndex((it) => it.id === focusRef.current);
+        stepRef.current?.(e.key === "Home" ? 0 : e.key === "End" ? n - 1 : at + (e.key === "ArrowRight" ? 1 : -1), true);
       } else if (e.key === "Tab" && overlay.current) {
         const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]')).filter((node) => !node.closest("[inert]"));
         if (!nodes.length) return;
@@ -480,6 +559,33 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     await back.finished.catch(() => undefined);
   };
   /**
+   * The strip brings a card into place (DECISIONS 95): the scroll to its snap place, smooth unless motion is reduced, read
+   * from the layout once, at the press, never while it moves; the place in the bar goes there at once and keeps to it
+   * while the strip slides past the cards between (`heading`, which the observer below clears on arrival).
+   */
+  const goTo = (cardId: string, withFocus = false) => {
+    const box = stripRef.current;
+    const card = cardRefs.current[cardId];
+    if (!box || !card) return;
+    if (cardId !== focusRef.current) {
+      heading.current = cardId;
+      setTurned(false);
+      setFocus(cardId);
+      focusRef.current = cardId;
+    }
+    const left = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2;
+    if (typeof box.scrollTo === "function") box.scrollTo({ left, behavior: reduce ? "instant" : "smooth" });
+    else box.scrollLeft = left;
+    if (withFocus) card.focus({ preventScroll: true });
+  };
+  /** One card along, or to a card by its place; nothing past either end. */
+  const step = (to: number, withFocus = false) => {
+    const target = items[Math.max(0, Math.min(n - 1, to))];
+    if (target && target.id !== focusRef.current) goTo(target.id, withFocus);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  /**
    * A mark on the opened card: it goes back to the fan with its dot as the next unmarked card opens, and keyboard focus
    * goes with it; after the last, Done (the fan's close puts focus there). The pressed button leaves with the turned
    * side, so focus left on it fell to the page after every mark (live check 2026-10-12, fault 6).
@@ -491,7 +597,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     props.onChange?.(next);
     setTurned(false);
     const following = unmarked(next, items.findIndex((it) => it.id === id));
-    if (following) {
+    if (following && stripRef.current) goTo(following, true);
+    else if (following) {
       setFocus(following);
       requestAnimationFrame(() => cardRefs.current[following]?.focus({ preventScroll: true }));
     } else {
@@ -514,7 +621,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     }
     props.onChange?.({});
     setTurned(false);
-    if (open) setFocus(items[0].id);
+    if (open && stripRef.current) goTo(items[0].id);
+    else if (open) setFocus(items[0].id);
     // The press leaves with the marks: focus goes to the first card, or to the deck.
     requestAnimationFrame(() => (open ? cardRefs.current[items[0].id] : deckBtn.current)?.focus({ preventScroll: true }));
   };
@@ -533,15 +641,15 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   const viewH = typeof window !== "undefined" ? window.innerHeight : 800;
   const centreY = Math.round(Math.max(0, viewH / 2 - cardH / 2));
-  const narrow = w < 700;
   // The opened card: the chat column's width, a reading surface (DECISIONS 54); a flashcard opens no wider than a card.
   const faceW = flip ? Math.min(openW, FLIP_W) : openW;
-  let spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
+  // The fan is drawn at and over the phone breakpoint only; under it the deck opens as a strip (DECISIONS 95).
+  let spread = Math.min(170, (w - 300) / Math.max(n - 1, 1));
   // A desktop fan keeps every card inside the viewport, 12 px from each edge (live check 2026-10-12, R19: twelve tall
   // faces reached past the right edge at 1280, and past the bottom at 1280 by 720). Each card's turned box, at its tilt
   // of 6 degrees a step out, bounds the step across and the drop that grows with the square of the step.
   let drop = 9;
-  for (let i = 0; i < n && !narrow; i += 1) {
+  for (let i = 0; i < n; i += 1) {
     const k = Math.abs(i - (n - 1) / 2);
     const turn = (k * Math.PI) / 30;
     if (!k) continue;
@@ -553,9 +661,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     // The opened card: centred at the column's width, its top a little under the bar, never scaled, over every other.
     // The others keep their places in the fan, hidden under it (`covered` below), so nothing else moves.
     if (focus && ord[i].id === focus) return { x: -Math.round((faceW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, zIndex: 20 + n };
-    return narrow
-      ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, zIndex: 10 - Math.abs(Math.round(k)) }
-      : { x: k * spread, y: k * k * drop, rotate: k * 6, zIndex: 10 + i };
+    return { x: k * spread, y: k * k * drop, rotate: k * 6, zIndex: 10 + i };
   };
   const t = reduce ? { duration: 0 } : SPRING_DECK;
   // A covered card fades rather than springs (opacity never springs): out as the opened card grows, back as it returns.
@@ -612,20 +718,41 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // over draws one side of the opened card in a box that turns whole, the card's surface with it: the back once it is
   // turned, its words said politely as it turns, and once turned the two marks under it.
   const dot = (it: Item) => (marks[it.id] ? <span className="uc-rcard-dot uc-round" data-mark={marks[it.id]} aria-hidden="true" /> : null);
+  /**
+   * The back's two marks (DECISIONS 96): a cross (not yet) and a tick (knew it), each in a 44 px circle in the cards' red
+   * and green, in the order the arrow keys mark them, each word under its icon. The words stay: the cross alone is the
+   * glyph of the fan's own Close, a bar above it, and read as one at a glance (planning/ui-cards/lanes/phone-deck.md).
+   * The button is the circle and its word, so a finger's press is never under 44 px.
+   */
+  const markButtons = (
+    <div className="uc-rcard-actions uc-marks">
+      <PlainButton className="uc-mark" tone="danger" onClick={(e) => (e.stopPropagation(), markCard(NOT_YET))}>
+        <span className="uc-mark-icon uc-round">
+          <ChromeIcon name="x" />
+        </span>
+        <span className="uc-mark-label">Not yet</span>
+      </PlainButton>
+      <PlainButton className="uc-mark" tone="success" onClick={(e) => (e.stopPropagation(), markCard(KNEW))}>
+        <span className="uc-mark-icon uc-round">
+          <ChromeIcon name="check" />
+        </span>
+        <span className="uc-mark-label">Knew it</span>
+      </PlainButton>
+    </div>
+  );
+  /** A flashcard drawn opened: one side in a box that turns whole, the back and its marks once the card in hand is turned. */
+  const turnFace = (it: Item, inHand: boolean) => (
+    <div ref={inHand ? flipBox : undefined} className="uc-rcard-turn">
+      <div className="uc-rcard-side" aria-live={inHand ? "polite" : undefined}>
+        <FaceBody node={inHand && turned ? backs[items.indexOf(it)] : it.node} opened />
+      </div>
+      {dot(it)}
+      {inHand && turned && marking ? markButtons : null}
+    </div>
+  );
   const face = (it: Item, focused = false) =>
     flip && focused ? (
-      <div ref={flipBox} className="uc-rcard-turn">
-        <div className="uc-rcard-side" aria-live="polite">
-          <FaceBody node={turned ? backs[items.indexOf(it)] : it.node} opened />
-        </div>
-        {dot(it)}
-        {turned && marking ? (
-          <div className="uc-rcard-actions">
-            <PlainButton label="Not yet" onClick={(e) => (e.stopPropagation(), markCard(NOT_YET))} />
-            <PlainButton label="Knew it" variant="primary" onClick={(e) => (e.stopPropagation(), markCard(KNEW))} />
-          </div>
-        ) : null}
-      </div>
+      turnFace(it, true)
     ) : (
     <>
       <FaceBody node={it.node} opened={focused} />
@@ -715,6 +842,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
               aria-labelledby={titleId}
               ref={overlay}
               data-view={view}
+              data-layout={stripLaid ? "strip" : undefined}
               data-flip={flip ? "" : undefined}
               // Built ahead of the click: laid out where the deck is, but neither drawn, nor hit, nor in the accessibility tree.
               style={open ? sized : { ...sized, visibility: "hidden" }}
@@ -723,7 +851,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 ref={scrim}
                 className="uc-overlay-scrim"
                 data-blur={(reduce ? centred : blurred) ? "on" : undefined}
-                onClick={() => (focus && !closing.current ? setFocus(null) : closeCurrent())}
+                onClick={() => (focus && !closing.current && !stripLaid ? setFocus(null) : closeCurrent())}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: centred ? 1 : 0 }}
                 transition={{ duration: reduce ? 0 : 0.22 }}
@@ -733,13 +861,16 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                   {label ?? `${n} cards`}
                 </span>
                 <span className="uc-overlay-tools">
-                  {flip ? (
-                    <span className="uc-overlay-count uc-tnum">
+                  {flip || stripLaid ? (
+                    // The place, and a flashcard deck's counts; on a phone's strip a screen reader hears the place change.
+                    <span className="uc-overlay-count uc-tnum" aria-live={stripLaid ? "polite" : undefined}>
                       {focus ? `${items.findIndex((it) => it.id === focus) + 1} / ${n}` : ""}
-                      <span className="uc-overlay-counts">
-                        {focus ? " · " : ""}
-                        {counts}
-                      </span>
+                      {flip ? (
+                        <span className="uc-overlay-counts">
+                          {focus ? " · " : ""}
+                          {counts}
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                   {flip ? (
@@ -754,11 +885,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                     label="View"
                     value={view}
                     onChange={(v) => {
-                      setFocus(null);
+                      // Back from the grid a phone's strip opens on the card it last had in place, or the first.
+                      setFocus(phone && v === "fan" ? (focusRef.current ?? items[0]?.id ?? null) : null);
+                      setTurned(false);
                       setView(v as "fan" | "grid");
                     }}
                     options={[
-                      { value: "fan", label: "Fan" },
+                      { value: "fan", label: phone ? "Cards" : "Fan" },
                       { value: "grid", label: "Grid" },
                     ]}
                   />
@@ -767,7 +900,83 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                   </button>
                 </span>
               </motion.div>
-              {view === "fan" ? (
+              {stripLaid ? (
+                <>
+                  <motion.div
+                    ref={stripRef}
+                    className="uc-strip"
+                    style={{ "--uc-strip-max": `${flip ? FLIP_W : STRIP_W}px` } as CSSProperties}
+                    // Rises and fades in as one compositor move, and out again (DECISIONS 83); under reduced motion it neither
+                    // rises nor slides between cards.
+                    initial={{ opacity: 0, transform: poseTransform(0, reduce ? 0 : 24, 0) }}
+                    animate={{ opacity: centred ? 1 : 0, transform: poseTransform(0, centred || reduce ? 0 : 24, 0) }}
+                    transition={fade}
+                    onAnimationComplete={onAnchorSettled}
+                    // A finger or a wheel on the strip takes over from an arrow's slide.
+                    onPointerDown={() => (heading.current = null)}
+                    onWheel={() => (heading.current = null)}
+                    // Beside the cards (above or below the one in place) is blank space, which closes, as the fan's does.
+                    onClick={(e) => e.target === e.currentTarget && close()}
+                  >
+                    {items.map((it, i) => {
+                      const inHand = focus === it.id;
+                      return (
+                        <div
+                          key={it.id}
+                          className="uc-rcard"
+                          role={flip ? "button" : "group"}
+                          tabIndex={inHand ? 0 : -1}
+                          aria-label={label_(it, i)}
+                          aria-hidden={inHand ? undefined : "true"}
+                          aria-pressed={flip ? (inHand && turned ? "true" : "false") : undefined}
+                          data-turn={flip ? (inHand && turned ? "back" : "front") : undefined}
+                          data-open={flip ? undefined : ""}
+                          data-flip={flip ? "" : undefined}
+                          ref={(el) => {
+                            cardRefs.current[it.id] = el;
+                          }}
+                          style={{ borderRadius: 20, boxShadow: shadowLift }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (closing.current) return;
+                            // A peeking card comes into place; the card in place turns over, or is the card's own press.
+                            if (!inHand) goTo(it.id);
+                            else if (flip) void turnCard();
+                          }}
+                          onKeyDown={(e) => {
+                            if (flip && inHand && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                              e.preventDefault();
+                              void turnCard();
+                            }
+                          }}
+                        >
+                          {/* What a card holds is out of reach until it is in place; the card itself still takes a tap and a swipe. */}
+                          <div className="uc-strip-body" {...(inHand ? {} : { inert: "" })}>
+                            {flip ? turnFace(it, inHand) : face(it, true)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </motion.div>
+                  {n > 1 ? (
+                    <motion.div className="uc-strip-nav" initial={{ opacity: 0 }} animate={{ opacity: centred ? 1 : 0 }} transition={{ duration: reduce ? 0 : 0.18 }}>
+                      {(() => {
+                        const at = items.findIndex((it) => it.id === focus);
+                        return (
+                          <>
+                            <button type="button" className="uc-btn" data-size="icon" aria-label="Previous card" aria-disabled={at <= 0 ? "true" : undefined} onClick={() => step(at - 1)}>
+                              <ChromeIcon name="chevron-left" />
+                            </button>
+                            <button type="button" className="uc-btn" data-size="icon" aria-label="Next card" aria-disabled={at >= n - 1 ? "true" : undefined} onClick={() => step(at + 1)}>
+                              <ChromeIcon name="chevron-right" />
+                            </button>
+                          </>
+                        );
+                      })()}
+                    </motion.div>
+                  ) : null}
+                </>
+              ) : view === "fan" ? (
                 <div ref={stage} className="uc-fan-stage" onClick={() => (focus && !closing.current ? setFocus(null) : close())}>
                   <motion.div
                     className="uc-fan-anchor"

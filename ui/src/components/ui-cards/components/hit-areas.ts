@@ -83,14 +83,24 @@ export function useHitAreas(ref: RefObject<HTMLElement | null>, on = true): void
     size.observe(root);
     const tree = new MutationObserver(fit);
     tree.observe(root, { childList: true, subtree: true });
-    for (const event of ["scroll", "load"]) root.addEventListener(event, fit, true);
+    // A deck's strip on a phone (CardStack.tsx, DECISIONS 95) scrolls sideways under a finger: fitted on every frame of
+    // that, the layers would read the layout while it moves. Its cards keep their own layout as it scrolls, and what is
+    // not in place is out of reach, so it is fitted once it comes to rest instead.
+    const scrolled = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.classList.contains("uc-strip"))) fit();
+    };
+    root.addEventListener("scroll", scrolled, true);
+    root.addEventListener("scrollend", fit, true);
+    root.addEventListener("load", fit, true);
     fit();
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(late);
       size.disconnect();
       tree.disconnect();
-      for (const event of ["scroll", "load"]) root.removeEventListener(event, fit, true);
+      root.removeEventListener("scroll", scrolled, true);
+      root.removeEventListener("scrollend", fit, true);
+      root.removeEventListener("load", fit, true);
     };
   }, [ref, on]);
 }

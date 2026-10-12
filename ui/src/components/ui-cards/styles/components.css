@@ -1368,20 +1368,20 @@
 .ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box {
   border-radius: 8px;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
   position: absolute;
   top: 16px;
   right: 16px;
   margin: 0;
   gap: 0;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   display: block;
   width: 0;
   height: 0;
   overflow: hidden;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
   content: "1 / " counter(uc-pictures);
   display: inline-flex;
   align-items: center;
@@ -1394,7 +1394,7 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 64px;
 }
 /* A pill at the start of a row card is its number (a step's): a 22px circle, so every row's text starts at one edge */
@@ -1911,7 +1911,7 @@
   flex-direction: column;
   color: var(--uc-fg);
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) {
   height: auto;
   bottom: auto;
   min-height: var(--uc-card-h, 300px);
@@ -1922,24 +1922,24 @@
 /* The opened card is the reading surface (DECISIONS 54): the chat column's width at real size (CardStack.tsx sets
    it), the picture as wide as the card, the whole text at the reply's sizes, and the item's links as buttons; on a
    face, a preview, the links are not shown */
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-link) {
   display: none;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-figure[data-variant="mediumFeature"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-figure[data-variant="mediumFeature"] {
   max-width: none;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-text[data-variant="h4"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-text[data-variant="h4"] {
   font-size: 16px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face .uc-text[data-variant="body"] {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-text[data-variant="body"] {
   font-size: 14px;
   line-height: 1.5;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-row:has(> .uc-link) {
   gap: 8px;
   margin-top: 6px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-row:has(> .uc-link) > .uc-link {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-row:has(> .uc-link) > .uc-link {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
@@ -1969,7 +1969,7 @@
 .ui-card .uc-rcard-face .uc-img-box {
   border-radius: 13px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn]) .uc-rcard-face {
+.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face {
   overflow: visible;
   gap: 6px;
   padding: 10px 10px 6px;
@@ -1983,7 +1983,7 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.ui-card :is(.uc-rcard:is([aria-pressed="true"], [data-turn]), .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
+.ui-card :is(.uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]), .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
   display: block;
   -webkit-line-clamp: unset;
   overflow: visible;
@@ -2093,6 +2093,71 @@
   inset: auto;
   width: auto;
   height: auto;
+}
+/* ── The strip: an opened deck under the phone breakpoint (CardStack.tsx, DECISIONS 95) ──
+   Every card a reading surface (the opened card's rules, through data-open or a flashcard's data-turn), side by side in
+   their own order, their tops in line under the bar, the screen less 64 px wide up to --uc-strip-max (CardStack.tsx:
+   560 px, a flashcard 420), the first and last centred by the padding, so 20 px of the next card peeks past the 12 px
+   gap. The browser scrolls it and snaps to one card a swipe, however hard the fling; nothing reads its layout while it
+   moves. A swipe at either end neither scrolls the chat under it nor goes back a page. A card taller than the strip
+   scrolls inside itself, up and down only: a sideways swipe that starts on it is the strip's (the opened card's
+   overscroll containment, kept on both axes, held the swipe on the card and the strip never moved). */
+.ui-card .uc-strip {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block: 14px 6px;
+  padding-inline: max(32px, calc((100% - var(--uc-strip-max)) / 2));
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.ui-card .uc-strip::-webkit-scrollbar {
+  display: none;
+}
+.ui-card .uc-strip > .uc-rcard {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: min(100%, var(--uc-strip-max));
+  max-height: 100%;
+  overscroll-behavior: auto contain;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+/* A card's contents, out of reach until it is in place: the box itself stays, so the card's own layout is the card's */
+.ui-card .uc-strip-body {
+  display: contents;
+}
+/* The arrows under the strip, a thumb's reach from the bottom: the scrim's buttons, 44 px, the arrow muted at an end */
+.ui-card .uc-strip-nav {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  padding: 6px 18px calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+.ui-card .uc-strip-nav .uc-btn {
+  width: 44px;
+  height: 44px;
+  background: var(--uc-scrim-fill);
+  color: var(--uc-scrim-fg);
+  box-shadow: none;
+}
+.ui-card .uc-strip-nav .uc-btn:hover:not([aria-disabled="true"]) {
+  background: var(--uc-scrim-fill-hover);
+  box-shadow: none;
+}
+.ui-card .uc-strip-nav .uc-btn[aria-disabled="true"] {
+  cursor: default;
+  color: var(--uc-scrim-fg-muted);
 }
 /* While the fan is open the scroll under the card is locked on its own scrolling container, with that container's
    gutter kept, in components/scroll-lock.ts: a rule on the page reserved a gutter the chat's page never had */
@@ -3341,6 +3406,54 @@
 }
 .ui-card .uc-rcard-turn .uc-rcard-actions {
   justify-content: center;
+}
+/* The back's two marks (DECISIONS 96): a cross and a tick, each a 44 px circle in its tone on the tone's soft fill, the
+ * word under it; the button is the circle and the word, so a finger's press is never under 44 px */
+.ui-card .uc-rcard-turn .uc-marks {
+  gap: 28px;
+  padding-bottom: 18px;
+}
+.ui-card .uc-btn.uc-mark {
+  flex-direction: column;
+  gap: 5px;
+  width: auto;
+  min-width: 64px;
+  height: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.ui-card .uc-btn.uc-mark:hover:not(:disabled) {
+  box-shadow: none;
+}
+.ui-card .uc-mark-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+}
+.ui-card .uc-btn.uc-mark[data-tone="success"] .uc-mark-icon {
+  background: var(--uc-success-soft);
+  color: var(--uc-success-fg);
+}
+.ui-card .uc-btn.uc-mark[data-tone="danger"] .uc-mark-icon {
+  background: var(--uc-danger-soft);
+  color: var(--uc-danger-fg);
+}
+.ui-card .uc-btn.uc-mark:hover:not(:disabled) .uc-mark-icon {
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.ui-card .uc-mark-icon .uc-icon {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.6;
+}
+.ui-card .uc-mark-label {
+  color: var(--uc-muted-fg);
 }
 .ui-card .uc-rcard-dot {
   position: absolute;
