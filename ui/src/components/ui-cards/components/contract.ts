@@ -51,9 +51,11 @@ export type ComponentProps<P> = P & {
   sending?: string;
   /**
    * Set by the host on an answered card this chat may change: withdraws the answer and opens the card again, as the
-   * answered tag's round x does (DECISIONS 27). A deck's Start over uses it (DECISIONS 93). Never an agent prop.
+   * answered tag's round x does (DECISIONS 27). A deck's Start over uses it (DECISIONS 93), passing the value its own
+   * field opens with, its marks cleared (`{}`), which the reopen writes into the stored card in the same move, so a reload
+   * shows the new round (live check 2026-10-12, fault 1). Never an agent prop.
    */
-  reopen?: () => void;
+  reopen?: (value?: unknown) => void;
   /** Host services, passed to every component and used by the few that need them (VaultField, Link). */
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;

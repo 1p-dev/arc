@@ -2096,8 +2096,8 @@ export function buildOptimisticUserMessage(
   // A card press: the row says which press it is, so the thread draws it as the answer chip from its first frame
   // rather than as the operator's bubble the runtime's row then replaces at a third of the height (lane cards-answer-jump).
   if (uiResponse) {
-    const { uiId, action, round, revision, values } = uiResponse;
-    message.uiResponse = { uiId, action, round, revision, ...(values ? { values } : {}) };
+    const { uiId, action, round, revision, values, context } = uiResponse;
+    message.uiResponse = { uiId, action, round, revision, ...(values ? { values } : {}), ...(context ? { context } : {}) };
   }
   return message;
 }

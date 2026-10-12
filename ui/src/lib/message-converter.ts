@@ -120,7 +120,7 @@ export type RawChatMessage = {
    * chip the runtime's durable row draws by its marker once it lands
    * (components/ui-cards/chat/UiResponseCard.tsx).
    */
-  uiResponse?: { uiId: string; action: string; round: number; revision: number; values?: Record<string, unknown> };
+  uiResponse?: { uiId: string; action: string; round: number; revision: number; values?: Record<string, unknown>; context?: Record<string, unknown> };
   /** Stable message identity used for merge-by-ID in useChatSync.
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */

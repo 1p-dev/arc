@@ -113,6 +113,26 @@ describe("describing a press", () => {
       kind: "withdrawn",
     });
   });
+
+  // Live check 2026-10-12: Start over after Done showed in the transcript as "Changed the answer". Its reopen is the one
+  // that carries values, the deck's marks cleared (DECISIONS 93), so the row says what the person did, from the row alone.
+  it("names the row a press came from, by its context (live check 2026-10-12, fault 2)", () => {
+    const kettles: CardRecord = {
+      ...record,
+      title: "Four kettles",
+      spec: { components: [{ id: "pick", component: "Button", label: "Shortlist", action: { event: { name: "shortlist", context: { product: { path: "name" } } } } }] },
+      data: {},
+    };
+    const pressed = parseUiResponseEntry(`Four kettles: shortlist\nproduct: Smeg KLF03\n\n${marker({ action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg KLF03" } })}`)!;
+    expect(describeUiResponse(pressed, kettles).text).toBe("Shortlist · Smeg KLF03");
+    expect(describeUiResponse(pressed, null).text).toBe("Smeg KLF03");
+  });
+
+  it("says Started over for a deck's Start over, the reopen that clears its marks", () => {
+    const startOver = parseUiResponseEntry(`Spanish: food words: reopen\nmarks: {}\n\n${marker({ action: "reopen", round: 1, revision: 1, values: { marks: {} } })}`)!;
+    expect(describeUiResponse(startOver, null)).toEqual({ title: "Spanish: food words", text: "Started over", kind: "withdrawn" });
+    expect(describeUiResponse(startOver, record)).toMatchObject({ text: "Started over", kind: "withdrawn" });
+  });
 });
 
 describe("the answer bubble", () => {

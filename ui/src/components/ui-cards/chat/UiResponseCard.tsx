@@ -123,6 +123,9 @@ export type UiResponseSummary = { title: string; text: string; kind: UiResponseK
 export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | null): UiResponseSummary {
   const title = record?.title || entry.title;
   const kind: UiResponseKind = entry.action === DISMISS_ACTION ? "dismissed" : entry.action === REOPEN_ACTION ? "withdrawn" : "answer";
+  // A reopen carries values only as a deck's Start over, its marks cleared (DECISIONS 93): the person started the deck
+  // again rather than changing an answer (live check 2026-10-12).
+  if (kind === "withdrawn") return { title, text: Object.keys(entry.values).length > 0 ? "Started over" : "Changed the answer", kind };
   const parts: string[] = [];
   for (const [key, value] of Object.entries(entry.values)) {
     // A field left empty says nothing: "Your name:" with no name is noise on a one-line answer.
@@ -144,11 +147,13 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
       parts.push(`${field?.label ?? keyLabel(key)}: ${plain(value)}`);
     }
   }
+  // Which row's control it was (a Shortlist on each product): the row's own words, as the press resolved them.
+  for (const value of Object.values(entry.context ?? {})) {
+    const text = plain(value);
+    if (text) parts.push(text);
+  }
   // The pressed control's own words lead; without the record, what the press was.
-  const label =
-    kind === "withdrawn"
-      ? "Changed the answer"
-      : ((record && actionLabel(record, entry.action)) ?? (kind === "dismissed" ? "Dismissed" : parts.length ? undefined : "Confirmed"));
+  const label = (record && actionLabel(record, entry.action)) ?? (kind === "dismissed" ? "Dismissed" : parts.length ? undefined : "Confirmed");
   return { title, text: [label, ...parts].filter(Boolean).join(" · "), kind };
 }
 

@@ -12,6 +12,8 @@ export type UiResponseEnvelope = {
   revision: number;
   action: string;
   values?: Record<string, unknown>;
+  /** The pressed control's declared context, resolved against its row: which row's button (chat/pressContext.ts). */
+  context?: Record<string, unknown>;
   idempotencyKey: string;
 };
 

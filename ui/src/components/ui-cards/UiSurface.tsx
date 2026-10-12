@@ -51,8 +51,13 @@ export type UiSurfaceProps = {
   answered?: string | true;
   /** The action on its way while a press is sent: its button shows the spinner. */
   sending?: string;
-  /** On an answered card this chat may change: opens it again, as the answered tag's round x does. */
-  reopen?: () => void;
+  /**
+   * The context of the press on its way, or of the answer: of several controls raising that action (a Shortlist on each
+   * row), only the one whose declared context resolves to it spins and shows Done (live check 2026-10-12, fault 2).
+   */
+  pressContext?: Record<string, unknown>;
+  /** On an answered card this chat may change: opens it again, as the answered tag's round x does; a deck's Start over passes its marks cleared. */
+  reopen?: (values?: Record<string, unknown>) => void;
   /** The vault fields the answer carried, by binding name, from the chat's row about it: an answered form reads them back as "secret". */
   answeredSecrets?: readonly string[];
   /** The views to draw with: the merged registry unless a test says otherwise. */
@@ -167,6 +172,7 @@ export default function UiSurface({
   live = false,
   answered,
   sending,
+  pressContext,
   reopen,
   answeredSecrets,
   views = VIEWS,
@@ -249,6 +255,7 @@ export default function UiSurface({
           live,
           answered,
           sending,
+          pressContext,
           reopen,
           captureSecret,
           // No opener from the chat means the anchor navigates itself; a guarded no-op here would swallow the click.

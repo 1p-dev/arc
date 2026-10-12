@@ -2,7 +2,8 @@
  * The user entry a card press became, as the runtime wrote it
  * (runtime/src/ui-cards/compose.ts): readable lines (`title: action`, then
  * `key: value`), a blank line, then the marker
- * `<!-- ui_response:<uiId> {"action","round","revision","values"} -->`.
+ * `<!-- ui_response:<uiId> {"action","round","revision","values","context"?} -->`,
+ * the context only when the pressed control had one (which row's button).
  * The doors wiring stamps the same facts as `__openclaw.uiResponse` on the
  * entry. Metadata is read first and the marker is the fallback: the browser's
  * own preview of a press (useChatSync's optimistic row, before the runtime's
@@ -20,6 +21,8 @@ export type UiResponseEntry = {
   round: number;
   revision: number;
   values: Record<string, unknown>;
+  /** The pressed control's context (which row's button), when it had one. */
+  context?: Record<string, unknown>;
   /** The card's title, from the first readable line. */
   title: string;
 };
@@ -47,6 +50,7 @@ export function parseUiResponseEntry(text: string, custom?: Record<string, unkno
   const action = typeof meta?.action === "string" ? meta.action : body?.action;
   if (!uiId || typeof action !== "string" || !action) return null;
   const values = isRecord(meta?.values) ? meta.values : isRecord(body?.values) ? body.values : {};
+  const context = isRecord(meta?.context) ? meta.context : isRecord(body?.context) ? body.context : undefined;
   const readable = (match ? text.slice(0, match.index) : text).trim().split("\n");
   const first = readable[0] ?? "";
   const suffix = `: ${action}`;
@@ -57,6 +61,7 @@ export function parseUiResponseEntry(text: string, custom?: Record<string, unkno
     round: integer(meta?.round, integer(body?.round, 1)),
     revision: integer(meta?.revision, integer(body?.revision, 1)),
     values,
+    ...(context ? { context } : {}),
     title,
   };
 }

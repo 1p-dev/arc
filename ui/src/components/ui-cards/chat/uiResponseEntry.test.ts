@@ -23,6 +23,15 @@ describe("reading a card press's user entry", () => {
     });
   });
 
+  it("reads a press's context, which row's button, from the marker or from the browser's own preview row (live check 2026-10-12)", () => {
+    const pressed = `Four kettles: shortlist\nproduct: Smeg\n\n${marker({ action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg" } })}`;
+    expect(parseUiResponseEntry(pressed)).toMatchObject({ action: "shortlist", values: {}, context: { product: "Smeg" } });
+    expect(parseUiResponseEntry("Four kettles: shortlist", { uiResponse: { uiId: ID, action: "shortlist", round: 1, revision: 1, context: { product: "Kestrel" } } })?.context).toEqual({ product: "Kestrel" });
+    // A press with none has none, and a context that is not a record is not one.
+    expect(parseUiResponseEntry(text)).not.toHaveProperty("context");
+    expect(parseUiResponseEntry(`T: a\n\n${marker({ action: "a", round: 1, revision: 1, values: {}, context: ["x"] })}`)).not.toHaveProperty("context");
+  });
+
   it("reads nothing from prose, a damaged marker or a marker with no action", () => {
     expect(parseUiResponseEntry("just words")).toBeNull();
     expect(parseUiResponseEntry(`x\n\n<!-- ui_response:${ID} not json -->`)).toBeNull();

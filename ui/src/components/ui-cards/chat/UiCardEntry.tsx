@@ -36,10 +36,11 @@ import { asksForInput, cardFrame } from "./frame";
 import { cardHead, withHeadLine } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
+import { declaredContext } from "./pressContext";
 import { pressPreviewText } from "./preview";
 import { questionRevealed } from "./quiz";
-import { REOPEN_ACTION } from "./reservedActions";
-import { lastCardAction, lastCardSecrets } from "./transcript";
+import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
+import { lastCardAction, lastCardContext, lastCardSecrets } from "./transcript";
 import { useCardVaultCapture } from "./vaultCapture";
 import "../styles/tokens.css";
 import "../styles/surfaces.css";
@@ -121,9 +122,9 @@ function Skeleton({ height }: { height?: number }) {
 }
 
 /** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
-type Press = { key: string; round: number; revision: number; action: string; preview: string; reopens: boolean; refusal?: string };
+type Press = { key: string; round: number; revision: number; action: string; context?: Record<string, unknown>; preview: string; reopens: boolean; refusal?: string };
 /** An answer this page sent that the card has moved past (pending, then answered), at the numbers it was sent at. */
-type Passed = { action: string; round: number; revision: number };
+type Passed = { action: string; context?: Record<string, unknown>; round: number; revision: number };
 
 export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
@@ -140,6 +141,9 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   );
   // Which action answered the card, from the chat's rows about it: its button shows Done once the card locks.
   const answeredBy = useAuiState((s) => lastCardAction(s.thread.messages as never, uiId));
+  // And which row's control, when it had a context: only that one shows Done (live check 2026-10-12, fault 2).
+  const answeredContextJson = useAuiState((s) => lastCardContext(s.thread.messages as never, uiId));
+  const answeredContext = useMemo(() => (answeredContextJson ? (JSON.parse(answeredContextJson) as Record<string, unknown>) : undefined), [answeredContextJson]);
   // Which secrets that answer carried: an answered form reads them back as "secret" (components/field.tsx).
   const secretNames = useAuiState((s) => lastCardSecrets(s.thread.messages as never, uiId));
   const answeredSecrets = useMemo(() => (secretNames ? secretNames.split(" ") : undefined), [secretNames]);
@@ -203,9 +207,12 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       pressing.current = true;
       // The declared fields' values the surface read from its data model (BUILD.md S5, spec-fields.ts); a dismiss or reopen carries none.
       const declared = nonEmpty(event.values);
+      // Which row's control: the context the card declared on the action, as the surface resolved it (chat/pressContext.ts).
+      // A dismiss and a reopen are the chat's own presses and carry none.
+      const context = reopens || event.name === DISMISS_ACTION ? undefined : declaredContext(record.spec, event.name, event.context);
       const key = crypto.randomUUID();
-      const preview = pressPreviewText(record.title, event.name, declared);
-      setPress({ key, round: record.round, revision: record.revision, action: event.name, preview, reopens });
+      const preview = pressPreviewText(record.title, event.name, declared, context);
+      setPress({ key, round: record.round, revision: record.revision, action: event.name, context, preview, reopens });
       void (async () => {
         // The answer waits for its secrets to be staged, and is not sent when one failed (DESIGN 7).
         const captures = record.finalActions.includes(event.name) ? await vault.settle() : ({ ok: true, values: {} } as const);
@@ -225,6 +232,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
           revision: record.revision,
           action: event.name,
           ...(values ? { values } : {}),
+          ...(context ? { context } : {}),
           idempotencyKey: key,
         };
         unsubscribe.current?.();
@@ -252,7 +260,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
     activePress = null;
     setPress(null);
     // An answer the card moved past: until the chat's row naming it arrives, it is still the action in flight.
-    setPassed(press.reopens ? null : { action: press.action, round: press.round, revision: press.revision });
+    setPassed(press.reopens ? null : { action: press.action, context: press.context, round: press.round, revision: press.revision });
     // The cross that held focus has gone with the tag: the card it unlocked takes it.
     if (press.reopens && record.state === "open") setRefocus((n) => n + 1);
   }
@@ -299,11 +307,16 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   const answered = tag === "answered" ? (ownAnswer ?? answeredBy ?? true) : tag === "closed" ? true : undefined;
   // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (ownAnswer ?? answeredBy ?? undefined) : undefined;
+  // Its context, or the answer's: of several controls raising that action (a Shortlist on each row), the one pressed.
+  const settledContext = ownAnswer !== undefined ? passed?.context : answeredBy ? answeredContext : undefined;
+  const pressContext = sending ? activePress!.context : record?.state === "pending" || tag === "answered" ? settledContext : undefined;
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
   // The change of mind: the tag's round x, and a deck's Start over (DECISIONS 93), on an answered card this chat owns.
   const reopenable = tag === "answered" && !questionRevealed(record?.spec, record?.data);
-  const reopen = () => send({ name: REOPEN_ACTION, values: {} }, true);
+  // The cross carries nothing; a deck's Start over carries its marks cleared, which the reopen writes into the record.
+  const reopen = (values?: Record<string, unknown>) => send({ name: REOPEN_ACTION, values: values ?? {} }, true);
+  const withdraw = () => reopen();
   // A card built from components carries its title and summary only in the record: the mount draws them as its head.
   // A card shown before recipes heads itself, its line chosen by the same rule (`drawnCard`).
   const head = record ? cardHead(record) : null;
@@ -343,6 +356,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 answered={answered}
                 answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
                 sending={inFlight}
+                pressContext={pressContext}
                 reopen={reopenable && owner ? reopen : undefined}
                 live
               />
@@ -375,7 +389,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                   id="answered"
                   text={tag === "closed" ? "Closed" : "Answered"}
                   reopenable={reopenable}
-                  onAction={reopen}
+                  onAction={withdraw}
                   readOnly={!owner}
                   density={density}
                   live

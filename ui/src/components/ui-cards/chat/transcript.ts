@@ -58,6 +58,15 @@ export function lastCardAction(rows: readonly ThreadRow[] | undefined, uiId: str
 }
 
 /**
+ * The context of the latest row that answered this card, as JSON, or "" when it had none: which row's button answered
+ * it, so only that one shows Done (live check 2026-10-12, fault 2). Text, so a store selector can return it as it is.
+ */
+export function lastCardContext(rows: readonly ThreadRow[] | undefined, uiId: string | null): string {
+  const context = lastCardAnswer(rows, uiId)?.context;
+  return context ? JSON.stringify(context) : "";
+}
+
+/**
  * The vault fields that answer carried, by the `<name>` of their binding
  * (`__vault/<name>`, a ticket or a vault reference, never a value), joined by
  * spaces so a store selector can return it as it is: an answered form reads

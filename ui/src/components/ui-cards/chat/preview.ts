@@ -1,7 +1,8 @@
 /**
  * The line the composer shows for a press until the runtime's row arrives:
  * the readable lines the runtime composes (runtime/src/ui-cards/compose.ts),
- * `title: action` then one `key: value` line per value, with no English
+ * `title: action` then one `key: value` line per value and then per key of the
+ * press's context (which row's button), with no English
  * framing, so the preview and the durable row read the same. The runtime
  * writes the durable text itself (BUILD.md S5); this is the browser's preview.
  */
@@ -25,9 +26,13 @@ function readableValue(value: unknown): string {
   return escapeReadable(JSON.stringify(value));
 }
 
-export function pressPreviewText(title: string, action: string, values?: Record<string, unknown>): string {
+export function pressPreviewText(title: string, action: string, values?: Record<string, unknown>, context?: Record<string, unknown>): string {
   const lines = [`${escapeReadable(title)}: ${escapeReadable(action)}`];
   for (const [key, value] of Object.entries(values ?? {})) lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+  // A context key a value already says, the same, is not said twice.
+  for (const [key, value] of Object.entries(context ?? {})) {
+    if (!values || !(key in values) || JSON.stringify(values[key]) !== JSON.stringify(value)) lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+  }
   const text = lines.join("\n");
   return text.length > PREVIEW_MAX_CHARS ? `${text.slice(0, PREVIEW_MAX_CHARS - 1)}…` : text;
 }

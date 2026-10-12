@@ -267,7 +267,8 @@ describe("the chat mount", () => {
       agentId: "wanda",
       sessionKey: SESSION_KEY,
       idempotencyKey: expect.any(String),
-      uiResponse: { uiId: UI_ID, round: 1, revision: 1, action: "confirm", values: { name: "Ada" }, idempotencyKey: expect.any(String) },
+      // The Confirm button's declared context, as the surface resolved it, goes with the press (live check 2026-10-12).
+      uiResponse: { uiId: UI_ID, round: 1, revision: 1, action: "confirm", values: { name: "Ada" }, context: { name: "Ada" }, idempotencyKey: expect.any(String) },
     });
     // The envelope's key is the card's, distinct from the send's.
     expect((sent.uiResponse as { idempotencyKey: string }).idempotencyKey).not.toBe(sent.idempotencyKey);
@@ -319,6 +320,54 @@ describe("the chat mount", () => {
       aui.set({ messages: [answerRow()] });
     });
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  });
+
+  // Live check 2026-10-12, fault 2: the products card's row Button declared its row's name as context, Mai received
+  // `values: {}` and could not tell which product was shortlisted, and every row's Shortlist showed Done.
+  it("sends a row Button's context with the press, and only that row's button spins and shows Done, on the page and after a reload", async () => {
+    const ROWS: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: { componentId: "row", path: "/products" } },
+        { id: "row", component: "Row", children: ["name", "pick"] },
+        { id: "name", component: "Text", text: { path: "name" } },
+        { id: "pick", component: "Button", label: "Shortlist", action: { event: { name: "shortlist", context: { product: { path: "name" } } } } },
+      ],
+    };
+    const kettles = { title: "Four kettles", spec: ROWS, data: { products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] }, finalActions: ["shortlist"] };
+    const gateway = new FakeGateway();
+    gateway.card = record(kettles);
+    mount(gateway);
+    const rowOf = (name: string) => screen.getByText(name).closest(".uc-row") as HTMLElement;
+    await screen.findByText("Smeg KLF03");
+    await act(async () => {
+      within(rowOf("Smeg KLF03")).getByRole("button", { name: "Shortlist" }).click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    const sent = gateway.calls("agent")[0];
+    expect(sent.uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "shortlist", context: { product: "Smeg KLF03" }, idempotencyKey: expect.any(String) });
+    // The preview reads as the runtime's lines will: the row's name under the action.
+    expect(sent.message).toBe("Four kettles: shortlist\nproduct: Smeg KLF03");
+    // Only the pressed row's button spins.
+    expect(within(rowOf("Smeg KLF03")).getByRole("button", { name: "Shortlist" })).toHaveAttribute("aria-busy", "true");
+    expect(within(rowOf("Kestrel")).getByRole("button", { name: "Shortlist" })).not.toHaveAttribute("aria-busy");
+
+    gateway.card = record({ ...kettles, state: "answered", answeredEntryId: "entry-9" });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "answered", round: 1, revision: 1 });
+    });
+    await waitFor(() => expect(within(rowOf("Smeg KLF03")).getByRole("button", { name: "Done" })).toBeDisabled());
+    await waitFor(() => expect(within(rowOf("Kestrel")).queryByRole("button")).toBeNull());
+    expect(screen.getAllByRole("button", { name: "Done" })).toHaveLength(1);
+
+    // A reload: the chat's row names the answer and its context, and the same one button shows Done.
+    cleanup();
+    resetCardRecordsForTest();
+    resetDrawnForTest();
+    aui.set({ messages: [{ role: "user", content: `Four kettles: shortlist\nproduct: Smeg KLF03\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{},"context":{"product":"Smeg KLF03"}} -->` }] });
+    mount(gateway);
+    await waitFor(() => expect(within(rowOf("Smeg KLF03")).getByRole("button", { name: "Done" })).toBeDisabled());
+    expect(within(rowOf("Kestrel")).queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Done" })).toHaveLength(1);
   });
 
   it("carries the selection made through the real ChoiceCards view in the envelope's values, keyed as the acceptor keys them", async () => {
@@ -798,7 +847,9 @@ describe("the chat mount", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
-  it("starts an answered flashcard deck over through the same reopen as the cross, and clears its marks once it opens (DECISIONS 93)", async () => {
+  // Live check 2026-10-12, fault 1: the reopen carried nothing and the deck cleared its marks only in the tab that
+  // pressed, so the record kept round 1's marks and a reload drew "Knew 9 of 12" with a live go-again on round 2.
+  it("starts an answered flashcard deck over through the same reopen as the cross, its marks cleared in the press, and a reload agrees (DECISIONS 93)", async () => {
     const deck = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/flip-cards.json"), "utf8")) as {
       title: string;
       components: CardSpec["components"];
@@ -817,10 +868,12 @@ describe("the chat mount", () => {
       screen.getByRole("button", { name: "Start over" }).click();
     });
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
-    expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
+    // The reopen carries the deck's marks cleared, keyed as the deck's value is bound: the runtime writes them in the record.
+    expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", values: { marks: {} }, idempotencyKey: expect.any(String) });
+    expect(String(gateway.calls("agent")[0].message)).toBe(`${deck.title}: reopen\nmarks: {}`);
 
-    // Accepted: open at the next round and revision, the answer's marks still in the data; the deck clears them.
-    gateway.card = record({ ...answered, state: "open", round: 2, revision: 2 });
+    // Accepted: open at the next round and revision, the record's marks cleared by the reopen itself.
+    gateway.card = record({ ...answered, data: { ...deck.data, marks: {} }, state: "open", round: 2, revision: 2 });
     act(() => {
       gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 2, revision: 2 });
     });
@@ -828,6 +881,15 @@ describe("the chat mount", () => {
     expect(screen.queryByText("Answered")).toBeNull();
     expect(within(foot()).queryAllByRole("button")).toHaveLength(0);
     expect(container.querySelectorAll(".uc-rcard-dot")).toHaveLength(0);
+
+    // A reload, or another device: a fresh page reads the same record and draws the same new round, no go-again.
+    cleanup();
+    resetCardRecordsForTest();
+    resetDrawnForTest();
+    const again = mount(gateway).container;
+    await waitFor(() => expect(again.querySelector(".uc-foot-text > span")?.textContent).toBe("8 to go"));
+    expect(screen.queryByRole("button", { name: /Go again/ })).toBeNull();
+    expect(again.querySelectorAll(".uc-rcard-dot")).toHaveLength(0);
   });
 
   it("offers no Start over on an answered deck in a chat that does not own it", async () => {

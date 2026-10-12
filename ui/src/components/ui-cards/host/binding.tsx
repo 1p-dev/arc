@@ -64,8 +64,10 @@ export type HostBindings = {
   answered?: string | true;
   /** The action on its way while a press is sent (contract.ts). */
   sending?: string;
-  /** Opens an answered card again, where this chat may (contract.ts). */
-  reopen?: () => void;
+  /** The context of that press, or of the answer: which of several controls raising its action was pressed (UiSurface.tsx). */
+  pressContext?: Record<string, unknown>;
+  /** Opens an answered card again, where this chat may (contract.ts), with the fields a deck's Start over clears. */
+  reopen?: (values?: Record<string, unknown>) => void;
   captureSecret?: CaptureSecret;
   openLink?: OpenLink;
 };
@@ -99,6 +101,26 @@ function splitProps(raw: Record<string, unknown>) {
     }
   }
   return { props, setters };
+}
+
+/** The data key an absolute `{ path }` binding writes (`/marks` to `marks`), as a press's values are keyed. */
+function boundKey(raw: unknown): string | undefined {
+  const path = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { path?: unknown }).path : undefined;
+  return typeof path === "string" && path.length > 1 && path.startsWith("/") ? path.slice(1) : undefined;
+}
+
+/**
+ * Whether this node raises `action` with a declared context that resolves, in its own row, to something other than the
+ * press's: a key both name with different values. A node whose context names none of the press's keys is not told apart.
+ */
+function pressedElsewhere(impl: View, declared: Record<string, unknown> | undefined, action: string, pressContext: Record<string, unknown>, surface: EngineSurface | null, scope: string): boolean {
+  for (const name of impl.actions) {
+    const event = declaredAction(declared?.[name])?.event;
+    if (event?.name !== action || !event.context) continue;
+    const mine = resolveContext(event.context, surface, scope) ?? {};
+    if (Object.keys(pressContext).some((key) => key in mine && JSON.stringify(mine[key]) !== JSON.stringify(pressContext[key]))) return true;
+  }
+  return false;
 }
 
 /** `{ path }` bindings inside a component-built context, resolved against the data model; a relative path reads from the node's scope. */
@@ -296,6 +318,13 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
       host.onAction({ name: event.name, context: resolveContext(context, surface, node.dataPath) });
     }
   };
+  // Of several controls raising the same action with a declared context (a Shortlist on each row), the press or the
+  // answer names one: the others neither spin nor show Done, and leave as every other control does once the card locks.
+  const pressed = host.sending ?? (typeof host.answered === "string" ? host.answered : undefined);
+  const elsewhere = pressed !== undefined && host.pressContext !== undefined && pressedElsewhere(impl, declared, pressed, host.pressContext, surface, node.dataPath);
+  // A component's reopen may name the value its own field opens with (a deck's Start over): keyed as a press's values are.
+  const valueKey = boundKey(declared?.value);
+  const reopen = host.reopen ? (value?: unknown) => host.reopen!(value !== undefined && valueKey ? { [valueKey]: value } : undefined) : undefined;
   const setValue = setters.get("value");
   const onChange = setValue ? (value: unknown) => setValue(picks ? picks.toValue(value) : value) : undefined;
   if (picks) rendered.value = picks.toInstance(rendered.value);
@@ -309,9 +338,9 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
       readOnly={host.readOnly}
       density={host.density}
       live={host.live}
-      answered={host.answered}
-      sending={host.sending}
-      reopen={host.reopen}
+      answered={elsewhere && host.answered !== undefined ? true : host.answered}
+      sending={elsewhere ? undefined : host.sending}
+      reopen={reopen}
       captureSecret={host.captureSecret /* secret-scan-ok */}
       openLink={host.openLink}
     >
