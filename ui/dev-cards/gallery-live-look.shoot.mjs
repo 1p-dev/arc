@@ -6,7 +6,8 @@
  *
  * At 390 the page is a phone (a touch screen, so `(pointer: coarse)` holds); at 1280 a desktop with a mouse. Per width it
  * writes `<section>-<width>-<theme>.png` for every section and these readings to result-<theme>.json:
- * - `steps`: each step's words against the card's right edge, and the menu's prices (fault 4).
+ * - `steps`: each step's words against the card's right edge (after a badge, a Text or a day's column, and the width of
+ *   what leads), and the menu's prices (fault 4).
  * - `headings`: the headings' words (fault 10).
  * - `bubbles`: each answer bubble's glyph, its fill and its verdict (fault 5).
  * - `picture`: the opener focused by the keyboard, then the viewer opened with Enter and closed with Escape: where focus
@@ -15,8 +16,9 @@
  * - `ticks`: each unticked box's, radio's and upcoming step's edge colour and its contrast with what is under it (fault 8).
  * - `targets`: every control in the targets and ticks sections, its drawn size and the press it takes, measured along
  *   the lines through its centre with elementFromPoint, and any point of its drawn box that presses something else
- *   (fault 9); the scrollers' vertical overflow; then the fan opened: its bar's controls the same way, and the colour of
- *   the focus ring on a bar control against the scrim.
+ *   (fault 9); the scrollers' vertical overflow; then the fan opened: its bar's controls the same way, the colour of
+ *   the focus ring on a bar control against the scrim, and (`fan.mark`) a card opened and turned by the keyboard, Tab to
+ *   its Not yet, and that ring against the card's own surface.
  * - `tile`, `side`, `route`: the stat tiles' heights and any empty row, the side column's children against the card's
  *   right edge, the stops' words and whether they are cut.
  * Chrome is the keyring-free launch (DECISIONS 34).
@@ -189,13 +191,16 @@ for (const width of widths) {
   if (only.includes("steps")) {
     at.steps = await page.evaluate(() => {
       const section = document.querySelector('[data-section="steps"]');
-      const [method, menu] = section.querySelectorAll('[data-ui-cards="mount"]');
-      const steps = [...method.querySelectorAll('.uc-card[data-tier="row"]')].map((card) => {
-        const text = card.querySelector(".uc-row > .uc-text:last-child");
-        const c = card.getBoundingClientRect();
-        const t = text.getBoundingClientRect();
-        return { words: text.textContent.slice(0, 28), pastCard: Math.round(t.right - c.right), lines: Math.round(t.height / parseFloat(getComputedStyle(text).lineHeight)), whiteSpace: getComputedStyle(text).whiteSpace };
-      });
+      const [method, menu, other] = section.querySelectorAll('[data-ui-cards="mount"]');
+      const rows = (mount) =>
+        [...(mount?.querySelectorAll('.uc-card[data-tier="row"]') ?? [])].map((card) => {
+          const text = card.querySelector(".uc-row > .uc-text:last-child");
+          const lead = card.querySelector(".uc-row > :first-child");
+          const c = card.getBoundingClientRect();
+          const t = text.getBoundingClientRect();
+          return { lead: `${lead.className.split(" ")[0]} ${lead.textContent.slice(0, 8)}`, leadW: Math.round(lead.getBoundingClientRect().width), words: text.textContent.slice(0, 28), pastCard: Math.round(t.right - c.right), lines: Math.round(t.height / parseFloat(getComputedStyle(text).lineHeight)), whiteSpace: getComputedStyle(text).whiteSpace };
+        });
+      const steps = [...rows(method), ...rows(other)];
       const prices = [...menu.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-text:last-child')].map((text) => ({ price: text.textContent, whiteSpace: getComputedStyle(text).whiteSpace, h: Math.round(text.getBoundingClientRect().height) }));
       return { steps, prices, pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth };
     });
@@ -320,6 +325,32 @@ for (const width of widths) {
       });
       await page.screenshot({ path: path.join(out, `fan-${width}-${theme}.png`) });
       await page.locator(".uc-overlay-bar").screenshot({ path: path.join(out, `fan-bar-${width}-${theme}.png`) });
+      // The deck's next card, opened as the fan lands, turned by the keyboard (Enter, once more if it was not yet open), then
+      // Tab to its first mark: the ring on the card's own surface.
+      await page.evaluate(() => [...document.querySelectorAll(".uc-overlay .uc-fan-card:not([inert])")].at(-1)?.focus());
+      for (let i = 0; i < 2; i += 1) {
+        if (await page.evaluate(() => document.querySelectorAll(".uc-overlay .uc-rcard-actions button").length > 0)) break;
+        await page.keyboard.press("Enter");
+        await sleep(1400);
+      }
+      for (let i = 0; i < 6; i += 1) {
+        if (await page.evaluate(() => Boolean(document.activeElement?.closest(".uc-rcard-actions")))) break;
+        await page.keyboard.press("Tab");
+        await sleep(120);
+      }
+      at.fan.mark = await page.evaluate(() => {
+        const { parse, contrast, hex, over, under } = window.__ll;
+        const el = document.activeElement;
+        const style = getComputedStyle(el);
+        const ring = parse(style.outlineColor);
+        const face = under(el);
+        return { focused: (el?.textContent || "").trim().slice(0, 20), focusVisible: el.matches(":focus-visible"), onCard: Boolean(el.closest(".uc-rcard")), outline: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`, onFace: hex(face), contrast: ring ? contrast(over(ring, face), face) : null };
+      });
+      const card = await page.evaluate(() => {
+        const box = document.querySelector(".uc-overlay .uc-rcard[data-turn]")?.getBoundingClientRect();
+        return box ? { x: Math.max(0, box.left - 10), y: Math.max(0, box.top - 10), right: Math.min(innerWidth, box.right + 10), bottom: Math.min(innerHeight, box.bottom + 10) } : null;
+      });
+      if (card) await page.screenshot({ path: path.join(out, `fan-mark-${width}-${theme}.png`), clip: { x: card.x, y: card.y, width: card.right - card.x, height: card.bottom - card.y } });
       await closeOverlays(page);
     }
   }

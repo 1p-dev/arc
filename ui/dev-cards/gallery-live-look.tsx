@@ -130,6 +130,38 @@ const MENU: Shown = {
       { name: "Pastizzi tal-irkotta", note: "Ricotta in flaky pastry, the house's own since 1974", price: "€0.60" },
       { name: "Pastizzi tal-piżelli", note: "Mushy peas and a little curry", price: "€0.60" },
       { name: "Qassatat", note: "Spinach and anchovy", price: "€1.20" },
+      { name: "Platter for the table", note: "Twelve of each, warm", price: "From €12 a head" },
+    ],
+  },
+};
+
+/** Steps written with a Text for the number, and a day's Column before its words (the skeptic's round 3): a sentence
+ * after a Text or a Column is no more a price than one after a badge, so it wraps inside the card too. */
+const STEPS_OTHER: Shown = {
+  title: "Gravlax, day by day",
+  summary: "The same method, numbered in words and by day",
+  components: [
+    { id: "root", component: "Column", children: ["numbered", "days"] },
+    { id: "numbered", component: "List", children: { componentId: "n-step", path: "/steps" } },
+    { id: "n-step", component: "Card", child: "n-row" },
+    { id: "n-row", component: "Row", children: ["n-number", "n-text"], align: "start" },
+    { id: "n-number", component: "Text", text: { path: "number" }, variant: "h4" },
+    { id: "n-text", component: "Text", text: { path: "text" } },
+    { id: "days", component: "List", children: { componentId: "d-step", path: "/days" } },
+    { id: "d-step", component: "Card", child: "d-row" },
+    { id: "d-row", component: "Row", children: ["d-day", "d-text"], align: "start" },
+    { id: "d-day", component: "Column", children: ["d-label"] },
+    { id: "d-label", component: "Text", text: { path: "day" }, variant: "caption" },
+    { id: "d-text", component: "Text", text: { path: "text" } },
+  ],
+  data: {
+    steps: [
+      { number: "1.", text: "Crush the juniper berries and stir them into the cure." },
+      { number: "4.", text: "Cover, weigh it down and chill for 48 hours, turning it every 12 hours." },
+    ],
+    days: [
+      { day: "Day 1", text: "Pack the cure over the flesh in an even layer and wrap it." },
+      { day: "Day 6", text: "Cover, weigh it down and chill for 48 hours, turning it every 12 hours." },
     ],
   },
 };
@@ -447,7 +479,7 @@ const recipe = (r: Recipe, over: Partial<Shown> = {}): Shown => ({ title: r.titl
 const deckMarks = Object.fromEntries((DECK.data.cards as Array<{ value: string }>).slice(0, 3).map((card, i) => [card.value, i === 1 ? "not-yet" : "knew"]));
 
 const CASES: Case[] = [
-  { id: "steps", note: "fault 4: a step's words after its number badge wrap inside the card; a price at a row's end stays on one line", cards: [METHOD, MENU] },
+  { id: "steps", note: "fault 4: a step's words after its number (a badge, a Text or a day's column) wrap inside the card; a price at a row's end stays on one line", cards: [METHOD, MENU, STEPS_OTHER] },
   { id: "headings", note: "fault 10: headings that start with their number keep it", cards: [HEADINGS] },
   { id: "bubbles", note: "fault 5: the answer bubble under a revealed question: wrong is the card's cross, right its tick", cards: [WRONG, RIGHT] },
   { id: "picture", note: "fault 7: a picture that opens shows keyboard focus inside its box (the shooter focuses it)", cards: [PICTURE] },
