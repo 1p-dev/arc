@@ -354,3 +354,124 @@ describe("a heading and its badge in a Row", () => {
     for (const row of rows) expect(css(row).flexWrap).toBe("nowrap");
   });
 });
+
+/** The live check's method card (2026-10-12, fault 4, card ui_qogpkaoeg54zh5wnylgl): a row card per step, its number
+ * badge and its words. At 390 the words were drawn on one line and ran 100 px past the card. */
+const METHOD_STEPS: CardSpec = {
+  components: [
+    { id: "root", component: "List", children: { componentId: "step", path: "/steps" } },
+    { id: "step", component: "Card", child: "step-row" },
+    { id: "step-row", component: "Row", children: ["step-number", "step-text"], align: "start" },
+    { id: "step-number", component: "Badge", label: { path: "number" } },
+    { id: "step-text", component: "Text", text: { path: "text" } },
+  ],
+};
+const STEPS = {
+  steps: [
+    { number: "1", text: "Crush the juniper berries and stir them into the cure." },
+    { number: "4", text: "Cover, weigh it down and chill for 48 hours, turning it every 12 hours." },
+  ],
+};
+/** A menu: a dish's name, or its name over its note, and its price at the row's end. */
+const MENU: CardSpec = {
+  components: [
+    { id: "root", component: "List", children: { componentId: "dish", path: "/dishes" } },
+    { id: "dish", component: "Card", child: "dish-row" },
+    { id: "dish-row", component: "Row", children: ["dish-main", "dish-price"] },
+    { id: "dish-main", component: "Column", children: ["dish-name", "dish-note"] },
+    { id: "dish-name", component: "Text", text: { path: "name" }, variant: "h4" },
+    { id: "dish-note", component: "Text", text: { path: "note" }, variant: "caption" },
+    { id: "dish-price", component: "Text", text: { path: "price" } },
+  ],
+};
+const DISHES = { dishes: [{ name: "Pastizzi", note: "Ricotta or peas", price: "€1.20" }] };
+const PLAIN_MENU: CardSpec = {
+  components: [
+    { id: "root", component: "List", children: { componentId: "dish", path: "/dishes" } },
+    { id: "dish", component: "Card", child: "dish-row" },
+    { id: "dish-row", component: "Row", children: ["dish-name", "dish-price"] },
+    { id: "dish-name", component: "Text", text: { path: "name" } },
+    { id: "dish-price", component: "Text", text: { path: "price" } },
+  ],
+};
+
+describe("a row card's last Text (live check 2026-10-12, fault 4)", () => {
+  it("wraps a step's words after its number badge, at every width: they are not a price", () => {
+    for (const kind of ["wide", "phone"] as const) {
+      use(kind);
+      const { container, unmount } = draw(card(METHOD_STEPS, STEPS));
+      const words = [...container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-badge:first-child + .uc-text:last-child')];
+      expect(words).toHaveLength(2);
+      for (const text of words) {
+        expect(css(text).whiteSpace, kind).not.toBe("nowrap");
+        expect(css(text).flexShrink, kind).not.toBe("0");
+      }
+      unmount();
+    }
+  });
+
+  it("keeps a price at the end of a dish's row on one line and at its own width, after a name or a column", () => {
+    for (const spec of [MENU, PLAIN_MENU]) {
+      use("phone");
+      const { container, unmount } = draw(card(spec, DISHES));
+      const price = [...container.querySelectorAll(".uc-text")].find((el) => el.textContent === "€1.20");
+      expect(css(price).whiteSpace).toBe("nowrap");
+      expect(css(price).flexShrink).toBe("0");
+      unmount();
+    }
+  });
+});
+
+describe("the live check's smaller look faults (2026-10-12)", () => {
+  it("keeps a side column's link and button where the column's own align puts them, and an unaligned column's at the start", () => {
+    // The products card (links-rows group, ui_z7cv2idte33mtzwii775): the side column asked for align end.
+    const SIDE: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["product-card"] },
+        { id: "product-card", component: "Card", child: "product-row" },
+        { id: "product-row", component: "Row", children: ["product-main", "product-side", "plain"], align: "start" },
+        { id: "product-main", component: "Column", children: ["product-name"], weight: 1 },
+        { id: "product-name", component: "Text", text: "Formica Ant Habitat", variant: "h4" },
+        { id: "product-side", component: "Column", children: ["product-link", "product-shortlist"], align: "end" },
+        { id: "product-link", component: "Link", href: "https://example.com/ants", label: "Product page" },
+        { id: "product-shortlist", component: "Button", variant: "primary", action: { event: { name: "shortlist" } }, child: "shortlist-label" },
+        { id: "shortlist-label", component: "Text", text: "Shortlist" },
+        { id: "plain", component: "Column", children: ["plain-link"] },
+        { id: "plain-link", component: "Link", href: "https://example.com/more", label: "More" },
+      ],
+    };
+    use("wide");
+    const { container } = draw(card(SIDE));
+    const side = container.querySelector('.uc-column[data-align="end"]') as HTMLElement;
+    expect(side).toBeTruthy();
+    expect(side.style.alignItems).toBe("flex-end");
+    for (const child of side.children) expect(css(child).alignSelf).not.toBe("flex-start");
+    const plain = [...container.querySelectorAll(".uc-column:not([data-align]) > .uc-link")];
+    expect(plain).toHaveLength(1);
+    expect(css(plain[0]).alignSelf).toBe("flex-start");
+  });
+
+  it("draws no empty band under a stat tile's value when its change row has nothing in it", () => {
+    // The quiz's score card on a first round (ui_f2oovx6u6tucfxmwcuqh): the change badge and its words unbound.
+    const TILE: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["stats"] },
+        { id: "stats", component: "Grid", children: { componentId: "stat", path: "/stats" } },
+        { id: "stat", component: "Card", child: "stat-body" },
+        { id: "stat-body", component: "Column", children: ["stat-label", "stat-value", "stat-change"] },
+        { id: "stat-label", component: "Text", text: { path: "label" }, variant: "overline" },
+        { id: "stat-value", component: "Text", text: { path: "value" }, variant: "h2" },
+        { id: "stat-change", component: "Row", children: ["stat-change-badge", "stat-change-label"] },
+        { id: "stat-change-badge", component: "Badge", label: { path: "change/label" }, tone: { path: "change/tone" } },
+        { id: "stat-change-label", component: "Text", text: { path: "changeLabel" }, variant: "caption" },
+      ],
+    };
+    use("wide");
+    const { container } = draw(card(TILE, { stats: [{ label: "Retry score", value: "1 / 1" }, { label: "Score", value: "4 / 5", change: { label: "+1", tone: "success" }, changeLabel: "since 4 Oct" }] }));
+    const rows = [...container.querySelectorAll('.uc-card[data-tier="tile"] .uc-row')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].children).toHaveLength(0);
+    expect(css(rows[0]).display).toBe("none");
+    expect(css(rows[1]).display).not.toBe("none");
+  });
+});

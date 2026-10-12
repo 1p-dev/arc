@@ -25,6 +25,7 @@ export default function Column({ children, justify, align, items, accessibility,
       className="uc-column" data-view="Column"
       data-density={density}
       data-justify={j}
+      data-align={a}
       style={{
         ...weightStyle(weight),
         justifyContent: j ? JUSTIFY_CSS[j] : undefined,

@@ -1,0 +1,213 @@
+/**
+ * The look faults of the live check on mai of 2026-10-12 (planning/ui-cards/live-check-2026-10-12.md, lane cards-live-
+ * look), held in the stylesheets: the ring of a picture that opens drawn inside its clipping box (fault 7), an unticked
+ * box's edge at 3:1 in both themes, computed from the app's own colour values (fault 8), a press of 44 by 44 px on a
+ * touch screen with nothing drawn differently, and the focus rings on the scrim at 3:1 (fault 9), and the smaller ones:
+ * a viewer caption on two lines, a fare's stops that wrap, a picture flashcard drawn at the card's width. The gallery's
+ * readings in real Chrome (ui/dev-cards/gallery-live-look.shoot.mjs) are the other half: jsdom draws no pixels and has
+ * no pointer.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const read = (file: string) => readFileSync(path.join(__dirname, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const tokens = read("tokens.css");
+const components = read("components.css");
+const surfaces = read("surfaces.css");
+const app = readFileSync(path.resolve(__dirname, "../../../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const palette = readFileSync(path.resolve(__dirname, "../../../styles/figma-tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+
+type Rule = { context: string; selector: string; body: string };
+function rules(text: string, context = ""): Rule[] {
+  const out: Rule[] = [];
+  let index = 0;
+  for (;;) {
+    const open = text.indexOf("{", index);
+    if (open < 0) return out;
+    const head = text.slice(index, open).trim().replace(/\s+/g, " ");
+    let depth = 1;
+    let cursor = open + 1;
+    for (; depth > 0; cursor += 1) {
+      if (text[cursor] === "{") depth += 1;
+      if (text[cursor] === "}") depth -= 1;
+    }
+    const body = text.slice(open + 1, cursor - 1);
+    if (/^@(media|container|supports|layer)/.test(head)) out.push(...rules(body, head));
+    else if (!head.startsWith("@keyframes")) out.push({ context, selector: head, body });
+    index = cursor;
+  }
+}
+const ALL = rules(components);
+const ruleFor = (selector: string, context = "") => {
+  const found = ALL.find((rule) => rule.context === context && rule.selector === selector);
+  expect(found, `${context} ${selector}`).toBeTruthy();
+  return found!.body;
+};
+const declared = (body: string, prop: string) => new RegExp(`(^|;|\\s)${prop}:\\s*([^;]+);`).exec(body)?.[2]?.trim().replace(/\s+/g, " ");
+
+/** The declarations of a block, `--name: value`, from the first block whose selector is `selector`. */
+function block(text: string, selector: string): Map<string, string> {
+  const found = rules(text).find((rule) => rule.selector === selector);
+  expect(found, selector).toBeTruthy();
+  return new Map([...found!.body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+type RGB = [number, number, number];
+/** "H S% L%" as sRGB 0..255. */
+function hsl(value: string): RGB {
+  const [h, s, l] = value.replace(/%/g, "").split(/\s+/).map(Number);
+  const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255;
+  };
+  return [f(0), f(8), f(4)];
+}
+const luminance = ([r, g, b]: RGB) => {
+  const c = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+};
+const contrast = (a: RGB, b: RGB) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+const mix = (a: RGB, b: RGB, share: number): RGB => [0, 1, 2].map((i) => a[i] * share + b[i] * (1 - share)) as RGB;
+
+/** The app's colour values in a theme: the palette, then the light `:root` block, then the `.dark` block over it. */
+function theme(dark: boolean) {
+  const values = new Map([...block(palette, ":root"), ...block(app, ":root"), ...(dark ? block(app, ".dark") : [])]);
+  const resolve = (name: string): string => {
+    const value = values.get(name);
+    expect(value, name).toBeTruthy();
+    const ref = /^var\((--[a-z0-9-]+)\)$/.exec(value!);
+    return ref ? resolve(ref[1]) : value!;
+  };
+  const card = dark ? block(tokens, ".dark .ui-card, .ui-card.dark, [data-theme=\"dark\"] .ui-card") : new Map<string, string>();
+  const light = block(tokens, ".ui-card");
+  const token = (name: string) => card.get(name) ?? light.get(name)!;
+  /** A card token that is `hsl(var(--x))`, as sRGB. */
+  const colour = (name: string): RGB => {
+    const m = /^hsl\(var\((--[a-z0-9-]+)\)\)$/.exec(token(name));
+    expect(m, `${name}: ${token(name)}`).toBeTruthy();
+    return hsl(resolve(m![1]));
+  };
+  return { token, colour };
+}
+
+describe("a picture that opens, focused by the keyboard (fault 7)", () => {
+  it("draws its ring inside the box that clips it: a layer over the picture, the theme's ring with a light edge, no outline to be cut", () => {
+    expect(declared(ruleFor(".ui-card .uc-img-box"), "overflow")).toBe("hidden");
+    expect(declared(ruleFor(".ui-card .uc-img-open:focus-visible"), "outline")).toBe("0");
+    const ring = ruleFor(".ui-card .uc-img-open:focus-visible::after");
+    expect(declared(ring, "position")).toBe("absolute");
+    expect(declared(ring, "inset")).toBe("0");
+    expect(declared(ring, "box-shadow")).toBe("inset 0 0 0 2px var(--uc-ring), inset 0 0 0 4px var(--uc-on-tone)");
+  });
+});
+
+describe("an unticked box's edge (fault 8)", () => {
+  it("is the edge token on the box, the radio and an upcoming step, never the 1.2:1 hairline", () => {
+    expect(declared(ruleFor(".ui-card :is(.uc-checkbox, .uc-radio)"), "box-shadow")).toBe("inset 0 0 0 1px var(--uc-edge)");
+    expect(declared(ruleFor(".ui-card .uc-checkbox:focus-visible"), "box-shadow")).toBe("inset 0 0 0 1px var(--uc-edge)");
+    expect(declared(ruleFor(".ui-card .uc-step-node"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--uc-edge)");
+    expect(declared(ruleFor(".ui-card .uc-steplist-mark"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--uc-edge)");
+  });
+
+  it("is 3:1 or more against the card and the page, in light and in dark, from the app's own colour values", () => {
+    for (const dark of [false, true]) {
+      const { token, colour } = theme(dark);
+      const m = /^color-mix\(in srgb, var\(--uc-muted-fg\) (\d+)%, var\(--uc-surface\)\)$/.exec(token("--uc-edge"));
+      expect(m, token("--uc-edge")).toBeTruthy();
+      const surface = colour("--uc-surface");
+      const page = colour("--uc-bg");
+      const edge = mix(colour("--uc-muted-fg"), surface, Number(m![1]) / 100);
+      expect(contrast(edge, surface), dark ? "dark surface" : "light surface").toBeGreaterThanOrEqual(3);
+      expect(contrast(edge, page), dark ? "dark page" : "light page").toBeGreaterThanOrEqual(3);
+      // The hairline it replaces, for the record: under 1.5:1 in both themes.
+      const hair = dark ? mix([255, 255, 255], surface, 0.1) : mix([0, 0, 0], surface, 0.08);
+      expect(contrast(hair, surface)).toBeLessThan(1.5);
+    }
+  });
+});
+
+describe("a press on a touch screen (fault 9)", () => {
+  const COARSE = "@media (pointer: coarse)";
+  const coarse = ALL.filter((rule) => rule.context === COARSE);
+
+  it("gives every control an invisible layer of at least 44 by 44 px centred on it, only under a coarse pointer", () => {
+    const layer = coarse.find((rule) => rule.selector.endsWith("::before"));
+    expect(layer).toBeTruthy();
+    for (const control of [".uc-btn", ".uc-link", ".uc-chip", ".uc-disc-btn", ".uc-kv-remove", ".uc-audio-play", ".uc-answered-change", ".uc-track-item", ".uc-checkbox", ".uc-radio"]) {
+      expect(layer!.selector, control).toContain(control);
+    }
+    expect(declared(layer!.body, "content")).toBe('""');
+    expect(declared(layer!.body, "position")).toBe("absolute");
+    expect(declared(layer!.body, "width")).toBe("max(100%, 44px)");
+    expect(declared(layer!.body, "height")).toBe("max(100%, 44px)");
+    expect(declared(layer!.body, "transform")).toBe("translate(-50%, -50%)");
+    // Nothing outside the media query grows a press: the desktop is drawn and pressed as before.
+    expect(ALL.filter((rule) => rule.context === "" && /max\(100%, 44px\)/.test(rule.body))).toEqual([]);
+  });
+
+  it("lets a measured pill's layer out above and below while its label stays clipped sideways", () => {
+    const pill = coarse.find((rule) => rule.selector === ".ui-card .uc-btn-measured");
+    expect(declared(pill!.body, "overflow-x")).toBe("clip");
+    expect(declared(pill!.body, "overflow")).toBe("visible");
+  });
+
+  it("draws a segmented track where it was: the row's added padding is given back, and its thumb keeps its inset", () => {
+    const track = rules(surfaces);
+    const rest = track.find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-track-row")!.body;
+    const restPad = Number(/^(\d+)px$/.exec(declared(rest, "padding")!)![1]);
+    const row = track.find((rule) => rule.context === COARSE && rule.selector === ".ui-card .uc-track-row")!.body;
+    const pad = Number(/^(\d+)px$/.exec(declared(row, "padding-block")!)![1]);
+    expect(declared(row, "margin-block")).toBe(`-${pad - restPad}px`);
+    expect(28 + 2 * pad).toBeGreaterThanOrEqual(44);
+    expect(declared(track.find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-track-item")!.body, "height")).toBe("28px");
+    const thumb = track.find((rule) => rule.context === COARSE && rule.selector === ".ui-card .uc-track-thumb")!.body;
+    expect(declared(thumb, "top")).toBe(`${pad}px`);
+    expect(declared(thumb, "bottom")).toBe(`${pad}px`);
+  });
+
+  it("makes a tick row 44 px tall through its label, which ticks the box, and keeps a strip and a table from scrolling up and down", () => {
+    const label = coarse.find((rule) => rule.selector === ".ui-card .uc-check > .uc-check-label")!.body;
+    expect(declared(label, "padding-block")).toBe("calc((44px - 1.4em) / 2)");
+    expect(declared(ruleFor(".ui-card .uc-check-label"), "line-height")).toBe("1.4");
+    expect(declared(coarse.find((rule) => rule.selector === ".ui-card .uc-options")!.body, "gap")).toBe("0");
+    const scrollers = coarse.find((rule) => rule.selector.includes(".uc-table"))!;
+    expect(scrollers.selector).toContain('.uc-list[data-direction="horizontal"]');
+    expect(declared(scrollers.body, "overflow-y")).toBe("hidden");
+  });
+
+  it("rings focus on the scrim in the scrim's light colour, 3:1 or more over the page in both themes", () => {
+    const ring = ALL.find((rule) => rule.selector.startsWith(".ui-card:is(.uc-overlay, .uc-lightbox) :focus-visible"));
+    expect(ring?.selector).toContain(".ui-card.uc-overlay .uc-track:has(.uc-track-item:focus-visible)");
+    expect(declared(ring!.body, "outline-color")).toBe("var(--uc-scrim-fg)");
+    for (const dark of [false, true]) {
+      const { token, colour } = theme(dark);
+      const scrim = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(token("--uc-scrim"))!;
+      const tint: RGB = [Number(scrim[1]), Number(scrim[2]), Number(scrim[3])];
+      const behind = mix(tint, colour("--uc-surface"), Number(scrim[4]));
+      expect(token("--uc-scrim-fg")).toBe("hsl(var(--base-white))");
+      expect(contrast([255, 255, 255], behind), dark ? "dark" : "light").toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+describe("the smaller look faults", () => {
+  it("draws the viewer's caption on up to two lines, not one cut short", () => {
+    const caption = ruleFor(".ui-card .uc-lightbox-caption");
+    expect(declared(caption, "white-space")).toBeUndefined();
+    expect(declared(caption, "-webkit-line-clamp")).toBe("2");
+  });
+
+  it("lets a flashcard side that opens with a picture take the card's width, its words still centred", () => {
+    expect(declared(ruleFor(".ui-card .uc-rcard-side .uc-rcard-face"), "align-items")).toBe("center");
+    expect(declared(ruleFor(".ui-card .uc-rcard-side .uc-rcard-face > .uc-column:has(> .uc-figure)"), "align-self")).toBe("stretch");
+  });
+
+  it("wraps a fare's stops under its line rather than cutting them", () => {
+    const stops = ruleFor(".ui-card .uc-route-track + .uc-route-note");
+    expect(declared(stops, "white-space")).toBe("normal");
+  });
+});

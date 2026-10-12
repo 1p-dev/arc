@@ -327,6 +327,11 @@
   flex-direction: column;
   align-items: stretch;
 }
+/* A tile's row with nothing in it (a stat's change on a first round, its badge and words unbound) takes no room: its 22
+   px floor (the tile's rules, above) drew an empty band under the value (live check 2026-10-12) */
+.ui-card .uc-card[data-tier="tile"] .uc-row:empty {
+  display: none;
+}
 .ui-card .uc-row[data-density="compact"],
 .ui-card .uc-column[data-density="compact"] {
   gap: 6px;
@@ -341,8 +346,9 @@
 .ui-card .uc-column[data-justify="stretch"] > * {
   flex: 1 1 auto;
 }
-/* A column stretches its children across; a pill, a badge, a link or an icon keeps its own width instead. */
-.ui-card .uc-column > :is(.uc-badge, .uc-btn, .uc-link, .uc-link-text, .uc-icon) {
+/* A column stretches its children across; a pill, a badge, a link or an icon keeps its own width instead, at the start,
+   or where the column's own `align` puts it (a side column aligned to the end, live check 2026-10-12) */
+.ui-card .uc-column:not([data-align]) > :is(.uc-badge, .uc-btn, .uc-link, .uc-link-text, .uc-icon) {
   align-self: flex-start;
 }
 
@@ -943,6 +949,7 @@
   flex: none;
   margin-top: 1px;
   border: 0;
+  box-shadow: inset 0 0 0 1px var(--uc-edge);
 }
 .ui-card .uc-checkbox {
   border-radius: 6px;
@@ -953,7 +960,7 @@
   box-shadow: none;
 }
 .ui-card .uc-checkbox:focus-visible {
-  box-shadow: var(--uc-sh-input);
+  box-shadow: inset 0 0 0 1px var(--uc-edge);
 }
 .ui-card .uc-checkbox[data-state="checked"]:focus-visible {
   box-shadow: none;
@@ -1387,8 +1394,9 @@
   padding: 0;
   border-radius: 50%;
 }
-/* A figure straight at the end of a row card (a dish's price) keeps its width and stays on one line */
-.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > .uc-text:last-child:not(:first-child) {
+/* A figure straight at the end of a row card, after its name or its column (a dish's price), keeps its width and stays
+   on one line; a step's words after its number badge are not a figure and wrap (live check 2026-10-12, fault 4) */
+.ui-card :is(.uc-card[data-tier="row"], .uc-choice-slot) > .uc-row > :is(.uc-text, .uc-column) + .uc-text:last-child {
   flex: none;
   white-space: nowrap;
 }
@@ -1596,7 +1604,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
+  box-shadow: inset 0 0 0 1.5px var(--uc-edge);
   background: var(--uc-surface);
   color: var(--uc-muted-fg);
   font-size: 12px;
@@ -2077,6 +2085,21 @@
   cursor: zoom-in;
   border-radius: inherit;
 }
+/* Keyboard focus on a picture that opens is drawn inside its box, which clips anything outside it: the ring outside was
+   cut away, so focus coming back from the viewer showed nowhere (live check 2026-10-12, fault 7). The theme's ring with
+   a light edge inside it, so it reads on a dark picture and a light one, drawn on a layer above the picture */
+.ui-card .uc-img-open:focus-visible {
+  outline: 0;
+}
+.ui-card .uc-img-open:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px var(--uc-ring),
+    inset 0 0 0 4px var(--uc-on-tone);
+}
 .ui-card.uc-lightbox {
   position: fixed;
   inset: 0;
@@ -2165,8 +2188,64 @@
   line-height: 1.45;
   color: var(--uc-scrim-fg);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  text-wrap: balance;
+}
+
+/* On the scrim a focus ring is the scrim's own light colour, not the soft ring of the card (30% of the ring colour,
+   about 1.2:1 on the scrim): 3:1 or more round the fan's and the viewer's controls and the cards in the fan (live check
+   2026-10-12, fault 9) */
+.ui-card:is(.uc-overlay, .uc-lightbox) :focus-visible,
+.ui-card.uc-overlay .uc-track:has(.uc-track-item:focus-visible) {
+  outline-color: var(--uc-scrim-fg);
+}
+
+/* ── Touch: on a coarse pointer every control takes a press of at least 44 by 44 px (ui-responsive's hit areas; live
+   check 2026-10-12, fault 9) ──
+   Nothing is drawn differently: the hit area is an invisible layer centred on the control, never smaller than it, so
+   only what is under 44 px grows. A measured pill clips its label sideways only, so its layer reaches out above and
+   below. A segmented track's row makes room for its items' layers inside its own clip (surfaces.css, where the track is
+   written), the pill and its thumb drawn where they were. Two places move: rows of tick boxes or radios, 28 px
+   apart, cannot each reach 44 px without one row's press covering the next row's box, so on a touch screen each row is
+   44 px tall, its label (which ticks the box) padded to fill it and the box on its first line as before; and the
+   viewer's three round buttons sit 12 px apart rather than 8, so each takes its 44. Where two controls sit closer than
+   their layers reach (a chip row 12 px over a disclosure), the gap is shared and neither covers the other's face. A
+   strip or a table scrolls only sideways, so a layer reaching past its edge never makes it scroll up and down. */
+@media (pointer: coarse) {
+  .ui-card :is(.uc-link, .uc-disc-btn, .uc-kv-remove, .uc-audio-play, .uc-answered-change, .uc-checkbox, .uc-radio) {
+    position: relative;
+  }
+  .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  .ui-card .uc-btn-measured {
+    overflow: visible;
+    overflow-x: clip;
+  }
+  .ui-card .uc-options {
+    gap: 0;
+  }
+  .ui-card .uc-check > .uc-check-label {
+    padding-block: calc((44px - 1.4em) / 2);
+  }
+  .ui-card .uc-check > :is(.uc-checkbox, .uc-radio) {
+    margin-top: 13px;
+  }
+  .ui-card :is(.uc-table, .uc-list[data-direction="horizontal"]) {
+    overflow-y: hidden;
+  }
+  .ui-card .uc-lightbox-tools {
+    gap: 12px;
+  }
 }
 
 /* ── SortableList: grips slide out and collapse when the list locks ── */
@@ -2545,6 +2624,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The stops under the line wrap, centred, rather than lose their end ("1 stop via London Heathrow" at 390 was cut, live
+   check 2026-10-12); nothing sits under them, so the ends keep their place on the line */
+.ui-card .uc-route-track + .uc-route-note {
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
+}
 .ui-card .uc-route-track {
   display: flex;
   align-items: center;
@@ -2658,7 +2744,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
+  box-shadow: inset 0 0 0 1.5px var(--uc-edge);
   color: var(--uc-muted-fg);
 }
 .ui-card .uc-steplist-item[data-state="done"] .uc-steplist-mark {
@@ -3204,6 +3290,12 @@
 .ui-card .uc-rcard-side .uc-rcard-face {
   flex: none;
   align-items: center;
+}
+/* A side that opens with a picture takes the card's width, its words still centred: centred, the column shrank to its
+   longest line and the picture with it, 136 px on a 420 px card where the deck at rest drew it at 204 (live check
+   2026-10-12) */
+.ui-card .uc-rcard-side .uc-rcard-face > .uc-column:has(> .uc-figure) {
+  align-self: stretch;
 }
 .ui-card .uc-rcard-turn .uc-rcard-actions {
   justify-content: center;

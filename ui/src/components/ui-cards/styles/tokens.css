@@ -34,6 +34,10 @@
   --uc-on-tone: hsl(var(--base-white));
   --uc-hair: rgb(0 0 0 / 0.05);
   --uc-hair-strong: rgb(0 0 0 / 0.1);
+  /* The edge of a control that has nothing else to show it is there (an unticked box, a radio, an upcoming step):
+     3:1 or more against the card and the page in both themes (WCAG 1.4.11; the hairline was 1.2:1, live check
+     2026-10-12, fault 8). The muted text colour, a step towards the surface: 4.0:1 on the surface, 3.8:1 on the page */
+  --uc-edge: color-mix(in srgb, var(--uc-muted-fg) 90%, var(--uc-surface));
 
   /* Tones: the hue, its text colour and its soft fill. The fill is opaque (the hue mixed into the surface), so the
      square backing under a pill's text is the same colour as the pill rather than a second, darker tint. The text
@@ -121,6 +125,8 @@
   --uc-surface: hsl(var(--card));
   --uc-hair: rgb(255 255 255 / 0.07);
   --uc-hair-strong: rgb(255 255 255 / 0.14);
+  /* 3.8:1 on the surface, 4.0:1 on the page: the full muted colour would be 6:1, louder than the dark card wants */
+  --uc-edge: color-mix(in srgb, var(--uc-muted-fg) 70%, var(--uc-surface));
   /* Dark brand is the app's dark primary (cyan), as the demo's was: the light accent's indigo reads low on a dark surface */
   --uc-brand: hsl(var(--primary));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--primary)) 20%, var(--uc-surface));
