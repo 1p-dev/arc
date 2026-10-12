@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord } from "../host/cardRecord";
 import { ensureCardRecord, resetCardRecordsForTest } from "./cardRecords";
-import { describeUiResponse, UiResponseCard } from "./UiResponseCard";
+import { answerVerdict, describeUiResponse, UiResponseCard } from "./UiResponseCard";
 import { parseUiResponseEntry } from "./uiResponseEntry";
 
 const aui = vi.hoisted(() => {
@@ -203,5 +203,76 @@ describe("the answer bubble", () => {
     expect(document.querySelector('[data-ui-cards="response"]')).toHaveAttribute("data-kind", "dismissed");
     expect(screen.getByText("Dismissed")).toBeInTheDocument();
     expect(document.querySelector(".uc-response-tick svg.lucide-x")).not.toBeNull();
+  });
+});
+
+describe("the answer to a question whose answer is shown (live check 2026-10-12, fault 5)", () => {
+  // The Thames quiz's second question as mai stored it: a pick at /pick, the reveal bound to /reveal.
+  const QUIZ_ID = "ui_rprnmu627f4epnwhb4o7";
+  const quiz: CardRecord = {
+    ...record,
+    uiId: QUIZ_ID,
+    title: "Question 2 of 5",
+    spec: {
+      components: [
+        { id: "root", component: "Column", children: ["question", "choices"] },
+        { id: "question", component: "Text", text: { path: "/question" }, variant: "h4" },
+        {
+          id: "choices",
+          component: "ChoiceCards",
+          label: { path: "/question" },
+          options: { path: "/options" },
+          value: { path: "/pick" },
+          reveal: { path: "/reveal" },
+          variant: "mutuallyExclusive",
+          columns: 1,
+          autoSubmit: true,
+          action: { event: { name: "answer" } },
+        },
+      ],
+    },
+    data: {
+      question: "How many of its ten steel gates are large rising sector gates?",
+      options: [
+        { value: "2", title: "Two" },
+        { value: "4", title: "Four" },
+        { value: "6", title: "Six" },
+      ],
+      reveal: { answer: "4", note: "Four of the ten steel gates are the large rising sector gates, not six." },
+      pick: "6",
+    },
+    finalActions: ["answer"],
+  };
+  const quizGateway = { request: vi.fn(async () => ({ ok: true, payload: { card: quiz } })) };
+  const pressed = (pick: string) =>
+    parseUiResponseEntry(`Question 2 of 5: answer\npick: ${pick}\n\n<!-- ui_response:${QUIZ_ID} ${JSON.stringify({ action: "answer", round: 1, revision: 1, values: { pick } })} -->`)!;
+
+  it("takes right or wrong from the reveal, never a tick for every pick", () => {
+    expect(answerVerdict(pressed("6"), quiz)).toBe("wrong");
+    expect(answerVerdict(pressed("4"), quiz)).toBe("right");
+    // A card with no reveal, a reopen of the question, or no record yet: no verdict, the general glyphs.
+    expect(answerVerdict(pressed("4"), null)).toBeNull();
+    expect(answerVerdict(parseUiResponseEntry(chooseText)!, record)).toBeNull();
+    const reopen = parseUiResponseEntry(`Question 2 of 5: reopen\n\n<!-- ui_response:${QUIZ_ID} ${JSON.stringify({ action: "reopen", round: 1, revision: 1, values: {} })} -->`)!;
+    expect(answerVerdict(reopen, quiz)).toBeNull();
+    // The words stay the bubble's own.
+    expect(describeUiResponse(pressed("6"), quiz).text).toBe("How many of its ten steel gates are large rising sector gates? · Six");
+  });
+
+  it("draws a wrong pick with the reveal's cross in its red and a right one with its green tick", async () => {
+    render(
+      <>
+        <UiResponseCard entry={pressed("6")} />
+        <UiResponseCard entry={pressed("4")} />
+      </>,
+    );
+    ensureCardRecord(quizGateway, QUIZ_ID, "agent:main:aa:test");
+    const [wrong, right] = [...document.querySelectorAll<HTMLElement>('[data-ui-cards="response"]')];
+    await waitFor(() => expect(wrong).toHaveAttribute("data-verdict", "wrong"));
+    expect(wrong.querySelector(".uc-response-tick svg.lucide-x")).not.toBeNull();
+    expect(wrong.querySelector(".uc-response-tick svg.lucide-check")).toBeNull();
+    expect(wrong).toHaveTextContent(/not right/);
+    expect(right).toHaveAttribute("data-verdict", "right");
+    expect(right.querySelector(".uc-response-tick svg.lucide-check")).not.toBeNull();
   });
 });

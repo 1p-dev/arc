@@ -24,6 +24,37 @@ describe("Text", () => {
     expect(heading).toHaveAttribute("data-variant", "h2");
   });
 
+  it("keeps a heading's own number: a heading, a caption or an overline is one line of words, never a list (live check 2026-10-12, fault 10)", () => {
+    // The quiz's all-at-once card: five headings "1. Which canals does the wheel link?" drew without their numbers,
+    // because "1. " began an ordered list whose marker is not text.
+    render(<Text {...host()} text="1. Which canals does the wheel link?" variant="h4" />);
+    expect(screen.getByRole("heading", { level: 4 })).toHaveTextContent(/^1\. Which canals does the wheel link\?$/);
+    const cases: Array<[string, "h2" | "caption" | "overline"]> = [
+      ["2) Second question", "h2"],
+      ["- A dash first", "caption"],
+      ["+ A plus first", "overline"],
+      ["# Not a heading", "caption"],
+      ["> Not a quote", "h2"],
+      ["---", "caption"],
+    ];
+    for (const [source, variant] of cases) {
+      const { container, unmount } = render(<Text {...host()} text={source} variant={variant} />);
+      const el = container.querySelector(".uc-text") as HTMLElement;
+      expect(el.textContent, source).toBe(source);
+      expect(el.querySelector("ol, ul, li, h1, h2, h3, h4, h5, h6, blockquote, hr"), source).toBeNull();
+      unmount();
+    }
+    // Inline Markdown still reads inside a heading.
+    const { container } = render(<Text {...host()} text="3. The **Forth** and Clyde" variant="h3" />);
+    expect(container.querySelector("h3")).toHaveTextContent(/^3\. The Forth and Clyde$/);
+    expect(container.querySelector("h3 strong")).toHaveTextContent("Forth");
+  });
+
+  it("still draws a list in a body Text", () => {
+    const { container } = render(<Text {...host()} text={"1. Crush the berries\n2. Cure the fish"} />);
+    expect(container.querySelectorAll("ol > li")).toHaveLength(2);
+  });
+
   it("caps lines through maxLines", () => {
     render(<Text {...host()} text="A long paragraph" maxLines={2} />);
     const el = screen.getByText("A long paragraph").closest(".uc-text") as HTMLElement;

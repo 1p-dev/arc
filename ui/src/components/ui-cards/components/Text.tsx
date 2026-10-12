@@ -83,13 +83,24 @@ const INLINE_ELEMENTS = ["p", "strong", "em", "code", "a", "del", "br"];
 const PLUGINS = [remarkGfm, remarkBreaks];
 
 /**
+ * Inline text is one run of words, so block syntax is read as the words it is: a heading "1. Which canals" keeps its
+ * number rather than becoming a list whose marker is dropped (live check 2026-10-12, fault 10), and "- ", "# ", "> ",
+ * a rule, a fence or an indent stay as written. micromark's own switch for its constructs.
+ */
+function remarkInline(this: { data(): object }) {
+  const data = this.data() as { micromarkExtensions?: unknown[] };
+  (data.micromarkExtensions ??= []).push({ disable: { null: ["list", "headingAtx", "setextUnderline", "thematicBreak", "blockQuote", "codeIndented", "codeFenced", "definition"] } });
+}
+const INLINE_PLUGINS = [...PLUGINS, remarkInline];
+
+/**
  * A line of helper text (a form's description, a field's) in the same inline
  * Markdown a caption takes: links through the allow-list, bold, inline code,
  * single newlines as line breaks, HTML off, nothing block-level.
  */
 export function InlineMarkdown({ source }: { source: string }) {
   return (
-    <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+    <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
       {source}
     </ReactMarkdown>
   );
@@ -118,7 +129,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   if (Heading) {
     return (
       <Heading {...shared}>
-        <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
           {source}
         </ReactMarkdown>
       </Heading>
@@ -127,7 +138,7 @@ function Text({ text, variant, tone, maxLines, accessibility, weight, density: _
   if (kind === "caption" || kind === "overline") {
     return (
       <p {...shared}>
-        <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+        <ReactMarkdown remarkPlugins={INLINE_PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
           {source}
         </ReactMarkdown>
       </p>

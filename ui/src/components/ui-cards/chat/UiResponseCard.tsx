@@ -9,7 +9,9 @@
  * chat/cardRecords.ts); without it the line falls back to the keys and values
  * the runtime wrote. A later reopen or revision of the same card dims the
  * answer and marks it "changed", as the demo does; a dismiss and a reopen
- * carry their own glyph, and the reopen row is never itself "changed". A field
+ * carry their own glyph, and the reopen row is never itself "changed". The
+ * answer to a question whose answer the card reveals (DECISIONS 88) carries the
+ * reveal's own mark, a green tick when right and a red cross when wrong. A field
  * left empty is left out of the line, and a vault field reads only "secret". The card's title is read to a screen
  * reader before the line. The marker is never shown. The browser's own preview of a press (useChatSync's optimistic
  * row, which carries the press as metadata) draws this same chip, so the row has its final size from its first frame.
@@ -19,7 +21,7 @@ import { Check, RotateCcw, X } from "lucide-react";
 import { useAuiState } from "@assistant-ui/store";
 import type { CardRecord } from "../host/cardRecord";
 import { readCardLoad, subscribeCardRecord } from "./cardRecords";
-import { deckMarkCounts } from "./quiz";
+import { deckMarkCounts, revealVerdict } from "./quiz";
 import { DISMISS_ACTION, REOPEN_ACTION } from "./reservedActions";
 import { supersededInThread, type UiResponseEntry } from "./uiResponseEntry";
 import { VAULT_VALUE_PREFIX } from "./vaultCapture";
@@ -157,6 +159,16 @@ export function describeUiResponse(entry: UiResponseEntry, record: CardRecord | 
   return { title, text: [label, ...parts].filter(Boolean).join(" · "), kind };
 }
 
+/**
+ * The reveal's own right or wrong for an answer to a question the card reveals (DECISIONS 88), by the pick the press
+ * sent; null for any other press, or before the page holds the record. The bubble draws it in place of the plain tick,
+ * which read "right" beside a wrong pick (live check 2026-10-12, fault 5).
+ */
+export function answerVerdict(entry: UiResponseEntry, record: CardRecord | null): "right" | "wrong" | null {
+  if (!record || entry.action === DISMISS_ACTION || entry.action === REOPEN_ACTION) return null;
+  return revealVerdict(record.spec, record.data, entry.values);
+}
+
 const GLYPHS: Record<UiResponseKind, typeof Check> = { answer: Check, dismissed: X, withdrawn: RotateCcw };
 
 export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; messageId?: string }) {
@@ -168,15 +180,17 @@ export function UiResponseCard({ entry, messageId }: { entry: UiResponseEntry; m
   const summary = describeUiResponse(entry, record);
   // Only an answer is changed by a later one; the row that withdrew it is not an answer.
   const superseded = useAuiState((s) => summary.kind !== "withdrawn" && supersededInThread(s.thread.messages as never, messageId, entry));
-  const Glyph = GLYPHS[summary.kind];
+  const verdict = answerVerdict(entry, record);
+  const Glyph = verdict === "wrong" ? X : GLYPHS[summary.kind];
   return (
-    <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-kind={summary.kind} data-superseded={superseded}>
+    <div className="ui-card uc-response" data-ui-cards="response" data-ui-id={entry.uiId} data-kind={summary.kind} data-verdict={verdict ?? undefined} data-superseded={superseded}>
       <span className="uc-response-tick uc-round" aria-hidden="true">
         <Glyph size={14} strokeWidth={2} />
       </span>
       <span className="uc-response-text">
         {summary.title ? <span className="sr-only">{summary.title}: </span> : null}
         {summary.text}
+        {verdict ? <span className="sr-only">{verdict === "wrong" ? ", not right" : ", right"}</span> : null}
       </span>
       {superseded ? <span className="uc-response-was">changed</span> : null}
     </div>

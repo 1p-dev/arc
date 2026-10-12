@@ -126,6 +126,11 @@
   font-size: 11px;
   color: var(--uc-muted-fg);
 }
+/* A question's answer the card has revealed carries the reveal's own mark: a wrong pick the card's red cross, never the
+   green tick (live check 2026-10-12, fault 5); a right one keeps the tick */
+.ui-card.uc-response[data-verdict="wrong"] .uc-response-tick {
+  background: var(--uc-danger);
+}
 /* Changed by a later answer, or the answer withdrawn: dimmed through colour, the tick muted */
 .ui-card.uc-response:is([data-superseded="true"], [data-kind="withdrawn"]) {
   color: var(--uc-muted-fg);
