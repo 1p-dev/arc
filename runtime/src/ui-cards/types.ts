@@ -121,15 +121,21 @@ export type UiResponse = {
   revision: number;
   action: string;
   values?: Record<string, unknown>;
+  /**
+   * The pressed control's context, resolved by the surface against the row it sits in: which row's button was pressed
+   * (a Shortlist on each product). Only the keys the card declared on that action (live check 2026-10-12, fault 2).
+   */
+  context?: Record<string, unknown>;
   idempotencyKey: string;
 };
 
-/** The marker's JSON body, as the agent reads it and as a rebuild parses it. */
+/** The marker's JSON body, as the agent reads it and as a rebuild parses it; `context` only when the press had one. */
 export type UiResponseMarkerBody = {
   action: string;
   round: number;
   revision: number;
   values: Record<string, unknown>;
+  context?: Record<string, unknown>;
 };
 
 /**

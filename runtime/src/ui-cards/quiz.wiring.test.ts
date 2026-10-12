@@ -26,18 +26,21 @@ import { createUiResponseAcceptor, type UiResponseAcceptor } from "./accept.js";
 import { answerData } from "./build.js";
 import { easyCatalogueSchema } from "./catalogue-schema.js";
 import { getRecipe, recipesOfSkill } from "./recipes/index.js";
+import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
+import { createUiCardsTranscriptWatch } from "./watch.js";
 
 const SESSION = "agent:main:main";
 const CTX = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
 const QUESTION = "ui_aaaaaaaaaaaaaaaaaaaa";
 
+let db: DatabaseSync;
 let store: UiInstancesStore;
 let accept: UiResponseAcceptor;
 let ids: string[];
 
 beforeEach(() => {
-  const db = new DatabaseSync(":memory:");
+  db = new DatabaseSync(":memory:");
   migrateEasyDb(db);
   migration.run({ db, log: { info() {}, warn() {} } });
   store = createUiInstancesStore({ db, now: () => 0 });
@@ -225,6 +228,114 @@ describe("a deck that turns over, answered with its marks", () => {
     const grown = await update({ uiId: DECK, patches: [{ op: "set", path: "/cards", value: cards(60).map(({ backImage: _drop, ...card }) => card) }] });
     expect(grown).toMatchObject({ errors: [{ path: "/patches/0/value", message: expect.stringMatching(/at most 57 of these 60 fit/) }] });
     expect(store.get(DECK)).toEqual(before);
+  });
+
+  /**
+   * Live check 2026-10-12, fault 1: Start over after Done reopened the deck at round 2 with round 1's marks still in
+   * the stored record, so a reload drew "Knew 9 of 12" with a live go-again that would send round 1 again. The reopen
+   * is the deck's new round: its marks go in the record itself, in the same move, and the transcript says the same.
+   */
+  it("Start over after Done holds through a reload: the reopen clears the marks in the stored record", () => {
+    const TRANSCRIPT = "/tmp/live-state/deck.jsonl";
+    const rows: Record<string, Record<string, unknown>> = {};
+    const watch = createUiCardsTranscriptWatch({ store, readEntry: (_path, start) => rows[String(start)] ?? null });
+    const land = (at: number, entryId: string, key: string, text: string) => {
+      rows[String(at)] = { type: "message", id: entryId, message: { role: "user", content: text, clientMessageId: key } };
+      const snap = { size: 0, mtimeNs: "0", ctimeNs: "0", birthtimeNs: "0", dev: "1", ino: "2" };
+      watch.onMutation({ kind: "append", path: TRANSCRIPT, epoch: "e", generation: 1, from: snap, to: snap, byteStart: at, byteEnd: at + 1, appendSha256: "a".repeat(64), entryId, entryType: "message" });
+    };
+    const marks = { manzana: "knew", pan: "not-yet" };
+    const pressAt = (action: string, round: number, values: unknown, key: string) =>
+      accept({ uiResponse: { uiId: DECK, round, revision: round, action, values, idempotencyKey: key }, sessionKey: SESSION, operatorConnection: true, transcriptPath: TRANSCRIPT });
+
+    // Done with every card marked; its row lands and the answered deck holds the marks.
+    const done = pressAt("done", 1, { marks }, "press-done");
+    if (!done.ok) {
+      throw new Error(done.message);
+    }
+    land(10, "u1", "press-done", done.message);
+    expect(store.get(DECK)).toMatchObject({ state: "answered", round: 1, data: { marks } });
+
+    // A reopen may carry nothing but the deck's marks cleared: not marks of its own, nor another field.
+    for (const [values, key] of [
+      [{ marks: { manzana: "not-yet" } }, "own marks"],
+      [{ topic: {} }, "another field"],
+      [{ marks: {}, topic: "x" }, "beside the marks"],
+      [{ marks: [] }, "a list"],
+    ] as const) {
+      expect(pressAt("reopen", 1, values, key), key).toMatchObject({ ok: false, reason: "invalid_values" });
+    }
+    expect(store.get(DECK)).toMatchObject({ state: "answered", round: 1, data: { marks } });
+
+    // Start over: the reopen with the marks cleared, its row landing after it.
+    const reopen = pressAt("reopen", 1, { marks: {} }, "press-reopen");
+    if (!reopen.ok) {
+      throw new Error(reopen.message);
+    }
+    expect(reopen.card).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(reopen.card.data.marks).toEqual({});
+    land(20, "u2", "press-reopen", reopen.message);
+
+    // A reload: another store over the same database, as the next ui.cards.get reads it. Every card is to go again.
+    const reloaded = createUiInstancesStore({ db, now: () => 0 }).get(DECK);
+    expect(reloaded).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(reloaded?.data.marks).toEqual({});
+    expect(reloaded?.data.cards).toEqual(sample("flip-cards").cards);
+
+    // The transcript is the truth: rebuilt from the rows, the deck is the same.
+    // A filled card's result with no details is filled again from its recipe, as the shown deck was.
+    const showArgs = { recipe: "flip-cards", data: sample("flip-cards") };
+    const entries: TranscriptEntry[] = [
+      { type: "message", id: "a1", parentId: null, timestamp: "2026-10-12T00:00:01.000Z", message: { role: "assistant", content: [{ type: "toolCall", id: "t1", name: "ui_show", arguments: showArgs }] } },
+      {
+        type: "message",
+        id: "r1",
+        parentId: "a1",
+        timestamp: "2026-10-12T00:00:02.000Z",
+        message: { role: "toolResult", toolCallId: "t1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: DECK, status: "waiting" }) }] },
+      },
+      ...[done, reopen].map((accepted, i) => ({
+        type: "message",
+        id: `u${i + 1}`,
+        parentId: i === 0 ? "r1" : "u1",
+        timestamp: `2026-10-12T00:00:0${i + 3}.000Z`,
+        message: { role: "user", content: [{ type: "text", text: accepted.message }], provenance: { kind: "external_user", sourceChannel: "webchat" }, uiResponse: accepted.stamp },
+      })),
+    ];
+    const [rebuilt] = rebuildSessionCards({
+      entries,
+      sessionKey: SESSION,
+      deps: { validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` },
+    });
+    expect(rebuilt).toMatchObject({ uiId: DECK, state: "open", round: 2, revision: 2 });
+    expect(rebuilt?.data.marks).toEqual({});
+
+    // The answered tag's round x carries nothing: the answer stays chosen, at the door and in the rebuild (DECISIONS 27).
+    const answer = pressAt("done", 2, { marks }, "press-done-2");
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
+    land(30, "u3", "press-done-2", answer.message);
+    const withdraw = pressAt("reopen", 2, undefined, "press-x");
+    if (!withdraw.ok) {
+      throw new Error(withdraw.message);
+    }
+    expect(withdraw.card).toMatchObject({ state: "open", round: 3, data: { marks } });
+    const crossed = [
+      ...entries,
+      ...[answer, withdraw].map((accepted, i) => ({
+        type: "message",
+        id: `u${i + 3}`,
+        parentId: `u${i + 2}`,
+        timestamp: `2026-10-12T00:00:0${i + 5}.000Z`,
+        message: { role: "user", content: [{ type: "text", text: accepted.message }], provenance: { kind: "external_user", sourceChannel: "webchat" }, uiResponse: accepted.stamp },
+      })),
+    ];
+    expect(rebuildSessionCards({ entries: crossed, sessionKey: SESSION, deps: { validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` } })[0]).toMatchObject({
+      state: "open",
+      round: 3,
+      data: { marks },
+    });
   });
 
   it("refuses marks that are not the person's word on a card of this deck", () => {

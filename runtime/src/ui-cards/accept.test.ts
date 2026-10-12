@@ -374,6 +374,81 @@ describe("a one-tap question (DECISIONS 67): the tap's answer through the door",
   });
 });
 
+/**
+ * Live check 2026-10-12, fault 2: a row's Button declared `context: { product: { path: "name" } }` and Mai received
+ * `values: {}`, so it could not tell which product was shortlisted. The press's context now goes with its values to the
+ * acceptor and into the agent's message (seam S5, the coordinator's ruling): the keys the card declared on that action,
+ * each a plain value, a literal one as the card wrote it.
+ */
+describe("a press's context (S5): which row's button was pressed", () => {
+  const ROWS_UI_ID = "ui_shortlistrowsabcdefg";
+  function rowsCard(): CardRecord {
+    return card({
+      uiId: ROWS_UI_ID,
+      title: "Four kettles",
+      spec: {
+        root: "root",
+        components: [
+          { id: "root", component: "Column", children: { componentId: "row", path: "/products" } },
+          { id: "row", component: "Row", children: ["name", "pick"] },
+          { id: "name", component: "Text", text: { path: "name" } },
+          { id: "pick", component: "Button", label: "Shortlist", action: { event: { name: "shortlist", context: { product: { path: "name" }, list: "kettles" } } } },
+          { id: "skip", component: "Button", label: "None of these", action: { event: { name: "none" } } },
+        ],
+      },
+      data: { products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] },
+      finalActions: ["shortlist", "none"],
+    });
+  }
+  const shortlist = (context: unknown, key = "row-1", action = "shortlist") => ({ uiId: ROWS_UI_ID, round: 1, revision: 1, action, context, idempotencyKey: key });
+
+  beforeEach(() => {
+    store.create(rowsCard());
+  });
+
+  it("keeps the context in the normalised press, and nothing that is not a record", () => {
+    expect(normalizeUiResponse(shortlist({ product: "Kestrel" }))).toEqual({ uiId: ROWS_UI_ID, round: 1, revision: 1, action: "shortlist", context: { product: "Kestrel" }, idempotencyKey: "row-1" });
+    expect(normalizeUiResponse(shortlist(["Kestrel"]))).toBeUndefined();
+    expect(normalizeUiResponse(shortlist("Kestrel"))).toBeUndefined();
+  });
+
+  it("tells the agent which row: a line for each key, and the context in the marker beside the values", () => {
+    const result = accept(input(shortlist({ product: "Smeg KLF03", list: "kettles" })));
+    expect(result).toMatchObject({ ok: true, final: true });
+    if (!result.ok) {
+      return;
+    }
+    expect(result.message).toBe(
+      `Four kettles: shortlist\nproduct: Smeg KLF03\nlist: kettles\n\n<!-- ui_response:${ROWS_UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{},"context":{"product":"Smeg KLF03","list":"kettles"}} -->`,
+    );
+    expect(parseUiResponseMarkers(result.message)[0]?.body).toEqual({ action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg KLF03", list: "kettles" } });
+    // The context names the row; it is no field, so the card's data model is not written with it.
+    expect(store.get(ROWS_UI_ID)?.data).toEqual({ products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] });
+  });
+
+  it("composes a press with no context as before, byte for byte", () => {
+    const result = accept(input(shortlist(undefined, "row-2", "none")));
+    expect(result.ok && result.message).toBe(`Four kettles: none\n\n<!-- ui_response:${ROWS_UI_ID} {"action":"none","round":1,"revision":1,"values":{}} -->`);
+  });
+
+  it("refuses a context the card never declared on that action, or one it cannot carry", () => {
+    const refused = (context: unknown, why: string, action = "shortlist") => {
+      expect(accept(input(shortlist(context, why, action))), why).toMatchObject({ ok: false, reason: "invalid_values", details: { path: expect.stringMatching(/^\/context/) } });
+    };
+    refused({ price: 30 }, "a key the action does not declare");
+    refused({ product: "Kestrel" }, "a key of another action", "none");
+    refused({ list: "toasters" }, "a literal changed");
+    refused({ product: { name: "Kestrel" } }, "a record");
+    refused({ product: "x".repeat(4001) }, "too long");
+    refused(JSON.parse('{ "__proto__": "Kestrel" }'), "the prototype");
+    expect(store.get(ROWS_UI_ID)?.state).toBe("open");
+    // A dismiss and a change of mind carry none.
+    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "dismiss-1"), action: "dismiss" }))).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context" } });
+    store.transition(ROWS_UI_ID, "open", "answered", { answeredEntryId: "e1" });
+    expect(accept(input({ ...shortlist({ product: "Kestrel" }, "reopen-1"), action: "reopen" }))).toMatchObject({ ok: false, reason: "invalid_values" });
+  });
+});
+
 describe("a question whose answer has been shown (DECISIONS 88)", () => {
   const QUIZ_UI_ID = "ui_quizquizquizquizquiz";
   const builder = createCardBuilder({

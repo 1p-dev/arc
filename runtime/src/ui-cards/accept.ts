@@ -1,8 +1,8 @@
 import { choiceRevealed, DECK_MARKS } from "../canon/a2ui-chat-catalogue.mjs";
-import { answerData, reopenedNumbers } from "./build.js";
+import { answerData, reopenedNumbers, startOverData } from "./build.js";
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
-import { collectDeclaredActions, collectDeclaredFields, FORM_SKIPPED_KEY, formAllowsSkip, readDataPath } from "./spec-fields.js";
+import { collectActionContexts, collectDeclaredActions, collectDeclaredFields, FORM_SKIPPED_KEY, formAllowsSkip, readDataPath } from "./spec-fields.js";
 import type { UiResponseStamp } from "./stamp.js";
 import { PENDING_PRESS_TTL_MS, type UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type UiResponse } from "./types.js";
@@ -25,7 +25,9 @@ import { type CardLimits, type CardRecord, DISMISS_ACTION, REOPEN_ACTION, type U
  * on an answered card, bound to the round and revision that answer was made
  * on, it opens the card again at the next round and revision in one
  * statement, carries no values, and its turn tells the agent the earlier
- * answer is withdrawn; the next answer is a revision. A dropped turn calls
+ * answer is withdrawn; the next answer is a revision. A deck's Start over is
+ * the one reopen with values: its marks cleared, written into the record in
+ * the same statement (`startOverData`, DECISIONS 93). A dropped turn calls
  * `release()`, which gives the lock back so the answer is not lost with it
  * (for a reopen: the card is answered again, as it was).
  */
@@ -123,7 +125,7 @@ export function normalizeUiResponse(raw: unknown): UiResponse | undefined {
   if (!isPlainObject(raw)) {
     return undefined;
   }
-  const { uiId, round, revision, action, values, idempotencyKey } = raw;
+  const { uiId, round, revision, action, values, context, idempotencyKey } = raw;
   if (!isUiId(uiId)) {
     return undefined;
   }
@@ -136,6 +138,9 @@ export function normalizeUiResponse(raw: unknown): UiResponse | undefined {
   if (values !== undefined && !isPlainObject(values)) {
     return undefined;
   }
+  if (context !== undefined && !isPlainObject(context)) {
+    return undefined;
+  }
   if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) {
     return undefined;
   }
@@ -145,6 +150,7 @@ export function normalizeUiResponse(raw: unknown): UiResponse | undefined {
     revision: revision as number,
     action: action.trim(),
     ...(values ? { values } : {}),
+    ...(context ? { context } : {}),
     idempotencyKey: idempotencyKey.trim(),
   };
 }
@@ -236,6 +242,46 @@ function checkValues(
   return null;
 }
 
+/**
+ * A press's context against what the card declared on that action (seam S5; live check 2026-10-12, fault 2): every
+ * key one the action declares, each value a text, a number, true or false, or a list of them, sized as a value is; a
+ * key the card wrote literally carries what it wrote. The whole is at most `maxTextChars` bytes: it names a row, it is
+ * not an answer.
+ */
+function checkContext(
+  card: CardRecord,
+  action: string,
+  context: Record<string, unknown>,
+  limits: Pick<CardLimits, "maxTextChars" | "maxListItems">,
+): ValueProblem | null {
+  const entries = Object.entries(context);
+  if (entries.length === 0) {
+    return null;
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(context), "utf8");
+  if (bytes > limits.maxTextChars) {
+    return { path: "/context", message: `the context is ${bytes} bytes; the limit is ${limits.maxTextChars}` };
+  }
+  const declared = collectActionContexts(card.spec).get(action);
+  for (const [key, value] of entries) {
+    const entry = PROTOTYPE_KEYS.has(key) ? undefined : declared?.get(key);
+    if (!entry) {
+      return { path: `/context/${key}`, message: `"${key}" is not in the context the card declared for "${action}"` };
+    }
+    const plain = isPrimitive(value) || (Array.isArray(value) && value.length <= limits.maxListItems && value.every((item) => isPrimitive(item)));
+    if (!plain || (typeof value === "number" && !Number.isFinite(value))) {
+      return { path: `/context/${key}`, message: `"${key}" must be a text, a number, true or false, or a list of them` };
+    }
+    if (typeof value === "string" && value.length > limits.maxTextChars) {
+      return { path: `/context/${key}`, message: `"${key}" is ${value.length} characters; the limit is ${limits.maxTextChars}` };
+    }
+    if (!entry.bound && !entry.literals.some((literal) => JSON.stringify(literal) === JSON.stringify(value))) {
+      return { path: `/context/${key}`, message: `"${key}" is not what the card wrote for "${action}"` };
+    }
+  }
+  return null;
+}
+
 function nowIso(now: () => number): string {
   return new Date(now()).toISOString();
 }
@@ -265,7 +311,7 @@ export function createUiResponseAcceptor(params: {
     return null;
   };
 
-  const reopen = (card: CardRecord, pressKey: string, transcriptPath: string | null): AcceptUiResponseResult => {
+  const reopen = (card: CardRecord, pressKey: string, transcriptPath: string | null, values: Record<string, unknown>): AcceptUiResponseResult => {
     const details = { uiId: card.uiId };
     if (card.state !== "answered") {
       const why =
@@ -280,11 +326,14 @@ export function createUiResponseAcceptor(params: {
       // The person has seen the answer: a question asked again is a new card (DECISIONS 88).
       return refuse("not_answered", "This question's answer has been shown, so it cannot be changed.", { ...details, state: card.state });
     }
-    const before = { round: card.round, revision: card.revision, answeredEntryId: card.answeredEntryId };
+    const before = { round: card.round, revision: card.revision, answeredEntryId: card.answeredEntryId, data: card.data };
     const previousPressKey = store.lockInfo(card.uiId)?.pressKey ?? null;
+    // Start over: the deck opens on its new round with no marks, in the record itself, so a reload agrees.
+    const startedOver = startOverData(card, values);
     const opened = store.transition(card.uiId, "answered", "open", {
       expectRevision: card.revision,
       ...reopenedNumbers(card),
+      ...(startedOver ? { data: startedOver } : {}),
       answeredEntryId: null,
       pressKey,
       // In flight until its row lands (the watcher settles it), so a rebuild
@@ -300,7 +349,7 @@ export function createUiResponseAcceptor(params: {
     }
     // The press is bound to the answer it withdraws, so its marker carries
     // that answer's round and revision, as every press's marker does.
-    const composed = composeUiResponseText({ card, action: REOPEN_ACTION, round: before.round, revision: before.revision, values: {} });
+    const composed = composeUiResponseText({ card, action: REOPEN_ACTION, round: before.round, revision: before.revision, values: startedOver ? values : {} });
     return {
       ok: true,
       uiId: card.uiId,
@@ -321,6 +370,7 @@ export function createUiResponseAcceptor(params: {
           expectRevision: opened.revision,
           round: before.round,
           revision: before.revision,
+          ...(startedOver ? { data: before.data } : {}),
           answeredEntryId: before.answeredEntryId,
           pressKey: previousPressKey,
           pendingSince: null,
@@ -353,13 +403,17 @@ export function createUiResponseAcceptor(params: {
       return refuse("unknown_action", `The card has no action called "${response.action}".`, details);
     }
     const values = response.values ?? {};
-    if (isReopen && Object.keys(values).length > 0) {
-      return refuse("invalid_values", "Changing an answer carries no values; answer the card again once it is open.", {
+    if (isReopen && Object.keys(values).length > 0 && !startOverData(card, values)) {
+      return refuse("invalid_values", "Changing an answer carries no values, except a deck's marks cleared to start over; answer the card again once it is open.", {
         ...details,
         path: "/values",
       });
     }
-    const problem = isReopen ? null : checkValues(card, values, params.limits);
+    const context = response.context ?? {};
+    if ((isReopen || isDismiss) && Object.keys(context).length > 0) {
+      return refuse("invalid_values", "Changing an answer or dismissing a card carries no context.", { ...details, path: "/context" });
+    }
+    const problem = isReopen ? null : (checkValues(card, values, params.limits) ?? checkContext(card, response.action, context, params.limits));
     if (problem) {
       return refuse("invalid_values", problem.message, { ...details, path: problem.path });
     }
@@ -390,7 +444,7 @@ export function createUiResponseAcceptor(params: {
       });
     }
     if (isReopen) {
-      return reopen(card, response.idempotencyKey, input.transcriptPath);
+      return reopen(card, response.idempotencyKey, input.transcriptPath, values);
     }
     if (card.state === "pending") {
       // A press whose turn was dropped without telling us: give the lock back
@@ -426,6 +480,7 @@ export function createUiResponseAcceptor(params: {
       round: card.round,
       revision: card.revision,
       values,
+      context,
     });
     const pressKey = response.idempotencyKey;
     const stamp: UiResponseStamp = { uiId: card.uiId, round: card.round, revision: card.revision, action: response.action };

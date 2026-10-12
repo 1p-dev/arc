@@ -1,6 +1,6 @@
 import { checkBoundLists, checkQuestionPicks, checkRenderedNodes } from "../canon/a2ui-chat-catalogue.mjs";
 import { checkCardMedia } from "./media.js";
-import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
+import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, LocatedError, ValidateCardStructure } from "./types.js";
 import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
 
@@ -252,6 +252,28 @@ export function answerData(data: Record<string, unknown>, values: Record<string,
  */
 export function reopenedNumbers(card: Pick<CardRecord, "round" | "revision">): { round: number; revision: number } {
   return { round: card.round + 1, revision: card.revision + 1 };
+}
+
+/**
+ * The data model of a deck that is started over (DECISIONS 93): the reopen that Start over sends after the answer
+ * carries the deck's marks cleared, each a deck's marks field (DECISIONS 88) to an empty record, and nothing else. The
+ * reopen writes them in the same move as it opens the card, so the stored record is the new round's: on mai the marks
+ * stayed in the record, and a reload drew the old result with a live go-again that would send the old round again
+ * (live check 2026-10-12, fault 1). The answered tag's round x carries nothing and keeps the answer chosen. Null when
+ * the values are anything else; the acceptor refuses such a reopen and the rebuild opens the card as it was.
+ */
+export function startOverData(card: Pick<CardRecord, "spec" | "data">, values: Record<string, unknown>): Record<string, unknown> | null {
+  const entries = Object.entries(values);
+  if (entries.length === 0) {
+    return null;
+  }
+  const fields = collectDeclaredFields(card.spec, card.data);
+  for (const [key, value] of entries) {
+    if (!fields.get(key)?.marks || !isPlainObject(value) || Object.keys(value).length > 0) {
+      return null;
+    }
+  }
+  return answerData(card.data, values);
 }
 
 export type UpdatePlan =

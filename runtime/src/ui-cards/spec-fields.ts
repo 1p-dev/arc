@@ -211,3 +211,61 @@ export function collectDeclaredActions(spec: CardSpec): Set<string> {
   }
   return actions;
 }
+
+/** What one key of an action's declared context may carry: anything plain when it is bound, else what the card wrote. */
+export type DeclaredContextKey = { bound: boolean; literals: unknown[] };
+
+function holdsBinding(value: unknown, depth = 0): boolean {
+  if (depth > 8 || !value || typeof value !== "object") {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => holdsBinding(item, depth + 1));
+  }
+  return (typeof (value as { path?: unknown }).path === "string" && Object.keys(value).length === 1) || Object.values(value).some((inner) => holdsBinding(inner, depth + 1));
+}
+
+/**
+ * The context each action declares (`event.context`), by action name and then key, over every component that raises
+ * it: what a press's context may carry (seam S5; live check 2026-10-12, fault 2). A key bound to the data (`{ path }`,
+ * relative inside a template's row) takes what the surface resolved for the row pressed; a literal key takes what the
+ * card wrote.
+ */
+export function collectActionContexts(spec: CardSpec): Map<string, Map<string, DeclaredContextKey>> {
+  const contexts = new Map<string, Map<string, DeclaredContextKey>>();
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 12 || !value || typeof value !== "object") {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        walk(item, depth + 1);
+      }
+      return;
+    }
+    for (const [key, inner] of Object.entries(value)) {
+      if (key === "action" && isPlainObject(inner)) {
+        const event = isPlainObject(inner.event) ? inner.event : inner;
+        const name = typeof event.name === "string" ? event.name.trim() : "";
+        if (name) {
+          const declared = contexts.get(name) ?? new Map<string, DeclaredContextKey>();
+          contexts.set(name, declared);
+          for (const [contextKey, contextValue] of isPlainObject(event.context) ? Object.entries(event.context) : []) {
+            const entry = declared.get(contextKey) ?? { bound: false, literals: [] };
+            if (holdsBinding(contextValue)) {
+              entry.bound = true;
+            } else {
+              entry.literals.push(contextValue);
+            }
+            declared.set(contextKey, entry);
+          }
+        }
+      }
+      walk(inner, depth + 1);
+    }
+  };
+  for (const component of spec.components ?? []) {
+    walk(component, 0);
+  }
+  return contexts;
+}

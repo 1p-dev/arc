@@ -37,6 +37,28 @@ describe("composeUiResponseText", () => {
     expect(text.endsWith(marker)).toBe(true);
   });
 
+  it("writes a press's context as lines after the values and in the marker after them, only when there is one", () => {
+    const { text } = composeUiResponseText({ card: { uiId: UI_ID, title: "Four kettles" }, action: "shortlist", round: 1, revision: 1, values: { note: "gift" }, context: { product: "Kestrel <b>", rank: 2 } });
+    expect(text).toBe(
+      [
+        "Four kettles: shortlist",
+        "note: gift",
+        "product: Kestrel &lt;b>",
+        "rank: 2",
+        "",
+        `<!-- ui_response:${UI_ID} {"action":"shortlist","round":1,"revision":1,"values":{"note":"gift"},"context":{"product":"Kestrel <b>","rank":2}} -->`,
+      ].join("\n"),
+    );
+    expect(composeUiResponseText({ card: { uiId: UI_ID, title: "T" }, action: "a", round: 1, revision: 1, values: {}, context: {} }).marker).toBe(
+      buildUiResponseMarker(UI_ID, { action: "a", round: 1, revision: 1, values: {} }),
+    );
+    expect(parseUiResponseMarkers(text)[0]?.body.context).toEqual({ product: "Kestrel <b>", rank: 2 });
+    // A context key a value already says, the same, is one line; the marker keeps both.
+    const same = composeUiResponseText({ card: { uiId: UI_ID, title: "T" }, action: "confirm", round: 1, revision: 1, values: { name: "Ada" }, context: { name: "Ada", row: 2 } });
+    expect(same.text.split("\n\n")[0]).toBe("T: confirm\nname: Ada\nrow: 2");
+    expect(parseUiResponseMarkers(same.text)[0]?.body).toMatchObject({ values: { name: "Ada" }, context: { name: "Ada", row: 2 } });
+  });
+
   it("writes the marker body in a fixed key order whatever order the caller used", () => {
     const a = buildUiResponseMarker(UI_ID, { values: { x: 1 }, revision: 2, round: 1, action: "go" });
     const b = buildUiResponseMarker(UI_ID, { action: "go", round: 1, revision: 2, values: { x: 1 } });

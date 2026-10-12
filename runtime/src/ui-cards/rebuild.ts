@@ -1,6 +1,6 @@
 import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
-import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers } from "./build.js";
+import { answerData, type CardBuildDeps, createCardBuilder, planCardUpdate, reopenedNumbers, startOverData } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withNeutralLabels } from "./recipes/fill.js";
 import { getRecipe, type RecipeComponent } from "./recipes/index.js";
@@ -202,7 +202,8 @@ export function rebuildSessionCards(params: {
     }
     if (press.action === REOPEN_ACTION) {
       if (card.state === "answered") {
-        cards.set(card.uiId, { ...card, state: "open", ...reopenedNumbers(card), answeredEntryId: null, updatedAt: at });
+        // A deck's Start over clears its marks as the door did; any other reopen keeps the answer chosen.
+        cards.set(card.uiId, { ...card, state: "open", ...reopenedNumbers(card), data: startOverData(card, values) ?? card.data, answeredEntryId: null, updatedAt: at });
       }
       return;
     }

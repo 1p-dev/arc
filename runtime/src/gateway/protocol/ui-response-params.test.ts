@@ -19,6 +19,12 @@ describe("uiResponse on the door schemas", () => {
     expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: bare })).toBe(true);
   });
 
+  it("passes the pressed control's context beside the values, which row's button (live check 2026-10-12, fault 2)", () => {
+    const row = { ...press, action: "shortlist", values: {}, context: { product: "Smeg KLF03" } };
+    expect(validateAgentParams({ message: "x", idempotencyKey: "k", sessionKey: "agent:main:main", uiResponse: row })).toBe(true);
+    expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k", uiResponse: row })).toBe(true);
+  });
+
   it("stays optional: the doors without it validate as before", () => {
     expect(validateAgentParams({ message: "x", idempotencyKey: "k" })).toBe(true);
     expect(validateChatSendParams({ sessionKey: "agent:main:main", message: "x", idempotencyKey: "k" })).toBe(true);
@@ -31,6 +37,8 @@ describe("uiResponse on the door schemas", () => {
       { ...press, revision: "1" },
       { ...press, action: "" },
       { ...press, values: [] },
+      { ...press, context: ["Smeg"] },
+      { ...press, context: "Smeg" },
       { ...press, extra: true },
       "nope",
     ];

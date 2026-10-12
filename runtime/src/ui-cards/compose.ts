@@ -15,7 +15,9 @@ import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
  *
  * The readable lines carry no English framing: the title, the action and the
  * values are the operator's own words and data, so the text reads the same in
- * every language. The marker body is the standard shape S5 fixes.
+ * every language. A press's context (which row's button: `product: Kestrel`)
+ * follows the values as lines of its own, and in the marker after them, only
+ * when the press had one. The marker body is the standard shape S5 fixes.
  *
  * Nothing in a value can break out: a `<` in the readable part is escaped so
  * no second marker can be typed in through a field, newlines are folded so a
@@ -61,6 +63,7 @@ function markerJson(body: UiResponseMarkerBody): string {
     round: body.round,
     revision: body.revision,
     values: body.values,
+    ...(body.context && Object.keys(body.context).length > 0 ? { context: body.context } : {}),
   };
   return JSON.stringify(ordered).replace(/-->/g, "--\\u003e");
 }
@@ -75,16 +78,24 @@ export function composeUiResponseText(params: {
   round: number;
   revision: number;
   values: Record<string, unknown>;
+  context?: Record<string, unknown>;
 }): { text: string; marker: string } {
   const lines: string[] = [`${escapeReadable(params.card.title)}: ${escapeReadable(params.action)}`];
   for (const [key, value] of Object.entries(params.values)) {
     lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+  }
+  // A context key a value already says, the same, is not said twice (the marker keeps both).
+  for (const [key, value] of Object.entries(params.context ?? {})) {
+    if (!(key in params.values) || JSON.stringify(params.values[key]) !== JSON.stringify(value)) {
+      lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+    }
   }
   const marker = buildUiResponseMarker(params.card.uiId, {
     action: params.action,
     round: params.round,
     revision: params.revision,
     values: params.values,
+    context: params.context,
   });
   return { text: `${lines.join("\n")}\n\n${marker}`, marker };
 }
@@ -119,6 +130,7 @@ export function parseUiResponseMarkers(text: string): ParsedUiResponseMarker[] {
     ) {
       continue;
     }
+    const context = record.context;
     found.push({
       uiId,
       body: {
@@ -126,6 +138,7 @@ export function parseUiResponseMarkers(text: string): ParsedUiResponseMarker[] {
         round: record.round as number,
         revision: record.revision as number,
         values: record.values as Record<string, unknown>,
+        ...(context && typeof context === "object" && !Array.isArray(context) ? { context: context as Record<string, unknown> } : {}),
       },
     });
   }

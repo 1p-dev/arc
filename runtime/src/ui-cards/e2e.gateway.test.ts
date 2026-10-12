@@ -358,6 +358,66 @@ describe("changing an answer, end to end", () => {
   });
 });
 
+describe("the live check on mai, 2026-10-12, through the agent door", () => {
+  const show = async (callId: string, args: Record<string, unknown>) => {
+    const uiShow = runtime.tools.uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+    const resultText = (await uiShow.execute(callId, args)).content[0]?.text ?? "{}";
+    persistToolCall(callId, "ui_show", args, resultText);
+    const shown = JSON.parse(resultText) as { uiId: string; error?: string };
+    expect(shown.error, resultText).toBeUndefined();
+    return shown.uiId;
+  };
+  const refusalOf = (respond: Awaited<ReturnType<typeof press>>) => (respond.mock.calls[0]?.[2] as { details?: { reason?: string; path?: string } } | undefined)?.details;
+
+  // Fault 2: a row Button's context never reached Mai, which got `values: {}` and could not tell which product.
+  it("carries a row Button's context with the press into the agent's message, and refuses a context the card never declared", async () => {
+    const uiId = await show("call-rows", {
+      title: "Four kettles",
+      components: [
+        { id: "root", component: "Column", children: { componentId: "row", path: "/products" } },
+        { id: "row", component: "Row", children: ["name", "pick"] },
+        { id: "name", component: "Text", text: { path: "name" } },
+        { id: "pick", component: "Button", label: "Shortlist", action: { event: { name: "shortlist", context: { product: { path: "name" } } } } },
+      ],
+      data: { products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] },
+      finalActions: ["shortlist"],
+    });
+    const forged = await press("row-forged", { uiId, round: 1, revision: 1, action: "shortlist", values: {}, context: { price: 30 } });
+    expect(refusalOf(forged)).toMatchObject({ reason: "invalid_values", path: "/context/price" });
+    expect(run.dispatched).toHaveLength(0);
+
+    const pressed = await press("row-press", { uiId, round: 1, revision: 1, action: "shortlist", values: {}, context: { product: "Smeg KLF03" } });
+    expect(pressed).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "row-press" }), undefined, expect.anything());
+    const turn = run.dispatched[0] as { message: string; uiResponse?: unknown };
+    expect(turn.message).toBe(`Four kettles: shortlist\nproduct: Smeg KLF03\n\n${buildUiResponseMarker(uiId, { action: "shortlist", round: 1, revision: 1, values: {}, context: { product: "Smeg KLF03" } })}`);
+    // The row on disk carries it, so a reload can tell which row's button answered.
+    const row = (readTranscriptEntries(session.transcriptPath) ?? []).find((entry) => (entry.message as { role?: string } | undefined)?.role === "user");
+    const text = ((row?.message as { content?: Array<{ text?: string }> } | undefined)?.content ?? []).map((block) => block.text ?? "").join("");
+    expect(parseUiResponseMarkers(text)[0]?.body.context).toEqual({ product: "Smeg KLF03" });
+    expect(await getCard(uiId)).toMatchObject({ state: "answered", data: { products: [{ name: "Kestrel" }, { name: "Smeg KLF03" }] } });
+  });
+
+  // Fault 1: Start over after Done left round 1's marks in the record, so a reload drew the old result and a live go-again.
+  it("starts a deck over after Done: the reopen clears the marks in the record, and the next read (a reload) has none", async () => {
+    const uiId = await show("call-deck", recipeShowArgs("flip-cards"));
+    const marks = { manzana: "knew", pan: "not-yet" };
+    await press("deck-done", { uiId, round: 1, revision: 1, action: "done", values: { marks } });
+    expect(await getCard(uiId)).toMatchObject({ state: "answered", data: { marks } });
+    await press("deck-again", { uiId, round: 1, revision: 1, action: "reopen", values: { marks: {} } });
+    expect((run.dispatched[1] as { message: string }).message).toBe(
+      `Spanish: food words: reopen\nmarks: {}\n\n${buildUiResponseMarker(uiId, { action: "reopen", round: 1, revision: 1, values: { marks: {} } })}`,
+    );
+    const reloaded = await getCard(uiId);
+    expect(reloaded).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(reloaded?.data.marks).toEqual({});
+    // The transcript says the same: rebuilt from its rows, the deck is on its new round with no marks.
+    expect(runtime.store.markStaleBySession(SESSION)).toBe(1);
+    const rebuilt = await getCard(uiId);
+    expect(rebuilt).toMatchObject({ state: "open", round: 2, revision: 2 });
+    expect(rebuilt?.data.marks).toEqual({});
+  });
+});
+
 describe("an agent's ui_update, end to end", () => {
   // The operator's report from mai (2026-10-08, build 39addcd25): a list shown
   // without pictures, then the agent's patch with pictures added, which the
