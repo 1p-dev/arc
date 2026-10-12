@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 // #645: the desktop layout rendered its Thread without onPreviewUrlOpen, so a
 // preview-url:// button in chat had nothing to call. The mobile layout had it.
+// Since planning/panels the callback opens a tab through the chat's panels.
 
 import type { ReactNode } from "react";
 import { act, render, waitFor } from "@testing-library/react";
@@ -57,6 +58,7 @@ const mocks = vi.hoisted(() => ({
     onVoiceEnd: vi.fn(),
   },
   threadProps: [] as Record<string, unknown>[],
+  panelsOpen: vi.fn(async () => ({ ok: true })),
 }));
 
 vi.mock("sonner", () => ({
@@ -115,6 +117,17 @@ vi.mock("@/components/ui/tabs", () => ({
   TabsContent: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
+vi.mock("@/components/panels/PanelHost", () => ({ default: () => null }));
+vi.mock("@/components/panels/usePanels", () => ({
+  usePanels: () => ({
+    state: { tabs: [], activeTabId: null, rev: 0 },
+    activeTab: null,
+    open: mocks.panelsOpen,
+    focus: vi.fn(),
+    close: vi.fn(),
+    saveView: vi.fn(),
+  }),
+}));
 // The panel library needs a real layout to collapse; this test is about wiring.
 vi.mock("@/components/ui/resizable", () => ({
   ResizablePanelGroup: ({ children }: { children: ReactNode }) => children,
@@ -153,19 +166,23 @@ describe("preview-url wiring in the chat workspace (#645)", () => {
     }
   });
 
-  it("opens the preview pane through that callback", async () => {
+  it("opens a tab through that callback: a browser tab for a fresh viewer, a page tab otherwise", async () => {
     render(workspace());
     await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
     const onPreviewUrlOpen = mocks.threadProps.at(-1)?.onPreviewUrlOpen as (
-      target: { url: string; mode?: string; cacheBust?: boolean },
+      target: { url: string; mode?: string; cacheBust?: boolean; workspaceId?: string },
     ) => void;
     act(() => onPreviewUrlOpen({ url: "https://example.com/page", mode: "wide", cacheBust: true }));
-    expect(mocks.rightPanel.openUrlPreview).toHaveBeenCalledWith(
-      "https://example.com/page",
-      "wide",
-      null,
-      null,
-      true,
-    );
+    expect(mocks.panelsOpen).toHaveBeenCalledWith({
+      kind: "browser",
+      title: "Browser",
+      source: { url: "https://example.com/page" },
+    });
+    act(() => onPreviewUrlOpen({ url: "https://example.com/site", workspaceId: "ws-1" }));
+    expect(mocks.panelsOpen).toHaveBeenLastCalledWith({
+      kind: "url",
+      title: "example.com",
+      source: { url: "https://example.com/site", workspaceId: "ws-1" },
+    });
   });
 });

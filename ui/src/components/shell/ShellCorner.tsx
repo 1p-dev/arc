@@ -47,6 +47,7 @@ import { useSystemResources } from "@/monitors/hooks";
 import { SHOWS_WHILE_ACTIVE_HINT, isCornerWidgetDormant, type CornerWidget, type CornerWidgetContext } from "./corner-items";
 import { usePhoneLaneCornerLean } from "./phone-lane";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
+import { usePanelsOpen } from "@/lib/panels-open-store";
 import { isFullCornerRoute, useCornerWidgets, useShellCorner } from "./useShellCorner";
 
 /** The corner's inset from the page column's right edge (Layout's `right-3`). */
@@ -75,7 +76,9 @@ export interface ShellCornerProps {
 
 export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
   const { pathname } = useLocation();
-  const full = isFullCornerRoute(pathname);
+  // Tabs open beside the chat shrink the corner to the bell (planning/panels ruling 9).
+  const panelsOpen = usePanelsOpen();
+  const full = isFullCornerRoute(pathname) && !panelsOpen;
   // Below md the readouts stay unmounted, so a phone fetches nothing for them.
   const isMobile = useIsMobile();
   const showReadouts = full && !isMobile;

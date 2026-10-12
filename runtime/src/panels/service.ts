@@ -1,0 +1,184 @@
+import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
+import { emitPanelsChanged } from "./events.js";
+import { createPanelNotices, type PanelNotices } from "./notices.js";
+import {
+  isPanelTabKind,
+  parsePanelSource,
+  resolvePanelSource,
+  type PanelOpener,
+  type PanelSourceDeps,
+  type ParsedPanelSource,
+} from "./sources.js";
+import {
+  closePanelTab,
+  focusPanelTab,
+  openPanelTab,
+  savePanelView,
+  updatePanelTab,
+  type PanelRefusal,
+  type PanelResult,
+} from "./state.js";
+import { readPanels, writePanels } from "./store.js";
+import { PANEL_TAB_KINDS, type PanelChange, type PanelsState, type PanelTabKind } from "./types.js";
+
+/**
+ * The one writer of a chat's tabs (planning/panels B1). The agent's `panels`
+ * tool and the browser's `panels.*` RPCs both come here, so the rules are the
+ * same whoever asks:
+ *
+ * 1. the source is checked for the opener (`sources.ts`), which may await
+ *    (a workspace lookup, an embedding probe);
+ * 2. the state is read, changed by a pure transition (`state.ts`) and written,
+ *    in one synchronous step, so two changes never interleave;
+ * 3. the change is published (`panels.changed`), and a change the person made
+ *    is told to the agent silently (`notices.ts`).
+ */
+
+export type PanelsServiceResult = { ok: true; state: PanelsState; change: PanelChange } | PanelRefusal;
+
+export type PanelsService = {
+  get(sessionKey: string): { exists: boolean; state: PanelsState };
+  open(params: {
+    sessionKey: string;
+    kind: unknown;
+    title: unknown;
+    source: Record<string, unknown>;
+    opener: PanelOpener;
+    focus?: boolean;
+  }): Promise<PanelsServiceResult>;
+  focus(params: { sessionKey: string; tabId: unknown; opener: PanelOpener }): PanelsServiceResult;
+  update(params: {
+    sessionKey: string;
+    tabId: unknown;
+    title?: unknown;
+    source?: Record<string, unknown>;
+    reload?: boolean;
+    opener: PanelOpener;
+  }): Promise<PanelsServiceResult>;
+  close(params: { sessionKey: string; tabId: unknown; opener: PanelOpener }): PanelsServiceResult;
+  saveView(params: { sessionKey: string; tabId: unknown; view: unknown }): PanelsServiceResult;
+  notices: PanelNotices;
+};
+
+function refuse(code: string, message: string): PanelRefusal {
+  return { ok: false, code, message };
+}
+
+const NO_CHAT = refuse("no_chat", "This conversation has no chat row to hold tabs; tabs open in web chats only.");
+
+export function createPanelsService(
+  deps: { now?: () => number; notices?: PanelNotices; sources?: PanelSourceDeps } = {},
+): PanelsService {
+  const now = deps.now ?? (() => Date.now());
+  const notices =
+    deps.notices ??
+    createPanelNotices({
+      deliver: (entry) =>
+        deliverPassiveSystemEntry({
+          sessionKey: entry.sessionKey,
+          type: "panel-event",
+          text: entry.text,
+          data: entry.data,
+          idempotencyKey: entry.idempotencyKey,
+        }),
+    });
+
+  /** Read, apply, write and publish, synchronously. */
+  const commit = (
+    sessionKey: string,
+    opener: PanelOpener,
+    apply: (state: PanelsState) => PanelResult,
+  ): PanelsServiceResult => {
+    const stored = readPanels(sessionKey, now());
+    if (!stored.exists) {
+      return NO_CHAT;
+    }
+    const result = apply(stored.state);
+    if (!result.ok) {
+      return result;
+    }
+    if (!writePanels(sessionKey, result.state)) {
+      return NO_CHAT;
+    }
+    emitPanelsChanged({ sessionKey, rev: result.state.rev });
+    if (opener.actor === "operator" && result.change.type !== "view" && result.change.type !== "updated") {
+      notices.record(sessionKey, result.change, stored.state, result.state);
+    }
+    return result;
+  };
+
+  const checkedSource = async (
+    kind: PanelTabKind,
+    raw: Record<string, unknown>,
+    opener: PanelOpener,
+  ): Promise<ParsedPanelSource> => {
+    const parsed = parsePanelSource(kind, raw);
+    return parsed.ok ? resolvePanelSource(kind, parsed.source, opener, deps.sources) : parsed;
+  };
+
+  return {
+    get(sessionKey) {
+      return readPanels(sessionKey, now());
+    },
+
+    async open({ sessionKey, kind, title, source, opener, focus }) {
+      if (!isPanelTabKind(kind)) {
+        return refuse("invalid_kind", `kind must be one of: ${PANEL_TAB_KINDS.join(", ")}.`);
+      }
+      const checked = await checkedSource(kind, source, opener);
+      if (!checked.ok) {
+        return checked;
+      }
+      return commit(sessionKey, opener, (state) =>
+        openPanelTab(state, { kind, title, source: checked.source, actor: opener.actor, now: now(), focus }),
+      );
+    },
+
+    focus({ sessionKey, tabId, opener }) {
+      return commit(sessionKey, opener, (state) => focusPanelTab(state, tabId));
+    },
+
+    async update({ sessionKey, tabId, title, source, reload, opener }) {
+      let checkedSourceValue: ParsedPanelSource | null = null;
+      if (source) {
+        const current = readPanels(sessionKey, now()).state.tabs.find((t) => t.id === tabId);
+        if (current) {
+          checkedSourceValue = await checkedSource(current.kind, source, opener);
+          if (!checkedSourceValue.ok) {
+            return checkedSourceValue;
+          }
+        }
+      }
+      return commit(sessionKey, opener, (state) =>
+        updatePanelTab(state, tabId, {
+          ...(title !== undefined ? { title } : {}),
+          ...(checkedSourceValue?.ok ? { source: checkedSourceValue.source } : {}),
+          ...(reload ? { reloadAt: now() } : {}),
+        }),
+      );
+    },
+
+    close({ sessionKey, tabId, opener }) {
+      return commit(sessionKey, opener, (state) => closePanelTab(state, tabId));
+    },
+
+    saveView({ sessionKey, tabId, view }) {
+      return commit(sessionKey, { actor: "operator" }, (state) => savePanelView(state, tabId, view));
+    },
+
+    notices,
+  };
+}
+
+let defaultService: PanelsService | null = null;
+
+/** The runtime's panels service, made on first use. */
+export function getPanelsService(): PanelsService {
+  defaultService ??= createPanelsService();
+  return defaultService;
+}
+
+/** Tests only. */
+export function setPanelsServiceForTests(service: PanelsService | null): void {
+  defaultService = service;
+}

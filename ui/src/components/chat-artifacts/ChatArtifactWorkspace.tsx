@@ -42,6 +42,9 @@ import {
 import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
 import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
+import { setPanelsOpen } from "@/lib/panels-open-store";
+import PanelHost from "@/components/panels/PanelHost";
+import { usePanels } from "@/components/panels/usePanels";
 
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
@@ -163,6 +166,43 @@ interface InitialHydration {
  *   - Legacy single-file flows: `flows/email-assistant.flow.md`
  *   - Current per-directory flows: `flows/email-assistant/FLOW.md`
  */
+/** The split the person last dragged to with tabs open, per browser (planning/panels B6). */
+const PANELS_SPLIT_KEY = "easy:panels-split";
+const PANELS_SPLIT_DEFAULT = 60;
+
+function readPanelsSplit(): number {
+  try {
+    const value = Number(window.localStorage.getItem(PANELS_SPLIT_KEY));
+    return Number.isFinite(value) && value >= 35 && value <= 85 ? value : PANELS_SPLIT_DEFAULT;
+  } catch {
+    return PANELS_SPLIT_DEFAULT;
+  }
+}
+
+function savePanelsSplit(size: number): void {
+  try {
+    window.localStorage.setItem(PANELS_SPLIT_KEY, String(Math.round(Math.min(85, Math.max(35, size)))));
+  } catch {
+    // Storage unavailable: the split is not remembered.
+  }
+}
+
+/** A tab's title from a path or a host: its last part, at most 24 characters (the runtime's limit). */
+function tabTitleFor(pathOrName: string): string {
+  const name = pathOrName.replace(/\/+$/, "").split("/").pop() || pathOrName || "Preview";
+  const chars = [...name];
+  return chars.length <= 24 ? name : `${chars.slice(0, 23).join("")}…`;
+}
+
+function hostOf(url: string): string {
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.origin === window.location.origin ? "Preview" : parsed.host;
+  } catch {
+    return "Preview";
+  }
+}
+
 function isFlowFilePath(path: string | undefined | null): boolean {
   if (!path) return false;
   return /\.flow\.md$|(?:^|[\\/])FLOW\.md$/i.test(path);
@@ -244,18 +284,17 @@ const ARTIFACT_CAPABILITY_NOTE = [
   "- For HTML demos: generate self-contained, runtime-safe code (guard NaN/Infinity,",
   "  clamp to valid ranges, avoid runtime exceptions)",
   "- For updates to an existing artifact: reuse the same identifier",
-  "- After writing files to a workspace, call workspace_preview(workspaceId, path)",
-  "  to open a live preview beside the chat for single files. The preview updates in",
-  "  real time as you make further changes to that file. For HTML, only use",
-  "  workspace_preview when the page is self-contained in one file.",
+  "- After writing a file to a workspace, show it in a tab beside the chat with",
+  "  panels(action: \"open\", kind: \"file\", title, workspaceId, path). The tab updates",
+  "  in real time as you change that file. For HTML, a file tab suits a page that is",
+  "  self-contained in one file.",
   "- For multi-file websites, framework apps, routing, or dev servers, host the site",
-  "  and call preview_url(url) instead. preview_url is for already-running URLs, not",
-  "  raw workspace files.",
-  "- Use mode='wide' when the content benefits from more screen space (HTML pages,",
-  "  dashboards, documents) -- this collapses the navigation sidebar and gives the",
-  "  preview 70% of the screen.",
-  "- You can also call workspace_show(workspaceId, path?) to open the file browser",
-  "  instead, if you want the operator to browse multiple files",
+  "  and open it with panels(action: \"open\", kind: \"url\", title, url). A url tab is",
+  "  for already-running pages, not raw workspace files.",
+  "- Every tab needs a short title (at most 24 characters) naming the thing shown.",
+  "  While tabs are open the sidebar hides and the chat narrows beside them.",
+  "- To let the operator browse several files, open the folder instead:",
+  "  panels(action: \"open\", kind: \"folder\", title, workspaceId, path?)",
   "- When mentioning workspace files in your response text, use clickable workspace",
   "  links: [filename](workspace://workspaceId/path/to/file) -- these render as",
   "  clickable cards that open the workspace browser when clicked",
@@ -426,7 +465,19 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, previewDownload, flowdownTarget, previewMode, previewUrl, previewUrlBlock, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, previewDownload, flowdownTarget, previewMode, openSeq, openForgeGallery } = useRightPanel();
+
+  // The chat's tabs (planning/panels): runtime state, read here and on every
+  // other device with the chat open. While any tab is open the panels host
+  // takes the right side; the single-slot pane above remains only for what is
+  // not a tab yet (the forge and flow-editor openers before a chat exists, a
+  // job's workspaces, the in-chat artifact pane).
+  const panels = usePanels(sessionKey);
+  const hasTabs = !hideRightPanel && panels.state.tabs.length > 0;
+  useEffect(() => {
+    setPanelsOpen(hasTabs);
+    return () => setPanelsOpen(false);
+  }, [hasTabs]);
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -443,7 +494,6 @@ function ChatArtifactWorkspaceView({
     // by the time the launcher effect (below) runs — otherwise on mobile the
     // launcher slot takes over first and the operator sees a blank canvas.
     openForgeGallery();
-    deferExpandRef.current = !isMobile;
     // Only auto-jump to Canvas on a fresh forge bootstrap. For re-opens of
     // previously-forge sessions, the gallery activates in global state
     // above (so skill injection and the Canvas tab content both still
@@ -492,7 +542,6 @@ function ChatArtifactWorkspaceView({
         { workspaceId: flowEditTarget.workspaceId, path: flowEditTarget.path },
         flowEditTarget.flowName,
       );
-      deferExpandRef.current = !isMobile;
       if (isMobile) setMobileTab("canvas");
     }, 60);
     return () => clearTimeout(t);
@@ -502,129 +551,9 @@ function ChatArtifactWorkspaceView({
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
   const forgeBootstrapRequestedRef = useRef(false);
 
-  // Stable refs so the on-open fetch effect below can read live preview state
-  // and the open action without taking them as deps (it must fire once per
-  // session open, not on every preview change).
-  const openUrlPreviewRef = useRef(openUrlPreview);
-  openUrlPreviewRef.current = openUrlPreview;
-  const openPreviewRef = useRef(openPreview);
-  openPreviewRef.current = openPreview;
-  const previewUrlRef = useRef(previewUrl);
-  previewUrlRef.current = previewUrl;
-  const previewTargetRef = useRef(previewTarget);
-  previewTargetRef.current = previewTarget;
-
-  useEffect(() => {
-    if (readOnly || !sessionKey) return;
-    const previewReopenToastId = `preview-reopen:${sessionKey}`;
-    let cancelled = false;
-    api.getSessionIndexEntry(sessionKey).then((entry) => {
-      if (cancelled) return;
-      // Re-open-on-load offer: if this session had a wide preview open (persisted
-      // in session_index, cleared on explicit close), offer to re-open it rather
-      // than forcing it back — the operator decides. Fires once per session open
-      // (deps are [sessionKey, api]); skip if the pane is already showing it.
-      // Covers both kinds: a hosted-URL preview (preview_url/host_site) and a
-      // workspace-file preview (workspace_preview). `kind` is inferred for
-      // legacy records written before the field existed.
-      const raw = entry?.currentPreview;
-      if (!raw) return;
-      let p: { kind?: string; url?: string; mode?: string; workspaceId?: string | null; path?: string } | null = null;
-      try { p = JSON.parse(raw); } catch { p = null; }
-      if (!p) return;
-      const kind = p.kind ?? (p.url ? "url" : p.path ? "file" : null);
-      const mode: "standard" | "wide" = p.mode === "standard" ? "standard" : "wide";
-      let reopen: (() => void) | null = null;
-      if (kind === "url" && p.url) {
-        if (previewUrlRef.current === p.url) return; // already showing it
-        const url = p.url;
-        const ws = p.workspaceId ?? null;
-        reopen = () => openUrlPreviewRef.current(url, mode, null, ws);
-      } else if (kind === "file" && p.workspaceId && p.path) {
-        const cur = previewTargetRef.current;
-        if (cur && cur.workspaceId === p.workspaceId && cur.path === p.path) return; // already showing it
-        const ws = p.workspaceId;
-        const path = p.path;
-        reopen = () => openPreviewRef.current({ workspaceId: ws, path }, mode);
-      } else if (kind === "forge") {
-        // The forge catalogue is a UI-opened pane -- re-open it the same way the
-        // panel.open verb does (openForgeGallery + activate the session).
-        reopen = () => {
-          openForgeGallery();
-          if (gw && sessionKey) gw.request("forge.session.activate", { sessionKey }).catch(() => {});
-        };
-      }
-      if (!reopen) return;
-      toast("This session had a preview open", {
-        // Stable per-session id so a re-fire (effect re-run / remount) REPLACES
-        // the toast instead of stacking duplicates.
-        id: previewReopenToastId,
-        description: "Re-open it in the wide preview pane?",
-        // Persist until the operator acts (Re-open / Dismiss); don't auto-close.
-        duration: Infinity,
-        action: { label: "Re-open", onClick: reopen },
-        // Explicit "no": clear the persisted preview so it isn't re-offered on
-        // every reload. (The agent re-recording on a fresh preview still works.)
-        cancel: {
-          label: "Dismiss",
-          onClick: () => {
-            if (gw && sessionKey) {
-              gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
-            }
-          },
-        },
-      });
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-      toast.dismiss(previewReopenToastId);
-    };
-  }, [sessionKey, api, readOnly]);
-
-  // Persist the wide preview the operator currently has open onto the session
-  // (plugin-owned session_index, O(1) write) so a later load can offer to
-  // re-open it. Record while the url-preview pane is active; clear ONLY when it
-  // transitions to closed (an explicit dismiss or a dead-mount auto-close) --
-  // NOT when switching to another canvas tool, and NOT on mount (which would
-  // clobber the stored record before the on-open toast reads it).
-  const previewPersistRef = useRef<string | null | undefined>(undefined);
-  const prevPreviewShownRef = useRef(false);
-  useEffect(() => {
-    // Reset per-session so state never leaks across a session switch.
-    previewPersistRef.current = undefined;
-    prevPreviewShownRef.current = false;
-  }, [sessionKey]);
-  useEffect(() => {
-    if (readOnly || !gw || !sessionKey) return;
-    const active = state.mode === "active" ? state.tool : null;
-    // Capture whichever wide-panel visualiser is showing so a later load can
-    // offer to re-open it: hosted-URL (url-preview), workspace-file (preview),
-    // or the forge catalogue (forge -- a UI-opened pane with no url/path).
-    let desired: Record<string, unknown> | null = null;
-    if (active === "url-preview" && previewUrl) {
-      desired = { kind: "url", url: previewUrl, mode: previewMode, workspaceId: previewUrlWatchWorkspaceId };
-    } else if (active === "preview" && previewTarget) {
-      desired = { kind: "file", workspaceId: previewTarget.workspaceId, path: previewTarget.path, mode: previewMode };
-    } else if (active === "forge") {
-      desired = { kind: "forge", ...(forgeSelectedTemplateId ? { templateId: forgeSelectedTemplateId } : {}) };
-    }
-    const wasShowing = prevPreviewShownRef.current;
-    prevPreviewShownRef.current = desired !== null;
-    if (desired) {
-      const key = desired.kind === "url" ? `u:${desired.url}` : desired.kind === "file" ? `f:${desired.workspaceId}/${desired.path}` : `forge:${desired.templateId ?? ""}`;
-      if (previewPersistRef.current !== key) {
-        previewPersistRef.current = key;
-        gw.request("session_index.setCurrentPreview", { sessionKey, preview: desired }).catch(() => {});
-      }
-      return;
-    }
-    // Stopped showing a preview. Clear ONLY on an explicit close (transition to
-    // closed) — not on a switch to another canvas tool, and not on mount.
-    if (wasShowing && state.mode === "closed" && previewPersistRef.current !== null) {
-      previewPersistRef.current = null;
-      gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
-    }
-  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget, forgeSelectedTemplateId, readOnly]);
+  // The single-slot pane's "This session had a preview open" offer and the
+  // `currentPreview` record behind it are gone: a chat's tabs are runtime
+  // state and come back by themselves on a reload (planning/panels B19).
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
@@ -658,7 +587,6 @@ function ChatArtifactWorkspaceView({
   }, [isMobile, openSeq]);
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
-  const deferExpandRef = useRef(false);
   const workspaceRequestKeyRef = useRef(0);
   const workspaceActivityTimerRef = useRef<number | null>(null);
   const [workspaceActivityAttention, setWorkspaceActivityAttention] = useState(false);
@@ -868,29 +796,9 @@ function ChatArtifactWorkspaceView({
   const handleToolComplete = useCallback((info: ToolEventInfo) => {
     if (info.isError) return;
 
-    // preview_url: open a URL in the iframe preview pane
-    if (info.toolName === "preview_url") {
-      // Result-only completions occur after resumed/post-yield runs. Merge the
-      // result payload with start args so every consumer field remains usable.
-      const payload = resolveToolInvocationPayload(info.result, info.args);
-      const url = typeof payload.url === "string" ? payload.url : undefined;
-      if (!url) return;
-      const mode = payload.mode === "standard" || payload.mode === "wide"
-        ? payload.mode
-        : undefined;
-      const workspaceId = typeof payload.workspaceId === "string" ? payload.workspaceId : null;
-      const cacheBust = payload.cacheBust === true;
-      const block = payload.embeddable === false && typeof payload.blockReason === "string"
-        ? {
-            reason: payload.blockReason,
-            header: typeof payload.blockHeader === "string" ? payload.blockHeader : undefined,
-          }
-        : null;
-      openUrlPreview(url, mode, block, workspaceId, cacheBust);
-      deferExpandRef.current = !isMobile;
-      if (isMobile) setMobileTab("canvas");
-      return;
-    }
+    // What opens and closes tabs is the `panels` tool, whose state reaches
+    // the page as `panels.changed` (planning/panels), not this live event.
+    // Only commands that act inside an open tab, or on the page, come here.
 
     // panel_command: LLM-originated UI command for the right panel
     if (info.toolName === "panel_command") {
@@ -905,8 +813,6 @@ function ChatArtifactWorkspaceView({
       const query = payload.query as string | undefined;
       const domains = payload.domains as string[] | undefined;
       const templateIds = payload.templateIds as string[] | undefined;
-      const providerId = payload.providerId as string | undefined;
-      const panelTool = payload.tool as string | undefined;
 
       switch (command) {
         case "flowdown.focus_step":
@@ -927,53 +833,20 @@ function ChatArtifactWorkspaceView({
         case "flowdown.clear_selection":
           panelCommandBus.dispatch({ kind: "flowdown", type: "clear_selection" });
           break;
-        case "flowdown.open":
-          if (workspaceId && path) {
-            openFlowdown({ workspaceId, path }, flowName);
-            deferExpandRef.current = !isMobile;
-            if (isMobile) setMobileTab("canvas");
-          }
-          break;
+        // A sub-flow stacks on the flow the visible flow tab shows.
         case "flowdown.push_subflow":
-          if (workspaceId && path) {
-            pushFlowdownSubflow({ workspaceId, path }, flowName);
-            deferExpandRef.current = !isMobile;
-            if (isMobile) setMobileTab("canvas");
-          }
+          if (workspaceId && path) pushFlowdownSubflow({ workspaceId, path }, flowName);
           break;
         case "flowdown.pop_subflow":
           popFlowdownSubflow();
           break;
-        case "provider.approval":
-          if (providerId) {
-            openProviderApproval(providerId);
-            deferExpandRef.current = !isMobile;
-            if (isMobile) setMobileTab("canvas");
-          }
-          break;
-        // Forge commands: if the Forge pane isn't already open, open the
-        // gallery first so the dispatch has a subscriber. Without this,
-        // `forge.select_template` from a normal chat fires into the void
-        // because ForgePane isn't mounted and no-one is listening on the
-        // panelCommandBus. The 60ms delay mirrors the gallery-open effect
-        // in the forgeGallery bootstrap above, giving React one tick to
-        // mount ForgePane before we dispatch the command.
+        // Forge commands steer the catalogue a forge tab shows (the agent
+        // opens it with `panels`, kind "forge"). The single-slot catalogue a
+        // forge bootstrap opens before the chat exists listens on the same bus.
         case "forge.gallery.filter":
         case "forge.gallery.clear_filter":
         case "forge.select_template":
         case "forge.back_to_gallery": {
-          const ensureForgeOpen = state.mode !== "active" || (state.mode === "active" && (state as { tool?: string }).tool !== "forge");
-          if (ensureForgeOpen) {
-            openForgeGallery();
-            deferExpandRef.current = !isMobile;
-            if (isMobile) setMobileTab("canvas");
-            // Activate the forge session (in-memory) for skill force-loading.
-            if (gw && sessionKey) {
-              gw.request("forge.session.activate", { sessionKey }).catch(() => {});
-            }
-          }
-          // Dispatch the browse/select command (delayed if we just opened the
-          // pane so ForgePane has time to mount and subscribe to the bus).
           const dispatch = () => {
             switch (command) {
               case "forge.gallery.filter":
@@ -990,11 +863,7 @@ function ChatArtifactWorkspaceView({
                 break;
             }
           };
-          if (ensureForgeOpen) {
-            setTimeout(dispatch, 80);
-          } else {
-            dispatch();
-          }
+          dispatch();
           break;
         }
         case "page.navigate":
@@ -1007,45 +876,7 @@ function ChatArtifactWorkspaceView({
             else navigate(path);
           }
           break;
-        case "panel.open":
-          // Generic visualiser opener from any chat. Today: the forge
-          // catalogue (browse/select). Opens the pane like a preview so
-          // main can "lead in" to the catalogue without ?forge=gallery.
-          if (panelTool === "forge") {
-            const alreadyForge = state.mode === "active" && (state as { tool?: string }).tool === "forge";
-            if (!alreadyForge) {
-              openForgeGallery();
-              if (gw && sessionKey) {
-                gw.request("forge.session.activate", { sessionKey }).catch(() => {});
-              }
-            }
-            deferExpandRef.current = !isMobile;
-            if (isMobile) setMobileTab("canvas");
-          }
-          break;
-        case "panel.close":
-          close();
-          break;
       }
-      return;
-    }
-
-    // workspace_preview: open the file in the preview pane
-    if (info.toolName === "workspace_preview") {
-      const workspaceId = info.args?.workspaceId as string | undefined;
-      const rawPath = info.args?.path as string | undefined;
-      const basePath = info.args?.basePath as string | undefined;
-      if (!workspaceId || !rawPath) return;
-      const effectivePath = basePath ? `${basePath}/${rawPath}` : rawPath;
-      // Auto-route .flow.md files to the Flowdown visualiser
-      if (isFlowFilePath(effectivePath)) {
-        openFlowdown({ workspaceId, path: effectivePath });
-      } else {
-        const mode = (info.args?.mode as "standard" | "wide") || "standard";
-        openPreview({ workspaceId, path: effectivePath }, mode);
-      }
-      deferExpandRef.current = !isMobile;
-      if (isMobile) setMobileTab("canvas");
       return;
     }
 
@@ -1073,7 +904,7 @@ function ChatArtifactWorkspaceView({
       // A background write must never open, re-expand or move an existing
       // panel. When closed, remember the containing folder so a later click
       // opens in the useful place, then give the toggle one brief flash.
-      if (workspaceId && state.mode === "closed") {
+      if (workspaceId && state.mode === "closed" && !hasTabs) {
         const lastSlash = effectivePath?.lastIndexOf("/") ?? -1;
         const path = effectivePath && lastSlash > 0 ? effectivePath.slice(0, lastSlash) : "";
         setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
@@ -1081,27 +912,7 @@ function ChatArtifactWorkspaceView({
       }
       return;
     }
-
-    if (workspacePanelIntent !== "open") return;
-
-    // Don't switch away from an active file/url preview (e.g. write followed by preview)
-    if (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview")) return;
-
-    const workspaceId = info.args?.workspaceId as string | undefined;
-    if (!workspaceId) return;
-
-    // Build the effective path from basePath + path, mirroring the server logic
-    const basePath = info.args?.basePath as string | undefined;
-    const rawPath = info.args?.path as string | undefined;
-    const effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
-
-    const path = effectivePath;
-
-    setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
-    deferExpandRef.current = !isMobile;
-    openTool("workspace");
-    if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, openProviderApproval, openForgeGallery, close, navigate, onPageNavigate, isMobile, gw, sessionKey, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, signalWorkspaceActivity, state]);
+  }, [pushFlowdownSubflow, popFlowdownSubflow, navigate, onPageNavigate, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, signalWorkspaceActivity, state, hasTabs]);
 
   // ---- Easy Rider side panel previews (SIDEBAR.md, "Previews") -----------
   // A 460 px panel has no room for the chat's right-hand pane, and the operator
@@ -1141,9 +952,8 @@ function ChatArtifactWorkspaceView({
   // Where one preview goes in the panel: the viewer window for anything it
   // can show, the default browser for the rest (`riderPreviewDestination`
   // owns the rule). Every way a preview opens in the panel comes through
-  // here -- a click on a file, a `workspace://` or `preview-url://` link, the
-  // agent's own `workspace_preview` or `preview_url` -- so the surface that
-  // draws it is decided once.
+  // here -- a click on a file, a `workspace://` or `preview-url://` link, a
+  // tab the agent opened -- so the surface that draws it is decided once.
   const openRiderPreview = useCallback((source: RiderPreviewSource) => {
     if (riderPreviewDestination(source) === "viewer") {
       openRiderViewer(source);
@@ -1154,9 +964,8 @@ function ChatArtifactWorkspaceView({
     }
   }, [openRiderViewer, openWorkspaceFileInBrowser]);
 
-  // The agent's own `workspace_preview` and `preview_url` have no click behind
-  // them: they set the right-panel preview state, which in the panel draws
-  // nothing because there is no pane. So the panel watches that state and
+  // A tab the agent opens has no click behind it, and the panel draws no tabs
+  // because there is no room for them. So the panel watches the visible tab and
   // opens the same viewer window the person's own click would have -- the
   // agent asking "look at this" is the panel's equivalent of the pane opening
   // beside the chat. The URL kind is how a managed browser session (the noVNC
@@ -1169,11 +978,14 @@ function ChatArtifactWorkspaceView({
   const agentPreviewRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (!previewsInWindow) return;
+    // The agent shows things in tabs now (planning/panels); the panel's
+    // viewer window follows the visible tab.
+    const tab = panels.activeTab;
     const wanted = riderAgentPreview({
-      tool: state.mode === "active" ? state.tool : null,
-      previewTarget,
-      previewUrl,
-      previewUrlBlock,
+      tool: tab?.kind === "file" ? "preview" : tab?.kind === "url" || tab?.kind === "browser" ? "url-preview" : null,
+      previewTarget: tab?.kind === "file" && tab.source.workspaceId && tab.source.path ? { workspaceId: tab.source.workspaceId, path: tab.source.path } : null,
+      previewUrl: (tab?.kind === "url" || tab?.kind === "browser") && tab.source.url ? tab.source.url : null,
+      previewUrlBlock: tab?.kind === "url" && tab.source.blocked ? tab.source.blocked : null,
     });
     const key = wanted?.key ?? null;
     const firstLook = agentPreviewRef.current === undefined;
@@ -1181,7 +993,7 @@ function ChatArtifactWorkspaceView({
     agentPreviewRef.current = key;
     if (firstLook || !wanted) return;
     openRiderPreview(wanted.source);
-  }, [previewsInWindow, state, previewTarget, previewUrl, previewUrlBlock, openRiderPreview]);
+  }, [previewsInWindow, panels.activeTab, openRiderPreview]);
 
   // Workspace link click: open the workspace panel and navigate to the path.
   // If the link carries `?preview=standard|wide`, reactivate the preview pane
@@ -1200,21 +1012,24 @@ function ChatArtifactWorkspaceView({
       return;
     }
 
-    if (target.preview && target.workspaceId && target.path) {
-      if (isFlowFilePath(target.path)) {
-        openFlowdown({ workspaceId: target.workspaceId, path: target.path });
-      } else {
-        openPreview({ workspaceId: target.workspaceId, path: target.path }, target.preview);
-      }
-      deferExpandRef.current = !isMobile;
+    // A link in the chat opens a tab (planning/panels B20): a file, a flow, or
+    // the folder for a plain workspace link. The person opened it, so the
+    // agent is told silently.
+    if (sessionKey && target.workspaceId) {
+      const kind = target.preview && target.path ? (isFlowFilePath(target.path) ? "flow" : "file") : "folder";
+      const title = kind === "folder" ? tabTitleFor(target.path || "Files") : tabTitleFor(target.path ?? "");
+      void panels
+        .open({ kind, title, source: { workspaceId: target.workspaceId, ...(target.path ? { path: target.path } : {}) } })
+        .then((result) => {
+          if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
+        });
       if (isMobile) setMobileTab("canvas");
       return;
     }
     setWorkspaceTarget({ ...target, requestKey: nextWorkspaceRequestKey() });
-    deferExpandRef.current = !isMobile;
     openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [openTool, openPreview, openFlowdown, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInWindow, openRiderPreview]);
+  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInWindow, openRiderPreview, sessionKey, panels]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -1237,17 +1052,21 @@ function ChatArtifactWorkspaceView({
         });
         return;
       }
-      openUrlPreview(
-        target.url,
-        target.mode ?? "wide",
-        null,
-        target.workspaceId ?? null,
-        target.cacheBust,
-      );
-      deferExpandRef.current = !isMobile;
+      if (!sessionKey) return;
+      // A link the agent wrote for the managed browser asks for a fresh viewer
+      // (cacheBust): that is the browser tab; anything else is a page tab.
+      void panels
+        .open({
+          kind: target.cacheBust ? "browser" : "url",
+          title: target.cacheBust ? "Browser" : tabTitleFor(hostOf(target.url)),
+          source: { url: target.url, ...(target.workspaceId && !target.cacheBust ? { workspaceId: target.workspaceId } : {}) },
+        })
+        .then((result) => {
+          if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
+        });
       if (isMobile) setMobileTab("canvas");
     },
-    [openUrlPreview, isMobile, previewsInWindow, openRiderPreview],
+    [isMobile, previewsInWindow, openRiderPreview, sessionKey, panels],
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
@@ -1321,9 +1140,9 @@ function ChatArtifactWorkspaceView({
       parts.push("You have the job-triage skill. Use it when deciding how to handle tasks and work requests.");
       parts.push(
         "You have the flowdown skill. Read it when the operator mentions flows, flowdown, .flow.md files, or asks you to design a process or workflow. " +
-        "The Flowdown visualiser renders .flow.md files as interactive flowcharts in the right panel -- open flows with workspace_preview(mode: \"wide\"), " +
-        "edit them with workspace_write_file (the visualiser auto-refreshes), and steer the operator's attention with panel_command. " +
-        "When a trigger provider has been created or changed, open its approval pane with panel_command(command: \"provider.approval\", providerId: \"...\") before asking the operator to activate it.",
+        "The Flowdown visualiser renders flows as interactive flowcharts in a tab beside the chat -- open a flow with panels(action: \"open\", kind: \"flow\", title, workspaceId, path), " +
+        "edit it with workspace_write_file (the visualiser auto-refreshes), and steer the operator's attention with panel_command. " +
+        "When a trigger provider has been created or changed, open its approval with panels(action: \"open\", kind: \"provider-approval\", title, providerId: \"...\") before asking the operator to activate it.",
       );
 
       // Seed job context so the coordinator always knows which job this chat belongs to
@@ -1502,9 +1321,13 @@ function ChatArtifactWorkspaceView({
     await api.uploadNamedWorkspaceFile(targetWorkspaceId, fileName, contentBase64, true);
     toast.success(`Saved to workspace as ${fileName}`);
 
-    // Switch to preview mode
-    openPreview({ workspaceId: targetWorkspaceId, path: fileName });
-  }, [targetWorkspaceId, api, openPreview]);
+    // Show the saved file: a tab when the chat exists, else the single-slot preview.
+    if (sessionKey) {
+      void panels.open({ kind: "file", title: tabTitleFor(fileName), source: { workspaceId: targetWorkspaceId, path: fileName } });
+    } else {
+      openPreview({ workspaceId: targetWorkspaceId, path: fileName });
+    }
+  }, [targetWorkspaceId, api, openPreview, sessionKey, panels]);
 
   // ---- The side panel's "View" on a generated document --------------------
   // The canvas opens itself as the agent streams a document, and the panel has
@@ -1553,7 +1376,43 @@ function ChatArtifactWorkspaceView({
     />
   );
 
-  const rightPanelVisible = !hideRightPanel && state.mode !== "closed";
+  const rightPanelVisible = !hideRightPanel && (hasTabs || state.mode !== "closed");
+
+  // The workspace the person's own ways in (the chat's Preview control, the
+  // edge toggle, the shortcut) open as a folder tab: the folder a write was
+  // last seen in, else the chat's named workspace. A job's several
+  // workspaces still open the single-slot explorer.
+  const folderWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
+  const openFolderTab = useCallback((): boolean => {
+    if (!sessionKey || !folderWorkspaceId) return false;
+    const folderPath = workspaceTarget?.workspaceId === folderWorkspaceId ? workspaceTarget?.path : undefined;
+    void panels
+      .open({
+        kind: "folder",
+        title: tabTitleFor(folderPath || "Files"),
+        source: { workspaceId: folderWorkspaceId, ...(folderPath ? { path: folderPath } : {}) },
+      })
+      .then((result) => {
+        if (!result.ok) toast.error(result.message ?? "The folder could not be opened.");
+      });
+    return true;
+  }, [sessionKey, folderWorkspaceId, workspaceTarget, panels]);
+
+  // On a phone, a tab that appears while the chat is on screen brings the
+  // Preview tab forward, as the single-slot pane did. Tabs restored on load
+  // do not: re-opening a chat shows the conversation first.
+  const knownTabIdsRef = useRef<{ sessionKey: string | undefined; ids: Set<string> | null }>({ sessionKey, ids: null });
+  useEffect(() => {
+    const known = knownTabIdsRef.current;
+    const ids = new Set(panels.state.tabs.map((t) => t.id));
+    if (known.sessionKey !== sessionKey || known.ids === null) {
+      knownTabIdsRef.current = { sessionKey, ids: panels.state.rev > 0 || ids.size > 0 ? ids : null };
+      return;
+    }
+    const appeared = [...ids].some((id) => !known.ids!.has(id));
+    known.ids = ids;
+    if (appeared && isMobile) setMobileTab("canvas");
+  }, [panels.state, sessionKey, isMobile]);
 
   // Tell Layout when the mobile layout is showing the Preview tab full-screen
   // so it can hide the bottom tab bar (and drop its reserved padding). The
@@ -1571,7 +1430,7 @@ function ChatArtifactWorkspaceView({
   // border so the preview fills the screen edge-to-edge.
   const previewTabActive = rightPanelVisible && mobileTab === "canvas";
   const showInlineRefresh =
-    previewTabActive && state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
+    !hasTabs && previewTabActive && state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
 
   // First-discovery affordance for the edge-anchored Open-panel toggle.
   // The old grey-on-white button was effectively invisible (a user's bug report). We
@@ -1606,13 +1465,16 @@ function ChatArtifactWorkspaceView({
       e.preventDefault();
       try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
       setHasOpenedPanel(true);
+      // With tabs open the band's close buttons close them; the shortcut opens only.
+      if (hasTabs) return;
       if (rightPanelVisible) { close(); }
+      else if (openFolderTab()) { /* opened as a folder tab */ }
       else if (hasWorkspace) { openTool("workspace"); }
       else { openLauncher(); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, close, openTool, openLauncher]);
+  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, hasTabs, close, openTool, openLauncher, openFolderTab]);
 
   // The person's own way into the panel. Until now the workspace browser only
   // ever opened because the agent called `workspace_show`: on desktop the
@@ -1624,9 +1486,9 @@ function ChatArtifactWorkspaceView({
   const openWorkspaceBrowser = useCallback(() => {
     try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
     setHasOpenedPanel(true);
-    openTool("workspace");
+    if (!openFolderTab()) openTool("workspace");
     if (isMobile) setMobileTab("canvas");
-  }, [isMobile, openTool]);
+  }, [isMobile, openTool, openFolderTab]);
 
   // Hidden rather than disabled: with no workspace the pane has nothing to
   // show, and the launcher and mobile tab bar already stay away for the same
@@ -1641,75 +1503,49 @@ function ChatArtifactWorkspaceView({
     )
     : undefined;
 
+  // Layout changes are instant and the motion is transform only (planning/
+  // panels B7). The old expand and resize animated flex-basis, which laid out
+  // the chat and the preview's iframe again on every frame: the jerk the
+  // operator saw. Now the split is set at once, the chat re-flows once, and the
+  // panel's content slides in by transform (`panelEnterKey` below).
   useEffect(() => {
     if (isMobile) return;
     const panel = rightPanelRef.current;
-    const group = panelGroupRef.current;
     if (!panel) return;
-
-    const animatePanel = (action: "expand" | "collapse") => {
-      group?.setAttribute("data-animating", "");
-      if (action === "expand") panel.expand();
-      else panel.collapse();
-      return setTimeout(() => group?.removeAttribute("data-animating"), 200);
-    };
-
-    if (rightPanelVisible) {
-      if (deferExpandRef.current) {
-        deferExpandRef.current = false;
-        // Originally 1000ms to let the tool-result message paint before the
-        // panel pops open. That delay was perceptible as "preview_url did
-        // nothing" -- the operator gave up and asked again before the timer
-        // fired (see the gohost.example.com session 4b02185f). Tightened to 80ms:
-        // still avoids a same-frame jump but feels immediate.
-        const timer = setTimeout(() => animatePanel("expand"), 80);
-        return () => clearTimeout(timer);
-      }
-      const t = animatePanel("expand");
-      return () => clearTimeout(t);
-    }
-    const t = animatePanel("collapse");
-    return () => clearTimeout(t);
-    // `openSeq` is in the deps so a re-open re-asserts the expand even when
-    // `rightPanelVisible` did NOT transition -- e.g. a second preview_url
-    // while the pane is already `active` but the operator dragged it
-    // collapsed. Without it the effect is edge-triggered only on visibility,
-    // so the panel stayed shut and the operator "couldn't see the preview"
-    // until some unrelated close/open happened to re-fire the edge. expand()
-    // on an already-open panel is an idempotent no-op, so re-running is safe.
+    if (rightPanelVisible) panel.expand();
+    else panel.collapse();
+    // `openSeq` re-asserts the expand for a re-open while already visible
+    // (a pane the person dragged shut); expand() on an open panel is a no-op.
   }, [isMobile, rightPanelVisible, openSeq]);
 
-  // Preview mode: hide sidebar whenever preview is active, resize for wide.
-  // `forge` belongs here -- opening the Forge card should behave like
-  // Flowdown: sidebar collapses, right panel takes most of the screen.
-  const isPreviewActive = state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown" || state.tool === "forge");
-  const isWidePreview = previewMode === "wide" && isPreviewActive;
+  // Tabs take the wide split, hide the sidebar and narrow the chat to its
+  // compact column (ruling 2); the single-slot preview tools do the same in
+  // their wide mode. The split is whatever the person last dragged to with
+  // tabs open, remembered per browser (B6).
+  const isPreviewActive = hasTabs || (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown" || state.tool === "forge"));
+  const isWidePreview = hasTabs || (previewMode === "wide" && isPreviewActive);
   useEffect(() => {
     if (isMobile) return;
     setPreviewActive(isPreviewActive);
-    const group = panelGroupRef.current;
-    // Wrap imperative panel.resize calls in the same `data-animating`
-    // attribute the expand/collapse flow uses so the CSS transition on
-    // [data-panel] kicks in -- otherwise wide-mode toggles snap instantly.
-    const animateResize = (panel: ImperativePanelHandle | null, target: number) => {
-      if (!panel) return;
-      group?.setAttribute("data-animating", "");
-      panel.resize(target);
-      window.setTimeout(() => group?.removeAttribute("data-animating"), 220);
-    };
+    const panel = rightPanelRef.current;
     if (isPreviewActive) {
       requestHide();
-      if (isWidePreview) animateResize(rightPanelRef.current, 73);
+      if (isWidePreview) panel?.resize(hasTabs ? readPanelsSplit() : 73);
     } else {
       requestShow();
-      // Restore default split when leaving preview
-      if (rightPanelVisible) animateResize(rightPanelRef.current, 40);
+      if (rightPanelVisible) panel?.resize(40);
     }
-    // `openSeq` re-asserts the wide width on every re-open: when the pane is
-    // re-expanded from a collapsed state, expand() restores the pre-collapse
-    // size, which may not be the wide split -- so reapply it here. resize() to
-    // the current size is a no-op, so this is safe to re-run.
-  }, [isPreviewActive, isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible, openSeq]);
+  }, [isPreviewActive, isWidePreview, hasTabs, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible, openSeq]);
+
+  // The person's drag, remembered while tabs are open; iframes take no pointer
+  // events during it, or the one under the pointer swallows the moves (B7).
+  const [dividerDragging, setDividerDragging] = useState(false);
+  const handleRightPanelResize = useCallback(
+    (size: number) => {
+      if (hasTabs && dividerDragging && size > 0) savePanelsSplit(size);
+    },
+    [hasTabs, dividerDragging],
+  );
 
   // SidebarCollapseProvider lives in Layout (above the route), so the
   // hidden-sidebar state set for wide preview survives navigation. Reset
@@ -1729,10 +1565,11 @@ function ChatArtifactWorkspaceView({
     // race it with openLauncher() (which would leave the canvas blank).
     if (forgeGallery) return;
     if (mobileTab !== "canvas") return;
+    if (hasTabs) return;
     if (state.mode === "closed") {
       openLauncher();
     }
-  }, [isMobile, forgeGallery, mobileTab, openLauncher, state.mode]);
+  }, [isMobile, forgeGallery, mobileTab, openLauncher, state.mode, hasTabs]);
 
   return (
     <AgentRuntimeProvider
@@ -1872,12 +1709,16 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
-                  <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                  {hasTabs ? (
+                    <PanelHost panels={panels} sessionKey={sessionKey} />
+                  ) : (
+                    <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                  )}
                 </TabsContent>
               </Tabs>
             </div>
           ) : (
-            <div ref={panelGroupRef} className="relative h-full min-h-0 min-w-0 overflow-hidden">
+            <div ref={panelGroupRef} className={cn("relative h-full min-h-0 min-w-0 overflow-hidden", dividerDragging && "[&_iframe]:pointer-events-none")}>
               <ResizablePanelGroup direction="horizontal" className="min-w-0">
                 <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={isWidePreview ? 15 : 45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">
@@ -1927,6 +1768,7 @@ function ChatArtifactWorkspaceView({
                     <div className="relative flex w-px">
                       <PanelResizeHandle
                         disabled={!rightPanelVisible}
+                        onDragging={setDividerDragging}
                         className={cn(
                           "flex w-px bg-border",
                           "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
@@ -1942,6 +1784,7 @@ function ChatArtifactWorkspaceView({
                         try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
                         setHasOpenedPanel(true);
                         if (rightPanelVisible) { close(); }
+                        else if (openFolderTab()) { /* opened as a folder tab */ }
                         else if (hasWorkspace) { openTool("workspace"); }
                         else { openLauncher(); }
                       }}
@@ -1954,6 +1797,8 @@ function ChatArtifactWorkspaceView({
                         // straddle the resize handle so all four corners
                         // round.
                         "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-all cursor-pointer",
+                        // With tabs open the band carries the close buttons; the edge toggle is the single-slot pane's.
+                        hasTabs && "hidden",
                         rightPanelVisible
                           ? "left-1/2 -translate-x-1/2 rounded-lg"
                           : "right-0 rounded-l-lg rounded-r-none",
@@ -1978,13 +1823,21 @@ function ChatArtifactWorkspaceView({
 
                     <ResizablePanel
                       ref={rightPanelRef}
-                      defaultSize={rightPanelVisible ? (isWidePreview ? 73 : 40) : 0}
-                      minSize={isWidePreview ? 50 : 25}
+                      defaultSize={rightPanelVisible ? (hasTabs ? readPanelsSplit() : isWidePreview ? 73 : 40) : 0}
+                      minSize={isWidePreview ? (hasTabs ? 35 : 50) : 25}
                       collapsible
                       collapsedSize={0}
+                      onResize={handleRightPanelResize}
                       className="min-w-0 overflow-hidden"
                     >
-                      <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                      {hasTabs ? (
+                        // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
+                        <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
+                          <PanelHost panels={panels} sessionKey={sessionKey} />
+                        </div>
+                      ) : (
+                        <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
+                      )}
                     </ResizablePanel>
                   </>
                 )}

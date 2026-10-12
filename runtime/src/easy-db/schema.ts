@@ -1776,6 +1776,10 @@ export function migrateEasyDb(db: DatabaseSync): void {
       -- is derived from it (chat-catalog/session-index.ts sessionRoomOf).
       participantCount INTEGER NOT NULL DEFAULT 0 CHECK (participantCount >= 0),
       currentPreview TEXT CHECK (currentPreview IS NULL OR json_valid(currentPreview)),
+      -- The chat's tabs beside it (planning/panels), as JSON owned by
+      -- panels/store.ts. Replaces currentPreview, which stays one release so
+      -- the previous image still boots on this state.
+      panels TEXT CHECK (panels IS NULL OR json_valid(panels)),
       titleSource TEXT CHECK (
         titleSource IS NULL OR titleSource IN ('user', 'auto', 'derived', 'system')
       ),

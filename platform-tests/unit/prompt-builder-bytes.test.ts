@@ -772,7 +772,7 @@ const FLOW_EDITOR_DIRECTIVE = [
   "**Required first step (before replying)**:",
   "1. `read_file` `/oc-home/skills/flow-router/SKILL.md` -- decides whether this is authoring, linting, compile, accept/run, provider setup, or debugging.",
   "2. `read_file` `/oc-home/skills/flowdown/SKILL.md` -- the full Flowdown authoring/editing spec when the routed action touches source.",
-  '3. Open the flow in the visualiser: `workspace_preview({ workspaceId: "ws-1", path: "flows/alpha/FLOW.md", mode: "wide" })`',
+  '3. Open the flow in the visualiser: `panels({ action: "open", kind: "flow", title: "Alpha", workspaceId: "ws-1", path: "flows/alpha/FLOW.md" })`',
   "4. `read_file` the flow source so you understand its current content.",
   "",
   "**Flow being edited:**",

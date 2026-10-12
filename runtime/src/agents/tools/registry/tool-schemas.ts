@@ -1082,78 +1082,57 @@ export const WorkspaceEditFileInput = {
   },
 } as const;
 
-export const WorkspaceShowInput = {
+/**
+ * `panels`: the tabs beside the chat (planning/panels). One flat object for
+ * every action so a model fills it the same way each time; which fields an
+ * action reads is in each description.
+ */
+export const PanelsInput = {
   type: "object",
-  required: ["workspaceId"],
+  required: ["action"],
   properties: {
+    action: {
+      type: "string",
+      enum: ["open", "list", "focus", "update", "close"],
+      description:
+        "open: show something in a tab (focuses the existing tab if the same thing is already open). list: the open tabs. focus: make a tab the visible one. update: rename a tab, point it at something else of the same kind, or reload it. close: close a tab.",
+    },
+    kind: {
+      type: "string",
+      enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval"],
+      description:
+        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, single-file HTML). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval.",
+    },
+    title: {
+      type: "string",
+      description:
+        "open (required) and update. The tab's name on screen: at most 24 characters, naming the thing shown, not the action (\"Q3 report\", not \"Opening the report\").",
+    },
+    tabId: {
+      type: "string",
+      description: "focus, update and close. The tab's id from a previous result or from list (t1, t2, ...).",
+    },
     workspaceId: {
       type: "string",
       description:
-        "Workspace ID to open in the operator's file browser. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
-    },
-    basePath: {
-      type: "string",
-      description: "Job directory within the workspace (from your spawn prompt).",
+        "file, folder and flow: the workspace id from workspace_list, never a name. url: optional, the workspace behind a hosted site, so the tab reloads when its files change.",
     },
     path: {
       type: "string",
-      description: "Optional directory path to navigate to within the job directory.",
+      description: "file and flow: the file's path inside the workspace. folder: optional, the folder to open.",
     },
-  },
-} as const;
-
-export const WorkspacePreviewInput = {
-  type: "object",
-  required: ["workspaceId", "path"],
-  properties: {
-    workspaceId: {
-      type: "string",
-      description:
-        "Workspace ID containing the file to preview. Must be an actual workspace ID from workspace_list -- NEVER a word or name.",
-    },
-    basePath: {
-      type: "string",
-      description: "Job directory within the workspace (from your spawn prompt).",
-    },
-    path: {
-      type: "string",
-      description:
-        "Path to a single file within the workspace (or within basePath if set). For HTML, use only self-contained single-file pages here -- sibling assets do not load.",
-    },
-    mode: {
-      type: "string",
-      enum: ["standard", "wide"],
-      description:
-        "Display mode. standard = 60/40 chat/preview split. wide = collapses sidebar, 30/70 split for full-width preview. Default: standard.",
-    },
-  },
-} as const;
-
-export const PreviewUrlInput = {
-  type: "object",
-  required: ["url"],
-  properties: {
     url: {
       type: "string",
       description:
-        "The already-hosted URL to open in the preview iframe. Must be accessible from the operator's browser. Use this for running dev servers, deployed pages, and multi-file sites.",
+        "url and browser: an http(s) address the person's browser can reach, or a path on this site such as a hosting mount's /__files__/... address.",
     },
-    mode: {
-      type: "string",
-      enum: ["standard", "wide"],
-      description:
-        "Display mode. wide (default) = collapses sidebar, 30/70 split. standard = 60/40 split, sidebar stays.",
-    },
-    workspaceId: {
-      type: "string",
-      description:
-        "Optional. The workspace backing this URL (typically a hosting mount's workspaceId). When set, the preview pane auto-reloads the iframe whenever files in that workspace change -- so the operator sees agent edits without manual refresh. Omit for arbitrary external URLs that aren't workspace-backed.",
-    },
-    cacheBust: {
+    templateId: { type: "string", description: "forge: optional, the agent template to show." },
+    providerId: { type: "string", description: "provider-approval: the provider waiting for approval." },
+    focus: {
       type: "boolean",
-      description:
-        "Optional. When true, the UI adds a fresh internal query parameter before loading the iframe. Use this for stateful viewers such as noVNC, or when reopening the same URL must create a fresh page rather than restore cached document state.",
+      description: "open only. false opens the tab without switching the person's view to it. Default true.",
     },
+    reload: { type: "boolean", description: "update only. true reloads the tab's content." },
   },
 } as const;
 
@@ -1173,24 +1152,18 @@ export const PanelCommandInput = {
         "flowdown.zoom_out",
         "flowdown.reset_view",
         "flowdown.clear_selection",
-        "flowdown.open",
         "flowdown.push_subflow",
         "flowdown.pop_subflow",
-        "provider.approval",
         "forge.gallery.filter",
         "forge.gallery.clear_filter",
         "forge.select_template",
         "forge.back_to_gallery",
-        "panel.open",
-        "panel.close",
         "page.navigate",
       ],
       description:
-        "The command to dispatch to the operator's right panel. " +
-        "'flowdown.*' commands control the Flowdown flowchart visualiser. " +
-        "'provider.approval' opens the trigger-provider approval pane for a providerId before activation. " +
-        "'panel.open' (with 'tool', e.g. \"forge\") opens a visualiser in the right panel from ANY chat -- the same way you'd surface a preview page. " +
-        'Use `panel.open({ tool: "forge" })` to show the operator the agent CATALOGUE when they want to browse or create an agent (web UI only). ' +
+        "A command for a tab that is already open, or for the operator's page. Open and close tabs with the `panels` tool. " +
+        "'flowdown.*' commands control a flow tab (open one with panels open kind=\"flow\"). " +
+        'To show the operator the agent CATALOGUE when they want to browse or create an agent, open it with panels open kind="forge" (web UI only). ' +
         "'forge.*' commands then drive that catalogue, which is a BROWSE/SELECT visualiser with two read-only modes: " +
         "gallery (browsing template tiles) and preview (looking at one template). It does NOT create anything -- " +
         "there are no 'Forge this' / 'Create agent' buttons and no editable card. To actually create the agent the operator picked, " +
@@ -1205,16 +1178,8 @@ export const PanelCommandInput = {
         "If the operator is already in preview and PIVOTS to a new intent, call 'forge.back_to_gallery' first, then filter. " +
         "'forge.gallery.clear_filter' resets the gallery. 'forge.back_to_gallery' returns from preview. " +
         "The pane is read-only -- there are no editing verbs; gather any field variations (sandbox, channel, name...) in chat and pass them to `agent_forge`. " +
-        "'panel.close' closes whatever tool is active in the right panel. " +
         "'page.navigate' (with 'path', a root-relative UI route like /admin/models) moves the operator's browser page -- " +
         "webchat only, and only when the operator explicitly asked to be taken somewhere or accepted your offer; otherwise give a root-relative markdown link.",
-    },
-    tool: {
-      type: "string",
-      enum: ["forge"],
-      description:
-        "For 'panel.open': which visualiser to open in the right panel. " +
-        "'forge' opens the agent catalogue (browse/select). More visualisers will join this list.",
     },
     stepName: {
       type: "string",
@@ -1225,26 +1190,21 @@ export const PanelCommandInput = {
     workspaceId: {
       type: "string",
       description:
-        "Workspace ID for 'flowdown.open' and 'flowdown.push_subflow'. " +
+        "Workspace ID for 'flowdown.push_subflow'. " +
         "Must be an actual workspace ID from workspace_list.",
     },
     path: {
       type: "string",
       description:
-        "For 'flowdown.open' / 'flowdown.push_subflow': an absolute or workspace-relative path to a " +
+        "For 'flowdown.push_subflow': an absolute or workspace-relative path to a " +
         "FLOW.md file (V2 layout: flows/<name>/FLOW.md). " +
         "For 'page.navigate': a root-relative UI route like '/admin/models' (leading slash, no scheme or host).",
     },
     flowName: {
       type: "string",
       description:
-        "Optional friendly flow name for 'flowdown.open' and 'flowdown.push_subflow'. " +
+        "Optional friendly flow name for 'flowdown.push_subflow'. " +
         "Defaults to the flow directory name.",
-    },
-    providerId: {
-      type: "string",
-      description:
-        "Provider ID for 'provider.approval'. Use the exact provider id returned by flow.providers.register/list.",
     },
     templateId: {
       type: "string",

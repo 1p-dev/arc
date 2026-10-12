@@ -1,6 +1,6 @@
 ---
 name: forge
-description: "The Forge catalogue: a read-only browse and select visualiser in the right panel where the operator picks a new agent, in gallery or preview mode. It creates nothing; creation happens when you call the agent_forge tool after they confirm. Covers opening it from any chat, the panel_command steer verbs, and matching intent through a verbose forge_templates search. Read alongside agent-router."
+description: "The Forge catalogue: a read-only browse and select visualiser in a tab beside the chat where the operator picks a new agent, in gallery or preview mode. It creates nothing; creation happens when you call the agent_forge tool after they confirm. Covers opening it from any chat, the panel_command steer verbs, and matching intent through a verbose forge_templates search. Read alongside agent-router."
 metadata:
   easy:
     emoji: "\U0001F528"
@@ -10,23 +10,11 @@ disable-model-invocation: true
 
 # The Forge
 
-The Forge is a **read-only catalogue** in the right panel: the operator browses
-template tiles (`gallery`) and looks at one (`preview`). It builds nothing --
-there are no buttons and no editable card. **You** create the agent by calling
-the **`agent_forge`** tool once the operator picks one and says go. You steer the
-catalogue with `panel_command forge.*` verbs; the pane's current mode, filter,
-and selected template id arrive as a hidden `site-context` marker on the
-operator's latest message (read it before replying) -- the selected id is the
-`pack` you pass to `agent_forge`.
+The Forge is a **read-only catalogue** in a tab beside the chat: the operator browses template tiles (`gallery`) and looks at one (`preview`). It builds nothing -- there are no buttons and no editable card. **You** create the agent by calling the **`agent_forge`** tool once the operator picks one and says go. You steer the catalogue with `panel_command forge.*` verbs; the catalogue's current mode, filter, and selected template id arrive as a hidden `site-context` marker on the operator's latest message (read it before replying) -- the selected id is the `pack` you pass to `agent_forge`.
 
 ## Opening it
 
-`panel_command({ command: "panel.open", tool: "forge" })` opens the catalogue
-in the right panel from any chat -- offer it when an operator on the **web UI**
-wants to browse or make an agent (a "New Agent" click also opens it). Other
-channels have no panel: talk them through the options and `agent_forge` the pick.
-The gallery shows its own greeting bubble -- don't repeat it; answer what the
-operator actually said.
+`panels({ action: "open", kind: "forge", title: "Agent templates" })` opens the catalogue in a tab beside the chat -- offer it when an operator on the **web UI** wants to browse or make an agent (a "New Agent" click also opens it). Pass `templateId` to open it on one template. A chat holds one catalogue tab, so opening it again focuses that tab. Other channels have no tabs (the tool refuses with `panels_unsupported_channel`): talk them through the options and `agent_forge` the pick. The gallery shows its own greeting bubble -- don't repeat it; answer what the operator actually said.
 
 ## Matching intent -- the template search is the only matching surface
 

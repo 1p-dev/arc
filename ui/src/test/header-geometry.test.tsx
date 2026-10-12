@@ -93,7 +93,8 @@ describe("there is no top bar", () => {
     expect(cornerLayer).not.toMatch(/"relative"|\brelative\b z-30/);
     // 10px down on the chat pages; away from chat the bell alone is centred
     // on the page's first header row from md up (B49).
-    expect(cornerLayer).toMatch(/data-shell-corner-anchor=\{isFullCornerRoute\(location\.pathname\) \? "full" : "bell"\}/);
+    // The full corner on the chat pages, the bell alone elsewhere and while tabs are open beside the chat (planning/panels ruling 9).
+    expect(cornerLayer).toMatch(/data-shell-corner-anchor=\{isFullCornerRoute\(location\.pathname\) && !panelsOpen \? "full" : "bell"\}/);
     expect(cornerLayer).toContain('? "absolute right-3 top-2.5"');
     expect(cornerLayer).toContain(': "absolute right-3 top-2.5 md:top-[var(--shell-bell-top)]"');
     // The column is the box it is positioned against.

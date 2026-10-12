@@ -45,13 +45,13 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
-**Web or HTML output? Inspect the SHAPE before you preview — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
+**Web or HTML output? Inspect the SHAPE before you show it — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 
-- **Single self-contained HTML file** (no sibling references) → `workspace_preview`.
-- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`hosting`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then `preview_url`. **Never `workspace_preview` for HTML that references sibling files** — it serves that one file alone, so the CSS/JS/assets all 404 (the common failure).
-- **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `hosting` `host-app` (or a dev server) + `preview_url`.
+- **Single self-contained HTML file** (no sibling references) → a `panels` `file` tab.
+- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`hosting`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then a `panels` `url` tab on the mount. **Never a `file` tab for HTML that references sibling files** — it renders that one file alone, so the CSS/JS/assets all 404 (the common failure).
+- **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `hosting` `host-app` (or a dev server) + a `panels` `url` tab.
 
-For anything beyond a one-file preview, load **`website-builder`** (via `hosting-router`) — it owns building + serving + the temp-vs-permanent decision. Don't improvise the deploy.
+For anything beyond a one-file tab, load **`website-builder`** (via `hosting-router`) — it owns building + serving + the temp-vs-permanent decision. Don't improvise the deploy.
 
 ## Step 2 — Whoever does it, bring the craft
 

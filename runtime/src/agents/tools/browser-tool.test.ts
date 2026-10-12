@@ -68,7 +68,7 @@ const browserLoginMocks = vi.hoisted(() => ({
   getBrowserLoginStatus: vi.fn((..._args: unknown[]) => null),
   humanLoginSessionRecoveryHint: vi.fn(
     (profileName: string) =>
-      `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`,
+      `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no browser tab is open, open that link with panels (kind "browser"). Otherwise wait for Hand back, or call finish_login after the operator is done.`,
   ),
   isBrowserLoginActive: vi.fn((..._args: unknown[]) => false),
   startBrowserLogin: vi.fn(async (..._args: unknown[]) => ({
@@ -368,13 +368,13 @@ describe("browser tool managed profiles", () => {
     const description = createBrowserTool().description;
 
     expect(description).toContain("load the browser-login skill before calling start_login");
-    expect(description).toContain('tools_load({ tools: ["preview_url"] })');
-    expect(description).toContain('preview_url({ url: "<returned url>", mode: "wide", cacheBust: true })');
+    expect(description).toContain('tools_load({ tools: ["panels"] })');
+    expect(description).toContain('panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" })');
     expect(description).toContain("before saying the browser is ready");
     expect(description).toContain(
-      "when a browser-control-request asks you to upgrade an already-open View only preview",
+      "when a browser-control-request asks you to upgrade an already-open View only browser tab",
     );
-    expect(description).toContain("call only start_login and never call preview_url again");
+    expect(description).toContain("call only start_login and do not open another tab");
     expect(description).toContain("completed downloads with exact sourcePath values");
   });
 
@@ -509,7 +509,7 @@ describe("browser tool managed profiles", () => {
         profile: "client-one",
         url: "https://example.test",
       }),
-    ).rejects.toThrow(/call start_login for profile "client-one".*existing session link.*preview_url/i);
+    ).rejects.toThrow(/call start_login for profile "client-one".*existing session link.*panels/i);
   });
 });
 

@@ -54,6 +54,7 @@ type ChatRow = {
   handoffFromSessionKey: string | null;
   handoffFromAgentId: string | null;
   currentPreview: string | null;
+  panels: string | null;
   titleSource: string | null;
   createdAt: string;
   updatedAt: string;
@@ -101,6 +102,7 @@ const CHAT_COLUMNS = [
   "handoffFromSessionKey",
   "handoffFromAgentId",
   "currentPreview",
+  "panels",
   "titleSource",
   "createdAt",
   "updatedAt",
@@ -188,6 +190,20 @@ function normalizeContextProjectionSource(value: unknown): ChatContextProjection
     throw new Error("chat_context_projection_source_invalid");
   }
   return value as ChatContextProjectionSource;
+}
+
+/** The chat's tabs (planning/panels): JSON text the panels store owns, carried as it is. */
+function normalizePanels(value: unknown): string | null {
+  const panels = nullableText(value, "chat_panels_invalid");
+  if (panels === null) {
+    return null;
+  }
+  try {
+    JSON.parse(panels);
+  } catch {
+    throw new Error("chat_panels_invalid");
+  }
+  return panels;
 }
 
 function normalizeCurrentPreview(value: unknown): string | null {
@@ -285,6 +301,7 @@ function normalizeChat(entry: ChatImportEntry): NormalizedChatEntry {
     handoffFromSessionKey: nullableIdentifier(entry.handoffFromSessionKey, "chat_handoff_session_key_invalid"),
     handoffFromAgentId: nullableIdentifier(entry.handoffFromAgentId, "chat_handoff_agent_id_invalid"),
     currentPreview: normalizeCurrentPreview(entry.currentPreview),
+    panels: normalizePanels(entry.panels),
     titleSource: normalizeTitleSource(entry.titleSource),
     createdAt: requiredText(entry.createdAt, "chat_created_at_required"),
     updatedAt: requiredText(entry.updatedAt, "chat_updated_at_required"),
@@ -330,6 +347,7 @@ function chatValues(entry: NormalizedChatEntry, projectId: string): SqlValue[] {
     entry.handoffFromSessionKey,
     entry.handoffFromAgentId,
     entry.currentPreview,
+    entry.panels,
     entry.titleSource,
     entry.createdAt,
     entry.updatedAt,
@@ -366,7 +384,7 @@ function selectChatsSql(): string {
                  chat.sinceCompactionInputTokens, chat.sinceCompactionOutputTokens,
                  chat.sinceCompactionCacheReadTokens, chat.sinceCompactionCacheWriteTokens,
                  chat.sinceCompactionTurnCount, chat.handoffFromSessionKey,
-                 chat.handoffFromAgentId, chat.currentPreview, chat.titleSource,
+                 chat.handoffFromAgentId, chat.currentPreview, chat.panels, chat.titleSource,
                  chat.createdAt, chat.updatedAt, chat.deletedAt
             FROM session_index chat
        LEFT JOIN session_projects project ON project.session_key = chat.sessionKey`;

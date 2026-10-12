@@ -11,21 +11,22 @@ import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
   createWorkspaceListFilesTool,
   createWorkspaceSearchTool,
-  createWorkspaceShowTool,
   createWorkspaceUpdateTool,
 } from "../../runtime/src/workspaces/tools.js";
 import type { Workspace } from "../../runtime/src/orchestration/types.js";
 
 /**
- * Four of the fifteen workspace tool factories had no test naming them at all:
- * workspace_update, workspace_list_files, workspace_search and workspace_show.
- * Three of the four are the read side an agent uses constantly, and the fourth
- * is the only one of the group that demands MANAGE rather than USE. Written
- * before the module moves to the runtime.
+ * Three of the workspace tool factories had no test naming them at all:
+ * workspace_update, workspace_list_files and workspace_search. Two are the
+ * read side an agent uses constantly, and workspace_update is the only one of
+ * the group that demands MANAGE rather than USE. Written before the module
+ * moved to the runtime.
  *
  * The access decider itself is pinned in workspace-project-access.test.ts;
- * what these cases pin is which requirement each TOOL asks it for, and the
- * containment check workspace_show does on top of it.
+ * what these cases pin is which requirement each TOOL asks it for.
+ * workspace_show was replaced by the `panels` tool, whose containment checks
+ * (relative, absolute and symlinked escapes) are in
+ * runtime/src/panels/service.test.ts.
  */
 let directory: string;
 let previousWorkspaceBase: string | undefined;
@@ -145,58 +146,5 @@ describe("workspace_search", () => {
       }).execute("1", { workspaceId: workspace.id, query: "needle" }),
     );
     expect(hits.map((hit) => hit.path)).toContain("found.md");
-  });
-});
-
-describe("workspace_show returns a UI action, and it stays inside the authorised scope", () => {
-  it("opens the browser at the requested path", async () => {
-    const project = createProject({ name: "Show project" });
-    const workspace = await createWorkspace({ name: "Showable", projectIds: [project.id] });
-    mkdirSync(join(directory, "showable", "docs"), { recursive: true });
-    setSessionProjectId("agent:worker-a:current", project.id);
-    const context = { agentId: "worker-a", sessionKey: "agent:worker-a:current" };
-
-    const shown = payload<{ action: string; workspaceId: string; path: string; message: string }>(
-      await createWorkspaceShowTool(context).execute("1", {
-        workspaceId: workspace.id,
-        path: "docs",
-      }),
-    );
-    // The tool does not open anything itself: it returns an action the UI acts
-    // on, which is why the shape matters as much as the access check.
-    expect(shown.action).toBe("show_workspace");
-    expect(shown.workspaceId).toBe(workspace.id);
-    expect(shown.path).toBe("docs");
-  });
-
-  it("refuses a path that climbs out of the workspace", async () => {
-    const project = createProject({ name: "Escape project" });
-    const workspace = await createWorkspace({ name: "Escapable", projectIds: [project.id] });
-    setSessionProjectId("agent:worker-a:current", project.id);
-    const context = { agentId: "worker-a", sessionKey: "agent:worker-a:current" };
-
-    const climbed = payload<{ error: string; message: string }>(
-      await createWorkspaceShowTool(context).execute("1", {
-        workspaceId: workspace.id,
-        path: "../../etc",
-      }),
-    );
-    // What must never happen is a show_workspace action naming a path outside
-    // the workspace: the operator's browser would be pointed at it.
-    expect(climbed.error).toBe("workspace_show_failed");
-    expect(climbed.message).toBe("invalid_workspace_path");
-
-    const absolute = payload<{ error: string; message: string }>(
-      await createWorkspaceShowTool(context).execute("2", {
-        workspaceId: workspace.id,
-        path: "/etc",
-      }),
-    );
-    // Contrast worth keeping: an absolute PATH is refused here, while an
-    // absolute basePath is NOT (its leading slash is stripped, so it addresses
-    // the workspace's own `etc` -- pinned in workspace-access-path-guards).
-    // Same-looking input, two different guards, two different answers.
-    expect(absolute.error).toBe("workspace_show_failed");
-    expect(absolute.message).toBe("invalid_workspace_path");
   });
 });

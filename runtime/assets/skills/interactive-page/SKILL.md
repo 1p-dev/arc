@@ -1,7 +1,7 @@
 ---
 name: interactive-page
 tags: [interactive, page, html, form, picker, preview, ui, drawing, upload, drag-drop, choice, widget]
-description: "Build an interactive web page (HTML + CSS + JS) that the operator opens in their preview pane, interacts with, and that sends results back into your chat session. Use when chat markdown can't render what you need: pickers, custom forms, drawing pads, file drops, choice grids, drag-drop, audio controls, anything that's a real UI not just text."
+description: "Build an interactive web page (HTML + CSS + JS) that the operator opens in a tab beside the chat, interacts with, and that sends results back into your chat session. Use when chat markdown can't render what you need: pickers, custom forms, drawing pads, file drops, choice grids, drag-drop, audio controls, anything that's a real UI not just text."
 keywords: ["interactive page", "choice page", "custom UI", "form", "picker", "html ui", "page callback", "hosted page", "Easy.message", "Easy.reply"]
 metadata:
   {"easy": {"emoji": "🪟"}}
@@ -24,7 +24,7 @@ Build a small web page that the operator uses, then have it post results back in
 ## When NOT to use
 
 - The answer is a single short string and you can just ask for it with a `form` card.
-- The page is purely informational (no interaction back to you) — use `hosting({ interactive: false })` or `workspace_preview` for one-file demos.
+- The page is purely informational (no interaction back to you) — use `hosting({ interactive: false })`, or a `panels` file tab for a one-file demo.
 - You need multi-user state or persistent server logic — that's a real app, not this.
 
 ## The contract
@@ -76,28 +76,10 @@ document.querySelectorAll("button[data-color]").forEach(btn => {
 `)
 hosting({ action: "mount", workspaceId: id })
 // → { url: "/__files__/<guid>/", interactive: true }
-preview_url({ url: "https://<gateway-host>/__files__/<guid>/", mode: "wide", workspaceId: id })
-// ALSO give the operator a chat-button to reopen the wide preview on demand:
-// [Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=<id>)
+panels({ action: "open", kind: "url", title: "Colour picker", url: "/__files__/<guid>/", workspaceId: id })
 ```
 
-Passing `workspaceId` to `preview_url` enables **live-reload**: when you edit any file in that workspace, the iframe auto-refreshes so the operator sees your changes without clicking anything. Same `workspaceId` in the `preview-url://` button means a reopened pane also live-reloads. Always pass it for hosting mounts.
-
-### Hand the operator a reopen button (the `preview-url://` link)
-
-`preview_url` opens the pane right now, but the operator may close it and want to reopen it later. **A plain markdown link to the page URL opens in a new tab — it does NOT open the wide preview pane.** Use the `preview-url://` convention to render a clickable chat button that opens the wide pane on click:
-
-```
-[Open the picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide)
-```
-
-The URL after `preview-url://` is URL-encoded. The optional `?mode=wide` (default) or `?mode=standard` controls pane width. The button uses a panel icon and clicking it calls the UI's `openUrlPreview` — same path `preview_url` triggers, but on the operator's terms.
-
-Always emit BOTH:
-1. `preview_url(...)` to auto-open now
-2. A `preview-url://` markdown button as a fallback the operator can reach for later
-
-Plain `https://...` links open in a new tab. They are NOT a substitute.
+Passing `workspaceId` makes the tab **live-reload**: when you edit any file in that workspace, the tab refreshes so the operator sees your changes without clicking anything. Always pass it for hosting mounts. The tab survives a reload of the operator's page, and the `panels` skill has the rest (titles, reusing the tab for the next page, closing it once answered).
 
 ### Say the link is private
 
@@ -134,7 +116,10 @@ After you receive it, **unmount the page** once you've extracted the answer, unl
 
 ```
 hosting({ action: "unmount", id: "<guid>" })
+panels({ action: "close", tabId: "<the page's tab>" })
 ```
+
+Close the page's tab with the mount, or reuse it (`panels` `update` with the next address) when the next thing you show replaces it.
 
 ## Always-relative links
 

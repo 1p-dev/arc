@@ -42,13 +42,13 @@ Whatever you host, record it in `nano-services` (the registry) so health checks 
 - "Where's my X page in the platform UI?" -> a deep-link to an existing page, `web-ui-pages`. Nothing is being published.
 - "How does Easy itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
 
-## Pick the method by the output's SHAPE (don't just `workspace_preview`)
+## Pick the method by the output's SHAPE (don't just open the file)
 
-Before previewing/hosting web output (especially a coding harness's), inspect what was made:
+Before showing or hosting web output (especially a coding harness's), inspect what was made:
 
-- **Single self-contained HTML file** → `workspace_preview`.
-- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`hosting` static mount on the folder** + `preview_url`. **Never `workspace_preview`** here — it serves the one file alone and every sibling asset 404s.
-- **Framework / running server** (Vite, Next, a dev/build server) → `hosting` `host-app` + `preview_url`.
+- **Single self-contained HTML file** → a `panels` `file` tab.
+- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`hosting` static mount on the folder** + a `panels` `url` tab on the mount. **Never a `file` tab** here — it renders the one file alone and every sibling asset 404s.
+- **Framework / running server** (Vite, Next, a dev/build server) → `hosting` `host-app` + a `panels` `url` tab.
 
 `website-builder` has the full steps; load it for anything past a one-file preview.
 

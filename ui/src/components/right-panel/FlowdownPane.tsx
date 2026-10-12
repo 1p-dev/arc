@@ -42,7 +42,8 @@ import "@/components/flowdown/flowdown.css";
 interface FlowdownPaneProps {
   frame: FlowdownStackFrame;
   mode: PreviewMode;
-  onToggleMode: () => void;
+  /** The standard/wide switch of the single-slot pane; absent in a tab (planning/panels B6). */
+  onToggleMode?: () => void;
   onClose: () => void;
 }
 

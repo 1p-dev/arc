@@ -24,6 +24,7 @@ import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isPowerPointMime } from "@/lib/file-mime";
+import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
@@ -114,9 +115,12 @@ function decodeText(base64: string): string {
 interface FilePreviewPaneProps {
   target: PreviewTarget;
   mode: PreviewMode;
-  onToggleMode: () => void;
+  /** The standard/wide switch of the single-slot pane; absent in a tab, which has no modes (planning/panels B6). */
+  onToggleMode?: () => void;
   onClose: () => void;
   refreshNonce?: number;
+  /** Where a Markdown link to another workspace file goes. A tab opens the file in a tab of its own. */
+  onOpenPath?: (path: string) => void;
 }
 
 const EVENT_DEBOUNCE_MS = 250;
@@ -127,7 +131,11 @@ export default function FilePreviewPane({
   onToggleMode,
   onClose,
   refreshNonce = 0,
+  onOpenPath,
 }: FilePreviewPaneProps) {
+  // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
+  const bandSlot = usePanelControlsSlot();
+  const inBand = bandSlot !== undefined;
   const gateway = useGateway();
   const api = useJobsApi();
   const isMobile = useIsMobile();
@@ -171,9 +179,10 @@ export default function FilePreviewPane({
 
   const handleOpenPath = useCallback(
     (path: string) => {
-      openPreview({ workspaceId: target.workspaceId, path }, mode);
+      if (onOpenPath) onOpenPath(path);
+      else openPreview({ workspaceId: target.workspaceId, path }, mode);
     },
-    [openPreview, target.workspaceId, mode],
+    [onOpenPath, openPreview, target.workspaceId, mode],
   );
 
   const resolveAssetUrl = useCallback(
@@ -503,7 +512,34 @@ export default function FilePreviewPane({
       {/* Floating controls, on the floating surface (preview-controls.ts). Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}
-      {!isMobile && (
+      {inBand ? (
+        <PanelBandControls slot={bandSlot}>
+          <button type="button" onClick={handleRefresh} className={PANEL_BAND_BUTTON} title="Refresh" aria-label="Refresh preview">
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void handleDownload();
+            }}
+            disabled={downloading}
+            className={PANEL_BAND_BUTTON}
+            title={downloading ? "Downloading..." : "Download"}
+            aria-label={`Download ${fileName}`}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <RowActionsDropdown
+            items={fileActions}
+            ariaLabel={`Actions for ${fileName}`}
+            trigger={
+              <button type="button" className={PANEL_BAND_BUTTON} title="More actions" aria-label="More actions">
+                <MoreVertical className="h-4 w-4" />
+              </button>
+            }
+          />
+        </PanelBandControls>
+      ) : !isMobile && (
         <div
           ref={controlsRef}
           onPointerDown={onPointerDown}
@@ -534,19 +570,21 @@ export default function FilePreviewPane({
           >
             <Download className="h-4 w-4" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            onClick={onToggleMode}
-            className={PREVIEW_CONTROL_BUTTON}
-            title={mode === "wide" ? "Standard view" : "Wide view"}
-            aria-label={mode === "wide" ? "Use standard preview" : "Use wide preview"}
-          >
-            {mode === "wide" ? (
-              <Minimize2 className="h-3.5 w-3.5" />
-            ) : (
-              <Maximize2 className="h-3.5 w-3.5" />
-            )}
-          </button>
+          {onToggleMode ? (
+            <button
+              type="button"
+              onClick={onToggleMode}
+              className={PREVIEW_CONTROL_BUTTON}
+              title={mode === "wide" ? "Standard view" : "Wide view"}
+              aria-label={mode === "wide" ? "Use standard preview" : "Use wide preview"}
+            >
+              {mode === "wide" ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onClose}

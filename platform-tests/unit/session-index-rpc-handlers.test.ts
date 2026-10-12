@@ -318,7 +318,6 @@ describe("registration", () => {
         "session_index.reindex",
         "session_index.restore",
         "session_index.search",
-        "session_index.setCurrentPreview",
         "session_index.setProject",
         "session_index.setProjects",
         "session_index.stats",
@@ -831,28 +830,6 @@ describe("read state", () => {
       "agent:main:aa:unread-2",
       "agent:other:aa:unread-3",
     ]);
-  });
-
-  it("setCurrentPreview stores a targeted bag verbatim and clears anything else", async () => {
-    const methods = install();
-    const sessionKey = "agent:main:aa:preview";
-    insertRow({ sessionKey });
-    expect(await call(methods, "session_index.setCurrentPreview", { preview: {} })).toEqual({
-      ok: false,
-      payload: { error: "missing sessionKey", message: "sessionKey is required." },
-    });
-    const preview = { kind: "url", url: "https://example.test/a", mode: "wide", workspaceId: "ws-1" };
-    expect(await call(methods, "session_index.setCurrentPreview", { sessionKey, preview })).toEqual({
-      ok: true,
-      payload: { ok: true },
-    });
-    expect(JSON.parse(sessionIndexGet(sessionKey)!.currentPreview!)).toEqual(preview);
-    await call(methods, "session_index.setCurrentPreview", { sessionKey, preview: { kind: "forge" } });
-    expect(JSON.parse(sessionIndexGet(sessionKey)!.currentPreview!)).toEqual({ kind: "forge" });
-    await call(methods, "session_index.setCurrentPreview", { sessionKey, preview: { mode: "wide" } });
-    expect(sessionIndexGet(sessionKey)!.currentPreview).toBeNull();
-    // The preview is on-load state, not live state: no refresh hint.
-    expect(events.emitSessionIndexUpdated).not.toHaveBeenCalled();
   });
 });
 

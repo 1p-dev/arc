@@ -1130,12 +1130,15 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
   migrateAddColumn(db, "session_index", "handoffFromSessionKey", "TEXT");
   migrateAddColumn(db, "session_index", "handoffFromAgentId", "TEXT");
-  // The wide-preview the operator last had open on this session, as a small
-  // JSON bag {url, mode, workspaceId}, or NULL when none / dismissed. Lets a
-  // fresh session load offer to re-open it (a sonner toast) via an O(1) point
-  // read on session_index.get -- no transcript scan. Cleared on explicit pane
-  // close. See sessionIndexSetCurrentPreview.
+  // The single preview the old pane last had open, as a small JSON bag. No
+  // longer written: panels/store.ts reads it once to convert it into the chat's
+  // first tab, and sessionIndexSetPanels clears it. Dropped a release after
+  // planning/panels phase 1.
   migrateAddColumn(db, "session_index", "currentPreview", "TEXT");
+  // The chat's tabs beside it (planning/panels), as JSON owned by
+  // panels/store.ts. Supersedes currentPreview, which is read once to convert
+  // into a tab and no longer written.
+  migrateAddColumn(db, "session_index", "panels", "TEXT");
   // Provenance flag: set to 1 once the user manually renames this session. The
   // auto-titler writes its title with source 'auto', which is refused while
   // this is 1, so a generated title can never

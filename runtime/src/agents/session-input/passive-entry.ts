@@ -1,0 +1,81 @@
+import { loadSessionEntry } from "../../gateway/session-utils.js";
+import { appendSystemEntryInSessionLane, type AppendSystemEntryParams } from "../../gateway/system-entry.js";
+import { steerSystemEntryIntoActiveRun } from "../steering.js";
+
+/**
+ * Tell a chat something without waking it: a typed system entry that joins
+ * the running turn when there is one and is recorded with no turn when there
+ * is not (planning/panels B13).
+ *
+ * The two halves already existed; nothing combined them:
+ *
+ * - a run is active: `steerSystemEntryIntoActiveRun` puts the entry into the
+ *   run at its next steering boundary, so the agent sees it in this turn
+ *   rather than the next. Appending directly instead would open a second
+ *   writer on a transcript pi is writing and can fork its parent chain
+ *   (`gateway/system-entry.ts`).
+ * - nothing runs: `appendSystemEntryInSessionLane` records it passively, in
+ *   the session's lane so it cannot interleave with a turn starting.
+ *
+ * A steer the run refuses, or loses because the run ended before draining it,
+ * falls back to the passive append, once. Use `deliverSystemSessionInput`
+ * instead when the entry should START a turn; this never does.
+ */
+
+export type PassiveEntryOutcome = "steered" | "appended" | "skipped";
+
+export type PassiveEntryDeps = {
+  steer?: typeof steerSystemEntryIntoActiveRun;
+  append?: typeof appendSystemEntryInSessionLane;
+  resolveSessionId?: (sessionKey: string) => { sessionId: string | null; canonicalKey: string };
+};
+
+function defaultResolveSessionId(sessionKey: string): { sessionId: string | null; canonicalKey: string } {
+  try {
+    const { entry, canonicalKey } = loadSessionEntry(sessionKey);
+    return { sessionId: entry?.sessionId ?? null, canonicalKey: canonicalKey ?? sessionKey };
+  } catch {
+    return { sessionId: null, canonicalKey: sessionKey };
+  }
+}
+
+export async function deliverPassiveSystemEntry(
+  params: AppendSystemEntryParams & { idempotencyKey: string },
+  deps: PassiveEntryDeps = {},
+): Promise<PassiveEntryOutcome> {
+  const steer = deps.steer ?? steerSystemEntryIntoActiveRun;
+  const append = deps.append ?? appendSystemEntryInSessionLane;
+  const { sessionId, canonicalKey } = (deps.resolveSessionId ?? defaultResolveSessionId)(params.sessionKey);
+  if (!sessionId) {
+    return "skipped";
+  }
+  let fellBack = false;
+  const fallBack = () => {
+    if (fellBack) {
+      return;
+    }
+    fellBack = true;
+    void append(params).catch(() => undefined);
+  };
+  const steered = steer(
+    sessionId,
+    {
+      type: params.type,
+      text: params.text,
+      ...(params.severity ? { severity: params.severity } : {}),
+      ...(params.data ? { data: params.data } : {}),
+      idempotencyKey: params.idempotencyKey,
+    },
+    { sessionKey: canonicalKey, onLost: fallBack, onRejected: fallBack },
+  );
+  if (steered) {
+    return "steered";
+  }
+  if (fellBack) {
+    // Refused synchronously: the fallback has already appended it.
+    return "appended";
+  }
+  fellBack = true;
+  const result = await append(params);
+  return result.ok ? "appended" : "skipped";
+}

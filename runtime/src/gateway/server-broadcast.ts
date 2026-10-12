@@ -21,6 +21,9 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // A card moved; its numbers only, to the chat's own subscribers. What it
   // shows now is `ui.cards.get`, which is READ, so the event asks the same.
   "ui.cards.changed": [READ_SCOPE],
+  // A chat's tabs changed; its revision only, to the chat's own subscribers.
+  // What they are now is `panels.get`, which is READ, so the event asks the same.
+  "panels.changed": [READ_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],

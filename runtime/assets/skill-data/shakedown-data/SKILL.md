@@ -38,7 +38,7 @@ P.4 is the one that has actually gone wrong, and it is invisible from the agent'
 | W.1 | `workspace_create` tagged, then `workspace_list` | present with its path |
 | W.2 | `workspace_write_file` / `_read_file` / `_edit_file` / `_move_file` / `_delete_file` | each round-trips; write returns a usable `workspaceLink` |
 | W.3 | `workspace_search` and `workspace_list_files` over a nested tree | every planted file found |
-| W.4 | `workspace_preview` / `workspace_show` on text and on an image | both render rather than erroring |
+| W.4 | `panels` open a `file` tab on text and on an image, and a `folder` tab | each opens and appears in `tabs`, rather than erroring |
 | W.5 | Two helpers writing the same file at once | one wins cleanly, or both are told; never silent corruption |
 | W.6 | `workspace_delete` at cleanup, then `workspace_create` with the same name | gone from `workspace_list`, its folder kept on disk (delete never removes files); the new workspace gets a new, empty folder, never the old files |
 

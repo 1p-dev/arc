@@ -12,7 +12,7 @@ tier: deferred
 
 Interactive website building with live preview. This skill guides you through scaffolding a web project in a workspace, running a dev server, exposing it to the operator's browser, and iterating on design and functionality with real-time visual feedback.
 
-**This is a conversation-driven skill.** The operator sees the site in the preview pane and asks for changes. You edit files, the preview refreshes, they respond. The loop continues until they are satisfied.
+**This is a conversation-driven skill.** The operator sees the site in a tab beside the chat and asks for changes. You edit files, the preview refreshes, they respond. The loop continues until they are satisfied.
 
 ## Pre-flight: load these skills before you start
 
@@ -78,8 +78,8 @@ you:  workspace_create("design-brief")
       workspace_write_file(id, "style.css", ...)
       <script src="__easy.js"></script>  // in the HTML, lets the page post back
       hosting({ action: "mount", workspaceId: id })
-      preview_url(<the URL>)
-      "I've put a quick picker in the preview pane — pick a style and any
+      panels({ action: "open", kind: "url", title: "Site picker", url: <the URL>, workspaceId: id })
+      "I've put a quick picker beside the chat — pick a style and any
        sections you want, then click Build."
 ↓
 operator: clicks through, hits Build → Easy.reply("Brief ready", { ...brief... })
@@ -89,19 +89,12 @@ you:  [[e:web-page-reply]] arrives in chat with the structured brief
       workspace_create("the-real-site")  // a FRESH workspace — see below
       ...scaffold the actual site from the brief...
       hosting({ action: "mount", workspaceId: <real-site id> })
-      preview_url(<the new URL>, { mode: "wide", workspaceId: <real-site id> })  // ALWAYS re-open
+      panels({ action: "update", tabId: <the picker's tab>, title: "<site name>", url: <the new URL>, workspaceId: <real-site id> })  // ALWAYS point the tab at it
 ```
 
-**Build the real site in its own workspace, not the picker's.** The picker's
-preview pane live-reloads on that workspace's file changes. If you reuse the
-picker's workspace, the moment you start writing the real site the pane
-refreshes against the now-unmounted picker mount and shows "file not found" —
-and the operator is left staring at an error until you re-preview.
+**Build the real site in its own workspace, not the picker's.** The picker's tab live-reloads on that workspace's file changes. If you reuse the picker's workspace, the moment you start writing the real site the tab refreshes against the now-unmounted picker mount and shows "file not found", and the operator is left staring at an error until you point the tab somewhere else.
 
-**After mounting the real site you MUST call `preview_url` for the new mount.**
-The previous preview was a different mount (the picker); unmounting it does not
-update the pane. Do not assume the pane "carried over" — every new mount needs
-its own `preview_url`. Same rule after any later remount.
+**After mounting the real site you MUST point a tab at the new mount.** Unmounting the picker does not change its tab. Update the picker's tab to the new address and title (or open a new `url` tab and close the picker's): every new mount needs a tab pointed at it. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
 
@@ -178,22 +171,22 @@ How to offer:
 - The user wants a multi-file web project (not a single HTML artifact)
 - The user asks to "set up a website project" or "start a new site"
 
-For single-file HTML artifacts (one-shot, no dev server needed), use `workspace_preview` with `mode="wide"` instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
+For single-file HTML artifacts (one-shot, no dev server needed), open the file in a `panels` `file` tab instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**
-- `workspace_preview` = single self-contained file only (no sibling CSS/JS/images)
+- `panels` `file` tab = single self-contained file only (no sibling CSS/JS/images)
 - `hosting` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
 - Full dev server (this skill, sections below) = npm dependencies, framework routing, HMR
-- `preview_url` = already-hosted/running site
+- `panels` `url` tab = already-hosted/running site
 
 ## Choose your path before scaffolding
 
 | If the site needs… | Use | Why |
 |---|---|---|
-| One self-contained HTML file, no sibling files | `workspace_preview` | Zero infra, one tool call |
+| One self-contained HTML file, no sibling files | `panels` `file` tab | Zero infra, one tool call |
 | Multiple files (HTML + CSS + JS + images), no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
 | npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, runtime hosting, full toolchain |
-| An already-running URL | `preview_url` | Just iframe it |
+| An already-running URL | `panels` `url` tab | Just show it |
 
 ## Static multi-file via hosting
 
@@ -206,7 +199,7 @@ workspace_write_file(id, "style.css", "...")
 workspace_write_file(id, "logo.svg", "...")
 hosting({ action: "mount", workspaceId: id })
 # → { url: "/__files__/<guid>/", id: "<guid>" }
-preview_url("https://<gateway-host>/__files__/<guid>/")
+panels({ action: "open", kind: "url", title: "Brochure site", url: "/__files__/<guid>/", workspaceId: id })
 ```
 
 ### The one rule: always use relative links
@@ -231,7 +224,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
 - Static mounts persist across runtime restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
-- JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
+- JS runs normally in a real browser context, unlike a `file` tab, where inline JS can misbehave in the preview sandbox.
 
 ### Want the page to send results back to your chat?
 
@@ -299,19 +292,19 @@ hosting({
 })
 ```
 
-Use the returned public URL with `preview_url`. `host-app` is durable until removed; for a testing-only server, call `hosting unmount` when the session is finished.
+Show the returned public URL in a `panels` `url` tab. `host-app` is durable until removed; for a testing-only server, call `hosting unmount` when the session is finished.
 
 #### Option B: Disposable static build
 
 If a public app binding is unavailable and hot reload is not essential, build the site and mount its output directory with `hosting mount` plus `ttlMinutes`. Do not expose a raw host port or call the internal compatibility API; report a missing public binding to the operator.
 
-### 5. Show in preview pane
+### 5. Show it in a tab
 
 ```
-preview_url("https://abc123.d656aa3d.openclaw.app")
+panels({ action: "open", kind: "url", title: "Bakery site", url: "https://abc123.d656aa3d.openclaw.app" })
 ```
 
-This opens the site in the operator's wide preview pane (iframe). They see the live site right next to the chat.
+This opens the site in a tab beside the chat. They see the live site right next to the conversation.
 
 ### 6. Iterate
 
@@ -320,12 +313,12 @@ The operator sees the site and asks for changes. The loop:
 1. Operator says "make the header bigger" or "add a contact form"
 2. You edit the file(s) via `workspace_write_file` or bash
 3. Vite hot-reloads automatically (or the operator refreshes)
-4. The preview pane shows the updated site
+4. The tab shows the updated site
 5. Repeat
 
 **Tips for smooth iteration:**
 - For Vite projects, HMR handles most changes automatically -- no page reload needed
-- For `npx serve`, the operator may need to refresh the iframe (the preview pane has a refresh button)
+- For `npx serve`, the tab needs a reload: `panels` `update` with `reload: true`, or the operator uses the tab's refresh button
 - Make targeted edits. Do not rewrite entire files for small changes -- edit the specific section
 - If the operator cannot see changes, check the dev server is still running
 - Show progress: after a batch of changes, confirm what you changed and ask for feedback
@@ -410,13 +403,13 @@ If Refero Styles doesn't fit the brief (e.g. the operator wants regional taste, 
 
 | Scenario | Approach |
 |---|---|
-| Quick demo, single self-contained page, no dependencies | `workspace_write_file` + `workspace_preview(id, "index.html", "wide")` |
+| Quick demo, single self-contained page, no dependencies | `workspace_write_file` + a `panels` `file` tab on `index.html` |
 | Multi-page site, npm packages, routing, sibling assets, HMR | This skill (full dev server workflow) |
-| Existing running project the user wants to preview | `preview_url` with the running server URL |
+| Existing running project the user wants to preview | a `panels` `url` tab on the running server URL |
 
-### Known limitation: `workspace_preview` and sibling assets
+### Known limitation: `file` tabs and sibling assets
 
-`workspace_preview` serves HTML through a single-file preview path, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the preview iframe. The HTML renders unstyled.
+A `file` tab renders HTML through a single-file preview path, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the tab. The HTML renders unstyled.
 
 Until the fix lands, pick one:
 
@@ -427,7 +420,7 @@ Do not use absolute production URLs (`https://example.com/styles.css`) as a work
 
 ## Troubleshooting
 
-**Preview pane shows nothing:**
+**The tab shows nothing:**
 - Check the dev server is running (`ps aux | grep vite` or `grep serve`)
 - Check the URL is reachable from the operator's browser (not just localhost)
 - Check the port matches what you started

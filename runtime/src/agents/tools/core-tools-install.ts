@@ -96,8 +96,8 @@ import { createOperatorChannelConfigTool } from "../../agents/tools/operator/cha
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
+import { createPanelsTool } from "../../agents/tools/panels.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
-import { createPreviewUrlTool } from "../../agents/tools/preview-url.js";
 import { createProjectAdminTool } from "../../agents/tools/project-admin.js";
 import { createProjectCurrentTool } from "../../agents/tools/project-current.js";
 import { createProjectGetTool } from "../../agents/tools/project-get.js";
@@ -186,10 +186,8 @@ import {
   createWorkspaceListFilesTool,
   createWorkspaceListTool,
   createWorkspaceMoveFileTool,
-  createWorkspacePreviewTool,
   createWorkspaceReadFileTool,
   createWorkspaceSearchTool,
-  createWorkspaceShowTool,
   createWorkspaceUpdateTool,
   createWorkspaceWriteFileTool,
 } from "../../workspaces/tools.js";
@@ -561,9 +559,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createWorkspaceMoveFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceDeleteFileTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceSearchTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspaceShowTool(workspaceCallerContext(ctx)));
-  api.registerTool((ctx: any) => createWorkspacePreviewTool(workspaceCallerContext(ctx)));
-  api.registerTool((_ctx: any) => createPreviewUrlTool());
+  // The tabs beside the chat (planning/panels); replaced workspace_show, workspace_preview and preview_url.
+  api.registerTool((ctx: any) =>
+    createPanelsTool({
+      ...workspaceCallerContext(ctx),
+      ...(typeof ctx?.messageChannel === "string" ? { messageChannel: ctx.messageChannel } : {}),
+    }),
+  );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createWorkspaceUpdateTool(workspaceCallerContext(ctx)));
 

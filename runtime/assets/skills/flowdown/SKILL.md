@@ -302,13 +302,13 @@ Don't save: *"I shouldn't run duplicate parallel lint calls"*, *"The CLI name `f
 
 ## Showing a flow
 
-Whenever you surface a specific `FLOW.md` to the operator (including search hits), **open it in the preview pane**:
+Whenever you surface a specific `FLOW.md` to the operator in the web chat (including search hits), **open it in a flow tab**:
 
 ```
-workspace_preview({ workspaceId, path: "flows/<flow-name>/FLOW.md", mode: "wide" })
+panels({ action: "open", kind: "flow", title: "<flow name>", workspaceId, path: "flows/<flow-name>/FLOW.md" })
 ```
 
-`workspace_preview` is a no-op outside the web UI, so call unconditionally — don't gate on a runtime check. The first call opens the pane; subsequent writes to the same file refresh it automatically. Use `panel_command` (`flowdown.focus_step`, `flowdown.zoom_fit`, `flowdown.open`) to steer attention.
+On any other channel the tool refuses with `panels_unsupported_channel`; link the file instead. Opening the same flow again focuses its tab, and later writes to the file refresh it. Use `panel_command` (`flowdown.focus_step`, `flowdown.zoom_fit`) to steer attention.
 
 Don't preview if the operator only asked for a flat list of flow *names*.
 
@@ -320,7 +320,7 @@ Don't preview if the operator only asked for a flat list of flow *names*.
 4. Draft `flows/<kebab-name>/FLOW.md`.
 5. Read it back as if you were the operator. If it feels like code, rewrite.
 6. Run `flowdown_lint`. Structural results return immediately; semantic lint may return `PENDING` and then resume this chat automatically. Do not poll, schedule a timer or treat pending, incomplete, skipped, missing or stale semantic lint as success. If a gateway-restart system message arrives while semantic lint is pending, resume by calling `flowdown_lint` again for the same path and start the lint again from scratch. Fix failures and re-lint the changed source until the semantic result is `PASS`. If lint fires **K1** (large guidance bullets) or **K2** (instructional content detected by LLM), do NOT just rewrite to silence — route through `skill-learning` to create the proposed skill, then come back and replace guidance with `**RUN SKILL:** \`<new-skill>\`` plus a matching `skill:<new-skill>` entry in `## Requires`. See "Extracting instructional content to a skill" below.
-7. Open with `workspace_preview` (mode `wide`); use `panel_command` to focus important steps.
+7. Open it in a `panels` flow tab; use `panel_command` to focus important steps.
 8. **Offer the next step.** Source on its own doesn't run anything. After a new flow or any edit that changes runtime behaviour (steps, triggers, approvals, recipients, schedules, business rules), end with a `confirm` card asking whether to build it now.
 
 Don't present a flow as done if it passes lint but still reads like pseudo-code.
@@ -377,10 +377,10 @@ If a flow passes lint but still contains runtime mechanics, that's a linter bug 
 ## Visualiser
 
 ```json
-{ "workspaceId": "<workspace-id>", "path": "flows/<flow-name>/FLOW.md", "mode": "wide" }
+{ "action": "open", "kind": "flow", "title": "<flow name>", "workspaceId": "<workspace-id>", "path": "flows/<flow-name>/FLOW.md" }
 ```
 
-`panel_command` actions: `flowdown.focus_step`, `flowdown.zoom_fit`, `flowdown.open`, `flowdown.push_subflow`, `flowdown.pop_subflow`.
+`panel_command` actions on an open flow tab: `flowdown.focus_step`, `flowdown.zoom_fit`, `flowdown.zoom_in`, `flowdown.zoom_out`, `flowdown.reset_view`, `flowdown.clear_selection`, `flowdown.push_subflow`, `flowdown.pop_subflow`.
 
 ## When to leave this skill
 

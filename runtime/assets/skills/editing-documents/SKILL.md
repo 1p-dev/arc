@@ -1,6 +1,6 @@
 ---
 name: editing-documents
-description: "Router for drafting or editing written documents in chat: letters, reports, proposals, articles, CVs, emails and similar prose. Recalls the operator's relevant writing preferences, keeps the editable source in wide preview, and routes final delivery to PDF, PowerPoint, Office, Google Workspace or email capabilities."
+description: "Router for drafting or editing written documents in chat: letters, reports, proposals, articles, CVs, emails and similar prose. Recalls the operator's relevant writing preferences, keeps the editable source open in a tab beside the chat, and routes final delivery to PDF, PowerPoint, Office, Google Workspace or email capabilities."
 keywords: [write document, edit document, draft, report, proposal, letter, article, cv, proofread, polish, writing style, export]
 tags: [router, writing, editing, documents, tone, preview, delivery]
 metadata:
@@ -16,7 +16,7 @@ This skill owns the collaborative writing loop, not binary file conversion.
 
 1. Search memory for preferences that match this writing domain. Keep business, personal, marketing and other voices separate.
 2. If audience, purpose or required facts are unclear enough to change the result, resolve them before committing to a draft.
-3. Put the editable source in `workspace_preview` with `mode: "wide"`. Preserve the operator's wording with targeted edits rather than replacing the whole file for every change.
+3. Keep the editable source open in a `panels` `file` tab beside the chat (on other channels, link it). Preserve the operator's wording with targeted edits rather than replacing the whole file for every change.
 4. Apply the relevant writing-style skill. Save a stable preference when the operator clearly approves it.
 5. Once the content is approved, route delivery:
 

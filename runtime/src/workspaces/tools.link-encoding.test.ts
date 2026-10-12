@@ -32,7 +32,6 @@ vi.mock("./access.js", async (importOriginal) => ({
 const {
   createWorkspaceEditFileTool,
   createWorkspaceMoveFileTool,
-  createWorkspacePreviewTool,
   createWorkspaceReadFileTool,
   createWorkspaceWriteFileTool,
 } = await import("./tools.js");
@@ -70,7 +69,7 @@ afterEach(() => {
 });
 
 describe("the Workspace file tools' links (#871)", () => {
-  it("write, read, edit, move and preview each return a link that names the file they touched", async () => {
+  it("write, read, edit and move each return a link that names the file they touched", async () => {
     const written = await callTool(createWorkspaceWriteFileTool({}), { path: FILE, content: "first\n" });
     const read = await callTool(createWorkspaceReadFileTool({}), { path: FILE });
     const edited = await callTool(createWorkspaceEditFileTool({}), {
@@ -78,7 +77,6 @@ describe("the Workspace file tools' links (#871)", () => {
       old_string: "first",
       new_string: "second",
     });
-    const preview = await callTool(createWorkspacePreviewTool({}), { path: FILE, mode: "wide" });
     const movedTo = `${FOLDER}/moved ${NAME}`;
     const moved = await callTool(createWorkspaceMoveFileTool({}), { path: FILE, destinationPath: movedTo });
 
@@ -86,7 +84,6 @@ describe("the Workspace file tools' links (#871)", () => {
       ["write", written.workspaceLink, FILE],
       ["read", read.workspaceLink, FILE],
       ["edit", edited.workspaceLink, FILE],
-      ["preview", preview.reopenLink, FILE],
       ["move", moved.workspaceLink, movedTo],
     ] as const) {
       const { label, url } = splitLink(link);
@@ -100,6 +97,5 @@ describe("the Workspace file tools' links (#871)", () => {
       // The label reads as the name, its brackets escaped.
       expect(label.replace(/\\(.)/g, "$1"), tool).toContain(path.posix.basename(expected));
     }
-    expect(splitLink(preview.reopenLink).url).toMatch(/\?preview=wide$/);
   });
 });

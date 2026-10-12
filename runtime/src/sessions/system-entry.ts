@@ -229,6 +229,12 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // the contact they are here. PASSIVE: joining is not speaking, so nobody is
   // woken; the agent reads it with the joiner's first message.
   "a2a-chat-joined",
+  // What the person did with the tabs beside the chat (planning/panels): opened,
+  // closed or switched tabs, merged over a short window. PASSIVE, and never a
+  // turn: it joins a running turn at its next steering boundary, or is recorded
+  // with no turn (`agents/session-input/passive-entry.ts`). Hidden from the
+  // chat; the agent reads it as information about the person's screen.
+  "panel-event",
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
@@ -498,6 +504,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-delivery-failed": "omit",
   "a2a-transfer": "omit",
   "a2a-undelivered": "omit",
+  "panel-event": "omit", // what was on screen then; the tabs themselves are stored state
 } as const satisfies Record<SystemEntryType, SystemEntryMemoryPolicy>;
 
 /**

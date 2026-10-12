@@ -1,0 +1,92 @@
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { isWellFormedSessionKey, normalizeSessionKey } from "../sessions/session-key-utils.js";
+import type { PanelsService, PanelsServiceResult } from "./service.js";
+
+/**
+ * The browser's half of panels (planning/panels, "The state"):
+ *
+ * - `panels.get { sessionKey }`, READ: the chat's tabs, `{ state }`.
+ * - `panels.open { sessionKey, kind, title, source }`, `panels.focus`,
+ *   `panels.close { sessionKey, tabId }` and `panels.saveView { sessionKey,
+ *   tabId, view }`, WRITE: the person's own changes, made through the same
+ *   service the agent's tool uses, and told to the agent silently.
+ *
+ * A refusal is an answer, not an error frame: `{ ok: false, code, message }`,
+ * so the page can say what went wrong. Only a missing or malformed session key
+ * is a request error.
+ */
+
+export const PANELS_GET_METHOD = "panels.get";
+export const PANELS_OPEN_METHOD = "panels.open";
+export const PANELS_FOCUS_METHOD = "panels.focus";
+export const PANELS_CLOSE_METHOD = "panels.close";
+export const PANELS_SAVE_VIEW_METHOD = "panels.saveView";
+
+function readSessionKey(raw: unknown): string {
+  const value = (raw as { sessionKey?: unknown } | null)?.sessionKey;
+  if (typeof value !== "string") {
+    return "";
+  }
+  const folded = normalizeSessionKey(value);
+  return isWellFormedSessionKey(folded) ? folded : "";
+}
+
+function answer(
+  result: PanelsServiceResult,
+): { ok: true; state: unknown; tabId: string } | { ok: false; code: string; message: string } {
+  return result.ok
+    ? { ok: true, state: result.state, tabId: result.change.tab.id }
+    : { ok: false, code: result.code, message: result.message };
+}
+
+export function createPanelsHandlers(params: { service: () => PanelsService }): GatewayRequestHandlers {
+  const withSession =
+    (
+      handle: (sessionKey: string, p: Record<string, unknown>) => Promise<unknown> | unknown,
+    ): GatewayRequestHandlers[string] =>
+    async ({ params: raw, respond }) => {
+      const sessionKey = readSessionKey(raw);
+      if (!sessionKey) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "sessionKey is required"));
+        return;
+      }
+      try {
+        respond(true, await handle(sessionKey, (raw ?? {}) as Record<string, unknown>));
+      } catch (error) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : String(error)),
+        );
+      }
+    };
+  const operator = { actor: "operator" as const };
+
+  return {
+    [PANELS_GET_METHOD]: withSession((sessionKey) => {
+      const stored = params.service().get(sessionKey);
+      return { exists: stored.exists, state: stored.state };
+    }),
+    [PANELS_OPEN_METHOD]: withSession(async (sessionKey, p) =>
+      answer(
+        await params.service().open({
+          sessionKey,
+          kind: p.kind,
+          title: p.title,
+          source: p.source && typeof p.source === "object" ? (p.source as Record<string, unknown>) : {},
+          opener: operator,
+        }),
+      ),
+    ),
+    [PANELS_FOCUS_METHOD]: withSession((sessionKey, p) =>
+      answer(params.service().focus({ sessionKey, tabId: p.tabId, opener: operator })),
+    ),
+    [PANELS_CLOSE_METHOD]: withSession((sessionKey, p) =>
+      answer(params.service().close({ sessionKey, tabId: p.tabId, opener: operator })),
+    ),
+    [PANELS_SAVE_VIEW_METHOD]: withSession((sessionKey, p) =>
+      answer(params.service().saveView({ sessionKey, tabId: p.tabId, view: p.view })),
+    ),
+  };
+}

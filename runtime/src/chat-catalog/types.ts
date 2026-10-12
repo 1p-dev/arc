@@ -47,6 +47,8 @@ export type ChatRecord = {
   handoffFromAgentId: string | null;
   /** Serialized preview descriptor retained for compatibility with the existing index. */
   currentPreview: string | null;
+  /** The chat's tabs (planning/panels), as the JSON `panels/store.ts` owns. */
+  panels: string | null;
   titleSource: ChatTitleSource | null;
   titleSetByUser: boolean;
   titleSetByAuto: boolean;
@@ -97,6 +99,7 @@ export type ChatImportEntry = {
   handoffFromSessionKey?: string | null;
   handoffFromAgentId?: string | null;
   currentPreview?: string | null;
+  panels?: string | null;
   titleSource?: ChatTitleSource | null;
   createdAt: string;
   updatedAt: string;

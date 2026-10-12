@@ -1,6 +1,6 @@
 ---
 name: easy-workspaces
-description: "Workspaces and the live preview pane: how agents work with files, how to edit together with the operator, how to preview running sites, and how workspaces connect to memory and search."
+description: "Workspaces and showing their files in tabs beside the chat: how agents work with files, how to edit together with the operator, how to show running sites, and how workspaces connect to memory and search."
 metadata:
   easy:
     emoji: "📁"
@@ -86,70 +86,53 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 
 **Fallback**: for rename / move, use bash on the workspace's local path (get it from `workspace_list`).
 
-## The preview pane
+## Tabs beside the chat
 
-The platform has a live preview pane beside the chat. This is the preview pane. Use it generously — it's what makes Easy feel collaborative rather than transactional.
+In the web chat, the `panels` tool shows workspace content in tabs beside the conversation. Use it generously: it's what makes Easy feel collaborative rather than transactional. The `panels` skill has the whole contract (kinds, titles, reusing and closing tabs, what the person did with them); what follows is the workspace side.
 
-### `workspace_preview(workspaceId, path, mode?)`
-
-Opens a single workspace file in the preview pane.
-
-- **`mode="standard"`** (default) — preview takes ~40% of the screen, chat keeps ~60%. Use for code files, quick markdown, images.
-- **`mode="wide"`** — preview takes ~80%, sidebar collapses, chat goes edge-to-edge. Use for documents, reports, self-contained HTML pages, and dashboards the user will read or iterate on.
-- **HTML rule** — this is a **single-file preview tool**. Self-contained HTML is fine. Relative sibling assets like `styles.css`, `main.js`, `logo.png`, fonts, or framework routing are **not** fine here.
-
-### `preview_url(url)`
-
-Opens any already-hosted URL in the iframe preview pane. Always wide. Use for running websites, dev servers, deployed pages, framework apps, and multi-file sites — any URL the operator's browser can reach.
-
-- **Hosted-site rule** — if the experience depends on multiple files, routing, a framework dev server, or HMR, use `preview_url`, not `workspace_preview`.
-- `preview_url` does **not** host files for you. Start or expose the site first, then preview the resulting URL.
+- **A file** (`kind: "file"`, `workspaceId`, `path`): documents, Markdown, PDF, Office files, images, video, code. An HTML file renders alone, so it must be self-contained: relative sibling assets like `styles.css`, `main.js`, `logo.png`, fonts, or framework routing fail in a file tab.
+- **A folder** (`kind: "folder"`, `workspaceId`, optional `path`): the workspace file browser, for the operator to look around in.
+- **A site** (`kind: "url"`, `url`): any address the operator's browser can reach (a dev server, a deployed page, a framework app, a hosting mount). If the experience depends on multiple files, routing, a framework dev server, or HMR, show it this way rather than as a file. A `url` tab does **not** host files for you: start or expose the site first, then open the resulting address.
 
 ### `hosting(action, workspaceId, dirPath?, ttlMinutes?, interactive?)`
 
-Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Pair with `preview_url(<the-returned-url>)` to display it inline.
+Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Open the returned address in a `url` tab with the mount's `workspaceId`, and the tab reloads whenever a file in that workspace changes.
 
-- **When to use over `workspace_preview`** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
+- **When to use over a file tab** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
 - **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.
 - **Persistent by default** — survives runtime restart, but treat a plain mount as a preview until it is promoted to permanent hosting (`hosting-router`, `website-builder`). Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
 - **Interactive page wiring (on by default)** — the mount exposes `/__easy.js` (a generated JS shim) and `/__post__` (POST endpoint). Include `<script src="__easy.js"></script>` and the page can call `Easy.message(text, data?)` or `Easy.reply(text, data?)` to send a turn into the agent's chat session. Use for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Pass `interactive: false` for a pure static mount. Full pattern in the `interactive-page` skill.
 
-### `workspace_show(workspaceId, path?)`
+### When to open a tab
 
-Opens the workspace file browser in the UI for the operator.
+Open one without being asked when the user:
 
-### MANDATORY wide-mode triggers
-
-Always open wide preview when the user:
-
-- Asks to edit a **document, letter, report, article** or any written text → `workspace_preview` wide
-- Asks to build a **website, page, landing page, or web app** → `hosting` then `preview_url` for multi-file; `workspace_preview` wide only for a single self-contained HTML file
-- Says **"use a canvas", "let's edit together", "we'll work on this together"**, or similar → `workspace_preview` wide
-- Asks to build a **dashboard, visualisation, or interactive demo** → `hosting` if multi-file, `workspace_preview` wide if single file
+- Asks to edit a **document, letter, report, article** or any written text → a file tab
+- Asks to build a **website, page, landing page, or web app** → `hosting` then a url tab for multi-file; a file tab only for a single self-contained HTML file
+- Asks to work on something together ("let's edit together", "use a canvas", "we'll work on this together") → a file tab on the draft
+- Asks to build a **dashboard, visualisation, or interactive demo** → `hosting` and a url tab if multi-file, a file tab if single file
 - Asks for a **choice page, custom form, picker, drop zone, or other interactive UI** that needs to send results back → `hosting` (default interactive wiring) + the `interactive-page` skill
 
-Not optional. These phrases always result in wide preview.
-
-### Write-then-preview pattern
+### Write-then-show pattern
 
 The core collaborative loop:
 
 ```
 workspace_write_file(id, "dashboard.html", content)
-workspace_preview(id, "dashboard.html", "wide")
+panels({ action: "open", kind: "file", title: "Dashboard", workspaceId: id, path: "dashboard.html" })
 // operator reacts, asks for changes
-workspace_write_file(id, "dashboard.html", updatedContent)
-// preview auto-refreshes — DO NOT call workspace_preview again
+workspace_edit_file(id, "dashboard.html", ...)
+// the tab refreshes on its own — DO NOT open it again
 ```
 
-After the first preview call on a file, all subsequent writes auto-refresh. Only call preview again to change mode or switch to a different file.
+Once a file is open in a tab, every later write or edit refreshes it. Open a tab again only to show a different file.
 
 ### Document editing rules
 
-- Markdown and plain text files in wide mode get automatic readable width (~720px, centred). No special styling needed.
+- Markdown and plain text files in a file tab get automatic readable width (~720px, centred). No special styling needed.
 - For HTML files, include your own readable width (e.g. `max-width: 720px; margin: 0 auto; padding: 2rem;`). HTML controls its own layout.
-- If the HTML needs sibling CSS/JS/images, stop and switch to a hosted preview flow with `preview_url`.
-- The preview pane is the user's editing surface. Treat it like a word processor.
+- If the HTML needs sibling CSS/JS/images, stop and switch to `hosting` and a url tab.
+- The file tab is the user's editing surface. Treat it like a word processor.
 
 ## Workspace links in chat
 
@@ -161,7 +144,7 @@ Make file references clickable:
 [My Project](workspace://workspaceId)
 ```
 
-These render as clickable cards that open the workspace file browser.
+These render as clickable cards that open the file or folder in a tab beside the chat.
 
 ## Protected paths
 
@@ -193,19 +176,19 @@ Workspaces can be pinned for quick access. The default workspace and every agent
 1. workspace_list                                   → find existing workspaces
 2. workspace_create("my-project")                   → create if needed
 3. workspace_write_file(id, "index.html", content)
-4. workspace_preview(id, "index.html", "wide")      → show the preview pane
+4. panels open kind "file" (id, "index.html")       → show it in a tab beside the chat
 5. (iterate: write → auto-refresh)
-6. workspace_show(id, "src/")                       → open file browser for operator
+6. panels open kind "folder" (id, "src/")           → let the operator browse the files
 ```
 
 **Re-use before creating.** Always `workspace_list` first. Only create a new workspace when no existing one fits.
 
 ## Creative compositions
 
-- **Document workshop.** Open a wide-mode preview of a draft. Agent writes, you react, it rewrites. No tool ping-pong.
-- **Live site build.** `preview_url` on a local dev server while the coder edits source. You see changes live.
+- **Document workshop.** Open a draft in a tab beside the chat. Agent writes, you react, it rewrites. No tool ping-pong.
+- **Live site build.** A url tab on a dev server while the coder edits source. You see changes live.
 - **Memory-aware workspace.** Attach Fold to a workspace that holds a company's past PRs + notes. The agent can now cite prior work precedents when writing new material.
-- **Multi-file dashboard.** Write several files, show the entry point in `preview_url`, iterate across them.
+- **Multi-file dashboard.** Write several files, host them, show the entry point in a url tab, iterate across them.
 - **Customer-facing output workspace.** Build a dedicated workspace that holds artifacts destined for a customer. Easy to browse, easy to cloud-sync, easy to hand off.
 
 ## Related skills

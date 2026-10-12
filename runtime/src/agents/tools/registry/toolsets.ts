@@ -215,8 +215,8 @@ const TOOLSET_LIST: readonly Toolset[] = [
   {
     id: "web",
     label: "Web access",
-    description: "Search the web, fetch pages, drive a browser, and open browser handoffs in the preview pane.",
-    tools: ["web_search", "web_fetch", "oc_browser", "preview_url"],
+    description: "Search the web, fetch pages, drive a browser, and show pages and browser handoffs in a tab beside the chat.",
+    tools: ["web_search", "web_fetch", "oc_browser", "panels"],
   },
 
   // ── Voice and channels ───────────────────────────────────────────────

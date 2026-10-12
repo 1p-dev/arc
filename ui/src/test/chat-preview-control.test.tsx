@@ -3,9 +3,11 @@
 // called `openTool("workspace")` and nothing else did. A person had the thin
 // unlabelled edge tab on desktop, and on mobile the Chat/Preview tabs only
 // appear once the panel is already showing something, so there was no way in
-// at all. These tests drive the real chat workspace, the real right-panel
-// provider and the real chat header, and assert the operator's own Preview
-// control opens the workspace file browser -- on both layouts.
+// at all. These tests drive the real chat workspace, the real panels host and
+// the real chat header, and assert the operator's own Preview control opens
+// the workspace file browser as a folder tab (planning/panels) -- on both
+// layouts. The runtime's half is a small fake: `panels.open` stores the tab
+// and `panels.get` answers it, as runtime/src/panels does.
 
 import { forwardRef, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -26,7 +28,13 @@ const mocks = vi.hoisted(() => ({
     getSessionIndexEntry: vi.fn(),
     uploadNamedWorkspaceFile: vi.fn(),
   },
-  gateway: { status: "connected", request: vi.fn() },
+  gateway: {
+    status: "connected",
+    request: vi.fn(),
+    on: vi.fn(() => () => undefined),
+    onStatus: vi.fn(() => () => undefined),
+  },
+  panels: { tabs: [] as Record<string, unknown>[], activeTabId: null as string | null, rev: 0 },
   session: {
     activeSession: { key: "agent:main:chat-preview" },
     forkSession: vi.fn(),
@@ -157,6 +165,7 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
+import { resetPanelsStoreForTest } from "@/components/panels/panels-store";
 
 function renderChat({ namedWorkspaceId }: { namedWorkspaceId?: string } = {}) {
   return render(
@@ -182,7 +191,18 @@ beforeEach(() => {
   localStorage.clear();
   clearSessionIndexReadCache(mocks.gateway as never);
   mocks.api.getSessionIndexEntry.mockResolvedValue({});
-  mocks.gateway.request.mockResolvedValue({ ok: true, payload: {} });
+  resetPanelsStoreForTest();
+  mocks.panels = { tabs: [], activeTabId: null, rev: 0 };
+  mocks.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+    if (method === "panels.get") return { ok: true, payload: { exists: true, state: mocks.panels } };
+    if (method === "panels.open") {
+      const existing = mocks.panels.tabs.find((t) => t.kind === params.kind);
+      const tab = existing ?? { id: `t${mocks.panels.rev + 1}`, kind: params.kind, title: params.title, source: params.source, openedBy: "operator", openedAt: 1 };
+      mocks.panels = { tabs: existing ? mocks.panels.tabs : [...mocks.panels.tabs, tab], activeTabId: tab.id as string, rev: mocks.panels.rev + 1 };
+      return { ok: true, payload: { ok: true, state: mocks.panels, tabId: tab.id } };
+    }
+    return { ok: true, payload: {} };
+  });
   vi.stubGlobal("ResizeObserver", class {
     observe() {}
     unobserve() {}
@@ -204,9 +224,17 @@ describe("person-side preview control", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Open preview panel" }));
 
+    expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", {
+      sessionKey: SESSION_KEY,
+      kind: "folder",
+      title: "Files",
+      source: { workspaceId: WORKSPACE_ID },
+    });
     const browser = await screen.findByTestId("workspace-browser");
     expect(browser).toHaveTextContent(`Workspace browser for ${WORKSPACE_ID}`);
     expect(mocks.explorerProps.at(-1)?.mode).toBe("compact");
+    // One tab: its title on the band, no tab strip.
+    expect(document.querySelector("[data-panels-title]")?.textContent).toBe("Files");
   });
 
   it("switches the mobile Preview tab to the workspace browser", async () => {
@@ -255,9 +283,10 @@ describe("person-side preview control", () => {
 
     fireEvent.click(previewControl());
 
-    // Still the workspace browser, and the open intent went through again --
-    // `openTool` bumps `openSeq`, which is what re-expands a dragged-shut pane.
+    // Still the one folder tab: opening what is open focuses it rather than adding another.
     expect(screen.getByTestId("workspace-browser")).toBeInTheDocument();
+    expect(mocks.gateway.request.mock.calls.filter(([method]) => method === "panels.open")).toHaveLength(2);
+    await waitFor(() => expect(mocks.panels.tabs).toHaveLength(1));
     expect(mocks.sidebar.setPreviewActive.mock.calls.length).toBeGreaterThanOrEqual(before);
   });
 });

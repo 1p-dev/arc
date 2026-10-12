@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFilesSearchTool } from "../../runtime/src/agents/tools/files-search.js";
 import { createPanelCommandTool } from "../../runtime/src/agents/tools/panel-command.js";
-import { createPreviewUrlTool } from "../../runtime/src/agents/tools/preview-url.js";
 import { toolErrorResult } from "../../runtime/src/agents/tools/registry/tool-result.js";
 
 function textPayload(result: { content: Array<{ text: string }> }) {
@@ -14,43 +13,16 @@ afterEach(() => {
 });
 
 describe("plugin tool result contracts", () => {
-  it("returns every preview_url consumer field in the result payload", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response("", { status: 200 })),
-    );
-
-    const result = await createPreviewUrlTool().execute("preview-1", {
-      url: "https://example.test/app",
-      mode: "standard",
-      workspaceId: "workspace-1",
-      cacheBust: true,
-    });
-
-    expect(textPayload(result)).toMatchObject({
-      action: "preview_url",
-      url: "https://example.test/app",
-      mode: "standard",
-      workspaceId: "workspace-1",
-      cacheBust: true,
-      embeddable: true,
-    });
-  });
-
   it("returns every panel_command consumer field in the result payload", async () => {
     const result = await createPanelCommandTool().execute("panel-1", {
-      command: "panel.open",
-      tool: "forge",
+      command: "forge.gallery.filter",
       domains: ["content"],
-      templateIds: ["blog-writer"],
     });
 
     expect(textPayload(result)).toMatchObject({
       action: "panel_command",
-      command: "panel.open",
-      tool: "forge",
+      command: "forge.gallery.filter",
       domains: ["content"],
-      templateIds: ["blog-writer"],
     });
   });
 

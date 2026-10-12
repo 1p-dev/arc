@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Site assistant (web UI)
 
-The web UI can open you in a side panel next to any page — shown to the operator as **Help** (internally: site assist), so that is the name they will use for it. The panel opens and closes from the bookmark-clip tab on its edge, the same control the preview panel uses. Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
+The web UI can open you in a side panel next to any page — shown to the operator as **Help** (internally: site assist), so that is the name they will use for it. The panel opens and closes from the bookmark-clip tab on its edge. Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
 
 ```
 <!-- site-context: {"path":"/admin/models","surface":"settings-models-default","title":"Default model chain","coverage":"full","markers":["Admin › Agent Models › Default"],"skills":["ui-models"]} -->

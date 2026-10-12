@@ -229,6 +229,7 @@ import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
 import { createCardChannelGatewayHost } from "./server/ui-cards-channels.js";
 import { wireUiCardsChangedEvents } from "./server/ui-cards-events.js";
+import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { createGatewayBoundSessionInputRuntime } from "./session-input-runtime.js";
 import { LiveSessionUsageTracker } from "./session-live-usage.js";
@@ -1764,6 +1765,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
+  // A chat's tabs changed: its revision, to the chat's own subscribers (see the module).
+  const panelsUnsub = minimalTestGateway
+    ? null
+    : wirePanelsChangedEvents({
+        subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
+        broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+      });
+
   const lifecycleUnsub = minimalTestGateway
     ? null
     : onSessionLifecycleEvent((event) => {
@@ -2667,6 +2676,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       participantsUnsub?.();
       contactsUnsub?.();
       uiCardsUnsub?.();
+      panelsUnsub?.();
       projectsChangeUnsub();
       uiPrefsChangeUnsub();
       authRateLimiter?.dispose();

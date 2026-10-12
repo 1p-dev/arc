@@ -6,6 +6,7 @@ import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../fl
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { RiderLineEntry } from "../../infra/rider-session-lines.js";
 import { readCachedDiskSafeguardStatus } from "../../jobs/orchestrator/disk-safeguard.js";
+import { buildOpenTabsContext } from "../../panels/context.js";
 import { getEasyBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
@@ -220,6 +221,10 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // govern it. Constant for the chat, and on the tail because a reminder
     // belongs next to what it is about, not because it moves.
     const hostedTurnContext = buildA2aHostedTurnContext(sessionKey);
+
+    // The tabs beside the chat (planning/panels B15): what the person has on
+    // screen now. State, so on the tail with the surfaces, never in the prefix.
+    const openTabsContext = buildOpenTabsContext(sessionKey);
 
     // A sandboxed agent, and any agent in a chat somebody on another instance
     // started, gets the operator's name only: no notes and no zone
@@ -585,7 +590,13 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // block, interrupts that exist only while an ask is open or an upload is
     // fresh. A change near the head leaves a provider almost nothing of the
     // prefix to reuse.
-    const volatileModelContext = [componentVersionsSection, surfaceContext, conversationModeContext, hostedTurnContext]
+    const volatileModelContext = [
+      componentVersionsSection,
+      surfaceContext,
+      conversationModeContext,
+      hostedTurnContext,
+      openTabsContext,
+    ]
       .filter(Boolean)
       .join("\n\n");
     const buildTrailingModelContext = (jobContextText?: string): string | undefined =>

@@ -282,6 +282,12 @@ const ADVERTISED = [
   "operator.respondToRequest",
   "operator.setConfig",
   "operator.testChannel",
+  // A chat's tabs (planning/panels): read, and the person's own changes.
+  "panels.close",
+  "panels.focus",
+  "panels.get",
+  "panels.open",
+  "panels.saveView",
   // An agent asks for more access and the operator answers on a card
   // (planning/exec-approvals/agent-permission-modes.md, section 9).
   "permission.request.list",
@@ -385,7 +391,6 @@ const ADVERTISED = [
   "session_index.reindex",
   "session_index.restore",
   "session_index.search",
-  "session_index.setCurrentPreview",
   "session_index.setProject",
   "session_index.setProjects",
   "session_index.stats",

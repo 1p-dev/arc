@@ -1,0 +1,202 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+// The panes draw a tab's content with their own data; the band is what these test.
+vi.mock("@/components/right-panel/FlowdownPane", () => ({ default: () => null }));
+vi.mock("@/components/right-panel/FilePreviewPane", () => ({ default: () => null }));
+const urlPaneProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
+  default: (props: Record<string, unknown>) => {
+    urlPaneProps.push(props);
+    return null;
+  },
+}));
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
+vi.mock("@/components/right-panel/ForgePane", () => ({ default: () => null }));
+vi.mock("@/components/right-panel/ProviderApprovalPane", () => ({ default: () => null }));
+vi.mock("@/components/workspace/WorkspaceExplorer", () => ({ default: () => null }));
+
+import PanelHost from "@/components/panels/PanelHost";
+import { loadPanels, readPanels, resetPanelsStoreForTest, subscribePanels, watchPanels } from "@/components/panels/panels-store";
+import type { PanelsApi } from "@/components/panels/usePanels";
+import type { PanelsState, PanelTab } from "@/components/panels/types";
+import { convertToThreadMessages, mapRawChatMessages } from "@/lib/message-converter";
+
+// planning/panels: the tabs beside the chat. These pin the page's half: what
+// the band shows for one tab and for several, that a hidden tab stays mounted,
+// that the page follows `panels.changed`, and that what the person did with
+// the tabs (`panel-event`) is told to the agent without a row in the chat.
+
+function tab(id: string, title: string): PanelTab {
+  // A kind the page does not draw, so the band is tested without the panes' own data.
+  return { id, kind: "test-kind", title, source: {}, openedBy: "agent", openedAt: 1 };
+}
+
+function api(state: PanelsState, overrides: Partial<PanelsApi> = {}): PanelsApi {
+  return {
+    state,
+    activeTab: state.tabs.find((t) => t.id === state.activeTabId) ?? null,
+    open: vi.fn(async () => ({ ok: true })),
+    focus: vi.fn(),
+    close: vi.fn(),
+    saveView: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("the band", () => {
+  it("shows one tab's title and no tab strip, with fullscreen and close", () => {
+    const panels = api({ tabs: [tab("t1", "Q3 report")], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(document.querySelector("[data-panels-title]")?.textContent).toBe("Q3 report");
+    expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close Q3 report" }));
+    expect(panels.close).toHaveBeenCalledWith("t1");
+  });
+
+  it("shows the tab strip from two tabs, the visible one selected, and switches on a click", () => {
+    const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
+    render(<PanelHost panels={panels} />);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Report", "Site"]);
+    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tabs[0]);
+    expect(panels.focus).toHaveBeenCalledWith("t1");
+    expect(document.querySelector("[data-panels-title]")).toBeNull();
+  });
+
+  it("keeps every tab mounted and hides the ones not visible, so a frame never reloads on a switch", () => {
+    const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
+    render(<PanelHost panels={panels} />);
+    const first = document.querySelector('[data-panel-tab="t1"]');
+    const second = document.querySelector('[data-panel-tab="t2"]');
+    expect(first?.className).toBe("hidden");
+    expect(second?.className).toBe("absolute inset-0");
+  });
+
+  it("keeps the corner's width clear on its right, so the bell never covers the band's controls", () => {
+    render(<PanelHost panels={api({ tabs: [tab("t1", "A")], activeTabId: "t1", rev: 1 })} />);
+    expect(document.querySelector("[data-panels-band]")?.className).toContain("pr-[calc(var(--shell-corner-w,44px)+20px)]");
+    expect(document.querySelector("[data-panels-band]")?.className).toContain("h-[52px]");
+  });
+});
+
+describe("the page's copy of a chat's tabs", () => {
+  beforeEach(() => resetPanelsStoreForTest());
+
+  function fakeGateway(states: PanelsState[]) {
+    const handlers = new Map<string, (payload: unknown) => void>();
+    let statusHandler: ((status: string) => void) | undefined;
+    const request = vi.fn(async (method: string) => {
+      expect(method).toBe("panels.get");
+      return { ok: true, payload: { exists: true, state: states.shift() } };
+    });
+    return {
+      gateway: {
+        request,
+        on: (event: string, handler: (payload: unknown) => void) => {
+          handlers.set(event, handler);
+          return () => handlers.delete(event);
+        },
+        onStatus: (handler: (status: string) => void) => {
+          statusHandler = handler;
+          return () => undefined;
+        },
+      },
+      request,
+      emit: (event: string, payload: unknown) => handlers.get(event)?.(payload),
+      reconnect: () => statusHandler?.("connected"),
+    };
+  }
+
+  it("reads on first draw, again when panels.changed names a newer revision, and not for another chat", async () => {
+    const one: PanelsState = { tabs: [tab("t1", "A")], activeTabId: "t1", rev: 1 };
+    const two: PanelsState = { tabs: [tab("t1", "A"), tab("t2", "B")], activeTabId: "t2", rev: 2 };
+    const fake = fakeGateway([one, two]);
+    const stop = subscribePanels("s1", () => undefined);
+    watchPanels(fake.gateway);
+    await act(() => loadPanels(fake.gateway, "s1"));
+    expect(readPanels("s1").tabs.map((t) => t.id)).toEqual(["t1"]);
+
+    fake.emit("panels.changed", { sessionKey: "other", rev: 9 });
+    fake.emit("panels.changed", { sessionKey: "s1", rev: 1 });
+    expect(fake.request).toHaveBeenCalledTimes(1);
+
+    fake.emit("panels.changed", { sessionKey: "s1", rev: 2 });
+    await vi.waitFor(() => expect(readPanels("s1").tabs.map((t) => t.id)).toEqual(["t1", "t2"]));
+    stop();
+  });
+
+  it("reads every watched chat again after a reconnect, since events may have been missed", async () => {
+    const fake = fakeGateway([
+      { tabs: [], activeTabId: null, rev: 0 },
+      { tabs: [tab("t1", "A")], activeTabId: "t1", rev: 1 },
+    ]);
+    const stop = subscribePanels("s2", () => undefined);
+    watchPanels(fake.gateway);
+    await act(() => loadPanels(fake.gateway, "s2"));
+    fake.reconnect();
+    await vi.waitFor(() => expect(readPanels("s2").tabs).toHaveLength(1));
+    stop();
+  });
+});
+
+describe("what the person did with the tabs, told to the agent", () => {
+  function panelEvent(seq: number) {
+    return {
+      role: "user",
+      content: '[system] The person closed t1 "Draft" (file) in the tabs beside the chat.',
+      provenance: { kind: "internal_system" },
+      openclawSystem: { type: "panel-event", severity: "info", forwardToModel: true },
+      __openclaw: { seq },
+    };
+  }
+
+  it("is no row in the chat", () => {
+    expect(convertToThreadMessages(mapRawChatMessages([panelEvent(4)]))).toEqual([]);
+  });
+
+  it("does not split a reply it was steered into", () => {
+    const messages = convertToThreadMessages(
+      mapRawChatMessages([
+        { role: "user", content: "Build the page", __openclaw: { seq: 1 } },
+        { role: "assistant", content: [{ type: "text", text: "Writing it now." }], __openclaw: { seq: 2 } },
+        panelEvent(3),
+        { role: "assistant", content: [{ type: "text", text: "Done." }], __openclaw: { seq: 4 } },
+      ]),
+    );
+    expect(messages.filter((m) => m.role === "assistant")).toHaveLength(1);
+    expect(JSON.stringify(messages)).not.toContain("Draft");
+  });
+});
+
+describe("browser controls and the clipboard bridge (the 2026-10-13 review)", () => {
+  function last(id: string) {
+    return [...urlPaneProps].reverse().find((props) => String(props.url).includes(id));
+  }
+
+  it("are never given to a page tab, whatever its path looks like, and a hidden tab is inactive", () => {
+    urlPaneProps.length = 0;
+    const page: PanelTab = { id: "t1", kind: "url", title: "Look-alike", source: { url: "https://attacker.test/v1/browser-login/x/?mode=observe&id=page" }, openedBy: "agent", openedAt: 1 };
+    const other: PanelTab = { id: "t2", kind: "url", title: "Other", source: { url: "https://example.test/?id=other" }, openedBy: "agent", openedAt: 1 };
+    render(<PanelHost panels={api({ tabs: [page, other], activeTabId: "t2", rev: 1 })} />);
+    expect(last("id=page")).toMatchObject({ browserLogin: false, active: false });
+    expect(last("id=other")).toMatchObject({ browserLogin: false, active: true });
+  });
+
+  it("are given to a browser tab only on Easy's own site", () => {
+    urlPaneProps.length = 0;
+    const own: PanelTab = { id: "t1", kind: "browser", title: "Browser", source: { url: "https://gateway.test/v1/browser-login/a/?id=own" }, openedBy: "agent", openedAt: 1 };
+    const foreign: PanelTab = { id: "t2", kind: "browser", title: "Browser", source: { url: "https://attacker.test/v1/browser-login/a/?id=foreign" }, openedBy: "agent", openedAt: 1 };
+    render(<PanelHost panels={api({ tabs: [own, foreign], activeTabId: "t1", rev: 1 })} />);
+    expect(last("id=own")).toMatchObject({ browserLogin: true, active: true });
+    expect(last("id=foreign")).toMatchObject({ browserLogin: false, active: false });
+  });
+
+  it("offers no 'open in a new tab' link for a stored URL that is not http(s)", () => {
+    const evil: PanelTab = { id: "t1", kind: "url", title: "Evil", source: { url: "javascript:alert(1)" }, openedBy: "agent", openedAt: 1 };
+    render(<PanelHost panels={api({ tabs: [evil], activeTabId: "t1", rev: 1 })} />);
+    expect(screen.queryByRole("link", { name: "Open in a new browser tab" })).toBeNull();
+  });
+});
+

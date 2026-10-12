@@ -1,0 +1,52 @@
+/**
+ * A chat's tabs, as the runtime sends them (`panels.get`, planning/panels).
+ * The runtime owns the shape (runtime/src/panels/types.ts); this is the page's
+ * read of it. A kind the page does not know is drawn as "not supported" rather
+ * than dropped, so a newer runtime never makes a tab vanish.
+ */
+
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval"] as const;
+export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
+
+export type PanelTabView = Record<string, string | number | boolean | null>;
+
+export type PanelTab = {
+  id: string;
+  kind: PanelTabKind | (string & {});
+  title: string;
+  source: {
+    workspaceId?: string;
+    path?: string;
+    url?: string;
+    templateId?: string;
+    providerId?: string;
+    blocked?: { reason: string; header?: string };
+  };
+  view?: PanelTabView;
+  reloadAt?: number;
+  openedBy: "agent" | "operator";
+  openedAt: number;
+};
+
+export type PanelsState = {
+  tabs: PanelTab[];
+  activeTabId: string | null;
+  rev: number;
+};
+
+export const EMPTY_PANELS: PanelsState = { tabs: [], activeTabId: null, rev: 0 };
+
+/** The event the runtime sends to a chat's subscribers when its tabs change (runtime/src/gateway/server/panels-events.ts). */
+export const PANELS_CHANGED_EVENT = "panels.changed";
+
+export function readPanelsState(payload: unknown): PanelsState | null {
+  const wrapped = payload as { state?: unknown } | null;
+  const raw = (wrapped && typeof wrapped === "object" && "state" in wrapped ? wrapped.state : payload) as Partial<PanelsState> | null;
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.tabs)) return null;
+  const tabs = raw.tabs.filter(
+    (tab): tab is PanelTab =>
+      !!tab && typeof tab === "object" && typeof tab.id === "string" && typeof tab.kind === "string" && typeof tab.title === "string" && !!tab.source,
+  );
+  const activeTabId = typeof raw.activeTabId === "string" && tabs.some((t) => t.id === raw.activeTabId) ? raw.activeTabId : (tabs[0]?.id ?? null);
+  return { tabs, activeTabId, rev: typeof raw.rev === "number" ? raw.rev : 0 };
+}

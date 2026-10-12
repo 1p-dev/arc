@@ -24,6 +24,7 @@ import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSideb
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
+import { usePanelsOpen } from "@/lib/panels-open-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { useHaptic } from "@/hooks/use-haptic";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
@@ -149,6 +150,8 @@ function AppShellLayout() {
   // the whole viewport. (Set by ChatArtifactWorkspace via an external store -- it
   // lives below this Layout's RightPanelProvider, so it can't share that context.)
   const previewFullscreen = useMobilePreviewActive();
+  // Tabs beside the chat: the corner is the bell alone (planning/panels ruling 9).
+  const panelsOpen = usePanelsOpen();
   const mobilePreviewActive = isMobile && previewFullscreen;
   // Hide the bottom tab bar while the OS keyboard is open on mobile (the host
   // moves the composer up itself; the bar would otherwise float over the
@@ -505,7 +508,7 @@ function AppShellLayout() {
                 bell alone (B33), centred on the page's first header row from
                 md up (B49, --shell-bell-top in index.css). */}
             <div
-              data-shell-corner-anchor={isFullCornerRoute(location.pathname) ? "full" : "bell"}
+              data-shell-corner-anchor={isFullCornerRoute(location.pathname) && !panelsOpen ? "full" : "bell"}
               className={
                 isFullCornerRoute(location.pathname)
                   ? "absolute right-3 top-2.5"

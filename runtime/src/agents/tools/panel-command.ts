@@ -1,14 +1,19 @@
 /**
- * `panel_command` -- dispatch a UI command to the operator's right panel.
+ * `panel_command` -- steer what an open tab shows, or move the person's page.
  *
  * This tool touches no filesystem and no server state. It returns a structured
- * payload the UI interprets as a panel command on its `onToolComplete` hook, so
- * the UI is the source of truth for what a command DOES; this module decides
- * only which commands exist and what each one may not be called without.
+ * payload the UI interprets as a command on its `onToolComplete` hook, so the
+ * UI is the source of truth for what a command DOES; this module decides only
+ * which commands exist and what each one may not be called without.
+ *
+ * Opening and closing moved to the `panels` tool (planning/panels): a tab is
+ * runtime state that survives a reload, which a live command cannot be. What
+ * is left here acts inside a tab that is already open (the flow visualiser,
+ * the agent catalogue) or on the person's page, and is fine to miss.
  *
  * Extracted from `workspaces/tools.ts` (chunk 08) on 2026-08-29: it steers the
- * flowdown visualiser, the forge catalogue, the provider-approval pane and the
- * operator's browser page, none of which is a workspace concern.
+ * flowdown visualiser, the forge catalogue and the operator's browser page,
+ * none of which is a workspace concern.
  */
 
 import { requireWorkspaceAccess, splitWorkspaceRefusal, type WorkspaceCallerContext } from "../../workspaces/access.js";
@@ -50,21 +55,13 @@ export const PANEL_COMMANDS = new Set([
   "flowdown.zoom_out",
   "flowdown.reset_view",
   "flowdown.clear_selection",
-  "flowdown.open",
   "flowdown.push_subflow",
   "flowdown.pop_subflow",
-  "provider.approval",
   // Forge catalogue is read-only browse/select -- only these steer verbs.
   "forge.gallery.filter",
   "forge.gallery.clear_filter",
   "forge.select_template",
   "forge.back_to_gallery",
-  // Generic visualiser opener: `panel.open` with a `tool` (e.g. "forge")
-  // opens that visualiser in the right panel from ANY chat -- the same way
-  // an agent surfaces a preview. This is how main "leads in" to the forge
-  // catalogue without the old ?forge=gallery new-chat detour.
-  "panel.open",
-  "panel.close",
   "page.navigate",
 ]);
 
@@ -73,22 +70,19 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
     name: "panel_command",
     label: "Panel Command",
     description:
-      "Dispatch a command to the operator's right panel UI. Use this to guide the operator's attention - " +
-      "for example, after editing a Flowdown flow file you can focus on the specific step you changed so " +
-      "they can see it immediately, or while the operator is designing a new agent in the Forge you can set " +
-      "fields and suggest skills for them. Commands are executed immediately in the operator's browser and have " +
-      "no side effects on the server. " +
+      "Steer what an open tab shows, or move the operator's page. Open and close tabs with the `panels` tool; " +
+      "these commands act inside a tab that is already open -- for example, after editing a Flowdown flow file " +
+      "you can focus on the step you changed so they see it at once. Commands run immediately in the operator's " +
+      "browser and have no side effects on the server. " +
       "Flowdown commands: " +
       "'flowdown.focus_step' (requires stepName - pans and selects a step), " +
       "'flowdown.zoom_fit' (fits the whole graph into view), " +
       "'flowdown.zoom_in' / 'flowdown.zoom_out', " +
       "'flowdown.reset_view' (restores 100% zoom and origin pan), " +
       "'flowdown.clear_selection' (deselects the currently selected step), " +
-      "'flowdown.open' (requires workspaceId + path to a FLOW.md file - opens a flow in the visualiser), " +
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
-      "Provider approval command: 'provider.approval' (requires providerId - opens the trigger-provider approval pane before activation). " +
-      'Forge commands steer the read-only agent CATALOGUE (open it with `panel.open` tool="forge"; two modes, ' +
+      'Forge commands steer the read-only agent CATALOGUE (open it with panels open kind="forge"; two modes, ' +
       "gallery = browsing tiles, preview = one tile, both read-only). Creation happens in chat via the `agent_forge` " +
       "tool, not the pane -- there are no editing verbs. " +
       "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids picked from a raw, verbose forge_templates context_search, not raw query strings), " +
@@ -96,8 +90,6 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       "'forge.select_template' (requires templateId - flips gallery -> preview with that template loaded), " +
       "'forge.back_to_gallery' (returns from preview to the gallery). " +
       "Other: " +
-      "'panel.open' (requires tool, e.g. \"forge\" - opens that visualiser in the right panel). " +
-      "'panel.close' (closes whatever right-panel tool is active). " +
       "'page.navigate' (requires path - a root-relative UI route like /admin/models) moves the operator's " +
       "current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken " +
       "somewhere, or has just said yes to your offer. In every other case give them a root-relative markdown " +
@@ -120,7 +112,7 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
           return err("missing_step_name", "stepName is required for flowdown.focus_step.");
         }
       }
-      if (command === "flowdown.open" || command === "flowdown.push_subflow") {
+      if (command === "flowdown.push_subflow") {
         const workspaceId = params.workspaceId as string | undefined;
         const path = params.path as string | undefined;
         if (!workspaceId || !path) {
@@ -135,12 +127,6 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
           params.workspaceId = workspace.id;
         } catch (error) {
           return workspaceRefusal(error);
-        }
-      }
-      if (command === "provider.approval") {
-        const providerId = params.providerId as string | undefined;
-        if (!providerId) {
-          return err("missing_provider_id", "provider.approval requires providerId.");
         }
       }
       if (command === "page.navigate") {
@@ -235,12 +221,10 @@ export function createPanelCommandTool(context: WorkspaceCallerContext = {}) {
       return ok({
         action: "panel_command",
         command,
-        tool: params.tool,
         stepName: params.stepName,
         workspaceId: params.workspaceId,
         path: params.path,
         flowName: params.flowName,
-        providerId: params.providerId,
         templateId: params.templateId,
         query: params.query,
         domains: params.domains,

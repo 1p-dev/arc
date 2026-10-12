@@ -24,7 +24,7 @@ Talk to the operator about "your files" and "where your agent keeps its work", n
 
 ## Acting on this area
 
-The file work runs through tools. Use the `workspace_list` tool first -- every other file tool needs the workspace's id. Then the `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, and `workspace_search` tools read and change files; the `workspace_show` and `workspace_preview` tools put a file in front of the operator; and the `workspace_create`, `workspace_update`, and `workspace_delete` tools manage the spaces themselves. The page reflects what you change, so prefer doing the edit over describing it. The operator can see the file tree, so lead with what they want done, not a recital of it.
+The file work runs through tools. Use the `workspace_list` tool first -- every other file tool needs the workspace's id. Then the `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, and `workspace_search` tools read and change files; the `panels` tool puts a file or folder in front of the operator in a tab beside the chat; and the `workspace_create`, `workspace_update`, and `workspace_delete` tools manage the spaces themselves. The page reflects what you change, so prefer doing the edit over describing it. The operator can see the file tree, so lead with what they want done, not a recital of it.
 
 ## Cloud folders (the Cloud sync tab)
 

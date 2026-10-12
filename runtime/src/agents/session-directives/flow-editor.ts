@@ -65,7 +65,7 @@ export function buildFlowEditorDirective(sessionKey: string): string {
 
   if (state) {
     lines.push(
-      `3. Open the flow in the visualiser: \`workspace_preview({ workspaceId: "${state.workspaceId}", path: "${state.flowPath}", mode: "wide" })\``,
+      `3. Open the flow in the visualiser: \`panels({ action: "open", kind: "flow", title: "${state.flowName.slice(0, 24)}", workspaceId: "${state.workspaceId}", path: "${state.flowPath}" })\``,
       `4. \`read_file\` the flow source so you understand its current content.`,
       "",
       "**Flow being edited:**",

@@ -14,8 +14,8 @@
  * astronomically unlikely (16-byte random hex on both sides).
  *
  * Use for multi-file sites that need sibling assets (CSS, JS, images, fonts)
- * to resolve relative to each other -- the case `workspace_preview` cannot
- * cover (single-file only, sibling refs 404). Lighter than the full
+ * to resolve relative to each other -- the case a single-file tab cannot
+ * cover (sibling refs 404). Lighter than the full
  * `website-builder` dev-server workflow when you just want to host static
  * files the agent has written into a workspace.
  *
@@ -1214,7 +1214,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
       "(Formerly named host_site -- if earlier turns or memories mention host_site, this is the same tool.) " +
       "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
       "Use for multi-file sites (HTML + CSS + JS + images + fonts) where sibling assets need " +
-      "to resolve relative to each other -- the case workspace_preview cannot cover. The browser " +
+      "to resolve relative to each other -- the case a single-file tab cannot cover. The browser " +
       'loads index.html by default; relative refs like <link href="style.css"> and <img src="logo.png"> ' +
       "resolve under the mount. JS runs in a real browser context (no preview-sandbox limitations). " +
       "Mounts are persistent across gateway restart by default; pass ttlMinutes to auto-expire. " +
@@ -1310,30 +1310,14 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               name: mount.name ?? null,
               interactive,
               expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
-              previewButtonMarkdown:
-                "[Open in wide preview](preview-url://" +
-                encodeURIComponent("https://<gateway-host>/__files__/" + id + "/") +
-                "?mode=wide&workspaceId=" +
-                ws.id +
-                ")",
               hint:
-                "TWO things to do for the operator -- BOTH every time: " +
-                '(1) call `preview_url({ url: <full URL>, mode: "wide", workspaceId: "' +
+                'Show it to the operator in a tab: panels({ action: "open", kind: "url", title: "<short name of the site>", url: "/__files__/' +
+                id +
+                '/", workspaceId: "' +
                 ws.id +
-                '" })` to auto-open ' +
-                "the pane right now. Passing workspaceId enables live-reload -- the iframe will auto-refresh whenever " +
-                "you edit a file in that workspace, so the operator sees your edits without manually refreshing. " +
-                "(2) ALSO emit a clickable chat button using the preview-url:// markdown convention -- " +
-                "`[Open in wide preview](preview-url://<url-encoded-full-URL>?mode=wide&workspaceId=" +
-                ws.id +
-                ")`. " +
-                "The button matters because preview_url's auto-open can be missed and the operator may close the pane -- " +
-                "they need a chat-side way to reopen it on demand. A plain markdown link (https://...) opens a new tab, " +
-                "NOT the preview pane; only preview-url:// triggers the wide pane. The workspaceId in the link makes " +
-                "the reopened pane live-reload too. " +
-                "Substitute <gateway-host> in the templated URL with the real public host (e.g. host.example.com, the " +
-                "tenant subdomain, etc). Index.html loads by default; sibling assets resolve relative to the " +
-                "mount; the trailing slash matters." +
+                '" }). Passing workspaceId makes the tab reload whenever you edit a file in that workspace, so the operator sees ' +
+                "your edits without refreshing. The tab survives a page reload; no reopen link is needed. Index.html loads by " +
+                "default; sibling assets resolve relative to the mount; the trailing slash matters." +
                 (interactive
                   ? ' Interactive wiring is ON: include <script src="__easy.js"></script> in your HTML, then call Easy.message(text, data) or Easy.reply(text, data) from page JS to send something back into this chat. See the interactive-page skill.'
                   : interactiveRequested

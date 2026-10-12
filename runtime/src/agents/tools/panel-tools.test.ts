@@ -1,16 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * `panel_command` and `preview_url` are the operator's right-panel dispatch:
- * one steers the flowdown visualiser, the forge catalogue and the browser page,
- * the other opens a URL in the preview pane. Between them they carry about 310
- * lines of validation -- an allow-list, six per-command argument checks, a
- * template-registry lookup and an iframe-embeddability probe -- and their only
- * coverage was one field-shape case each in
- * `platform-tests/unit/plugin-tool-result-contracts.test.ts`.
- *
- * These are the pins for that logic, written before the extraction that gave
- * the two tools their own modules.
+ * `panel_command` steers what an open tab shows (the flowdown visualiser, the
+ * forge catalogue) and the operator's browser page: an allow-list, per-command
+ * argument checks and a template-registry lookup. Opening and closing moved to
+ * the `panels` tool (planning/panels); `preview_url`'s embeddability probe
+ * moved with it and is pinned in `panels/sources.test.ts`.
  */
 
 const registry = vi.hoisted(() => ({
@@ -45,7 +40,6 @@ vi.mock("../../workspaces/access.js", async (importOriginal) => ({
 }));
 
 import { createPanelCommandTool, PANEL_COMMANDS } from "./panel-command.js";
-import { createPreviewUrlTool } from "./preview-url.js";
 import { PanelCommandInput } from "./registry/tool-schemas.js";
 
 type ToolResult = { content: Array<{ text: string }> };
@@ -56,15 +50,6 @@ function payload(result: unknown): Record<string, any> {
 
 async function panel(params: Record<string, unknown>): Promise<Record<string, any>> {
   return payload(await createPanelCommandTool().execute("p", params));
-}
-
-async function preview(params: Record<string, unknown>): Promise<Record<string, any>> {
-  return payload(await createPreviewUrlTool().execute("v", params));
-}
-
-/** A HEAD/GET response carrying exactly the headers a case is about. */
-function headers(values: Record<string, string>): Response {
-  return new Response("", { status: 200, headers: values });
 }
 
 beforeEach(() => {
@@ -103,10 +88,8 @@ describe("panel_command dispatch", () => {
         stepName: "step",
         workspaceId: "ws-1",
         path: "flows/a/FLOW.md",
-        providerId: "prov-1",
         templateId: "pin-control-template",
         templateIds: ["pin-control-template"],
-        tool: "forge",
       });
       expect(result.error, `${command} is not accepted by the handler`).not.toBe("unknown_command");
     }
@@ -116,11 +99,8 @@ describe("panel_command dispatch", () => {
     expect(await panel({ command: "flowdown.focus_step" })).toMatchObject({
       error: "missing_step_name",
     });
-    expect(await panel({ command: "flowdown.open", workspaceId: "ws-1" })).toMatchObject({
+    expect(await panel({ command: "flowdown.push_subflow", workspaceId: "ws-1" })).toMatchObject({
       error: "missing_target",
-    });
-    expect(await panel({ command: "provider.approval" })).toMatchObject({
-      error: "missing_provider_id",
     });
     expect(await panel({ command: "page.navigate" })).toMatchObject({ error: "missing_path" });
     expect(await panel({ command: "forge.select_template" })).toMatchObject({
@@ -128,13 +108,13 @@ describe("panel_command dispatch", () => {
     });
   });
 
-  it("opens a flow only from a FLOW.md path, and answers with the canonical workspace id", async () => {
-    expect(await panel({ command: "flowdown.open", workspaceId: "ws-1", path: "flows/a/notes.md" })).toMatchObject({
+  it("stacks a sub-flow only from a FLOW.md path, and answers with the canonical workspace id", async () => {
+    expect(await panel({ command: "flowdown.push_subflow", workspaceId: "ws-1", path: "flows/a/notes.md" })).toMatchObject({
       error: "bad_path",
     });
 
     const opened = await panel({
-      command: "flowdown.open",
+      command: "flowdown.push_subflow",
       workspaceId: "ws-1",
       path: "flows/a/FLOW.md",
     });
@@ -202,7 +182,7 @@ describe("panel_command dispatch", () => {
    */
   it("keeps a bare bubbled code as its own message", async () => {
     access.refuse = "workspace_not_found_or_inaccessible";
-    expect(await panel({ command: "flowdown.open", workspaceId: "ws-9", path: "flows/a/FLOW.md" })).toMatchObject({
+    expect(await panel({ command: "flowdown.push_subflow", workspaceId: "ws-9", path: "flows/a/FLOW.md" })).toMatchObject({
       error: "workspace_access_failed",
       code: "workspace_not_found_or_inaccessible",
       message: "workspace_not_found_or_inaccessible",
@@ -280,121 +260,16 @@ describe("panel_command forge catalogue steering", () => {
 
   it("carries every field the pane reads", async () => {
     const result = await panel({
-      command: "panel.open",
-      tool: "forge",
+      command: "forge.gallery.filter",
       domains: ["content"],
       templateIds: ["pin-control-template"],
     });
     expect(result).toMatchObject({
       action: "panel_command",
-      command: "panel.open",
-      tool: "forge",
+      command: "forge.gallery.filter",
       domains: ["content"],
       templateIds: ["pin-control-template"],
-      message: "Dispatched panel command: panel.open.",
-    });
-  });
-});
-
-describe("preview_url embeddability probe", () => {
-  it("requires a url", async () => {
-    expect(await preview({})).toMatchObject({ error: "missing_url" });
-  });
-
-  it("defaults to wide and passes the pane's fields through", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(headers({})));
-
-    expect(await preview({ url: "https://example.test/app" })).toMatchObject({
-      action: "preview_url",
-      url: "https://example.test/app",
-      mode: "wide",
-      cacheBust: false,
-      embeddable: true,
-    });
-    expect(
-      await preview({
-        url: "https://example.test/app",
-        mode: "standard",
-        workspaceId: "ws-1",
-        cacheBust: true,
-      }),
-    ).toMatchObject({ mode: "standard", workspaceId: "ws-1", cacheBust: true });
-  });
-
-  it("names the header that blocks the embed", async () => {
-    for (const value of ["DENY", "SAMEORIGIN", "ALLOW-FROM https://other.test"]) {
-      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(headers({ "x-frame-options": value })));
-      const result = await preview({ url: "https://example.test/app" });
-      expect(result, value).toMatchObject({
-        embeddable: false,
-        blockReason: "x-frame-options",
-      });
-      expect(result.blockHeader).toContain(value.toLowerCase());
-      // A blocked embed is still a successful call: the operator gets a
-      // fallback card, and the agent is told to offer a new tab.
-      expect(result.action).toBe("preview_url");
-      expect(result.message).toMatch(/blocks iframe embedding/);
-    }
-  });
-
-  it("reads frame-ancestors, and treats a wildcard as permission", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(headers({ "content-security-policy": "default-src *; frame-ancestors 'self'" })),
-    );
-    expect(await preview({ url: "https://example.test/app" })).toMatchObject({
-      embeddable: false,
-      blockReason: "csp-frame-ancestors",
-      blockHeader: "Content-Security-Policy: frame-ancestors 'self'",
-    });
-
-    for (const permissive of ["*", "https:", "http:"]) {
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue(headers({ "content-security-policy": `frame-ancestors ${permissive}` })),
-      );
-      expect(await preview({ url: "https://example.test/app" }), permissive).toMatchObject({
-        embeddable: true,
-      });
-    }
-  });
-
-  it("retries with GET when the origin refuses HEAD", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("HEAD not supported"))
-      .mockResolvedValueOnce(headers({ "x-frame-options": "deny" }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    expect(await preview({ url: "https://example.test/app" })).toMatchObject({
-      embeddable: false,
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "HEAD" });
-    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "GET" });
-  });
-
-  it("retries with GET on a 405 or 501 rather than reading those headers", async () => {
-    for (const status of [405, 501]) {
-      const fetchMock = vi
-        .fn()
-        .mockResolvedValueOnce(new Response("", { status, headers: { "x-frame-options": "deny" } }))
-        .mockResolvedValueOnce(headers({}));
-      vi.stubGlobal("fetch", fetchMock);
-
-      expect(await preview({ url: "https://example.test/app" }), String(status)).toMatchObject({
-        embeddable: true,
-      });
-      expect(fetchMock).toHaveBeenCalledTimes(2);
-    }
-  });
-
-  it("fails open when the probe itself cannot run", async () => {
-    // DNS, network or timeout: the iframe is allowed to try, because the worst
-    // case is the silent failure that existed before the probe.
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND")));
-    expect(await preview({ url: "https://example.test/app" })).toMatchObject({
-      embeddable: true,
+      message: "Dispatched panel command: forge.gallery.filter.",
     });
   });
 });

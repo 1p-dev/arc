@@ -302,6 +302,9 @@ export const GATEWAY_EVENTS = [
   // A card in a chat moved (answered, reopened, closed, updated); its numbers
   // only, to that chat's own subscribers, who read `ui.cards.get` again.
   "ui.cards.changed",
+  // A chat's tabs changed (planning/panels); its revision only, to that chat's
+  // own subscribers, who read `panels.get` again.
+  "panels.changed",
   "session.tool",
   "sessions.changed",
   "presence",

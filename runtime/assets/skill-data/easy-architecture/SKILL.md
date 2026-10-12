@@ -9,14 +9,14 @@ disable-model-invocation: true
 
 # Easy at a glance
 
-Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, a live preview pane, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
+Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, tabs beside the chat, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
 ## The pieces a user sees
 
 - **Chat** — conversation with an agent (or multiple agents in sequence). Default entry point.
 - **Agents** — named personas (a main assistant and a general worker to start, plus specialists such as a coder, researcher, designer or writer forged from the gallery). Each has its own strengths, tool profile, and workspace. New agents can be forged on demand.
 - **Workspaces** — named folders agents can read, write, and live-preview from. Can be attached to local paths, cloud storage, or built-in sandbox areas.
-- **Preview pane** — a pane beside the chat that renders documents, sites, and URLs live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
+- **Tabs beside the chat** — tabs that show documents, folders, sites, the managed browser and flows live. Use it for collaborative editing, previewing sites while you build them, or showing a dashboard you are generating.
 - **Voice** — real-time voice conversations with agents. Same brains, different transport.
 - **Memory:** durable knowledge lives in Memory Spaces. Engram organises it during sleep, while Fold and the full-text index make it searchable across sessions.
 - **Flows** — Flowdown processes. Repeatable, auditable work starts as readable markdown, compiles into executable artifacts, and runs on demand, on a schedule, or in response to provider events.
@@ -30,7 +30,7 @@ Easy is a multi-agent platform. It gives the user a chat window, a team of named
 The platform is most powerful when you stack features. A few patterns:
 
 ### Author + preview + edit together
-Open a document, site, or report in the preview pane (`workspace_preview` in wide mode), edit it in chat, have the preview auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
+Open a document, site, or report in a tab beside the chat (the `panels` tool), edit it in chat, have the tab auto-refresh on every write. Good for letters, articles, pitch decks rendered as HTML, live dashboards, collaborative outline work.
 
 ### Flow + trigger + operator channel
 Write a Flowdown flow with a plain-English `## Trigger`, compile and accept the build, then connect an approved provider that starts it when the schedule or external event happens. The flow does its work and pings the operator through a configured channel (Telegram, Slack, email) at the end. Good for morning briefings, nightly summaries, and monitoring external state.
@@ -64,7 +64,8 @@ If you are answering a user question and need depth on a specific subsystem, rea
 
 - Agents and Forge → `easy-agents`
 - Jobs / coordinator / tasks → `easy-orchestration`
-- Workspaces + preview pane → `easy-workspaces`
+- Workspaces + showing files in tabs → `easy-workspaces`
+- Tabs beside the chat → `panels`
 - Skills and prompt assembly → `easy-skills-prompts`
 - Memory + search → `easy-memory-search`
 - Unified search tool → `easy-context-search`

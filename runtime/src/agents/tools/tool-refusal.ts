@@ -561,8 +561,6 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "workspace_move_file_failed",
   "workspace_list_files_failed",
   "workspace_search_failed",
-  "workspace_show_failed",
-  "workspace_preview_failed",
   "workspace_get_failed",
   "workspace_list_failed",
   "workspace_update_failed",

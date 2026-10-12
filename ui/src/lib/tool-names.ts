@@ -91,6 +91,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   workspace_write_file: "Write workspace file",
   workspace_search: "Search workspace",
   workspace_show: "Show workspace",
+  panels: "Tabs",
 };
 
 export function friendlyToolName(raw: string): string {
@@ -162,6 +163,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   browser: "Browsing",
   oc_browser: "Browsing",
   preview_url: "Opening preview",
+  panels: "Showing it in a tab",
   panel_command: "Updating the panel",
   oc_image: "Looking at image",
   image: "Looking at image",

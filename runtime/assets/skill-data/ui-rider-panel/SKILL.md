@@ -24,7 +24,7 @@ One bar at the top, which is also how the panel is moved. Left to right:
 - **All agents** (the "+" at the end of the row) opens the site's agent picker: a search box, then every agent with its avatar, name and what it does.
 - The font button: **Use the Easy font** or **Use this computer's font** switches the panel's text between Easy's own typeface and the computer's (the computer's is the default), and the panel remembers the choice.
 - The pin: **Keep the panel open** or **Let the panel close**. Pinned, the panel stays put when they click elsewhere or another window takes focus; Esc and the icon still hide it.
-- **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the preview pane and the sidebar included.
+- **Open in browser** opens the current chat's ordinary page in their default browser, where the full web app is, the tabs beside the chat and the sidebar included.
 - **Close the panel**, at the far right, hides it; the icon brings it back.
 
 Dragging the bar moves the whole panel, as a title bar does; the chips and buttons still click. It snaps to a side of whichever display it is dropped on, and remembers. The icon's menu also offers **Move panel to** with a left and a right entry per display, for the keyboard route.
@@ -42,8 +42,8 @@ The panel remembers the last agent and chat and the pin per computer, in the pan
 The panel is allowed one destination, its own page, so:
 
 - **Every link you produce opens in their default browser**, the instance's own pages included. Say so when you hand someone a link from the panel; they will not see the page inside the panel.
-- **A preview opens as its own window.** An image, a PDF, markdown, HTML, CSV, code or an Office file, whether attached, generated, or previewed by you with the `workspace_preview` tool, opens in a native window of the operating system's own, resizable and closable, with the file's name in its title bar and a quiet row above the file with **Download** and **Open in browser**. The panel has no preview pane and no document canvas: a document you generate shows as its card in the message with **View**, and only a click on it opens the window.
-- A page you open with the `preview_url` tool (a managed browser session, a login handoff included) opens in the same kind of window, with **Take control** and **Hand back** where the site has them. A page that refuses to be framed goes to their default browser instead, as does a kind none of the viewers can show (an archive, an installer, a font).
+- **A preview opens as its own window.** An image, a PDF, markdown, HTML, CSV, code or an Office file, whether attached, generated, or shown by you in a `panels` file tab, opens in a native window of the operating system's own, resizable and closable, with the file's name in its title bar and a quiet row above the file with **Download** and **Open in browser**. The panel draws no tabs beside the chat: the tab you make visible opens in that window instead, and a document you generate without opening a tab shows as its card in the message with **View**, which a click opens in the window.
+- A page you open in a `panels` `url` or `browser` tab (a managed browser session, a login handoff included) opens in the same kind of window, with **Take control** and **Hand back** where the site has them. A page that refuses to be framed goes to their default browser instead, as does a kind none of the viewers can show (an archive, an installer, a font).
 
 Files dropped onto the panel and the paperclip's file dialog both attach. Downloads go to their Downloads folder. The microphone is asked for once per connection and remembered.
 

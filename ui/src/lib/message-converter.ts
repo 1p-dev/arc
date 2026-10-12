@@ -2552,8 +2552,13 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
  * Kept as a row, that second copy stood between the player and the reply text
  * and cut one reply into two: the spoken words were drawn twice and the newest
  * assistant row held no clip, so the player never played (mai, 2026-10-02).
+ *
+ * `panel-event` is what the person did with the tabs beside the chat
+ * (planning/panels): told to the agent silently, never shown (ruling 12). It
+ * can be steered into a running turn, where a row of its own would split the
+ * reply the same way.
  */
-const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set(["agent-turn-context"]);
+const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set(["agent-turn-context", "panel-event"]);
 
 function isModelOnlySystemEntry(message: RawChatMessage): boolean {
   return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);

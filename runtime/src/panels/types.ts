@@ -1,0 +1,80 @@
+/**
+ * Panels: the tabs beside a chat (planning/panels).
+ *
+ * One state per chat session, owned by the runtime and stored on the chat's
+ * `session_index` row (`store.ts`). The agent changes it through the `panels`
+ * tool, the browser through the `panels.*` RPCs; both go through the service
+ * (`service.ts`), so there is one writer and one shape.
+ */
+
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval"] as const;
+export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
+
+/** A tab's name as the person reads it on the band: short, one line (planning/panels B10). */
+export const PANEL_TITLE_MAX = 24;
+/** More than this is clutter, and the band's strip cannot show it. */
+export const PANEL_TABS_MAX = 12;
+/** A tab's saved view is a small bag of primitives; anything larger is refused. */
+export const PANEL_VIEW_MAX_BYTES = 2048;
+
+export type PanelFileSource = { workspaceId: string; path: string };
+export type PanelFolderSource = { workspaceId: string; path?: string };
+export type PanelUrlSource = {
+  url: string;
+  /** The workspace behind a hosted site, so the tab live-reloads when its files change. */
+  workspaceId?: string;
+  /** Set when the site refuses to be framed; the tab shows an "open in a new tab" card instead. */
+  blocked?: { reason: "x-frame-options" | "csp-frame-ancestors"; header?: string };
+};
+export type PanelBrowserSource = { url: string };
+export type PanelFlowSource = { workspaceId: string; path: string };
+export type PanelForgeSource = { templateId?: string };
+export type PanelProviderApprovalSource = { providerId: string };
+
+export type PanelSourceByKind = {
+  file: PanelFileSource;
+  folder: PanelFolderSource;
+  url: PanelUrlSource;
+  browser: PanelBrowserSource;
+  flow: PanelFlowSource;
+  forge: PanelForgeSource;
+  "provider-approval": PanelProviderApprovalSource;
+};
+
+export type PanelTabView = Record<string, string | number | boolean | null>;
+
+export type PanelTab<K extends PanelTabKind = PanelTabKind> = {
+  [P in K]: {
+    id: string;
+    kind: P;
+    title: string;
+    source: PanelSourceByKind[P];
+    view?: PanelTabView;
+    /** Set when the agent asks for a reload; the page reloads the tab when it changes. */
+    reloadAt?: number;
+    openedBy: PanelActor;
+    openedAt: number;
+  };
+}[K];
+
+export type PanelActor = "agent" | "operator";
+
+export type PanelsState = {
+  v: 1;
+  tabs: PanelTab[];
+  activeTabId: string | null;
+  /** The next tab id's number: ids are `t1`, `t2`, ... and never reused within a chat. */
+  nextId: number;
+  /** Bumped by every change; the browser compares it with its copy. */
+  rev: number;
+};
+
+export const EMPTY_PANELS_STATE: PanelsState = { v: 1, tabs: [], activeTabId: null, nextId: 1, rev: 0 };
+
+/** What a change did, for the notices and the tool result. */
+export type PanelChange =
+  | { type: "opened"; tab: PanelTab; existed: boolean }
+  | { type: "focused"; tab: PanelTab }
+  | { type: "updated"; tab: PanelTab }
+  | { type: "closed"; tab: PanelTab }
+  | { type: "view"; tab: PanelTab };

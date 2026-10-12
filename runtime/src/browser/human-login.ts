@@ -108,7 +108,7 @@ const pageWatcherStartingByBackend = new WeakMap<BrowserLoginBackend, Promise<vo
 const pageWatcherStarts = new Set<Promise<void>>();
 
 export function humanLoginSessionRecoveryHint(profileName: string): string {
-  return `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no preview is open, open that link with preview_url. Otherwise wait for Hand back, or call finish_login after the operator is done.`;
+  return `Call start_login for profile "${profileName}" to get the existing session link. If the operator needs control and no browser tab is open, open that link with panels (kind "browser"). Otherwise wait for Hand back, or call finish_login after the operator is done.`;
 }
 
 const browserLoginDeps = {
@@ -854,7 +854,7 @@ async function notifyBrowserLoginControlRequest(params: {
     input: {
       kind: "system",
       type: "browser-control-request",
-      text: `The operator requested mouse and keyboard control of the visible managed browser profile "${params.profile}". Call oc_browser with action "start_login" for that same profile now. Make only that tool call: do not call preview_url because the existing preview will become interactive automatically. Do not automate browser input again until the operator hands it back.`,
+      text: `The operator requested mouse and keyboard control of the visible managed browser profile "${params.profile}". Call oc_browser with action "start_login" for that same profile now. Make only that tool call: do not open another tab, because the existing browser tab becomes interactive automatically. Do not automate browser input again until the operator hands it back.`,
       data: {
         source: "browser-login",
         event: "control-request",

@@ -48,15 +48,8 @@ up from the Forge catalogue when they want one.
 Creation always ends in an `agent_forge` tool call (it routes through the
 one creation pipeline). What differs is how the operator browses:
 
-1. **Forge catalogue (web UI)** -- a browse/select visualiser in the
-   right panel with two **read-only** modes: a **gallery** of template
-   tiles grouped by domain, and a **preview** of one template. The
-   operator browses/picks on the right; you help on the left and steer
-   the panel with `panel_command forge.*` verbs. **The pane creates
-   nothing** -- no "Forge this" / "Create agent" buttons, no editable
-   card. When the operator settles on a pick and says go, YOU create it
-   with `agent_forge`.
-   - **Lead them in (web UI only):** when the operator wants to make or browse an agent and the catalogue isn't already open, offer it and open it: `panel_command({ command: "panel.open", tool: "forge" })`. It appears in the right panel like a preview. On non-web channels (telegram, etc.) there is no panel -- find the options with the raw, verbose template search (`context_search({ keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true })`), talk them through the best fits in text, and `agent_forge` the pick.
+1. **Forge catalogue (web UI)** -- a browse/select visualiser in a tab beside the chat with two **read-only** modes: a **gallery** of template tiles grouped by domain, and a **preview** of one template. The operator browses/picks on the right; you help on the left and steer the catalogue with `panel_command forge.*` verbs. **The catalogue creates nothing** -- no "Forge this" / "Create agent" buttons, no editable card. When the operator settles on a pick and says go, YOU create it with `agent_forge`.
+   - **Lead them in (web UI only):** when the operator wants to make or browse an agent and the catalogue isn't already open, offer it and open it: `panels({ action: "open", kind: "forge", title: "Agent templates" })`. It appears in a tab beside the chat. On non-web channels (telegram, etc.) there are no tabs -- find the options with the raw, verbose template search (`context_search({ keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true, raw: true })`), talk them through the best fits in text, and `agent_forge` the pick.
 2. **Pure conversation** -- no panel. Gather the shape in chat and call
    `agent_forge` directly.
 

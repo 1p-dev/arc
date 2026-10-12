@@ -65,9 +65,8 @@ export type SessionIndexRow = {
   participantCount: number;
   /** Derived from `participantCount` (`sessionRoomOf`), never stored beside it. */
   room: SessionRoom | null;
-  /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
-   *  open, or null. Used to offer a re-open on a fresh load. See
-   *  sessionIndexSetCurrentPreview. */
+  /** JSON of the single preview the old pane last had open, or null. No longer
+   *  written; read once to convert into the chat's first tab (planning/panels). */
   currentPreview: string | null;
   /** Disposable mirror of the sessions.db title provenance. Null means
    *  unknown or legacy and remains protected from machine replacement. */
@@ -1290,35 +1289,48 @@ export function sessionIndexOnCompaction(sessionKey: string, lastTurnPromptToken
 }
 
 /**
- * Persist (or clear) the wide preview the operator last had open on this
- * session, so a fresh load can offer to re-open it. `preview` is a small bag
- * stored verbatim as JSON — either a hosted-URL preview
- * ({kind:"url", url, mode, workspaceId}, from preview_url/host_site) or a
- * workspace-file preview ({kind:"file", workspaceId, path, mode}, from
- * workspace_preview). Anything without a `url` or `path` is treated as a clear
- * (operator closed the pane, or the mount died). O(1) UPDATE on the PK.
- *
- * Plain UPDATE (no upsert): the session_start hook always creates the row
- * first, so a write before that is a harmless no-op rather than resurrecting
- * a soft-deleted session.
+ * The chat's tabs as stored, for `panels/store.ts`, which owns the JSON shape:
+ * the `panels` column, and the `currentPreview` column the single-slot preview
+ * pane used to write, read only so a chat's last preview converts into its
+ * first tab (planning/panels B19). `exists` is false when the chat has no row.
  */
-export function sessionIndexSetCurrentPreview(sessionKey: string, preview: Record<string, unknown> | null): void {
+export function sessionIndexGetPanelsColumns(sessionKey: string): {
+  exists: boolean;
+  panels: string | null;
+  currentPreview: string | null;
+} {
   if (!sessionKey) {
-    return;
+    return { exists: false, panels: null, currentPreview: null };
   }
-  const db = getDb();
-  const hasTarget =
-    !!preview &&
-    typeof preview === "object" &&
-    ((typeof preview.url === "string" && preview.url.length > 0) ||
-      (typeof preview.path === "string" && preview.path.length > 0) ||
-      // The forge catalogue is a UI-opened pane with no url/path -- persist it
-      // by kind so a fresh load can offer to re-open it.
-      preview.kind === "forge");
-  const json = hasTarget ? JSON.stringify(preview) : null;
-  db.prepare("UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?").run(
-    ...sqlParams(json, now(), sessionKey),
-  );
+  const row = getDb()
+    .prepare("SELECT panels, currentPreview FROM session_index WHERE sessionKey = ?")
+    .get(...sqlParams(sessionKey)) as { panels: unknown; currentPreview: unknown } | undefined;
+  if (!row) {
+    return { exists: false, panels: null, currentPreview: null };
+  }
+  return {
+    exists: true,
+    panels: row.panels != null ? textFromUnknown(row.panels) : null,
+    currentPreview: row.currentPreview != null ? textFromUnknown(row.currentPreview) : null,
+  };
+}
+
+/**
+ * Store the chat's tabs (`panels/store.ts` is the only caller). A plain UPDATE:
+ * the session start creates the row, and a write before that must not invent a
+ * chat. Clears `currentPreview` in the same statement, since the tabs now hold
+ * whatever it said. No `session_index.updated` event: the tabs reach the pages
+ * as `panels.changed`, and the sidebar has nothing to redraw. Returns whether a
+ * row was written.
+ */
+export function sessionIndexSetPanels(sessionKey: string, panelsJson: string): boolean {
+  if (!sessionKey) {
+    return false;
+  }
+  const result = getDb()
+    .prepare("UPDATE session_index SET panels = ?, currentPreview = NULL, updatedAt = ? WHERE sessionKey = ?")
+    .run(...sqlParams(panelsJson, now(), sessionKey));
+  return Number(result.changes) > 0;
 }
 
 /** Update kind on a session. Creates the row first if needed. */

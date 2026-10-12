@@ -38,7 +38,7 @@ The brand and the brief override these.
 - `frame(t)` depends only on `t`, with randomness seeded, so any moment renders on its own.
 - Music first, in NumPy: scenes change on bars, slams land on beats. Record any voiceover before timing text.
 - Before the full render, render a still per scene at full visibility, plus one mid-transition and one on a pulse, tile them into one grid and `read` it (it shows you the pixels). It catches layout bugs for the cost of a few frames. Fix, repeat, and render the whole video only when the grid is clean.
-- Pipe raw RGB frames to ffmpeg. H.264 at CRF 19 to 20 with `-pix_fmt yuv420p` and `-movflags +faststart` (so it plays in the preview pane and on phones), AAC 192k. Normalise to about −14 LUFS (`loudnorm=I=-14:TP=-1`) and check with `volumedetect`, since you cannot hear it.
+- Pipe raw RGB frames to ffmpeg. H.264 at CRF 19 to 20 with `-pix_fmt yuv420p` and `-movflags +faststart` (so it plays in a tab beside the chat and on phones), AAC 192k. Normalise to about −14 LUFS (`loudnorm=I=-14:TP=-1`) and check with `volumedetect`, since you cannot hear it.
 
 ## Voiceover
 
@@ -49,7 +49,7 @@ The brand and the brief override these.
 
 ## Done
 
-The MP4 is in the workspace, open beside the chat with `workspace_preview`, and your reply says in a line or two what is in it and offers two or three concrete changes. Record anything the video taught you with `save_memory({ skill: "make-video", lesson })`.
+The MP4 is in the workspace, open in a `panels` `file` tab beside the chat, and your reply says in a line or two what is in it and offers two or three concrete changes. Record anything the video taught you with `save_memory({ skill: "make-video", lesson })`.
 
 ## Limits
 

@@ -41,7 +41,7 @@ When a source exposes stable thumbnail or screenshot URLs, agents may include a 
 Use this order of preference:
 1. **Source thumbnail or screenshot URL** when the source exposes one cleanly
 2. **Sample page URL** if the source does not expose a reliable image
-3. **Live preview pane** if the site is `inline-preview`
+3. **A `url` tab beside the chat** (the `panels` tool) if the site is `inline-preview`
 4. **New-tab link** if embedding is blocked
 
 Rules:
@@ -69,8 +69,8 @@ If the operator gives a loose prompt like 'show me something cool', narrow it in
 
 For each candidate source:
 - use `web_fetch` when you only need to classify the source or inspect a known page
-- use `preview_url` when live preview is likely to help the operator
-- do not assume every site can embed in the preview pane
+- open a `panels` `url` tab when live preview is likely to help the operator
+- do not assume every site can be shown in a tab
 - prefer `fetch-friendly` or `inline-preview` sources early in the session
 - move to `browser-first` sources when visual quality matters more than fast triage
 
@@ -101,7 +101,7 @@ For each source in a live shortlist, try to provide:
 
 #### Recommended interaction order
 - Use **preview-image-url** for a fast visual skim when it is stable
-- Use **preview_url** when the site is `inline-preview`
+- Use a **`panels` `url` tab** when the site is `inline-preview`
 - Use direct **sample-links** when the operator wants to inspect a specific example quickly
 - Use **new-tab** behaviour when the site blocks embedding
 - Use **browser-first** behaviour when the site's real value is motion, interaction, or deep browsing
@@ -118,7 +118,7 @@ This gives a clean taste signal for the next batch.
 ### 5. Preview behaviour rules
 
 #### If the source is `inline-preview`
-Open it with `preview_url` and tell the operator what should now be visible.
+Open it in a `panels` `url` tab and tell the operator what should now be visible. Reuse one tab for the references you show in turn (`panels` `update` with the next `url`).
 
 #### If the source is `new-tab-only`
 Explain that the site blocks inline embedding and provide the direct link.
@@ -474,7 +474,7 @@ For most modern discovery tasks, start in this order:
 
 ## Do not
 
-- Assume every inspiration site can be embedded in the preview pane
+- Assume every inspiration site can be shown in a tab
 - Assume `web_fetch` is enough for `browser-first` sites
 - Mix galleries and template libraries without saying which is which
 - Flood the operator with too many choices in the first pass

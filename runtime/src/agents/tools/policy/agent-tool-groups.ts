@@ -34,8 +34,8 @@ export const TOOLS_WORKSPACE_USE = [
   "workspace_move_file",
   "workspace_delete_file",
   "workspace_search",
-  "workspace_show",
-  "workspace_preview",
+  // Shows a workspace file or folder in a tab beside the chat (planning/panels).
+  "panels",
 ];
 
 export const TOOLS_WORKSPACE_MANAGE = [
@@ -588,5 +588,5 @@ export const TOOLS_DYNAMIC_AUTHORING = [
 /** Channel admin (operator config + WhatsApp pairing). Main only. */
 export const TOOLS_CHANNEL_ADMIN = ["operator_channel_config", "whatsapp_connect"];
 
-/** UI panel + preview-url. Main drives the canvas / preview surfaces. */
-export const TOOLS_UI_PANEL = ["panel_command", "preview_url"];
+/** The tabs beside the chat (planning/panels) and the in-tab steering commands. */
+export const TOOLS_UI_PANEL = ["panel_command", "panels"];

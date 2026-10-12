@@ -442,12 +442,12 @@ describe("agent tool allowlists", () => {
   });
 
   describe("browser handoff toolset", () => {
-    it("loads the preview tool with browser access", () => {
+    it("loads the tabs tool with browser access, for the browser handoff", () => {
       expect(getToolset("web")?.tools).toEqual([
         "web_search",
         "web_fetch",
         "oc_browser",
-        "preview_url",
+        "panels",
       ]);
     });
   });

@@ -219,6 +219,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `chat.send`, which are WRITE below.
     "ui.cards.get",
     "ui.cards.list",
+    // Panels (planning/panels): a chat's tabs. A read, like the history; the
+    // person's changes are the WRITE verbs below.
+    "panels.get",
     "chat.reports.list",
     "config.get",
     "config.schema.lookup",
@@ -463,6 +466,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "search.query",
     "session_index.setProject",
     "session_index.assignInitial",
+    // Panels (planning/panels): the person opening, switching, closing and
+    // saving the view of a chat's tabs. Each is told to the agent silently.
+    "panels.open",
+    "panels.focus",
+    "panels.close",
+    "panels.saveView",
     // The rest of the session index and the typed Trash (plugin-migration
     // chunk 09). WRITE for every one of them, reads included: that is the
     // scope an unclassified plugin method resolved to before they became
@@ -477,7 +486,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "session_index.restore",
     "session_index.purge",
     "session_index.markRead",
-    "session_index.setCurrentPreview",
     "session_index.list",
     "session_index.get",
     "session_index.counts",

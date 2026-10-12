@@ -25,7 +25,6 @@ import {
   sessionIndexSearch,
   sessionIndexSetArchived,
   sessionIndexSetArchivedMany,
-  sessionIndexSetCurrentPreview,
   sessionIndexSetPinned,
   sessionIndexStats,
   sessionIndexUsage,
@@ -571,28 +570,6 @@ export const sessionIndexHandlers: GatewayRequestHandlers = {
       respond(true, { ok: true, changed });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to mark session read" });
-    }
-  },
-
-  // --- Session index: current wide-preview (for re-open-on-load offer) ---
-
-  "session_index.setCurrentPreview": async ({ params, respond }: any) => {
-    const { preview } = (params ?? {}) as { preview?: Record<string, unknown> | null };
-    const sessionKey = readSessionKey(params);
-    if (!sessionKey) {
-      refuseSessionKey(respond, params);
-      return;
-    }
-    try {
-      // Store the bag verbatim (url- or file-kind); the setter guards on
-      // url/path and treats anything else as a clear.
-      sessionIndexSetCurrentPreview(sessionKey, preview && typeof preview === "object" ? preview : null);
-      // No emitSessionIndexUpdated: this state is consumed by an on-load read
-      // (the re-open toast), not a live-rendered field, so a cross-tab SSE
-      // nudge would only risk re-firing the toast against a freshly-written row.
-      respond(true, { ok: true });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to set current preview" });
     }
   },
 

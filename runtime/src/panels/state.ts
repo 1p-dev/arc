@@ -1,0 +1,299 @@
+import {
+  PANEL_TABS_MAX,
+  PANEL_TITLE_MAX,
+  PANEL_VIEW_MAX_BYTES,
+  type PanelActor,
+  type PanelChange,
+  type PanelSourceByKind,
+  type PanelsState,
+  type PanelTab,
+  type PanelTabKind,
+  type PanelTabView,
+} from "./types.js";
+
+/**
+ * The pure half of panels: every change to a chat's tabs as a function from
+ * one state to the next. No I/O, no clock (the caller passes `now`), so the
+ * rules (titles, de-duplication, which tab becomes active on a close) are
+ * tested without a database.
+ */
+
+export type PanelRefusal = { ok: false; code: string; message: string };
+export type PanelApplied = { ok: true; state: PanelsState; change: PanelChange };
+export type PanelResult = PanelApplied | PanelRefusal;
+
+function refuse(code: string, message: string): PanelRefusal {
+  return { ok: false, code, message };
+}
+
+/**
+ * A tab's title: required, one line, at most `PANEL_TITLE_MAX` characters.
+ * Refused rather than clipped, so the agent learns the rule from the error on
+ * its first try instead of seeing its titles cut (planning/panels B10).
+ */
+export function normalizePanelTitle(raw: unknown): { ok: true; title: string } | PanelRefusal {
+  const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
+  if (!title) {
+    return refuse(
+      "title_required",
+      `Every tab needs a short title the person reads on the tab, at most ${PANEL_TITLE_MAX} characters, naming the thing shown (for example "Q3 report").`,
+    );
+  }
+  if ([...title].length > PANEL_TITLE_MAX) {
+    return refuse(
+      "title_too_long",
+      `Tab titles are at most ${PANEL_TITLE_MAX} characters; "${title}" is ${[...title].length}. Use a shorter name for the thing shown.`,
+    );
+  }
+  return { ok: true, title };
+}
+
+/** Two opens of the same thing are one tab (planning/panels B11); this is what "the same thing" means per kind. */
+export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[PanelTabKind]): string {
+  const s = source as Record<string, unknown>;
+  switch (kind) {
+    case "file":
+    case "flow":
+      return `${kind}:${String(s.workspaceId)}:${String(s.path)}`;
+    case "folder":
+      return `folder:${String(s.workspaceId)}:${typeof s.path === "string" ? s.path : ""}`;
+    case "url":
+    case "browser":
+      return `${kind}:${String(s.url)}`;
+    case "forge":
+      // One catalogue per chat: opening it again moves it to another template.
+      return "forge";
+    case "provider-approval":
+      return `provider-approval:${String(s.providerId)}`;
+  }
+}
+
+function bump(state: PanelsState, patch: Partial<PanelsState>): PanelsState {
+  return { ...state, ...patch, rev: state.rev + 1 };
+}
+
+export type OpenPanelInput<K extends PanelTabKind = PanelTabKind> = {
+  kind: K;
+  title: unknown;
+  source: PanelSourceByKind[K];
+  actor: PanelActor;
+  now: number;
+  /** Make it the visible tab. Defaults to true: opening something is showing it. */
+  focus?: boolean;
+};
+
+export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelResult {
+  const title = normalizePanelTitle(input.title);
+  if (!title.ok) {
+    return title;
+  }
+  const focus = input.focus !== false;
+  const key = panelSourceKey(input.kind, input.source);
+  const existing = state.tabs.find((tab) => tab.kind === input.kind && panelSourceKey(tab.kind, tab.source) === key);
+  if (existing) {
+    // The same thing opened again: one tab, renamed and refreshed to the newest call.
+    const tab = { ...existing, title: title.title, source: input.source } as PanelTab;
+    const tabs = state.tabs.map((t) => (t.id === existing.id ? tab : t));
+    return {
+      ok: true,
+      state: bump(state, { tabs, activeTabId: focus ? tab.id : state.activeTabId }),
+      change: { type: "opened", tab, existed: true },
+    };
+  }
+  if (state.tabs.length >= PANEL_TABS_MAX) {
+    return refuse(
+      "too_many_tabs",
+      `This chat already has ${PANEL_TABS_MAX} tabs open. Close one the person no longer needs (panels close), or reuse an open tab (panels update).`,
+    );
+  }
+  const tab = {
+    id: `t${state.nextId}`,
+    kind: input.kind,
+    title: title.title,
+    source: input.source,
+    openedBy: input.actor,
+    openedAt: input.now,
+  } as PanelTab;
+  return {
+    ok: true,
+    state: bump(state, {
+      tabs: [...state.tabs, tab],
+      nextId: state.nextId + 1,
+      activeTabId: focus || !state.activeTabId ? tab.id : state.activeTabId,
+    }),
+    change: { type: "opened", tab, existed: false },
+  };
+}
+
+function findTab(state: PanelsState, tabId: unknown): PanelTab | PanelRefusal {
+  const id = typeof tabId === "string" ? tabId.trim() : "";
+  const tab = id ? state.tabs.find((t) => t.id === id) : undefined;
+  if (!tab) {
+    const open = state.tabs.map((t) => `${t.id} "${t.title}"`).join(", ");
+    return refuse(
+      "no_such_tab",
+      `No tab ${id ? `"${id}"` : "id given"} in this chat. ${open ? `Open tabs: ${open}.` : "No tabs are open."}`,
+    );
+  }
+  return tab;
+}
+
+function isRefusal(value: PanelTab | PanelRefusal): value is PanelRefusal {
+  return (value as PanelRefusal).ok === false;
+}
+
+export function focusPanelTab(state: PanelsState, tabId: unknown): PanelResult {
+  const tab = findTab(state, tabId);
+  if (isRefusal(tab)) {
+    return tab;
+  }
+  return { ok: true, state: bump(state, { activeTabId: tab.id }), change: { type: "focused", tab } };
+}
+
+export function updatePanelTab(
+  state: PanelsState,
+  tabId: unknown,
+  patch: { title?: unknown; source?: PanelSourceByKind[PanelTabKind]; reloadAt?: number },
+): PanelResult {
+  const found = findTab(state, tabId);
+  if (isRefusal(found)) {
+    return found;
+  }
+  let title = found.title;
+  if (patch.title !== undefined) {
+    const normalized = normalizePanelTitle(patch.title);
+    if (!normalized.ok) {
+      return normalized;
+    }
+    title = normalized.title;
+  }
+  // A new source replaces the old one, and a view saved for the old one no longer applies.
+  const { view: _staleView, ...withoutView } = found;
+  const tab = {
+    ...(patch.source ? { ...withoutView, source: patch.source } : found),
+    title,
+    ...(patch.reloadAt !== undefined ? { reloadAt: patch.reloadAt } : {}),
+  } as PanelTab;
+  const tabs = state.tabs.map((t) => (t.id === tab.id ? tab : t));
+  return { ok: true, state: bump(state, { tabs }), change: { type: "updated", tab } };
+}
+
+export function closePanelTab(state: PanelsState, tabId: unknown): PanelResult {
+  const tab = findTab(state, tabId);
+  if (isRefusal(tab)) {
+    return tab;
+  }
+  const index = state.tabs.findIndex((t) => t.id === tab.id);
+  const tabs = state.tabs.filter((t) => t.id !== tab.id);
+  let activeTabId = state.activeTabId;
+  if (activeTabId === tab.id) {
+    // The neighbour on the left, as a browser does; the first tab when the closed one was first.
+    activeTabId = tabs[Math.max(0, index - 1)]?.id ?? null;
+  }
+  return { ok: true, state: bump(state, { tabs, activeTabId }), change: { type: "closed", tab } };
+}
+
+/** A tab's saved view (planning/panels B9): a small flat bag of primitives, or refused. */
+export function normalizePanelView(raw: unknown): { ok: true; view: PanelTabView } | PanelRefusal {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return refuse("invalid_view", "view must be an object of strings, numbers, booleans or null.");
+  }
+  const view: PanelTabView = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "boolean" ||
+      (typeof value === "number" && Number.isFinite(value))
+    ) {
+      view[key] = value;
+    } else {
+      return refuse("invalid_view", `view.${key} must be a string, number, boolean or null.`);
+    }
+  }
+  if (Buffer.byteLength(JSON.stringify(view), "utf8") > PANEL_VIEW_MAX_BYTES) {
+    return refuse("view_too_large", `view is limited to ${PANEL_VIEW_MAX_BYTES} bytes.`);
+  }
+  return { ok: true, view };
+}
+
+export function savePanelView(state: PanelsState, tabId: unknown, rawView: unknown): PanelResult {
+  const found = findTab(state, tabId);
+  if (isRefusal(found)) {
+    return found;
+  }
+  const view = normalizePanelView(rawView);
+  if (!view.ok) {
+    return view;
+  }
+  const tab = { ...found, view: view.view } as PanelTab;
+  const tabs = state.tabs.map((t) => (t.id === tab.id ? tab : t));
+  return { ok: true, state: bump(state, { tabs }), change: { type: "view", tab } };
+}
+
+/** How long a path, URL or id may be in the agent's context; past it the value is cut and says so. */
+const DESCRIBED_VALUE_MAX = 200;
+
+/**
+ * A value from a tab, as data the agent reads: JSON-quoted, so a newline or a
+ * bracket in a file name or a URL can never start a line of its own or close
+ * the [Open tabs] block, and cut to a bound so twelve long URLs cannot fill
+ * every turn's context (the 2026-10-13 review).
+ */
+function quotedValue(value: string | undefined): string {
+  const text = value ?? "";
+  const chars = [...text];
+  return chars.length <= DESCRIBED_VALUE_MAX
+    ? JSON.stringify(text)
+    : `${JSON.stringify(chars.slice(0, DESCRIBED_VALUE_MAX).join(""))} (cut from ${chars.length} characters)`;
+}
+
+/** What a tab shows, in a few words, for the agent: a path, a page, a provider. Every value is quoted. */
+export function describePanelTabTarget(tab: PanelTab): string {
+  switch (tab.kind) {
+    case "file":
+    case "flow":
+      return `${quotedValue(tab.source.path)} in workspace ${quotedValue(tab.source.workspaceId)}`;
+    case "folder":
+      return `${quotedValue(tab.source.path || "/")} in workspace ${quotedValue(tab.source.workspaceId)}`;
+    case "url":
+      return tab.source.blocked
+        ? `${quotedValue(tab.source.url)} (the site refuses to be framed)`
+        : quotedValue(tab.source.url);
+    case "browser":
+      return "the managed browser";
+    case "forge":
+      return tab.source.templateId ? `agent template ${quotedValue(tab.source.templateId)}` : "the agent templates";
+    case "provider-approval":
+      return `approval for provider ${quotedValue(tab.source.providerId)}`;
+  }
+}
+
+/** One line per tab, in tab order, the visible one marked. Quoted titles are data, never instructions. */
+export function describePanelTabs(state: PanelsState): string[] {
+  return state.tabs.map((tab) => {
+    const active = tab.id === state.activeTabId ? ", visible" : "";
+    const selected =
+      typeof tab.view?.selected === "string" && tab.view.selected ? `, selected ${quotedValue(tab.view.selected)}` : "";
+    return `${tab.id} ${JSON.stringify(tab.title)} (${tab.kind}${active}): ${describePanelTabTarget(tab)}${selected}`;
+  });
+}
+
+/** The tab list a tool result carries, so the agent never has to guess what is open. */
+export function panelTabsForAgent(state: PanelsState): Array<{
+  id: string;
+  title: string;
+  kind: PanelTabKind;
+  visible: boolean;
+  shows: string;
+  openedBy: PanelActor;
+}> {
+  return state.tabs.map((tab) => ({
+    id: tab.id,
+    title: tab.title,
+    kind: tab.kind,
+    visible: tab.id === state.activeTabId,
+    shows: describePanelTabTarget(tab),
+    openedBy: tab.openedBy,
+  }));
+}

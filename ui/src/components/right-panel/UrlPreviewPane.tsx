@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { shouldReloadWorkspacePreview } from "./preview-utils";
@@ -204,6 +205,17 @@ interface UrlPreviewPaneProps {
    * external URLs).
    */
   watchWorkspaceId?: string | null;
+  /**
+   * Whether this URL may be treated as a managed browser session (the
+   * browser-login view: take control, hand back, the clipboard bridge). The
+   * path alone decides it otherwise, whatever the origin, so a tab sets it
+   * only for a `browser` tab on Easy's own site (planning/panels, the
+   * 2026-10-13 review): a page tab on another origin with a look-alike path
+   * gets no clipboard access and no controls.
+   */
+  browserLogin?: boolean;
+  /** False while the tab is hidden: a hidden tab listens to no keys. */
+  active?: boolean;
 }
 
 export default function UrlPreviewPane({
@@ -212,6 +224,8 @@ export default function UrlPreviewPane({
   refreshNonce = 0,
   block,
   watchWorkspaceId,
+  browserLogin = true,
+  active = true,
 }: UrlPreviewPaneProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   // Bumping this remounts the iframe element so the browser actually re-fetches.
@@ -221,7 +235,7 @@ export default function UrlPreviewPane({
   const frameKey = `${url}#${refreshNonce}:${reloadCounter}`;
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
   const loading = loadedFrameKey !== frameKey;
-  const browserLoginStatusUrl = browserLoginEndpointUrl(url, "status");
+  const browserLoginStatusUrl = browserLogin ? browserLoginEndpointUrl(url, "status") : null;
   const initialBrowserViewOnly = browserLoginStartsViewOnly(url);
   const [browserControlState, setBrowserControlState] = useState<BrowserControlState>(() => ({
     url,
@@ -629,7 +643,7 @@ export default function UrlPreviewPane({
   }, [browserFrameOrigin, showClipboardNotice]);
 
   useEffect(() => {
-    if (!browserFrameOrigin || block || !browserViewOnly) return;
+    if (!active || !browserFrameOrigin || block || !browserViewOnly) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || event.code !== "KeyC" || (!event.ctrlKey && !event.metaKey)) return;
       // Never take over a copy of something selected on this page.
@@ -643,7 +657,7 @@ export default function UrlPreviewPane({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [block, browserFrameOrigin, browserViewOnly, postClipboardMessage]);
+  }, [active, block, browserFrameOrigin, browserViewOnly, postClipboardMessage]);
 
   // Draggable controls (same pattern as FilePreviewPane)
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -707,13 +721,132 @@ export default function UrlPreviewPane({
   }, [setPillPos]);
 
   const isMobile = useIsMobile();
+  // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
+  const bandSlot = usePanelControlsSlot();
+  const inBand = bandSlot !== undefined;
+
+  // The browser and page controls, drawn on the band in a tab and on the floating pill elsewhere.
+  const controlButtons = (buttonClass: string) => (
+    <>
+      {browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
+        <BrowserDownloadsMenu downloads={browserDownloads} />
+      ) : null}
+      {browserLoginStatusUrl && browserViewOnly && !block ? (
+        <>
+          <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+            <Eye className="h-4 w-4" aria-hidden="true" />
+            View only
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleRequestControl()}
+            disabled={
+              requestingControl ||
+              currentBrowserControlState.controlRequested ||
+              !currentBrowserControlState.canRequestControl
+            }
+            className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-primary px-3 text-xs font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.98] disabled:cursor-pointer disabled:opacity-60"
+            title={
+              controlRequestError ??
+              (!currentBrowserControlState.canRequestControl
+                ? "Ask the agent to reopen this browser preview"
+                : currentBrowserControlState.controlRequested
+                  ? "Waiting for the agent to enable control"
+                  : "Ask the agent to give you mouse and keyboard control")
+            }
+            aria-label="Take control of browser"
+          >
+            {requestingControl || currentBrowserControlState.controlRequested ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <MousePointer2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {currentBrowserControlState.controlRequested ? "Requested" : "Take control"}
+            </span>
+          </button>
+          {controlRequestError ? (
+            <span className="max-w-48 px-1 text-xs text-destructive" role="status">
+              {controlRequestError}
+            </span>
+          ) : null}
+        </>
+      ) : null}
+      {browserLoginStatusUrl && !block ? (
+        <button
+          type="button"
+          onClick={() => void handleCopyFromBrowser()}
+          disabled={loading || clipboardBusy !== null}
+          className={`${buttonClass} disabled:cursor-wait disabled:opacity-50`}
+          title="Copy text from the remote browser"
+          aria-label="Copy from browser"
+        >
+          {clipboardBusy === "copy" ? (
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+      {browserLoginStatusUrl && !block && clipboardNotice ? (
+        <span className="px-1 text-xs text-muted-foreground" aria-live="polite">
+          {clipboardNotice}
+        </span>
+      ) : null}
+      {handBackUrl && !block && (
+        <>
+          <button
+            type="button"
+            onClick={() => void handlePasteIntoBrowser()}
+            disabled={loading || clipboardBusy !== null}
+            className={`${buttonClass} disabled:cursor-wait disabled:opacity-50`}
+            title="Paste clipboard text into the remote browser"
+            aria-label="Paste into browser"
+          >
+            {clipboardBusy === "paste" ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleHandBack()}
+            disabled={handingBack}
+            className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-red-600 px-3 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
+            title={handBackError ?? "Tell the agent this browser step is done"}
+            aria-label="Tell agent browser step is done"
+          >
+            {handingBack ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Bot className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>Hand back</span>
+          </button>
+        </>
+      )}
+      {!block && (
+        <button
+          type="button"
+          onClick={handleRefresh}
+          className={buttonClass}
+          title="Refresh"
+          aria-label="Refresh preview"
+        >
+          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
+      {inBand ? <PanelBandControls slot={bandSlot}>{controlButtons(PANEL_BAND_BUTTON)}</PanelBandControls> : null}
       {/* Floating glass controls. Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}
-      {!isMobile && (
+      {!inBand && !isMobile && (
         <div
           key={`browser-preview-controls-${controlCueNonce}`}
           data-testid="preview-controls"
@@ -729,115 +862,7 @@ export default function UrlPreviewPane({
           style={{ bottom: pillPos.bottom, right: pillPos.right }}
         >
           <GripVertical className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          {browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
-            <BrowserDownloadsMenu downloads={browserDownloads} />
-          ) : null}
-          {browserLoginStatusUrl && browserViewOnly && !block ? (
-            <>
-              <span className="inline-flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
-                <Eye className="h-4 w-4" aria-hidden="true" />
-                View only
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleRequestControl()}
-                disabled={
-                  requestingControl ||
-                  currentBrowserControlState.controlRequested ||
-                  !currentBrowserControlState.canRequestControl
-                }
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-primary px-3 text-xs font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.98] disabled:cursor-pointer disabled:opacity-60"
-                title={
-                  controlRequestError ??
-                  (!currentBrowserControlState.canRequestControl
-                    ? "Ask the agent to reopen this browser preview"
-                    : currentBrowserControlState.controlRequested
-                      ? "Waiting for the agent to enable control"
-                      : "Ask the agent to give you mouse and keyboard control")
-                }
-                aria-label="Take control of browser"
-              >
-                {requestingControl || currentBrowserControlState.controlRequested ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <MousePointer2 className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>
-                  {currentBrowserControlState.controlRequested ? "Requested" : "Take control"}
-                </span>
-              </button>
-              {controlRequestError ? (
-                <span className="max-w-48 px-1 text-xs text-destructive" role="status">
-                  {controlRequestError}
-                </span>
-              ) : null}
-            </>
-          ) : null}
-          {browserLoginStatusUrl && !block ? (
-            <button
-              type="button"
-              onClick={() => void handleCopyFromBrowser()}
-              disabled={loading || clipboardBusy !== null}
-              className={`${PREVIEW_CONTROL_BUTTON} disabled:cursor-wait disabled:opacity-50`}
-              title="Copy text from the remote browser"
-              aria-label="Copy from browser"
-            >
-              {clipboardBusy === "copy" ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          ) : null}
-          {browserLoginStatusUrl && !block && clipboardNotice ? (
-            <span className="px-1 text-xs text-muted-foreground" aria-live="polite">
-              {clipboardNotice}
-            </span>
-          ) : null}
-          {handBackUrl && !block && (
-            <>
-              <button
-                type="button"
-                onClick={() => void handlePasteIntoBrowser()}
-                disabled={loading || clipboardBusy !== null}
-                className={`${PREVIEW_CONTROL_BUTTON} disabled:cursor-wait disabled:opacity-50`}
-                title="Paste clipboard text into the remote browser"
-                aria-label="Paste into browser"
-              >
-                {clipboardBusy === "paste" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleHandBack()}
-                disabled={handingBack}
-                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-full [corner-shape:round] bg-red-600 px-3 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:cursor-wait disabled:opacity-60"
-                title={handBackError ?? "Tell the agent this browser step is done"}
-                aria-label="Tell agent browser step is done"
-              >
-                {handingBack ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Bot className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>Hand back</span>
-              </button>
-            </>
-          )}
-          {!block && (
-            <button
-              type="button"
-              onClick={handleRefresh}
-              className={PREVIEW_CONTROL_BUTTON}
-              title="Refresh"
-              aria-label="Refresh preview"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
+          {controlButtons(PREVIEW_CONTROL_BUTTON)}
           {onClose && (
             <button
               type="button"
@@ -851,7 +876,7 @@ export default function UrlPreviewPane({
           )}
         </div>
       )}
-      {isMobile && browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
+      {!inBand && isMobile && browserLoginStatusUrl && browserDownloads.length > 0 && !block ? (
         <div className="shell-float absolute right-2 top-2 z-20 flex items-center px-0.5">
           <BrowserDownloadsMenu downloads={browserDownloads} />
         </div>
