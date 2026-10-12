@@ -47,9 +47,9 @@ const MESSAGES: ThreadMessageLike[] = [
   },
 ];
 
-function Chat({ children }: { children: ReactNode }) {
+function Chat({ children, messages = MESSAGES }: { children: ReactNode; messages?: ThreadMessageLike[] }) {
   const runtime = useExternalStoreRuntime({
-    messages: MESSAGES,
+    messages,
     isRunning: false,
     convertMessage: (m: ThreadMessageLike) => m,
     onNew: async () => {},
@@ -63,7 +63,7 @@ function Chat({ children }: { children: ReactNode }) {
   );
 }
 
-function renderThread() {
+function renderThread(messages = MESSAGES) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
@@ -73,7 +73,7 @@ function renderThread() {
             <ProjectProvider>
               <SessionProvider>
                 <ChatModelProvider agentId="main">
-                  <Chat>
+                  <Chat messages={messages}>
                     <Thread
                       compact={surface.mobile}
                       topLeft={<div data-testid="corner-controls">controls</div>}
@@ -312,5 +312,61 @@ describe(".footer-meta", () => {
     const usageRule = rule(".footer-meta-usage");
     expect(usageRule).toMatch(/grid-column:\s*2 \/ span 2;/);
     expect(usageRule).toMatch(/grid-template-columns:\s*subgrid;/);
+  });
+});
+
+describe("the reply footer's actions trigger (live phone check SHELL-11)", () => {
+  // The reply carries a transcript entry, so its footer holds the real actions menu (fork, rewind, delete, link).
+  const WITH_MENU = MESSAGES.map((m) =>
+    m.role === "assistant" ? { ...m, metadata: { custom: { transcriptSeqs: [2], entryLocators: [{ entryId: "entry-a1", turnNo: 1 }] } } } : m,
+  );
+  const css = read("index.css");
+  /** The declarations of a rule inside the stylesheet's coarse-pointer block. */
+  const coarse = (selector: string) => {
+    const block = css.slice(css.indexOf("@media (pointer: coarse) {"));
+    return block.match(new RegExp(`${selector.replace(/[.:[\]()]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? "";
+  };
+
+  it("never gives way to the line before it: it does not shrink, and its row clips across only", async () => {
+    renderThread(WITH_MENU);
+    const trigger = await screen.findByRole("button", { name: "Message actions" });
+    expect(trigger.closest("[data-progress-slot]")).not.toBeNull();
+    // At 320 a full footer squeezed it to its 16 px icon, a 16 by 28 press, beside 53 px of empty line.
+    expect(trigger).toHaveClass("shrink-0", "w-7", "h-7", "relative", "footer-actions-trigger");
+    const row = trigger.parentElement as HTMLElement;
+    expect(row).toHaveClass("overflow-x-clip", "whitespace-nowrap", "min-w-0", "flex-1");
+    expect(row).not.toHaveClass("overflow-hidden");
+  });
+
+  it("keeps its 28 px circle wherever its press is wider: the fill on hover and while open is the circle's", async () => {
+    renderThread(WITH_MENU);
+    const trigger = await screen.findByRole("button", { name: "Message actions" });
+    const circle = trigger.firstElementChild as HTMLElement;
+    expect(circle).toHaveClass("w-7", "h-7", "rounded-full", "group-hover/actions:bg-muted", "group-data-[state=open]/actions:bg-muted");
+    expect(trigger).toHaveClass("group/actions");
+    expect(trigger.className.split(/\s+/).filter((c) => /bg-muted/.test(c))).toEqual([]);
+  });
+
+  it("on a touch screen is 44 px wide and takes the press 8 px over and under itself, and 3 px back into its gap", () => {
+    expect(coarse("[data-progress-slot] .footer-actions-trigger")).toMatch(/width:\s*2\.75rem;/);
+    const layer = coarse("[data-progress-slot] button.footer-actions-trigger::before");
+    expect(layer).toMatch(/content:\s*"";/);
+    expect(layer).toMatch(/position:\s*absolute;/);
+    const inset = layer.match(/inset:\s*-0\.5rem 0 -0\.5rem -(\d+)px;/);
+    expect(inset).not.toBeNull();
+    // 28 px tall in a 30 px slot: 8 px over and under make 44.
+    expect(28 + 8 + 8).toBe(44);
+    // Back into the row's gap (gap-1, 4 px, between the usage's box and the trigger: the line's -mr-0.5 gives back
+    // its pr-0.5), a pixel short of the usage: the phone's overlay scrollbar takes the row end's last 2 or 3 px.
+    const back = Number(inset?.[1]);
+    const thread = read("components/assistant-ui/thread/AssistantMessage.tsx");
+    expect(thread).toMatch(/flex-1 items-center gap-1 overflow-x-clip/);
+    expect(read("components/assistant-ui/thread/AssistantMessageFooterMetadata.tsx")).toMatch(/className="footer-meta -mr-0\.5 h-5 pr-0\.5"/);
+    expect(back).toBe(3);
+    expect(4 - back).toBeGreaterThanOrEqual(1);
+  });
+
+  it("holds the same width before it appears, so the footer does not move when it fades in", () => {
+    expect(read("components/assistant-ui/thread/message-parts.tsx")).toMatch(/<span className="footer-actions-trigger w-7 h-7 shrink-0" aria-hidden \/>/);
   });
 });

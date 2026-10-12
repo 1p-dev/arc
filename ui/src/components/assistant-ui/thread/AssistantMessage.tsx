@@ -734,7 +734,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
               the tab order (the axe aria-hidden-focus violation). */}
           {footerSettled && (
             <Fragment>
-              <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
+              {/* Clipped across only: the actions trigger's press reaches over and under the row on a touch screen. */}
+              <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-x-clip whitespace-nowrap text-xs text-muted-foreground">
                 <MessageTime date={message.createdAt} />
                 {showLog && (
                   <ProgressLogToggle

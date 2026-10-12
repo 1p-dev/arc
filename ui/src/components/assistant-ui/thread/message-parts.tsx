@@ -158,7 +158,7 @@ export const MessageOverflowMenu = () => {
   // send): the menu can't act until the seq lands, but it will. Reserve its exact
   // w-7 h-7 footprint now so the action row holds its height AND width -- the
   // button then just fades into the slot, no reflow / page jump when it appears.
-  if (!locator && !seqs.length) return <span className="w-7 h-7 shrink-0" aria-hidden />;
+  if (!locator && !seqs.length) return <span className="footer-actions-trigger w-7 h-7 shrink-0" aria-hidden />;
 
   // Dropdown only — chat message bodies keep native right-click (text
   // selection), so no RowActionsContextMenu here.
@@ -210,12 +210,17 @@ export const MessageOverflowMenu = () => {
       contentClassName="min-w-[180px]"
       ariaLabel="Message actions"
       trigger={
+        // Never narrower than its 28 px, whatever the footer holds: the line before it gives way instead (live phone
+        // check SHELL-11: at 320 it shrank to its 16 px icon). In a reply's footer on a touch screen it is 44 px wide
+        // and its press reaches 44 px tall (`.footer-actions-trigger`, index.css); its 28 px circle stays the circle.
         <button
           type="button"
           title="Message actions"
-          className="inline-flex items-center justify-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:text-foreground data-[state=open]:bg-muted transition-colors fade-in-soft"
+          className="footer-actions-trigger group/actions relative inline-flex w-7 h-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-colors fade-in-soft"
         >
-          <MoreHorizontal className="w-4 h-4" />
+          <span className="inline-flex w-7 h-7 items-center justify-center rounded-full transition-colors group-hover/actions:bg-muted group-data-[state=open]/actions:bg-muted">
+            <MoreHorizontal className="w-4 h-4" />
+          </span>
         </button>
       }
     />

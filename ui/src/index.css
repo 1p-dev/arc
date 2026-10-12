@@ -1385,6 +1385,27 @@
   min-width: 0;
 }
 
+/* The reply footer's actions trigger on a touch screen (message-parts.tsx; live
+   phone check SHELL-11): a finger's 44 px press. It is 44 px wide in the row
+   (the footer line gives way to it; the slot it holds before it appears is
+   too), and the 30 px footer slot cannot be taller, so an invisible layer
+   takes the press 8 px over and under it. The row clips only across
+   (AssistantMessage.tsx), so the layer is not cut. At the row's end the
+   phone's overlay scrollbar (12 px wide, always shown) takes its last 2 or 3
+   px, so the layer reaches 3 px back into the row's 4 px gap, a pixel short
+   of the usage before it. A user message's menu and the desktop are as they
+   were. */
+@media (pointer: coarse) {
+  [data-progress-slot] .footer-actions-trigger {
+    width: 2.75rem;
+  }
+  [data-progress-slot] button.footer-actions-trigger::before {
+    content: "";
+    position: absolute;
+    inset: -0.5rem 0 -0.5rem -3px;
+  }
+}
+
 /* Avatar pop-in: transform+opacity only, so surrounding layout never moves.
    Applied via avatarPopClass() (ui/src/lib/avatarPop.ts) to avatars whose
    item timestamp is fresh -- new arrivals bounce, reloaded history stays
