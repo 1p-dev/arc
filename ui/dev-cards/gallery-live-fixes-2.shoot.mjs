@@ -314,7 +314,10 @@ for (const width of widths) {
           const base = Number(t.getAttribute("y"));
           const box = { left: b.x - 1, top: base - 10, right: b.x + b.width + 1, bottom: base + 4 };
           const crossings = lines.map((line) => line.points.filter(([x, y]) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom).length);
-          return { text: t.textContent, compare: t.hasAttribute("data-compare"), box: { x: Math.round(b.x * 10) / 10, y: base - 9, w: Math.round(b.width * 10) / 10, h: 12 }, crossings };
+          // Where it sits against its dot (its baseline less the dot's centre, the same line's dot at its x): -10 over it.
+          const dot = [...svg.querySelectorAll("circle.uc-chart-dot")].find((c) => c.hasAttribute("data-compare") === t.hasAttribute("data-compare") && Math.abs(Number(c.getAttribute("cx")) - Number(t.getAttribute("x"))) < 0.5);
+          const fromDot = dot ? Math.round(base - Number(dot.getAttribute("cy"))) : null;
+          return { text: t.textContent, compare: t.hasAttribute("data-compare"), fromDot, box: { x: Math.round(b.x * 10) / 10, y: base - 9, w: Math.round(b.width * 10) / 10, h: 12 }, crossings };
         });
         const meets = [];
         values.forEach((a, i) =>

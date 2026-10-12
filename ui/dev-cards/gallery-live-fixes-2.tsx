@@ -11,7 +11,7 @@
  *   end-aligned side column. The shooter probes every control's press with elementFromPoint at 390 on a touch screen.
  * - `chart` (faults 2 and 3, R40 and R38): Priya's and Tomasz's quiz scores (a second line with gaps, values at S5 and
  *   S10) and the household spending (Jan 2025 alone before a gap, values at Jul and Sep), and the spending's first
- *   line on its own.
+ *   line on its own; and two round peaks on the top gridline (the skeptic's), a last value and a highlighted one.
  * - `slots` (fault 4, R18): the hamper shop's tasting slots, Thursday "Fully booked" and Sunday "Shop closed" with no
  *   entries; and the time-slots recipe's own sample.
  * - `deck` (fault 5, R15): a flashcards deck; the shooter focuses it, opens the fan with Enter and closes it with Escape,
@@ -173,6 +173,18 @@ const ONE_LINE: Shown = {
   data: { thisYear: THIS_YEAR },
 };
 
+/** The skeptic's round peaks (2026-10-12): a last value and a highlighted one on the top gridline, written over their dots. */
+const PEAK_LAST: Shown = {
+  title: "Practice scores, five weeks",
+  components: [{ id: "root", component: "Chart", kind: "line", points: [60, 72, 80, 90, 100].map((value, i) => ({ label: `W${i + 1}`, value })), unit: "/100" }],
+  data: {},
+};
+const PEAK_HIGHLIGHT: Shown = {
+  title: "Battery charge by month",
+  components: [{ id: "root", component: "Chart", kind: "line", points: [40, 70, 100, 80, 75, 60].map((value, i) => ({ label: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"][i], value })), unit: "%", highlight: "Mar" }],
+  data: {},
+};
+
 /** The look group's time-slots card in the recheck (ui_vdjv64jc5z2dtkw64uzl): two days with news in their names and no entries. */
 const SLOTS_LIVE: Shown = {
   title: "Hamper shop · tasting slots",
@@ -270,7 +282,7 @@ const TWELVE: Shown = {
 
 const CASES: Case[] = [
   { id: "products", note: "fault 1: a link 2 px over a button in a side column; on a touch screen no press covers another control's face or press", cards: [PRODUCTS] },
-  { id: "chart", note: "faults 2 and 3: a lone second-series point is drawn as its dot; no line runs through a value", cards: [SCORES, SPENDING, ONE_LINE] },
+  { id: "chart", note: "faults 2 and 3: a lone second-series point is drawn as its dot; no line runs through a value", cards: [SCORES, SPENDING, ONE_LINE, PEAK_LAST, PEAK_HIGHLIGHT] },
   { id: "slots", note: "fault 4: a day with no slots still shows its name, and its note when it has one", cards: [SLOTS_LIVE, recipe(SLOTS_RECIPE as Recipe)] },
   { id: "deck", note: "fault 5: the deck's ring where focus lands after the fan closes", cards: [DECK] },
   { id: "checklist", note: "fault 6: unticked circles at 3:1 or more", cards: [CHECKLIST] },
