@@ -2,7 +2,8 @@
  * The chat thread keeps clear bands on a phone (planning/ui-cards/DECISIONS.md 97, lane shell-phone): nothing in the
  * thread sits under the floating chat controls at any scroll position, nothing sits under the "Start of reply" or
  * jump pills when the thread rests at its end, the reply a "Start of reply" jump lands on starts in the open, and every
- * reply footer is whole (each piece shown entire or not at all, its actions menu on screen, no dangling separator).
+ * reply footer is whole (each piece shown entire or not at all, its actions menu on screen, no dangling separator), its
+ * actions trigger never narrower than its own width, with a 44 px press on a touch screen (live phone check SHELL-11).
  * While the composer's field has focus on a phone the controls' band steps aside, as the tab bar does, and returns.
  * At 320, 375, 390 and 430 wide, light and dark, with the composer idle and with a four-line draft and the keyboard
  * up (the window shrunk by the keyboard's height), in a long thread and a short one. At 1280 the desktop thread is
@@ -157,6 +158,30 @@ function measure(): Report {
     for (const button of row.querySelectorAll<HTMLElement>("button")) {
       if (!inside(box(button.getBoundingClientRect()), rowBox) || !inside(box(button.getBoundingClientRect()), viewport)) {
         footerFaults.push(`button off the row: ${button.getAttribute("aria-label") ?? (button.textContent ?? "").trim()}`);
+      }
+    }
+    // The actions trigger never gives way to the line (live phone check SHELL-11: 16 px wide at 320 on a full footer):
+    // 28 px under a mouse, 44 on a touch screen, where its press reaches 44 px each way, every point of it its own.
+    // Its press is read only where nothing else (the controls' band, a pill, the composer) lies over where it reaches.
+    const trigger = row.querySelector<HTMLElement>("button[title='Message actions']");
+    if (trigger) {
+      const t = box(trigger.getBoundingClientRect());
+      const coarse = matchMedia("(pointer: coarse)").matches;
+      const wide = coarse ? 44 : 28;
+      if (t.right - t.left < wide - 0.5) footerFaults.push(`actions trigger ${Math.round((t.right - t.left) * 10) / 10} px wide, not ${wide}`);
+      const reach: Box = { left: t.left - 3, top: t.top - 8, right: t.right, bottom: t.bottom + 8 };
+      if (coarse && inside(reach, viewport) && !obstacles.some((o) => meets(reach, o.box)) && !(controls && meets(reach, controls))) {
+        const own = (x: number, y: number) => {
+          const at = document.elementFromPoint(x, y);
+          return at !== null && trigger.contains(at);
+        };
+        const midX = (t.left + t.right) / 2;
+        const midY = (t.top + t.bottom) / 2;
+        let across = 0;
+        let down = 0;
+        for (let x = Math.floor(t.left) - 12; x < t.right + 12; x += 1) if (own(x + 0.5, midY)) across += 1;
+        for (let y = Math.floor(t.top) - 12; y < t.bottom + 12; y += 1) if (own(midX, y + 0.5)) down += 1;
+        if (across < 44 || down < 44) footerFaults.push(`actions trigger's press ${across} x ${down}, not 44 x 44`);
       }
     }
     for (const stop of row.querySelectorAll<HTMLElement>("[tabindex='0']")) {
