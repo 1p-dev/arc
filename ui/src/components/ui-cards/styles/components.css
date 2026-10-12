@@ -1911,13 +1911,16 @@
   flex-direction: column;
   color: var(--uc-fg);
 }
+/* The opened card scrolls up and down inside itself, its overscroll contained that way only: contained across too, it
+   stopped a sideways swipe short of the page's root, and on a touch screen Chrome took the swipe for a back or forward
+   one and left the chat (lane strip-overscroll; the strip's own rule below says why) */
 .ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) {
   height: auto;
   bottom: auto;
   min-height: var(--uc-card-h, 300px);
   max-height: calc(100dvh - 96px);
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto contain;
 }
 /* The opened card is the reading surface (DECISIONS 54): the chat column's width at real size (CardStack.tsx sets
    it), the picture as wide as the card, the whole text at the reply's sizes, and the item's links as buttons; on a

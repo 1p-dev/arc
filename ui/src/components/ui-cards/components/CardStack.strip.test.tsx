@@ -547,8 +547,9 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
   // scroller on the way with `overscroll-behavior-x: contain` or `none` stops the swipe short of the root, the page then
   // reports nothing, and the browser decides on whatever it was last told, or on nothing: on the strip's first card a
   // swipe to the right went back a page, on its last a swipe to the left forward (headless Chrome 153, touch emulated,
-  // 320, 390 and 430: .local/cards-shots/strip-overscroll/tools/backswipe.mjs). So nothing in the strip may stop a
-  // sideways swipe: the strip's own overscroll is auto across, and a card's is contained up and down only.
+  // 320, 390 and 430), and on the fan's opened card either way (768 and 1280 with touch;
+  // .local/cards-shots/strip-overscroll/tools/backswipe.mjs). So nothing in the strip or the fan may stop a sideways
+  // swipe: the strip's own overscroll is auto across, and an opened card's is contained up and down only.
 
   it("leaves the browser's swipe to the page's root, which refuses it: html and body set overscroll-behavior none", () => {
     const root = fs.readFileSync(path.resolve(__dirname, "../../../index.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -561,9 +562,9 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
     expect(overscroll(box)).toEqual({ x: "auto", y: "auto", from: { x: ".ui-card .uc-strip", y: "" } });
     for (const card of stripCards(dialog)) expect(overscroll(card)).toEqual({ x: "auto", y: "contain", from: { x: ".ui-card .uc-strip > .uc-rcard", y: ".ui-card .uc-strip > .uc-rcard" } });
     const rules = allRules();
-    // Without the strip's card rule a card would be the fan's opened card, contained both ways, and stop every swipe.
+    // Without the strip's card rule a card is the fan's opened card, which is contained up and down only too (below).
     const fanOnly = rules.filter((r) => !r.selectors.includes(".ui-card .uc-strip > .uc-rcard"));
-    expect(overscroll(stripCards(dialog)[0], fanOnly).x).toBe("contain");
+    expect(overscroll(stripCards(dialog)[0], fanOnly)).toMatchObject({ x: "auto", y: "contain" });
     for (const el of [box, ...box.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
   });
 
@@ -584,6 +585,47 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
     const rules = allRules();
     for (const el of [box, ...box.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
     expect(overscroll(card, rules)).toMatchObject({ x: "auto", y: "contain" });
+  });
+
+  // The fan, at 700 px and over, on a touch screen (a tablet, a touch laptop): a sideways swipe on the opened card went
+  // back a page at 768 and 1280 while that card was contained both ways.
+  const OPENED = '.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open])';
+  for (const width of [768, 1280]) {
+    it(`stops none on the fan's opened card at ${width} px: contained up and down only, nothing in the fan stopping a swipe`, async () => {
+      screenW.value = width;
+      Object.assign(window, { innerWidth: width });
+      const { dialog } = await openSites(12);
+      expect(strip(dialog)).toBeNull();
+      const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[1];
+      fireEvent.click(card);
+      expect(card).toHaveAttribute("aria-pressed", "true");
+      const rules = allRules();
+      expect(overscroll(card, rules)).toEqual({ x: "auto", y: "contain", from: { x: OPENED, y: OPENED } });
+      const stage = dialog.querySelector(".uc-fan-stage") as HTMLElement;
+      for (const el of [stage, ...stage.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
+    });
+  }
+
+  it("stops none on a flashcard opened and turned in the fan", async () => {
+    Object.assign(window, { innerWidth: 1280 });
+    screenW.value = 1280;
+    render(
+      <CardStack {...host("deck")} label="Honeybees" back={BACKS} action={{ event: { name: "done" } }} onChange={vi.fn()} value={{}}>
+        {FRONTS}
+      </CardStack>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
+    const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[0];
+    fireEvent.click(card);
+    await waitFor(() => expect(card).toHaveAttribute("data-turn", "front"));
+    fireEvent.click(card);
+    await waitFor(() => expect(card).toHaveAttribute("data-turn", "back"));
+    const rules = allRules();
+    expect(overscroll(card, rules)).toMatchObject({ x: "auto", y: "contain" });
+    const stage = dialog.querySelector(".uc-fan-stage") as HTMLElement;
+    for (const el of [stage, ...stage.querySelectorAll("*")]) expect(overscroll(el, rules).x, el.outerHTML.slice(0, 80)).toBe("auto");
   });
 });
 
