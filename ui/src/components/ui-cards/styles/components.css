@@ -3275,6 +3275,27 @@
     margin-right: auto;
   }
 }
+/* Under 375 px one line has no room for the place, the tally, Start over, Fan and Grid and the close (it ran 12 to 20 px
+ * past a 320 px screen, 36 px with a 57-card deck's numbers): the tally goes under the place, two short lines as tall
+ * as the controls beside them. */
+@media (max-width: 374px) {
+  .ui-card.uc-overlay[data-flip] .uc-overlay-tools {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .ui-card.uc-overlay[data-flip] .uc-overlay-tools > * {
+    grid-row: 1 / 3;
+  }
+  .ui-card.uc-overlay[data-flip] .uc-overlay-tools > :is(.uc-overlay-count, .uc-overlay-tally) {
+    grid-row: auto;
+    grid-column: 1;
+    line-height: 16px;
+  }
+}
 
 /* ── Added under DECISIONS 92 (lane cards-chart) ──────────────────────────
  * Chart: bars or a line drawn as plain SVG (Chart.tsx measures the room and lays them out). The marks in the brand
