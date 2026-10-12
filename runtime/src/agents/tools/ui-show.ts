@@ -2,7 +2,7 @@ import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
 import type { CardChannels, CardChannelTurnContext } from "../../ui-cards/channels/channels.js";
 import { newUiId } from "../../ui-cards/ids.js";
-import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe } from "../../ui-cards/recipes/fill.js";
+import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe, isRecipeFill } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
@@ -47,13 +47,16 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * refused with the recipe to use instead and the ui-cards skill for composing
  * the deck it drew (`recipeRetiredHint`); the deck component stays in the canon.
  *
- * `ui_show { recipe, data }` with no components uses the recipe as it is
- * (DECISIONS 68, `ui-cards/recipes/fill.ts`): the recipe's components over the
- * agent's data, the agent's head and final actions where it gives them. A
- * data shape unlike the sample's is refused at pointers into `data`; the card
- * is then built and stored exactly as a components call would be, carrying
- * its recipe's name marked filled, and the result's details keep the card as
- * shown (`fill`) for the rebuild.
+ * `ui_show { recipe, data }` uses the recipe as it is (DECISIONS 68,
+ * `ui-cards/recipes/fill.ts`): the recipe's components over the agent's data,
+ * the agent's head and final actions where it gives them. It draws the recipe
+ * whatever else is sent (DECISIONS 71, `isRecipeFill`, the test the rebuild
+ * reads the call by): components beside a recipe and data are ignored, and the
+ * result says so (`UI_FILL_COMPONENTS_IGNORED_HINT`); a custom layout is
+ * components without a recipe. A data shape unlike the sample's is refused at
+ * pointers into `data`; the card is then built and stored exactly as a
+ * components call would be, carrying its recipe's name marked filled, and the
+ * result's details keep the card as shown (`fill`) for the rebuild.
  *
  * One card that waits per turn (round 33 of the steering runs): a card that
  * waits is refused while another the same turn showed is still open
@@ -87,6 +90,11 @@ export const UI_FILL_INVALID_HINT = "Fix the listed paths in data and call ui_sh
  * followed one (live check 2026-10-12).
  */
 export const UI_FILL_LIST_HINT = `Do as each listed hint says: ${FILL_LIST_WAY_OUT} (sent as components, without recipe). Call ui_show again in this turn.`;
+/**
+ * A recipe named with data and components beside them (DECISIONS 71): the recipe is drawn, or its fill refused, and
+ * the agent's components never are. Said in the result, shown or refused, so the agent learns which call it made.
+ */
+export const UI_FILL_COMPONENTS_IGNORED_HINT = "Your components were ignored: recipe with data draws the recipe. For your own layout, send components without recipe.";
 export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
   "Cards cannot be shown on this channel. Ask in words here; for a form or a secret, ask the person to answer in Easy, where the card can be shown.";
 export const UI_UNAVAILABLE_MESSAGE =
@@ -182,7 +190,7 @@ export const UiShowInput = {
     },
     data: {
       type: "object",
-      description: "The data model: the values the components bind. A JSON object. With recipe and no components, shaped like the recipe's sample data.",
+      description: "The data model: the values the components bind. A JSON object. With recipe, shaped like the recipe's sample data.",
     },
     wait: {
       type: "boolean",
@@ -279,7 +287,7 @@ function recipeFor(name: string, ctx: UiToolContext): Recipe | undefined {
 function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
   const recipe = recipeFor(name, ctx);
   if (!recipe) {
-    return noSuchRecipe(name, ctx);
+    return noSuchRecipe(name, ctx, null);
   }
   const result = recipeResult(recipe);
   const renamed = renamedRecipe(name);
@@ -290,11 +298,13 @@ function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
 /**
  * A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. A
  * slip on an old name is suggested as the new one. A retired recipe's name is refused with what to use instead, for
- * an agent that has the pictures and the skill; a sandboxed agent never had it and gets its own list.
+ * an agent that has the pictures and the skill; a sandboxed agent never had it and gets its own list. `lead` goes
+ * before the hint: a fill's word that the components beside it were ignored.
  */
-function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
+function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null): UiToolResult {
   const allowed = recipesFor(ctx);
   const retired = ctx.sandboxed ? undefined : retiredRecipe(name);
+  const led = (hint: string) => (lead ? `${lead} ${hint}` : hint);
   if (retired && allowed.includes(retired.instead)) {
     return toolText({
       error: "ui_invalid",
@@ -305,7 +315,7 @@ function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
           hint: `"${retired.instead}" for a set of pictures, the ui-cards skill for a composed deck`,
         },
       ],
-      hint: recipeRetiredHint(retired.name, retired.instead),
+      hint: led(recipeRetiredHint(retired.name, retired.instead)),
     });
   }
   const old = Object.keys(RECIPE_RENAMES).filter((from) => allowed.includes(RECIPE_RENAMES[from] ?? ""));
@@ -320,7 +330,7 @@ function noSuchRecipe(name: string, ctx: UiToolContext): UiToolResult {
         hint: suggestion ? `did you mean "${suggestion}"?` : `Recipes: ${allowed.join(", ")}.`,
       },
     ],
-    hint: `Call ui_show with only recipe, one of: ${allowed.join(", ")}.`,
+    hint: led(`Call ui_show with only recipe, one of: ${allowed.join(", ")}.`),
   });
 }
 
@@ -419,27 +429,34 @@ export function createUiTools(deps: UiToolsDeps): {
       let filled: Extract<FillOutcome, { ok: true }> | null = null;
       // A recipe filled under its old name (DECISIONS 75): the result says what it is called now.
       let renamedFrom: string | null = null;
-      const withRenamed = (hint: string) => (renamedFrom ? `${recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom))} ${hint}` : hint);
-      if (typeof params.recipe === "string" && params.components === undefined) {
-        // A recipe asked for on its own is the agent reaching for a card to
-        // start from: it is returned, and nothing is shown or stored.
-        if (params.data === undefined) {
-          return answerRecipe(params.recipe, ctx);
-        }
-        // A recipe with data and no components is the recipe used as it is.
+      // Components sent beside a recipe and data (DECISIONS 71): ignored, and the fill's result says so.
+      let ignoredComponents = false;
+      const fillNotes = () =>
+        [renamedFrom ? recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom)) : null, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null].filter(
+          (note): note is string => note !== null,
+        );
+      const fillHint = (hint: string) => [...fillNotes(), hint].join(" ");
+      if (typeof params.recipe === "string" && isRecipeFill(params)) {
+        // A recipe with data is the recipe used as it is, whatever else is sent (DECISIONS 71): the rebuild reads the
+        // call by the same test, so the card it rebuilds is the card shown.
+        ignoredComponents = params.components !== undefined;
         const recipe = recipeFor(params.recipe, ctx);
         if (!recipe) {
-          return noSuchRecipe(params.recipe, ctx);
+          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null);
         }
         const outcome = fillRecipe(recipe, params);
         renamedFrom = renamedRecipe(params.recipe) ? params.recipe.trim() : null;
         if (!outcome.ok) {
           // A list past its cap has one way out, the one its errors give; anything else is the data's shape.
           const tooLong = outcome.errors.some((error) => error.hint?.endsWith(FILL_LIST_WAY_OUT));
-          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(tooLong ? UI_FILL_LIST_HINT : UI_FILL_INVALID_HINT) });
+          return toolText({ error: "ui_invalid", errors: outcome.errors.slice(0, MAX_LOCATED_ERRORS), hint: fillHint(tooLong ? UI_FILL_LIST_HINT : UI_FILL_INVALID_HINT) });
         }
         filled = outcome;
         card = outcome.show;
+      } else if (typeof params.recipe === "string" && params.components === undefined) {
+        // A recipe asked for without data is the agent reaching for a card to
+        // start from: it is returned, and nothing is shown or stored.
+        return answerRecipe(params.recipe, ctx);
       } else {
         // The recipe it started from is the agent's own business: the card is its components.
         card = { ...params };
@@ -461,7 +478,7 @@ export function createUiTools(deps: UiToolsDeps): {
       const built = builder.build(card, { sessionKey, agentId: ctx.agentId }, { uiId: newId(), at: new Date(deps.now()).toISOString() });
       if (!built.ok) {
         return filled
-          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: withRenamed(UI_FILL_INVALID_HINT) })
+          ? toolText({ error: "ui_invalid", errors: built.errors.slice(0, MAX_LOCATED_ERRORS), hint: fillHint(UI_FILL_INVALID_HINT) })
           : invalidResult(built.errors, ctx.sandboxed === true);
       }
       // One card that waits per turn: refused before it is stored, so nothing of it reaches the chat.
@@ -487,13 +504,14 @@ export function createUiTools(deps: UiToolsDeps): {
       if (turn) {
         rememberWaiting(turn, record.uiId);
       }
+      const notes = fillNotes();
       const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
         message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
-        ...(renamedFrom ? { hint: recipeRenamedHint(renamedFrom, currentRecipeName(renamedFrom)) } : {}),
+        ...(notes.length > 0 ? { hint: notes.join(" ") } : {}),
       });
       if (route) {
         void deps.channels?.project(record, route);

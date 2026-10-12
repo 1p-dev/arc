@@ -24,8 +24,9 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from
  * the fly for a row the previous image wrote, and replays nothing onto it: the
  * row already holds every update and answer.
  *
- * A `ui_show` call that filled a recipe (`recipe` and `data`, no components,
- * DECISIONS 68) is built from the card its result's details kept (`fill`:
+ * A `ui_show` call that filled a recipe (`recipe` and `data`, DECISIONS 68;
+ * components sent beside them were ignored, as the live call ignored them,
+ * DECISIONS 71, `isRecipeFill`) is built from the card its result's details kept (`fill`:
  * the recipe's components, the head and the final actions as they were shown)
  * and the call's own data, so a recipe changed by a later release never
  * redraws an older card; a result with no such details is filled again from

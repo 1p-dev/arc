@@ -30,6 +30,7 @@ import {
   readRecipeCard,
   recipeRenamedHint,
   recipeRetiredHint,
+  UI_FILL_COMPONENTS_IGNORED_HINT,
   UI_FILL_INVALID_HINT,
   UI_INVALID_HINT,
   UI_INVALID_HINT_SANDBOXED,
@@ -651,10 +652,16 @@ describe("ui_show with a retired recipe (DECISIONS 84)", () => {
     }
   });
 
-  it("shows a deck the agent composed, the retired name beside its components dropped as any recipe is: the deck component stays", async () => {
+  it("shows a deck the agent composed, sent without recipe: the deck component stays", async () => {
     const { components } = RETIRED_FAN.details.fill;
     expect(components.some((component) => component.component === "CardStack")).toBe(true);
-    const out = result(await real().uiShow(ctx).execute("c", { recipe: "fanned-cards", title: "Car sites", components, data: RETIRED_FAN.call.data }));
+    const uiShow = real().uiShow(ctx);
+    // The retired name with data is a fill (DECISIONS 71), whatever is beside it: refused, saying the components were
+    // ignored and how to send them, and nothing is stored.
+    const named = result(await uiShow.execute("c", { recipe: "fanned-cards", title: "Car sites", components, data: RETIRED_FAN.call.data }));
+    expect(named).toEqual({ ...refusal("fanned-cards"), hint: `${UI_FILL_COMPONENTS_IGNORED_HINT} ${recipeRetiredHint("fanned-cards", "pictures")}` });
+    expect(store.listBySession(SESSION)).toEqual([]);
+    const out = result(await uiShow.execute("c", { title: "Car sites", components, data: RETIRED_FAN.call.data }));
     expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown" });
     const stored = store.get("ui_aaaaaaaaaaaaaaaaaaaa");
     expect(stored).not.toHaveProperty("recipe");
