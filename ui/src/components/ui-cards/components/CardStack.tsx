@@ -52,6 +52,9 @@ const PHONE = 700;
 const OWN_KEYS =
   "input:not([type=checkbox]):not([type=button]):not([type=submit]):not([type=reset]),textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider],[role=spinbutton],[role=radio],[role=tab],[role=option],[role=listbox],[role=menuitem],[role=combobox],[role=textbox],[role=grid],[role=gridcell],[role=treeitem]";
 
+/** Every card of a strip a snap point again, after a swipe's window (CardStack below, live phone check D2). */
+const openSnap = (strip: HTMLElement) => strip.querySelectorAll(":scope > [data-far]").forEach((card) => card.removeAttribute("data-far"));
+
 type Item = { id: string; node: ReactNode };
 
 /**
@@ -490,6 +493,40 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     }
     return () => observer.disconnect();
   }, [stripShown, items]);
+  // One card a swipe, from any state (live phone check D2). Chrome passes a `scroll-snap-stop: always` card when a fling
+  // sets off within about a frame's travel of it: a plain page with the strip's CSS moved two cards on a swipe of 82% of
+  // the screen, mai's heavier page on one of 70%. So from a finger's touch until its fling has come to rest, only the
+  // card in place and its two neighbours are snap points (`data-far` on the rest, components.css), and the browser's own
+  // snap cannot land further. Written on the cards at the touch from the place the deck already holds: no layout read,
+  // no render, nothing done while the strip moves.
+  useEffect(() => {
+    const box = stripRef.current;
+    if (!stripShown || !box) return;
+    let down = false;
+    const touch = () => {
+      down = true;
+      const at = items.findIndex((it) => it.id === focusRef.current);
+      if (at < 0) return;
+      items.forEach((it, i) => cardRefs.current[it.id]?.toggleAttribute("data-far", Math.abs(i - at) > 1));
+    };
+    const lift = () => {
+      down = false;
+    };
+    // At rest after the finger has gone (a scroll that ends under the finger is not the fling's end).
+    const rest = () => {
+      if (!down) openSnap(box);
+    };
+    box.addEventListener("touchstart", touch, { passive: true });
+    box.addEventListener("touchend", lift, { passive: true });
+    box.addEventListener("touchcancel", lift, { passive: true });
+    box.addEventListener("scrollend", rest);
+    return () => {
+      box.removeEventListener("touchstart", touch);
+      box.removeEventListener("touchend", lift);
+      box.removeEventListener("touchcancel", lift);
+      box.removeEventListener("scrollend", rest);
+    };
+  }, [stripShown, items]);
 
   // Escape, the focus trap, and the first focus once the fan has landed.
   useEffect(() => {
@@ -583,6 +620,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       setFocus(cardId);
       focusRef.current = cardId;
     }
+    // Every card a snap point again first: a card a tap left out of the swipe's window would not hold the strip.
+    openSnap(box);
     const left = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2;
     if (typeof box.scrollTo === "function") box.scrollTo({ left, behavior: reduce ? "instant" : "smooth" });
     else box.scrollLeft = left;

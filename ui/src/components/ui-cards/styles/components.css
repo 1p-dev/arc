@@ -2131,6 +2131,11 @@
   scroll-snap-align: center;
   scroll-snap-stop: always;
 }
+/* From a finger's touch until its fling rests, only the card in place and its neighbours are snap points: Chrome passes a
+   snap-stop card a fling sets off just short of, so a hard swipe moved two cards (live phone check D2; CardStack.tsx) */
+.ui-card .uc-strip > .uc-rcard[data-far] {
+  scroll-snap-align: none;
+}
 /* A card's contents, out of reach until it is in place: the box itself stays, so the card's own layout is the card's */
 .ui-card .uc-strip-body {
   display: contents;

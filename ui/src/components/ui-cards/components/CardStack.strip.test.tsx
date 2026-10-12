@@ -441,6 +441,107 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
   });
 });
 
+describe("one card a swipe, from any state (live phone check D2)", () => {
+  /** The cards (by place, from 0) a swipe's window has taken out of the snap. */
+  const far = (dialog: HTMLElement) => stripCards(dialog).flatMap((card, i) => (card.hasAttribute("data-far") ? [i] : []));
+  /** Card 6 of 12 in place, as a swipe there and its rest would leave it. */
+  async function atSix() {
+    const opened = await openSites(12);
+    see({ 0: 0, 5: 1 });
+    expect(place(opened.dialog)).toBe("6 / 12");
+    return opened;
+  }
+
+  it("takes a card the window leaves out out of the snap: Chrome passes a snap-stop card a fling sets off just short of", () => {
+    expect(rule(".ui-card .uc-strip > .uc-rcard[data-far]")).toMatch(/scroll-snap-align:\s*none/);
+    // The cards keep their own snap and its stop otherwise.
+    expect(rule(".ui-card .uc-strip > .uc-rcard")).toMatch(/scroll-snap-stop:\s*always/);
+  });
+
+  it("from a finger's touch to its fling's rest, snaps only to the card in place and its neighbours, reading no layout", async () => {
+    const { dialog } = await atSix();
+    const box = strip(dialog) as HTMLElement;
+    layoutReads = 0;
+    fireEvent.touchStart(box);
+    expect(far(dialog)).toEqual([0, 1, 2, 3, 7, 8, 9, 10, 11]);
+    // A hard fling passes card 7 and shows most of card 8 on its way (the observer says so): the window stays put.
+    see({ 5: 0.4, 6: 0.6 });
+    expect(place(dialog)).toBe("7 / 12");
+    see({ 6: 0.45, 7: 0.55 });
+    fireEvent.touchEnd(box);
+    expect(far(dialog)).toEqual([0, 1, 2, 3, 7, 8, 9, 10, 11]);
+    // It comes to rest on card 7, the furthest it can: every card a snap point again.
+    see({ 7: 0.2, 6: 1 });
+    fireEvent(box, new Event("scrollend"));
+    expect(far(dialog)).toEqual([]);
+    expect(place(dialog)).toBe("7 / 12");
+    // Nothing of the layout was read, and nothing but the finger scrolled the strip.
+    expect(layoutReads).toBe(0);
+    expect(scrolls).toHaveLength(0);
+    // The next touch holds the snap round the card now in place.
+    fireEvent.touchStart(box);
+    expect(far(dialog)).toEqual([0, 1, 2, 3, 4, 8, 9, 10, 11]);
+    fireEvent.touchCancel(box);
+    fireEvent(box, new Event("scrollend"));
+    expect(far(dialog)).toEqual([]);
+  });
+
+  it("keeps the window through a scroll that ends under the finger, and lets go at the rest after it", async () => {
+    const { dialog } = await atSix();
+    const box = strip(dialog) as HTMLElement;
+    fireEvent.touchStart(box);
+    fireEvent(box, new Event("scrollend"));
+    expect(far(dialog)).toHaveLength(9);
+    fireEvent.touchEnd(box);
+    fireEvent(box, new Event("scrollend"));
+    expect(far(dialog)).toEqual([]);
+  });
+
+  it("gives every card its snap back before an arrow, a key or a tap on a peeking card scrolls the strip", async () => {
+    const { dialog } = await atSix();
+    const box = strip(dialog) as HTMLElement;
+    // What the strip holds out of the snap at each scroll it is asked for.
+    const heldAtScroll: number[] = [];
+    stand(Element.prototype, "scrollTo", {
+      writable: true,
+      value(this: Element, options: ScrollToOptions) {
+        heldAtScroll.push(this.querySelectorAll(":scope > [data-far]").length);
+        scrolls.push({ left: options.left ?? 0, behavior: options.behavior });
+      },
+    });
+    // A tap: the finger lifts with nothing scrolled, so no rest lets the window go.
+    fireEvent.touchStart(box);
+    fireEvent.touchEnd(box);
+    expect(far(dialog)).toHaveLength(9);
+    // End goes to card 12, which the window had left out: it is a snap point again before the strip moves.
+    fireEvent.keyDown(window, { key: "End" });
+    expect(scrolls.at(-1)).toEqual({ left: placeOf(11), behavior: "smooth" });
+    see({ 5: 0, 11: 1 });
+    fireEvent.touchStart(box);
+    fireEvent.touchEnd(box);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Previous card" }));
+    fireEvent.touchStart(box);
+    fireEvent.touchEnd(box);
+    fireEvent.click(stripCards(dialog)[9]);
+    expect(heldAtScroll).toEqual([0, 0, 0]);
+    expect(far(dialog)).toEqual([]);
+  });
+
+  it("listens to the finger without holding up the scroll: the touch listeners are passive", async () => {
+    const added: Array<[string, unknown]> = [];
+    const add = EventTarget.prototype.addEventListener;
+    stand(EventTarget.prototype, "addEventListener", {
+      writable: true,
+      value(this: EventTarget, type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) {
+        if (this instanceof HTMLElement && this.classList.contains("uc-strip")) added.push([type, options]);
+        return add.call(this, type, listener, options);
+      },
+    });
+    await openSites(12);
+    for (const type of ["touchstart", "touchend", "touchcancel"]) expect(added).toContainEqual([type, { passive: true }]);
+  });
+});
+
 describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
   async function openFlash(value: Record<string, string> = {}) {
     const h = host("deck");

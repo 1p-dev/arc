@@ -73,7 +73,8 @@ describe("fitHitAreas", () => {
     fitHitAreas(root);
     // Up to the picture with a pixel to spare (11 px of gap), and half the 2 px gap to the button, less half a pixel.
     expect(link.style.getPropertyValue("--uc-hit")).toBe("-10px 0px -0.5px 0px");
-    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -5px 0px");
+    // The button, cut to half a pixel over itself, takes the 4.5 px it lost under itself, where nothing is: its 44.
+    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -9.5px 0px");
     // A picture is pressed as it is drawn, at 44 px or more: it takes no layer.
     expect(picture.style.getPropertyValue("--uc-hit")).toBe("");
     expect(clashes([picture, link, button])).toEqual([]);
@@ -87,8 +88,9 @@ describe("fitHitAreas", () => {
     const later = control('<button class="uc-btn">Later</button>', [34, 182, 61, 34], root);
     const alone = control('<button class="uc-btn" data-size="icon">Close</button>', [300, 400, 32, 32], root);
     fitHitAreas(root);
-    // The chip wants 6 px down, the disclosure 8.5 up: 12 px, so each takes up to the middle less half a pixel.
-    expect(chip.style.getPropertyValue("--uc-hit")).toBe("-6px 0px -5.5px 0px");
+    // The chip wants 6 px down, the disclosure 8.5 up: 12 px, so each takes up to the middle less half a pixel; the
+    // chip takes the half pixel it lost above itself, where nothing is.
+    expect(chip.style.getPropertyValue("--uc-hit")).toBe("-6.5px 0px -5.5px 0px");
     // Disclosure to Later, 11 px: Later wants 5, so the disclosure may take the other 5, less a pixel; Later its 5.
     expect(disclosure.style.getPropertyValue("--uc-hit")).toBe("-5.5px 0px -5px 0px");
     expect(later.style.getPropertyValue("--uc-hit")).toBe("-5px 0px -5px 0px");
@@ -103,11 +105,48 @@ describe("fitHitAreas", () => {
     const card = control('<div role="button">A card</div>', [20, 100, 300, 120], root);
     const inner = control('<a class="uc-link" href="https://example.com/b">Open</a>', [40, 180, 50, 19], card);
     fitHitAreas(root);
-    // 6 px from the field: its layer stops a pixel short of the field's face.
-    expect(remove.style.getPropertyValue("--uc-hit")).toBe("-10px -10px -10px -5px");
+    // 6 px from the field: its layer stops a pixel short of the field's face, and takes the 5 px it lost on its right.
+    expect(remove.style.getPropertyValue("--uc-hit")).toBe("-10px -15px -10px -5px");
     // Inside the card's own press, the link takes its whole 44 over the card.
     expect(inner.style.getPropertyValue("--uc-hit")).toBe("-12.5px 0px -12.5px 0px");
     expect(clashes([field, remove]).concat(clashes([inner, field, remove]))).toEqual([]);
+  });
+
+  it("grows a press cut on one side into the free space on the other, to 44 px (the flashcards' foot at 320, live phone check F8)", () => {
+    const root = document.createElement("div");
+    // After the last mark at 320 the go-again wraps under Start over: Start over's words 12 px tall, the go-again 11 px
+    // under them, and nothing over them but the result's words.
+    const restart = control('<button class="uc-btn">Start over</button>', [102, 315, 59, 12], root);
+    const again = control('<button class="uc-btn">Go again on the 3 I missed</button>', [16, 338, 193, 36], root);
+    fitHitAreas(root);
+    // Under it, the gap's share (11 px, the go-again wanting 4 of it): 6. Over it, its 16 and the 10 the cut took.
+    expect(restart.style.getPropertyValue("--uc-hit")).toBe("-26px 0px -6px 0px");
+    expect(again.style.getPropertyValue("--uc-hit")).toBe("-4px 0px -4px 0px");
+    const press = layer(restart);
+    expect(press.bottom - press.top).toBe(44);
+    expect(clashes([restart, again])).toEqual([]);
+  });
+
+  it("grows only as far as a pixel short of what lies that way, and not at all where both sides are cut", () => {
+    const root = document.createElement("div");
+    const above = control('<button class="uc-btn">Above</button>', [102, 274, 80, 34], root);
+    const restart = control('<button class="uc-btn">Start over</button>', [102, 315, 59, 12], root);
+    const again = control('<button class="uc-btn">Go again</button>', [16, 338, 193, 36], root);
+    fitHitAreas(root);
+    // The button over it is 7 px off: the gap is shared (3 px each, the button's 5 and Start over's 16 both reaching
+    // past its middle), so there is nothing to grow into; under it, 6 as before. 21 px it stays, and nothing meets.
+    expect(restart.style.getPropertyValue("--uc-hit")).toBe("-3px 0px -6px 0px");
+    // The button over it, cut under itself, takes its loss above itself instead.
+    expect(above.style.getPropertyValue("--uc-hit")).toBe("-7px 0px -3px 0px");
+    // A picture (a face with no layer) 20 px over it: its 16 over itself, and 3 of the 10 the cut took, to a pixel short
+    // of the picture.
+    const root2 = document.createElement("div");
+    const picture = control('<button class="uc-img-open">View picture</button>', [40, 115, 240, 180], root2);
+    const restart2 = control('<button class="uc-btn">Start over</button>', [102, 315, 59, 12], root2);
+    const again2 = control('<button class="uc-btn">Go again</button>', [16, 338, 193, 36], root2);
+    fitHitAreas(root2);
+    expect(restart2.style.getPropertyValue("--uc-hit")).toBe("-19px 0px -6px 0px");
+    expect(clashes([above, restart, again]).concat(clashes([picture, restart2, again2]))).toEqual([]);
   });
 
   it("never lets two presses meet, over a hundred laid-out grids of controls of every size", () => {
@@ -194,8 +233,9 @@ describe("the surface fits its presses on a touch screen", () => {
 
   it("writes each control's fitted press a frame after it is drawn, the link's stopping short of the button under it", async () => {
     const { link, button } = drawn("coarse");
-    await waitFor(() => expect(link.style.getPropertyValue("--uc-hit")).toBe("-12.5px 0px -0.5px 0px"));
-    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -5px 0px");
+    // Each takes above or below itself what the gap between them took: the link over itself, the button under itself.
+    await waitFor(() => expect(link.style.getPropertyValue("--uc-hit")).toBe("-24.5px 0px -0.5px 0px"));
+    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -9.5px 0px");
   });
 
   it("writes nothing under a mouse: the stylesheet gives no layer there", async () => {
