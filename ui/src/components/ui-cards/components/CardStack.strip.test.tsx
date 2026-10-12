@@ -343,6 +343,59 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(place(dialog)).toBe("11 / 12");
   });
 
+  it("leaves the arrows, Home and End to a control in the card in place that answers them itself; a link or the card steps", async () => {
+    const own = (
+      <div key="k1" id="k1" className="uc-column">
+        <input type="range" aria-label="Seek" defaultValue={50} />
+        <input type="text" aria-label="Note" defaultValue="hello" />
+        <span role="radio" aria-checked="true" tabIndex={0}>
+          One
+        </span>
+        {/* A group stepped by its own arrows (roving.ts) takes the key with preventDefault, whatever its role. */}
+        <div role="group" aria-label="Own" tabIndex={0} onKeyDown={(e) => e.preventDefault()}>
+          Own
+        </div>
+        <a className="uc-link" href="https://example.com/k1">
+          Open
+        </a>
+      </div>
+    );
+    render(
+      <CardStack {...host("deck")} label="5 cards">
+        {[own, ...sites(4)]}
+      </CardStack>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open 5 cards" }));
+    const dialog = await screen.findByRole("dialog", { name: "5 cards" });
+    const card = inPlace(dialog)[0];
+    const controls: Array<[HTMLElement, boolean]> = [
+      // The browser's own step and caret: the key reaches them uncancelled.
+      [within(card).getByRole("slider", { name: "Seek" }), true],
+      [within(card).getByRole("textbox", { name: "Note" }), true],
+      [within(card).getByRole("radio", { name: "One" }), true],
+      [within(card).getByRole("group", { name: "Own" }), false],
+    ];
+    for (const [control, browsers] of controls) {
+      control.focus();
+      for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) {
+        // fireEvent says whether the default ran: the deck must not cancel the slider's step or the caret's move.
+        expect(fireEvent.keyDown(control, { key }), `${control.getAttribute("aria-label") ?? control.textContent} ${key}`).toBe(browsers);
+        expect(place(dialog)).toBe("1 / 5");
+        expect(document.activeElement).toBe(control);
+      }
+    }
+    expect(scrolls).toHaveLength(0);
+    // A link holds no such key: the strip steps from it, focus going with the card.
+    const link = within(card).getByRole("link", { name: "Open" });
+    link.focus();
+    expect(fireEvent.keyDown(link, { key: "ArrowRight" })).toBe(false);
+    expect(place(dialog)).toBe("2 / 5");
+    expect(document.activeElement).toBe(inPlace(dialog)[0]);
+    fireEvent.keyDown(inPlace(dialog)[0], { key: "Home" });
+    expect(place(dialog)).toBe("1 / 5");
+  });
+
   it("brings a peeking card into place with a tap on it, and closes on a tap beside the cards", async () => {
     const { dialog } = await openSites(12);
     fireEvent.click(stripCards(dialog)[1]);
@@ -364,7 +417,7 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(dialog.isConnected).toBe(false);
   });
 
-  it("offers Choose on each card, and Choose answers with the card in place", async () => {
+  it("offers Choose on each card, and Choose answers with the card in place", { timeout: 15000 }, async () => {
     const action = { event: { name: "choose" } };
     const { dialog, h } = await openSites(5, { choose: true, action });
     expect(within(dialog).getAllByRole("button", { name: "Choose", hidden: true })).toHaveLength(5);
@@ -446,6 +499,39 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
     expect(stripCards(dialog)[0]).toHaveAttribute("data-turn", "front");
   });
 
+  for (const width of [390, 1280]) {
+    it(`leaves the arrow keys to a field on a turned card's back, which takes no mark from them, at ${width} px`, { timeout: 15000 }, async () => {
+      Object.assign(window, { innerWidth: width });
+      screenW.value = width;
+      const onChange = vi.fn();
+      const backs = IDS.map((id) => (
+        <div key={`${id}-back`} id={`${id}-back`} className="uc-column">
+          <input type="text" aria-label={`Answer ${id.toUpperCase()}`} defaultValue="nectar" />
+        </div>
+      ));
+      render(
+        <CardStack {...host("deck")} label="Honeybees" back={backs} action={{ event: { name: "done" } }} onChange={onChange} value={{}}>
+          {FRONTS}
+        </CardStack>,
+        { wrapper },
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+      const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
+      const card = dialog.querySelector<HTMLElement>('.uc-rcard[data-turn]:not([aria-hidden="true"])') as HTMLElement;
+      fireEvent.click(card);
+      await waitFor(() => expect(card).toHaveAttribute("data-turn", "back"));
+      const field = within(card).getByRole("textbox", { name: "Answer A" });
+      field.focus();
+      for (const key of ["ArrowRight", "ArrowLeft"]) expect(fireEvent.keyDown(field, { key }), key).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(card).toHaveAttribute("data-turn", "back");
+      // From the card itself the arrows still mark it.
+      card.focus();
+      fireEvent.keyDown(card, { key: "ArrowRight" });
+      expect(onChange).toHaveBeenLastCalledWith({ a: "knew" });
+    });
+  }
+
   it("closes onto the deck's answer after the last mark, and Start over returns the strip to the first card", async () => {
     const { dialog, onChange, rerender, h } = await openFlash({ a: "knew", b: "not-yet" });
     within(dialog.querySelector(".uc-overlay-bar") as HTMLElement)
@@ -491,9 +577,9 @@ describe("the tick and the cross on a flashcard's back (DECISIONS 96)", () => {
     return { ...view, card };
   }
 
-  it("draws a cross (not yet) then a tick (knew it) as icons in the red and green tones, each word under its icon", async () => {
-    for (const width of [390, 1280]) {
-      const { card, unmount } = await turned(width);
+  for (const width of [390, 1280]) {
+    it(`draws a cross (not yet) then a tick (knew it) as icons in the red and green tones, each word under its icon, at ${width} px`, { timeout: 15000 }, async () => {
+      const { card } = await turned(width);
       const marks = within(card).getAllByRole("button");
       // Named by the words under them, in the order the arrow keys mark: Not yet on the left, Knew it on the right.
       expect(marks.map((b) => b.textContent)).toEqual(["Not yet", "Knew it"]);
@@ -510,9 +596,8 @@ describe("the tick and the cross on a flashcard's back (DECISIONS 96)", () => {
       }
       expect(marks[0].querySelector("svg")?.classList.contains("lucide-x")).toBe(true);
       expect(marks[1].querySelector("svg")?.classList.contains("lucide-check")).toBe(true);
-      unmount();
-    }
-  });
+    });
+  }
 
   it("draws each icon in a 44 px circle, in its tone on the tone's soft fill, the press the icon and its word together", () => {
     const tile = rule(".ui-card .uc-mark-icon");

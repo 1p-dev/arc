@@ -45,6 +45,13 @@ const STRIP_W = 560;
  */
 const PHONE = 700;
 
+/**
+ * What answers the arrows, Home and End itself: a field, a slider, a list, a group stepped by its arrows (roving.ts). The
+ * strip does not step, nor a turned card take a mark, while one of these has the key; a press, a link or the card does.
+ */
+const OWN_KEYS =
+  "input:not([type=checkbox]):not([type=button]):not([type=submit]):not([type=reset]),textarea,select,[contenteditable]:not([contenteditable=false]),[role=slider],[role=spinbutton],[role=radio],[role=tab],[role=option],[role=listbox],[role=menuitem],[role=combobox],[role=textbox],[role=grid],[role=gridcell],[role=treeitem]";
+
 type Item = { id: string; node: ReactNode };
 
 /**
@@ -496,6 +503,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           setFocus(null);
           setTurned(false);
         } else closeCurrent();
+      } else if (/^(Arrow(Left|Right)|Home|End)$/.test(e.key) && (e.defaultPrevented || (e.target instanceof Element && e.target.closest(OWN_KEYS)))) {
+        // The control's own key (a slider's step, a caret, a group's next item): the deck leaves it to the control.
+        return;
       } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && turnedRef.current && markRef.current) {
         // A turned card is marked from the keyboard: Not yet on the left, Knew it on the right, as the buttons sit.
         e.preventDefault();
