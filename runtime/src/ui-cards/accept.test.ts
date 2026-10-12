@@ -449,6 +449,82 @@ describe("a press's context (S5): which row's button was pressed", () => {
   });
 });
 
+/**
+ * The skeptic's probe of fault 2's fix: a card that mirrors a field in its action's context (the A2UI form pattern, the
+ * Confirm fixture's shape) had its press refused once the text was long, the whole context held to `maxTextChars` bytes
+ * while the value it mirrors may be that many characters. A context is sized as values are: each text at most
+ * `maxTextChars` characters, the whole at most `maxDataBytes` bytes.
+ */
+describe("a press's context sized as its values are", () => {
+  const FORM_UI_ID = "ui_mirroredformsabcdefg";
+  beforeEach(() => {
+    store.create(
+      card({
+        uiId: FORM_UI_ID,
+        title: "A note",
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "Column", children: ["message", "subject", "send"] },
+            { id: "message", component: "TextField", label: "Message", value: { path: "/message" } },
+            { id: "subject", component: "TextField", label: "Subject", value: { path: "/subject" } },
+            { id: "send", component: "Button", label: "Send", action: { event: { name: "send", context: { message: { path: "/message" }, subject: { path: "/subject" } } } } },
+          ],
+        },
+        data: {},
+        finalActions: ["send"],
+      }),
+    );
+  });
+  const send = (values: Record<string, unknown>, context: Record<string, unknown>, key: string) =>
+    accept(input({ uiId: FORM_UI_ID, round: 1, revision: 1, action: "send", values, context, idempotencyKey: key }));
+
+  it("takes a long text mirrored in the context, as long as the value it mirrors may be, and says it once", () => {
+    // 2,100 characters of two bytes each: 4,200 bytes, under the 4,000 characters a value may be.
+    const message = "é".repeat(2100);
+    const result = send({ message }, { message }, "long-1");
+    expect(result).toMatchObject({ ok: true, final: true });
+    expect(result.ok && result.message.split("\n").filter((line) => line === `message: ${message}`)).toHaveLength(1);
+  });
+
+  it("takes two mirrored fields that together pass 4 KB, and refuses a text past its own limit or a context past the values' bytes", () => {
+    const subject = "s".repeat(LIMITS.maxTextChars);
+    const message = "m".repeat(LIMITS.maxTextChars);
+    expect(send({}, { message: "m".repeat(LIMITS.maxTextChars + 1) }, "too-long")).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context/message" } });
+    const small = createUiResponseAcceptor({ store, now: () => clock, limits: { ...LIMITS, maxDataBytes: 6000 } });
+    expect(small(input({ uiId: FORM_UI_ID, round: 1, revision: 1, action: "send", context: { message, subject }, idempotencyKey: "too-big" }))).toMatchObject({
+      ok: false,
+      reason: "invalid_values",
+      details: { path: "/context" },
+    });
+    expect(store.get(FORM_UI_ID)?.state).toBe("open");
+    expect(send({ message, subject }, { message, subject }, "two-1")).toMatchObject({ ok: true, final: true });
+  });
+
+  // The skeptic's probe B: a function call in the context is computed by the surface, as a binding is resolved; the
+  // card wrote the call, not its value, so what the surface computed is taken as a bound key's value is.
+  it("takes what the surface computed for a function call in the context", () => {
+    const CALL_UI_ID = "ui_formatstringsabcdefg";
+    store.create(
+      card({
+        uiId: CALL_UI_ID,
+        spec: {
+          root: "root",
+          components: [
+            { id: "root", component: "Column", children: ["go"] },
+            { id: "go", component: "Button", label: "Go", action: { event: { name: "go", context: { note: { call: "formatString", args: { value: "Kettles" }, returnType: "string" } } } } },
+          ],
+        },
+        data: {},
+        finalActions: ["go"],
+      }),
+    );
+    const go = (context: unknown, key: string) => accept(input({ uiId: CALL_UI_ID, round: 1, revision: 1, action: "go", context, idempotencyKey: key }));
+    expect(go({ note: { name: "Kettles" } }, "go-record")).toMatchObject({ ok: false, reason: "invalid_values", details: { path: "/context/note" } });
+    expect(go({ note: "Kettles" }, "go-1")).toMatchObject({ ok: true, final: true });
+  });
+});
+
 describe("a question whose answer has been shown (DECISIONS 88)", () => {
   const QUIZ_UI_ID = "ui_quizquizquizquizquiz";
   const builder = createCardBuilder({

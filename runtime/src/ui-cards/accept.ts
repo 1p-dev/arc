@@ -244,23 +244,24 @@ function checkValues(
 
 /**
  * A press's context against what the card declared on that action (seam S5; live check 2026-10-12, fault 2): every
- * key one the action declares, each value a text, a number, true or false, or a list of them, sized as a value is; a
- * key the card wrote literally carries what it wrote. The whole is at most `maxTextChars` bytes: it names a row, it is
- * not an answer.
+ * key one the action declares, each value a text, a number, true or false, or a list of them; a key the card wrote
+ * literally carries what it wrote. Sized as values are, each text at most `maxTextChars` characters and the whole at
+ * most `maxDataBytes` bytes: a context may mirror the card's fields (the A2UI form pattern), and held to less than
+ * the values it mirrors, a long answer was refused with words the person could do nothing with.
  */
 function checkContext(
   card: CardRecord,
   action: string,
   context: Record<string, unknown>,
-  limits: Pick<CardLimits, "maxTextChars" | "maxListItems">,
+  limits: Pick<CardLimits, "maxDataBytes" | "maxTextChars" | "maxListItems">,
 ): ValueProblem | null {
   const entries = Object.entries(context);
   if (entries.length === 0) {
     return null;
   }
   const bytes = Buffer.byteLength(JSON.stringify(context), "utf8");
-  if (bytes > limits.maxTextChars) {
-    return { path: "/context", message: `the context is ${bytes} bytes; the limit is ${limits.maxTextChars}` };
+  if (bytes > limits.maxDataBytes) {
+    return { path: "/context", message: `the context is ${bytes} bytes; the limit is ${limits.maxDataBytes}` };
   }
   const declared = collectActionContexts(card.spec).get(action);
   for (const [key, value] of entries) {

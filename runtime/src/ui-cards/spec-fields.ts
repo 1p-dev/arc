@@ -212,9 +212,13 @@ export function collectDeclaredActions(spec: CardSpec): Set<string> {
   return actions;
 }
 
-/** What one key of an action's declared context may carry: anything plain when it is bound, else what the card wrote. */
+/**
+ * What one key of an action's declared context may carry: anything plain when the surface works it out (bound, or a
+ * function call), else what the card wrote.
+ */
 export type DeclaredContextKey = { bound: boolean; literals: unknown[] };
 
+/** Whether the surface works the value out: a binding (`{ path }`) or a function call (`{ call }`), at any depth. */
 function holdsBinding(value: unknown, depth = 0): boolean {
   if (depth > 8 || !value || typeof value !== "object") {
     return false;
@@ -222,7 +226,8 @@ function holdsBinding(value: unknown, depth = 0): boolean {
   if (Array.isArray(value)) {
     return value.some((item) => holdsBinding(item, depth + 1));
   }
-  return (typeof (value as { path?: unknown }).path === "string" && Object.keys(value).length === 1) || Object.values(value).some((inner) => holdsBinding(inner, depth + 1));
+  const { path, call } = value as { path?: unknown; call?: unknown };
+  return (typeof path === "string" && Object.keys(value).length === 1) || typeof call === "string" || Object.values(value).some((inner) => holdsBinding(inner, depth + 1));
 }
 
 /**
