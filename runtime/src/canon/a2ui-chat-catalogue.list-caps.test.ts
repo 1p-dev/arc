@@ -117,6 +117,8 @@ describe("every capped list a component reads", () => {
         "Table.rows",
         // DECISIONS 92: a Chart's points, at the line's cap here (no kind); the bar's and the shape in a2ui-chat-catalogue.ruling-92.test.ts.
         "Chart.points",
+        // A line's second series (lanes/chart.md, "Second series"), at the line's cap; its shape in the ruling-92 suite.
+        "Chart.compare",
       ].toSorted(),
     );
   });

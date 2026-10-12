@@ -225,10 +225,12 @@ export function checkRenderedNodes(card: unknown, data: unknown): { ok: true } |
 /** The most points a Chart draws, by kind (DECISIONS 92): a refusal past it, written or bound, never a cut. */
 export const CHART_MAX_POINTS: Readonly<{ bar: 12; line: 60 }>;
 
-/** One Chart point as `readChart` reads it: its label on one line and its value. */
+/** One Chart point as `readChart` reads it: its label on one line, its value, and on a two-line chart the second line's value there. */
 export interface ChartPoint {
   label: string;
   value: number;
+  /** The second series' value at this label (lanes/chart.md, "Second series"); absent where it has none, a gap. */
+  compare?: number;
 }
 
 /** A Chart as the card draws it and a channel reads it (DECISIONS 92), from its props with any binding resolved. */
@@ -237,15 +239,25 @@ export interface ChartReading {
   points: ChartPoint[];
   /** The index of the highlighted point, or -1. */
   mark: number;
+  /** The two lines' names, points' first, when a line draws a second series; else null. */
+  names: [string, string] | null;
 }
 
-export function readChart(chart: { kind?: unknown; points?: unknown; highlight?: unknown } | null | undefined): ChartReading;
+export function readChart(
+  chart: { kind?: unknown; points?: unknown; highlight?: unknown; compare?: unknown; series?: unknown } | null | undefined,
+): ChartReading;
 
 /**
  * A Chart's value as written on a bar and in a channel's list: the figures in `locale`, at most two decimals, a
  * currency sign before them, "%" straight after, any other unit after a space.
  */
 export function chartValueText(value: number, unit: unknown, locale?: string): string;
+
+/**
+ * One Chart point in words, for a screen reader and a channel: "Label: value", or on a line with a second series
+ * "Label: Name value, Other value", the second only where it has one.
+ */
+export function chartPointText(point: ChartPoint, names: [string, string] | null, unit: unknown, locale?: string): string;
 
 /** A Route's `from` or `to` as stored: a bare string in the input is stored as `{ label }`. */
 export interface RouteEnd {

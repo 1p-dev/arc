@@ -59,9 +59,13 @@ function refusal(input: unknown) {
 }
 
 describe("Chart: the canon entry", () => {
-  it("takes a kind, points written or bound, a unit, a highlight and a caption; it is never an input, a choice or a collection", () => {
+  it("takes a kind, points written or bound, a second series and its names, a unit, a highlight and a caption; it is never an input, a choice or a collection", () => {
     expect(COMPONENTS.Chart.children).toBe("none");
-    expect(Object.keys(COMPONENTS.Chart.props).toSorted()).toEqual(["accessibility", "caption", "highlight", "kind", "points", "unit", "weight"]);
+    expect(Object.keys(COMPONENTS.Chart.props).toSorted()).toEqual(["accessibility", "caption", "compare", "highlight", "kind", "points", "series", "unit", "weight"]);
+    expect(COMPONENTS.Chart.props.compare).toMatchObject({ kind: "object", bindable: true, max: CHART_MAX_POINTS.line });
+    expect(COMPONENTS.Chart.props.compare.required).toBeFalsy();
+    expect(COMPONENTS.Chart.props.series).toMatchObject({ kind: "object", max: 2 });
+    expect(COMPONENTS.Chart.props.series.bindable).toBeFalsy();
     expect(COMPONENTS.Chart.props.kind).toMatchObject({ kind: "enum", required: true, enum: ["bar", "line"] });
     expect(COMPONENTS.Chart.props.points).toMatchObject({ kind: "object", required: true, bindable: true, max: CHART_MAX_POINTS.line });
     expect(COMPONENTS.Chart.props.caption).toMatchObject({ kind: "string", bindable: true, max: LIMITS.maxFieldLabelChars });
@@ -72,6 +76,7 @@ describe("Chart: the canon entry", () => {
     // The skill prints a point's shape from here.
     expect(Object.keys(RECORD_FIELDS["Chart.points"])).toEqual(["label", "value"]);
     expect(RECORD_FIELDS["Chart.points"].value).toMatchObject({ kind: "number", required: true });
+    expect(RECORD_FIELDS["Chart.compare"]).toBe(RECORD_FIELDS["Chart.points"]);
   });
 });
 
@@ -112,8 +117,12 @@ describe("Chart: written points", () => {
     expect(at({ label: "Bills" })).toMatchObject({ path: "/components/0/points/1/value", message: "a point's value is a number" });
     expect(at({ label: "Bills", valu: 3 })).toMatchObject({ path: "/components/0/points/1/valu", message: "a point has no valu", hint: "did you mean value?" });
     expect(at({ label: { path: "/name" }, value: 3 })).toMatchObject({ path: "/components/0/points/1/label", message: "a point takes a literal here", hint: expect.stringMatching(/bind the whole points/) });
-    // One series (lanes/chart.md): a second value is a key a point does not take, on either kind.
-    expect(at({ label: "Bills", value: 3, compare: 2 }, "line")).toMatchObject({ path: "/components/0/points/1/compare", message: "a point has no compare" });
+    // A second value in a point (the second line's first shape) is a key a point does not take, with the way to compare.
+    expect(at({ label: "Bills", value: 3, compare: 2 }, "line")).toMatchObject({
+      path: "/components/0/points/1/compare",
+      message: "a point has no compare",
+      hint: expect.stringMatching(/the Chart's own compare, a list of \{ label, value \} under these labels, with series/),
+    });
     expect(refusal(chart({ kind: "bar", points: [] }))).toMatchObject({ path: "/components/0/points", hint: expect.stringMatching(/"label": "Groceries"/) });
     expect(refusal(chart({ kind: "bar", points: "Rent 1100" }))).toMatchObject({ path: "/components/0/points" });
   });
@@ -139,8 +148,123 @@ describe("Chart: written points", () => {
     stored(chart({ kind: "bar", points: SPENDING, highlight: { path: "/now" } }, { now: "Rent" }));
   });
 
-  it("draws one series: a second line's names are no prop of a Chart", () => {
-    expect(refusal(chart({ kind: "line", points: points(4), series: ["You", "Class"] }))).toMatchObject({ path: "/components/0/series", message: "Chart has no property series" });
+});
+
+/**
+ * A line's second series (lanes/chart.md, "Second series"): this year against last, two people's scores. Its own
+ * points under the first's labels in their order, at the line's cap, written or bound; its own name in `series`; only
+ * on a line. Each rule written and bound, as the first series' are.
+ */
+describe("Chart: a second series on a line", () => {
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"];
+  const year = (labels: string[], at: (i: number) => number) => labels.map((label, i) => ({ label, value: at(i) }));
+  const NOW = year(MONTHS, (i) => 1100 + i * 20);
+  const THEN = year(MONTHS, (i) => 1000 + i * 25);
+  const two = (more: Record<string, unknown> = {}) => chart({ kind: "line", points: NOW, compare: THEN, series: ["This year", "Last year"], unit: "£", ...more });
+
+  it("stores this year's spending against last year's, written, and leaves a label the second line has no value for as a gap", () => {
+    const out = stored(two());
+    expect(out).toMatchObject({ compare: THEN, series: ["This year", "Last year"] });
+    const gaps = stored(two({ compare: [THEN[0], THEN[2], THEN[8]] }));
+    expect(gaps.compare).toEqual([THEN[0], THEN[2], THEN[8]]);
+    // A line may repeat a label (Mon of two weeks): the second line takes them in order.
+    const week = [{ label: "Mon", value: 1 }, { label: "Tue", value: 2 }, { label: "Mon", value: 3 }];
+    stored(chart({ kind: "line", points: week, compare: [{ label: "Mon", value: 4 }, { label: "Mon", value: 5 }], series: ["Ana", "Ben"] }));
+  });
+
+  it("holds each written compare point to a label of points, after the one before it", () => {
+    expect(refusal(two({ compare: [THEN[0], { label: "Mrr", value: 3 }] }))).toEqual({ path: "/components/0/compare/1/label", message: "points has no point labelled Mrr", hint: "did you mean Mar?" });
+    expect(refusal(two({ compare: [THEN[2], THEN[1]] }))).toEqual({
+      path: "/components/0/compare/1/label",
+      message: "Feb is out of points' order, or taken twice",
+      hint: "compare takes points' labels in points' order, each once; leave out a label the second line has no value for",
+    });
+    expect(refusal(two({ compare: [THEN[1], THEN[1]] }))).toMatchObject({ path: "/components/0/compare/1/label", message: "Feb is out of points' order, or taken twice" });
+    expect(refusal(two({ compare: [THEN[0], { label: "Feb", value: "£1,020" }] }))).toMatchObject({ path: "/components/0/compare/1/value", message: "a point's value is a number" });
+    expect(refusal(two({ compare: [{ label: { path: "/m" }, value: 1 }] }))).toMatchObject({ path: "/components/0/compare/0/label", hint: expect.stringMatching(/bind the whole compare instead/) });
+    expect(refusal(two({ compare: [] }))).toMatchObject({ path: "/components/0/compare", message: "compare is the second line's points, a list of { label, value }" });
+  });
+
+  it("takes the line's cap for the second series and refuses one more, written, never cutting it", () => {
+    const long = points(CHART_MAX_POINTS.line);
+    stored(chart({ kind: "line", points: long, compare: long, series: ["A", "B"] }));
+    expect(refusal(chart({ kind: "line", points: long, compare: points(CHART_MAX_POINTS.line + 1), series: ["A", "B"] }))).toEqual({
+      path: "/components/0/compare",
+      message: `at most ${CHART_MAX_POINTS.line} points on a line chart (got ${CHART_MAX_POINTS.line + 1})`,
+      hint: expect.stringMatching(/a coarser step/),
+    });
+  });
+
+  it("draws a second series only on a line: on bars it is refused with the Table and the line as the ways out", () => {
+    expect(refusal(chart({ kind: "bar", points: SPENDING, compare: SPENDING, series: ["September", "August"] }))).toEqual({
+      path: "/components/0/compare",
+      message: "only a line chart draws a second series",
+      hint: "two sets of figures by category are a Table with a column each; over ordered points (months, sessions) they are a line",
+    });
+    expect(refusal(chart({ kind: "bar", points: SPENDING, compare: { path: "/august" }, series: ["September", "August"] }, { august: SPENDING }))).toMatchObject({ path: "/components/0/compare" });
+  });
+
+  it("names the two lines in series exactly when there is a second, each its own and short", () => {
+    expect(refusal(chart({ kind: "line", points: NOW, compare: THEN }))).toEqual({ path: "/components/0/series", message: "a second line needs series, the two lines' names for the legend", hint: expect.stringMatching(/"series": \["This year", "Last year"\]/) });
+    expect(refusal(chart({ kind: "line", points: NOW, series: ["This year", "Last year"] }))).toMatchObject({ path: "/components/0/series", message: "series names two lines, and there is no compare" });
+    expect(refusal(two({ series: ["This year"] }))).toMatchObject({ path: "/components/0/series", message: "series is the two lines' names, each its own" });
+    expect(refusal(two({ series: ["This year", "Last year", "2024"] }))).toMatchObject({ path: "/components/0/series", message: "at most 2 items" });
+    expect(refusal(two({ series: ["Ana", " Ana "] }))).toMatchObject({ path: "/components/0/series", message: "series is the two lines' names, each its own" });
+    expect(refusal(two({ series: ["Ana", "  "] }))).toMatchObject({ path: "/components/0/series" });
+    expect(refusal(two({ series: ["This year", "x".repeat(21)] }))).toMatchObject({ path: "/components/0/series/1", message: "at most 20 characters (got 21)" });
+    expect(refusal(two({ series: { path: "/names" } }))).toMatchObject({ path: "/components/0/series", message: "series takes a literal value, not a binding" });
+  });
+
+  describe("bound to the data", () => {
+    const bound = (data: Record<string, unknown>, more: Record<string, unknown> = {}) =>
+      checkBoundLists({ components: [{ id: "root", component: "Chart", kind: "line", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"], ...more }] }, data);
+
+    it("stores both series bound, a gap in the second, and waits for points not yet in the data", () => {
+      expect(bound({ thisYear: NOW, lastYear: THEN })).toEqual({ ok: true });
+      expect(bound({ thisYear: NOW, lastYear: [THEN[3], THEN[8]] })).toEqual({ ok: true });
+      expect(bound({ thisYear: [], lastYear: THEN })).toEqual({ ok: true });
+      expect(bound({ thisYear: NOW })).toEqual({ ok: true });
+      stored({ components: [{ id: "root", component: "Chart", kind: "line", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["A", "B"] }], data: { thisYear: NOW, lastYear: THEN } });
+    });
+
+    it("refuses the second series past the line's cap at a pointer into the data", () => {
+      const long = points(CHART_MAX_POINTS.line);
+      expect(bound({ thisYear: long, lastYear: long })).toEqual({ ok: true });
+      expect(bound({ thisYear: long, lastYear: points(CHART_MAX_POINTS.line + 1) })).toEqual({
+        ok: false,
+        errors: [{ path: "/data/lastYear", message: `at most ${CHART_MAX_POINTS.line} here, the most a line Chart draws (got ${CHART_MAX_POINTS.line + 1})`, hint: expect.stringMatching(/a coarser step/) }],
+      });
+    });
+
+    it("holds each bound compare point to what the line draws and to points' labels in order, written or bound on either side", () => {
+      expect(bound({ thisYear: NOW, lastYear: [{ label: "Jan", value: "1000" }] })).toMatchObject({ ok: false, errors: [{ path: "/data/lastYear/0/value", message: "a point's value is a number" }] });
+      expect(bound({ thisYear: NOW, lastYear: { Jan: 1000 } })).toMatchObject({ ok: false, errors: [{ path: "/data/lastYear", message: expect.stringMatching(/the second line's points under the labels of points/) }] });
+      expect(bound({ thisYear: NOW, lastYear: [THEN[1], THEN[0]] })).toEqual({ ok: false, errors: [{ path: "/data/lastYear/1/label", message: "Jan is out of points' order, or taken twice", hint: expect.any(String) }] });
+      expect(bound({ thisYear: NOW, lastYear: [{ label: "Dec", value: 9 }] })).toMatchObject({ ok: false, errors: [{ path: "/data/lastYear/0/label", message: "points has no point labelled Dec" }] });
+      // Points written in the card, the second series bound; and the other way round, reported at the written list.
+      expect(bound({ lastYear: [THEN[0], { label: "Oct", value: 1 }] }, { points: NOW })).toMatchObject({ ok: false, errors: [{ path: "/data/lastYear/1/label" }] });
+      expect(bound({ thisYear: NOW.slice(1) }, { compare: [THEN[0]] })).toMatchObject({ ok: false, errors: [{ path: "/components/0/compare/0/label", message: "points has no point labelled Jan" }] });
+      // A point in the data may carry more than the line draws (an id, a date).
+      expect(bound({ thisYear: NOW, lastYear: THEN.map((point) => ({ ...point, id: point.label })) })).toEqual({ ok: true });
+    });
+
+    it("is checked per item under a template: two people's scores per subject, only the misaligned one refused", () => {
+      const components: Component[] = [
+        { id: "root", component: "Column", children: { componentId: "subject", path: "/subjects" } },
+        { id: "subject", component: "Chart", kind: "line", points: { path: "ana" }, compare: { path: "ben" }, series: ["Ana", "Ben"] },
+      ];
+      const scores = points(10);
+      const subjects = [{ ana: scores, ben: scores }, { ana: scores, ben: [scores[4], scores[2]] }];
+      expect(checkBoundLists({ components }, { subjects })).toMatchObject({ ok: false, errors: [{ path: "/data/subjects/1/ben/1/label" }] });
+      expect(checkBoundLists({ components }, { subjects: subjects.slice(0, 1) })).toEqual({ ok: true });
+    });
+
+    it("never throws on hostile data", () => {
+      for (const lastYear of [null, 7, "x", [null], [[1, 2]], [{ label: "Jan", value: Number.NaN }], JSON.parse('[{ "label": "Jan", "value": 1, "__proto__": { "polluted": true } }]')]) {
+        expect(() => bound({ thisYear: NOW, lastYear })).not.toThrow();
+      }
+      expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    });
   });
 });
 
@@ -204,18 +328,45 @@ describe("Chart: the node count", () => {
     expect(countRenderedNodes({ components }, { points: points(40) })).toBe(1 + CHART_MAX_POINTS.bar);
     expect(countRenderedNodes({ components: [{ ...components[0], kind: "line" }] }, { points: points(70) })).toBe(1 + CHART_MAX_POINTS.line);
   });
+
+  it("counts a line's second series too, written or bound", () => {
+    const line = { id: "root", component: "Chart", kind: "line", points: points(10), compare: points(4), series: ["A", "B"] };
+    expect(countRenderedNodes({ components: [line] }, {})).toBe(1 + 10 + 4);
+    expect(countRenderedNodes({ components: [{ ...line, compare: { path: "/lastYear" } }] }, { lastYear: points(7) })).toBe(1 + 10 + 7);
+  });
 });
 
 describe("Chart: the one reading the card and the channels share", () => {
   it("reads each point on one line and the highlighted one", () => {
     const read = readChart({ kind: "line", points: [{ label: " Week\n1 ", value: 3 }, { label: 2, value: 9, id: "w2" }, { label: "Week 3", value: 9 }], highlight: "Week 3" });
-    expect(read).toEqual({ kind: "line", points: [{ label: "Week 1", value: 3 }, { label: "2", value: 9 }, { label: "Week 3", value: 9 }], mark: 2 });
+    expect(read).toEqual({ kind: "line", points: [{ label: "Week 1", value: 3 }, { label: "2", value: 9 }, { label: "Week 3", value: 9 }], mark: 2, names: null });
   });
 
   it("drops what it cannot draw: a point with no label or no number", () => {
     const read = readChart({ kind: "bar", points: [{ label: "a", value: 1 }, { label: "", value: 2 }, { label: "b", value: "3" }, { label: "c", value: Number.POSITIVE_INFINITY }, null, "x"] });
-    expect(read).toEqual({ kind: "bar", points: [{ label: "a", value: 1 }], mark: -1 });
-    expect(readChart(null)).toEqual({ kind: "bar", points: [], mark: -1 });
+    expect(read).toEqual({ kind: "bar", points: [{ label: "a", value: 1 }], mark: -1, names: null });
+    expect(readChart(null)).toEqual({ kind: "bar", points: [], mark: -1, names: null });
+  });
+
+  it("lays a line's second series on the first's points by label, in order, a missing label a gap, and names both lines", () => {
+    const points = [{ label: "Mon", value: 1 }, { label: "Tue", value: 2 }, { label: "Wed", value: 3 }, { label: "Mon", value: 4 }];
+    const read = readChart({ kind: "line", points, compare: [{ label: " Mon ", value: 10 }, { label: "Wed", value: 30 }, { label: "Mon", value: 40 }], series: ["Ana", " Ben\n"] });
+    expect(read.points).toEqual([
+      { label: "Mon", value: 1, compare: 10 },
+      { label: "Tue", value: 2 },
+      { label: "Wed", value: 3, compare: 30 },
+      { label: "Mon", value: 4, compare: 40 },
+    ]);
+    expect(read.names).toEqual(["Ana", "Ben"]);
+  });
+
+  it("reads no second series on bars, without two names, or with no point it can lay", () => {
+    const points = [{ label: "a", value: 1 }, { label: "b", value: 2 }];
+    const compare = [{ label: "b", value: 5 }];
+    expect(readChart({ kind: "bar", points, compare, series: ["A", "B"] })).toEqual({ kind: "bar", points, mark: -1, names: null });
+    expect(readChart({ kind: "line", points, compare, series: ["A"] }).names).toBeNull();
+    expect(readChart({ kind: "line", points, compare, series: ["A", ""] }).points).toEqual(points);
+    expect(readChart({ kind: "line", points, compare: [{ label: "z", value: 5 }, { label: "b", value: "6" }], series: ["A", "B"] })).toEqual({ kind: "line", points, mark: -1, names: null });
   });
 
   it("writes a value with its unit: a currency sign before with its pence written out, a percentage straight after, any other unit after a space", () => {

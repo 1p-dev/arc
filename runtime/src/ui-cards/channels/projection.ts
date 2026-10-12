@@ -1,5 +1,5 @@
 import {
-  chartValueText,
+  chartPointText,
   CHOICE_COMPONENT_NAMES,
   RATING_DEFAULT_SCALE,
   readChart,
@@ -462,10 +462,17 @@ function chartRows(count: number, top: number): number[] {
 /**
  * A Chart as a channel reads it (DECISIONS 92): its values as a short list, a `Label: value` line each with the unit
  * where the card writes it ("Groceries: £412.50"), the highest in bold, then the caption. A line longer than
- * MAX_LIST_ITEMS reads as that many points spread along it, the first, the last and the highest among them.
+ * MAX_LIST_ITEMS reads as that many points spread along it, the first, the last and the highest among them. A line
+ * with a second series (lanes/chart.md, "Second series") names both on each line, the first's value then the second's
+ * where it has one ("Mar: This year £1,240, Last year £1,105"), the highest of the first in bold.
  */
 function chartLines(component: A2UIComponent, data: Record<string, unknown>, scope: Scope): string[] {
-  const chart = readChart({ kind: component.kind, points: resolveValue(component.points, data, scope) });
+  const chart = readChart({
+    kind: component.kind,
+    points: resolveValue(component.points, data, scope),
+    compare: resolveValue(component.compare, data, scope),
+    series: component.series,
+  });
   if (chart.points.length === 0) {
     return [];
   }
@@ -473,8 +480,7 @@ function chartLines(component: A2UIComponent, data: Record<string, unknown>, sco
   // The highest, the first of a tie: what a channel marks, as it has no bars to see it by.
   const top = chart.points.reduce((best, point, index) => (point.value > chart.points[best].value ? index : best), 0);
   const lines = chartRows(chart.points.length, top).map((index) => {
-    const point = chart.points[index];
-    const line = `${point.label}: ${chartValueText(point.value, unit, CHART_LOCALE)}`;
+    const line = chartPointText(chart.points[index], chart.names, unit, CHART_LOCALE);
     return index === top ? `**${line}**` : line;
   });
   const caption = resolveText(component.caption, data, scope)?.trim();

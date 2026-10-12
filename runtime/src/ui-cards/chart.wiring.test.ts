@@ -3,7 +3,9 @@
  * by category bound to the data and stores it, and refuses a bar past the bar chart's cap or a value it cannot draw at
  * a pointer into the data, storing nothing; `ui_update` moves a value, the live tally of a poll, and refuses a patch
  * that grows the bars past their cap or puts in a point the chart cannot draw, leaving the card as it was; and the card
- * as stored reads on a channel as its values.
+ * as stored reads on a channel as its values. A line's second series (lanes/chart.md, "Second series") the same way:
+ * this year's spending against last year's shown bound and read on a channel with both, last year's points held to
+ * this year's labels at `ui_show` and at `ui_update`, and a second series on bars refused.
  */
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -20,6 +22,12 @@ import { projectCard } from "./channels/projection.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
 
 const SESSION = "agent:main:main";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr"];
+const YEARS = [
+  { id: "root", component: "Chart", kind: "line", unit: "£", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"] },
+];
+const NOW = MONTHS.map((label, i) => ({ label, value: [1180, 1240, 1105, 990][i] }));
+const THEN = MONTHS.map((label, i) => ({ label, value: [1010, 1100, 1160, 1045][i] }));
 const CTX = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
 
 const POLL = [{ id: "root", component: "Chart", kind: "bar", points: { path: "/votes" }, unit: "votes", caption: "Votes so far" }];
@@ -102,6 +110,42 @@ describe("ui_show", () => {
     const line = await show({ title: "Visits", summary: "Two months", components: [{ id: "root", component: "Chart", kind: "line", points: days }] });
     expect(line).toMatchObject({ error: "ui_invalid", errors: [{ path: "/components/0/points", message: `at most ${CHART_MAX_POINTS.line} points on a line chart (got ${CHART_MAX_POINTS.line + 1})` }] });
     expect(store.listBySession(SESSION)).toEqual([]);
+  });
+});
+
+describe("a line's second series through ui_show and ui_update", () => {
+  it("shows this year against last year bound, stores both, and a channel reads both on each month", async () => {
+    const out = await show({ title: "Spending this year", summary: "Against last year", components: YEARS, data: { thisYear: NOW, lastYear: THEN } });
+    expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown" });
+    const record = store.get("ui_aaaaaaaaaaaaaaaaaaaa")!;
+    expect(record.spec.components[0]).toMatchObject({ compare: { path: "/lastYear" }, series: ["This year", "Last year"] });
+    expect(projectCard(record).text.split("\n").slice(3)).toEqual([
+      "Jan: This year £1,180, Last year £1,010",
+      "**Feb: This year £1,240, Last year £1,100**",
+      "Mar: This year £1,105, Last year £1,160",
+      "Apr: This year £990, Last year £1,045",
+    ]);
+  });
+
+  it("refuses last year's points out of this year's labels, past the line's cap, or on bars, storing nothing", async () => {
+    const misaligned = await show({ title: "Spending", summary: "Against last year", components: YEARS, data: { thisYear: NOW, lastYear: [THEN[1], THEN[0]] } });
+    expect(misaligned).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/lastYear/1/label", message: "Jan is out of points' order, or taken twice" }] });
+    const long = Array.from({ length: CHART_MAX_POINTS.line + 1 }, (_, i) => ({ label: `D${i}`, value: i }));
+    const over = await show({ title: "Visits", summary: "Two months", components: YEARS, data: { thisYear: long.slice(0, -1), lastYear: long } });
+    expect(over).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/lastYear", message: `at most ${CHART_MAX_POINTS.line} here, the most a line Chart draws (got ${CHART_MAX_POINTS.line + 1})` }] });
+    const bars = await show({ title: "Spending", summary: "By category", components: [{ ...YEARS[0], kind: "bar" }], data: { thisYear: NOW, lastYear: THEN } });
+    expect(bars).toMatchObject({ error: "ui_invalid", errors: [{ path: "/components/0/compare", message: "only a line chart draws a second series" }] });
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("moves last year's figure with ui_update, and refuses a patch that puts a point of it under no label of this year's", async () => {
+    await show({ title: "Spending this year", summary: "Against last year", components: YEARS, data: { thisYear: NOW, lastYear: THEN } });
+    const uiId = "ui_aaaaaaaaaaaaaaaaaaaa";
+    expect(await update(uiId, [{ op: "set", path: "/lastYear/0/value", value: 1500 }])).toMatchObject({ revision: 2 });
+    expect(projectCard(store.get(uiId)!).text).toContain("Jan: This year £1,180, Last year £1,500");
+    const out = await update(uiId, [{ op: "set", path: "/lastYear/3", value: { label: "May", value: 1 } }]);
+    expect(out).toMatchObject({ error: "ui_invalid", errors: [{ path: "/patches/0/value/label", message: "points has no point labelled May" }] });
+    expect(store.get(uiId)?.revision).toBe(2);
   });
 });
 

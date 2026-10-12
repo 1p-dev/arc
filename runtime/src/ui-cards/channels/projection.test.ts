@@ -977,6 +977,48 @@ describe("a Chart (DECISIONS 92)", () => {
     expect(projectCard(scores).text.split("\n").slice(2)).toEqual(["S1: 55%", "**S2: 71.25%**"]);
   });
 
+  it("names both lines of a two-line chart on each point, the second's value where it has one, the first's highest in bold", () => {
+    const months = ["Jan", "Feb", "Mar", "Apr"];
+    const card = composed(
+      "Spending this year",
+      [{ id: "root", component: "Chart", kind: "line", unit: "£", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"], caption: "By month" }],
+      {
+        thisYear: months.map((label, i) => ({ label, value: [1180, 1240.5, 1105, 990][i] })),
+        // No figure for February last year: a gap, and nothing said for it.
+        lastYear: [
+          { label: "Jan", value: 1010 },
+          { label: "Mar", value: 1160 },
+          { label: "Apr", value: 1045 },
+        ],
+      },
+    );
+    expect(projectCard(card).text).toBe(
+      [
+        "**Spending this year**",
+        "",
+        "Jan: This year £1,180, Last year £1,010",
+        "**Feb: This year £1,240.50**",
+        "Mar: This year £1,105, Last year £1,160",
+        "Apr: This year £990, Last year £1,045",
+        "By month",
+      ].join("\n"),
+    );
+  });
+
+  it("carries the second line's values through a long line's twenty points", () => {
+    const sessions = Array.from({ length: 40 }, (_, i) => ({ label: `S${i + 1}`, value: 50 + (i % 10) }));
+    const card = composed("Scores", [
+      { id: "root", component: "Chart", kind: "line", unit: "%", points: sessions, compare: sessions.map((point) => ({ ...point, value: point.value - 5 })), series: ["Ana", "Ben"] },
+    ]);
+    const lines = projectCard(card).text.split("\n").slice(2);
+    // Nineteen spread along it plus the highest, which here is one of them.
+    expect(lines).toHaveLength(19);
+    expect(lines[0]).toBe("S1: Ana 50%, Ben 45%");
+    expect(lines).toContain("**S10: Ana 59%, Ben 54%**");
+    expect(lines.at(-1)).toBe("S40: Ana 59%, Ben 54%");
+    expect(lines.every((line) => /^\**S\d+: Ana \d+%, Ben \d+%\**$/.test(line))).toBe(true);
+  });
+
 
   it("reads a long line as twenty points spread along it, the first, the last and the highest among them", () => {
     const days = Array.from({ length: 60 }, (_, i) => ({ label: `Day ${i + 1}`, value: i === 37 ? 999 : i }));

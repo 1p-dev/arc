@@ -359,6 +359,11 @@ export const CHART_MAX_POINTS = Object.freeze({ bar: 12, line: 60 });
 const CHART_LABEL_MAX_CHARS = 40;
 /** A Chart's unit: a currency sign before the figures ("£"), anything else after them ("%", "kg", "votes"). */
 const CHART_UNIT_MAX_CHARS = 12;
+/**
+ * A line's name in a two-line chart's legend ("This year", "Class average", a first name): short, so both entries sit
+ * on one line at a phone's width (two of 20 characters with their swatches are about 340 px of the 358 a card has).
+ */
+const CHART_SERIES_MAX_CHARS = 20;
 
 /**
  * The 35 components: the 13 standard ones Easy keeps (with its changes), the
@@ -808,9 +813,13 @@ export const COMPONENTS = Object.freeze({
       ...COMMON_PROPS,
       kind: p("enum", { required: true, enum: CHART_KINDS }),
       // `[{ label, value }]`, written or bound whole; at most CHART_MAX_POINTS of the kind, which the props check holds
-      // (`checkChartLiterals`) and `checkBoundLists` holds in the data. `readChart` is the one reading. One series: a
-      // second line cost more of the cards chunk than it had room for (lanes/chart.md); two sets side by side are a Table.
+      // (`checkChartLiterals`) and `checkBoundLists` holds in the data. `readChart` is the one reading.
       points: p("object", { required: true, bindable: true, max: CHART_MAX_POINTS.line }),
+      // A line's second series (lanes/chart.md, "Second series"): `[{ label, value }]` under points' labels in their
+      // order, a label it has no value for left out; written or bound whole, at the line's cap. Only a line draws it.
+      compare: p("object", { bindable: true, max: CHART_MAX_POINTS.line }),
+      // The two lines' names for the legend, points' first: `["This year", "Last year"]`; exactly when compare is given.
+      series: p("object", { max: 2 }),
       unit: p("string", { bindable: true, max: CHART_UNIT_MAX_CHARS }),
       // The label of the point the story is about (this month, the latest score): drawn in the full colour, its value marked.
       highlight: p("string", { bindable: true, max: CHART_LABEL_MAX_CHARS }),
@@ -1047,19 +1056,38 @@ function chartText(value) {
  * stored before it can hold one. Every point it is given is read: the gate holds the cap, nothing cuts here. (The
  * highest a channel marks is the channel's own: the card marks none.)
  *
- * @param {{ kind?: unknown, points?: unknown, highlight?: unknown }} chart
- * @returns {{ kind: "bar" | "line", points: Array<{ label: string, value: number }>, mark: number }}
+ * A line's second series (lanes/chart.md, "Second series"): each point of `compare` is laid on the first point after
+ * the last one it took whose label is its own, as that point's `compare`, so a label the second line has no value for
+ * is a gap in it; `names` is the two lines' names, points' first, when the line has `series` and some point took a
+ * compare, else null. A bar chart reads no second series: the gate refuses one.
+ *
+ * @param {{ kind?: unknown, points?: unknown, highlight?: unknown, compare?: unknown, series?: unknown }} chart
+ * @returns {{ kind: "bar" | "line", points: Array<{ label: string, value: number, compare?: number }>, mark: number, names: [string, string] | null }}
  */
 export function readChart(chart) {
-  const points = [];
-  for (const point of Array.isArray(chart?.points) ? chart.points : []) {
-    const label = isPlainObject(point) ? chartText(point.label) : "";
-    if (label && typeof point.value === "number" && Number.isFinite(point.value)) {
-      points.push({ label, value: point.value });
+  const read = (list) => {
+    const out = [];
+    for (const point of Array.isArray(list) ? list : []) {
+      const label = isPlainObject(point) ? chartText(point.label) : "";
+      if (label && typeof point.value === "number" && Number.isFinite(point.value)) {
+        out.push({ label, value: point.value });
+      }
+    }
+    return out;
+  };
+  const points = read(chart?.points);
+  const line = chart?.kind === "line";
+  const names = line && Array.isArray(chart.series) ? chart.series.map(chartText).filter(Boolean) : [];
+  let at = -1;
+  for (const second of names.length === 2 ? read(chart.compare) : []) {
+    const index = points.findIndex((point, i) => i > at && point.label === second.label);
+    if (index >= 0) {
+      points[index].compare = second.value;
+      at = index;
     }
   }
   const marked = chartText(chart?.highlight);
-  return { kind: chart?.kind === "line" ? "line" : "bar", points, mark: marked ? points.findIndex((point) => point.label === marked) : -1 };
+  return { kind: line ? "line" : "bar", points, mark: marked ? points.findIndex((point) => point.label === marked) : -1, names: at < 0 ? null : [names[0], names[1]] };
 }
 
 /**
@@ -1078,6 +1106,24 @@ export function chartValueText(value, unit, locale) {
   const figures = new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: money && !Number.isInteger(value) ? 2 : 0 }).format(Math.abs(value));
   const sign = value < 0 ? "-" : "";
   return money ? `${sign}${text}${figures}` : `${sign}${figures}${text === "%" ? "%" : text ? ` ${text}` : ""}`;
+}
+
+/**
+ * One point of a Chart in words, as a screen reader hears it under the card and a channel lists it: its label, then its
+ * value with the unit (`chartValueText`), and on a line with a second series each value after its line's name, the
+ * second only where it has one ("Mar: This year £1,105, Last year £1,160"; "Feb: This year £1,240").
+ *
+ * @param {{ label: string, value: number, compare?: number }} point
+ * @param {[string, string] | null} names
+ * @param {unknown} unit
+ * @param {string} [locale]
+ */
+export function chartPointText(point, names, unit, locale) {
+  const value = (figure) => chartValueText(figure, unit, locale);
+  if (!names) {
+    return `${point.label}: ${value(point.value)}`;
+  }
+  return `${point.label}: ${names[0]} ${value(point.value)}${point.compare === undefined ? "" : `, ${names[1]} ${value(point.compare)}`}`;
 }
 
 /** The components whose bound value is the operator's choice; a channel projection turns them into buttons. */
@@ -2206,15 +2252,19 @@ const CHART_POINT_FIELDS = Object.freeze({
 
 const CHART_POINT_HINT = '{ "label": "Groceries", "value": 420 }: a short label and a number, the unit in unit';
 const CHART_POINTS_EXAMPLE = '[{ "label": "Groceries", "value": 420 }, { "label": "Rent", "value": 1100 }]';
+const CHART_SERIES_HINT = '"series": ["This year", "Last year"]: the name of the line of points, then of the line of compare';
+const CHART_COMPARE_HINT = "compare takes points' labels in points' order, each once; leave out a label the second line has no value for";
+const CHART_COMPARE_EXAMPLE = '[{ "label": "Jan", "value": 1180 }, { "label": "Feb", "value": 1020 }] under the labels of points';
 
 /**
  * One Chart point, written in the card or read from the data (`written` false): a record of a label (a short text, or
  * a number such as a year, stored as its digits) and a finite value. Written, a key it does not take is refused with
- * the nearest, and a binding inside it too, since it would draw as written (the whole list binds); in the data a point
- * may carry more (an id, a date), which the chart leaves alone. Returns the point as stored, or undefined at the first
- * error.
+ * the nearest, and a binding inside it too, since it would draw as written (the whole list, `prop`, binds); in the
+ * data a point may carry more (an id, a date), which the chart leaves alone. A point's own `compare`, the second
+ * line's shape before it was a list of its own, is refused with the way to it. Returns the point as stored, or
+ * undefined at the first error.
  */
-function checkChartPoint(point, at, ctx, written) {
+function checkChartPoint(point, at, ctx, written, prop) {
   if (!isPlainObject(point)) {
     ctx.fail(at, "a point is { label, value }", CHART_POINT_HINT);
     return undefined;
@@ -2224,12 +2274,12 @@ function checkChartPoint(point, at, ctx, written) {
       break;
     }
     if (!Object.prototype.hasOwnProperty.call(CHART_POINT_FIELDS, key)) {
-      const hint = nearest(key, Object.keys(CHART_POINT_FIELDS));
-      ctx.fail(at + pointer(key), `a point has no ${key}`, hint ? `did you mean ${hint}?` : CHART_POINT_HINT);
+      const hint = key === "compare" ? "a second line is the Chart's own compare, a list of { label, value } under these labels, with series naming the two lines" : nearest(key, Object.keys(CHART_POINT_FIELDS));
+      ctx.fail(at + pointer(key), `a point has no ${key}`, key === "compare" ? hint : hint ? `did you mean ${hint}?` : CHART_POINT_HINT);
       return undefined;
     }
     if (isBinding(point[key]) || isCall(point[key])) {
-      ctx.fail(at + pointer(key), "a point takes a literal here", 'bind the whole points instead: "points": { "path": "/points" }, with the records in the data');
+      ctx.fail(at + pointer(key), "a point takes a literal here", `bind the whole ${prop} instead: "${prop}": { "path": "/${prop}" }, with the records in the data`);
       return undefined;
     }
   }
@@ -2252,9 +2302,10 @@ function checkChartPoint(point, at, ctx, written) {
 /**
  * A Chart's points against its kind, written in the card or bound in the data: at most the kind's CHART_MAX_POINTS
  * (a refusal with the way out, never a cut), each a point `checkChartPoint` takes, and on a bar chart each bar its own
- * label. `refuse` reports an over-long list the way the caller reports a cap. Returns the points, or undefined.
+ * label. A line's second series (`prop` "compare") is held the same way, at the line's cap. `refuse` reports an
+ * over-long list the way the caller reports a cap. Returns the points, or undefined.
  */
-function checkChartPoints(points, kind, at, ctx, written, refuse) {
+function checkChartPoints(points, kind, at, ctx, written, refuse, prop = "points") {
   const cap = CHART_MAX_POINTS[kind];
   if (points.length > cap) {
     refuse(cap);
@@ -2263,7 +2314,7 @@ function checkChartPoints(points, kind, at, ctx, written, refuse) {
   const out = [];
   const labels = new Map();
   for (const [i, point] of points.entries()) {
-    const checked = checkChartPoint(point, at + pointer(i), ctx, written);
+    const checked = checkChartPoint(point, at + pointer(i), ctx, written, prop);
     if (checked === undefined) {
       return undefined;
     }
@@ -2275,6 +2326,30 @@ function checkChartPoints(points, kind, at, ctx, written, refuse) {
     out.push(checked);
   }
   return out;
+}
+
+/**
+ * A line's second series against its first (lanes/chart.md, "Second series"), written or in the data: each point of
+ * `compare` is labelled as a point of `points` after the one the point before it took, as `readChart` lays them, so
+ * the second line never draws at a label the first has not got, nor runs back along it. A label of points that
+ * compare leaves out is a gap in the second line. `at` is where compare's points are reported. Returns true, or false
+ * at the first point out of line.
+ */
+function alignChartCompare(points, compare, at, ctx) {
+  const labels = points.map((point) => chartText(point.label));
+  let from = 0;
+  for (const [i, point] of compare.entries()) {
+    const label = chartText(point.label);
+    const index = labels.indexOf(label, from);
+    if (index < 0) {
+      const known = labels.includes(label);
+      const hint = known ? undefined : nearest(label, labels);
+      ctx.fail(at + pointer(i, "label"), known ? `${label} is out of points' order, or taken twice` : `points has no point labelled ${label}`, hint ? `did you mean ${hint}?` : CHART_COMPARE_HINT);
+      return false;
+    }
+    from = index + 1;
+  }
+  return true;
 }
 
 /**
@@ -2295,6 +2370,7 @@ export const RECORD_FIELDS = Object.freeze({
   "FormFlow.steps": FORM_STEP_FIELDS,
   "Table.columns": TABLE_COLUMN_FIELDS,
   "Chart.points": CHART_POINT_FIELDS,
+  "Chart.compare": CHART_POINT_FIELDS,
 });
 
 /** A Route's start or end: what it is called (a time, a place) and what goes under it. In a pure thunk: see LIST_CAP_HINTS. */
@@ -2462,7 +2538,23 @@ const OBJECT_SHAPES = Object.freeze({
     }
     return value;
   },
-
+  // A line's second series, written: the list here; each point, the cap and its labels against points' in `checkChartLiterals`.
+  "Chart.compare": (value, at, ctx) => {
+    if (!Array.isArray(value) || value.length < 1) {
+      ctx.fail(at, "compare is the second line's points, a list of { label, value }", `${CHART_COMPARE_EXAMPLE}, or { "path": "/lastYear" } over them in the data`);
+      return undefined;
+    }
+    return value;
+  },
+  // The two lines' names for the legend, points' first, each its own.
+  "Chart.series": (value, at, ctx) => {
+    const names = checkStringList(value, at, ctx, 2, CHART_SERIES_MAX_CHARS);
+    if (names !== undefined && (names.length !== 2 || names.some((name) => !chartText(name)) || chartText(names[0]) === chartText(names[1]))) {
+      ctx.fail(at, "series is the two lines' names, each its own", CHART_SERIES_HINT);
+      return undefined;
+    }
+    return names;
+  },
   "KeyValueField.value": (value, at, ctx) => {
     if (!isPlainObject(value)) {
       ctx.fail(at, "a key-value value is an object of strings", '{ "host": "example.com" }');
@@ -2510,7 +2602,7 @@ const PROP_HINTS = Object.freeze({
   "Card.href": 'the page the card is about: "https://..." or a path in Easy such as /chat/..., or { "path": "href" } per item',
   "Chart.kind": '"bar" for categories with a value each, "line" for a series over ordered points such as weeks',
   "Chart.unit": 'a currency sign drawn before the figures ("£"), or what follows them ("%", "kg", "votes")',
-
+  "Chart.series": CHART_SERIES_HINT,
 });
 
 /**
@@ -2618,29 +2710,58 @@ function checkTableLiterals(out, propAt, ctx) {
 
 /**
  * A Chart's literals (DECISIONS 92): its written points against its kind (the kind's cap, each point, a bar's own
- * label) and a written highlight naming one of them. Bound points are the data's, held to the same rules by
- * `checkBoundLists` when the card is shown or patched.
+ * label) and a written highlight naming one of them. A second series (lanes/chart.md, "Second series"): only on a
+ * line, named by `series` exactly when `compare` is given, and written compare points held as points are, at the
+ * line's cap, each under a label of written points in their order. Bound lists are the data's, held to the same rules
+ * by `checkBoundLists` when the card is shown or patched.
  */
 function checkChartLiterals(out, propAt, ctx) {
   if (!CHART_KINDS.includes(out.kind)) {
     // No kind: the required check below says so, and the points wait for it.
     return true;
   }
-  if (!Array.isArray(out.points)) {
-    return true;
+  let points;
+  if (Array.isArray(out.points)) {
+    points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
+      ctx.fail(propAt("points"), `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`, listCapHint("Chart", "points", out)),
+    );
+    if (points === undefined) {
+      return false;
+    }
+    out.points = points;
+    const marked = chartText(out.highlight);
+    if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
+      const hint = nearest(marked, points.map((point) => point.label));
+      ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
+      return false;
+    }
   }
-  const points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
-    ctx.fail(propAt("points"), `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`, listCapHint("Chart", "points", out)),
-  );
-  if (points === undefined) {
+  if (out.compare !== undefined && out.kind !== "line") {
+    ctx.fail(propAt("compare"), "only a line chart draws a second series", "two sets of figures by category are a Table with a column each; over ordered points (months, sessions) they are a line");
     return false;
   }
-  out.points = points;
-  const marked = chartText(out.highlight);
-  if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
-    const hint = nearest(marked, points.map((point) => point.label));
-    ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
+  if (out.compare !== undefined && out.series === undefined) {
+    ctx.fail(propAt("series"), "a second line needs series, the two lines' names for the legend", CHART_SERIES_HINT);
     return false;
+  }
+  if (out.compare === undefined && out.series !== undefined) {
+    ctx.fail(propAt("series"), "series names two lines, and there is no compare", "give the second line's points in compare, or leave series out");
+    return false;
+  }
+  if (Array.isArray(out.compare)) {
+    const compare = checkChartPoints(
+      out.compare,
+      "line",
+      propAt("compare"),
+      ctx,
+      true,
+      (cap) => ctx.fail(propAt("compare"), `at most ${cap} points on a line chart (got ${out.compare.length})`, listCapHint("Chart", "compare", out)),
+      "compare",
+    );
+    if (compare === undefined || (points !== undefined && !alignChartCompare(points, compare, propAt("compare"), ctx))) {
+      return false;
+    }
+    out.compare = compare;
   }
   return true;
 }
@@ -2841,7 +2962,7 @@ function checkProps(component, spec, ctx, actions, generated) {
     failed = true;
   }
 
-  // A Chart's written points against its kind and its highlight (DECISIONS 92).
+  // A Chart's written points against its kind, its highlight and its second series (DECISIONS 92).
   if (!failed && name === "Chart" && !checkChartLiterals(out, propAt, ctx)) {
     failed = true;
   }
@@ -3587,12 +3708,13 @@ function renderedNodes(card, data, onList) {
       }
     }
     // A Table's rows (DECISIONS 86), each a node it draws, written or bound, up to the rows' cap; a Chart's points
-    // likewise (DECISIONS 92), a bar or a point each, up to its kind's cap.
+    // likewise (DECISIONS 92), a bar or a point each, up to its kind's cap, and a line's second series' points.
     if (component.component === "Table" || component.component === "Chart") {
-      const prop = component.component === "Table" ? "rows" : "points";
-      const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
-      if (Array.isArray(list)) {
-        total += Math.min(list.length, listCap(component.component, prop, component));
+      for (const prop of component.component === "Table" ? ["rows"] : ["points", "compare"]) {
+        const list = isBinding(component[prop]) ? resolvePath(component[prop].path, model, scope) : component[prop];
+        if (Array.isArray(list)) {
+          total += Math.min(list.length, listCap(component.component, prop, component));
+        }
       }
     }
   };
@@ -3826,23 +3948,12 @@ export function checkBoundLists(card, data) {
         errors.push(error);
       }
     }
-    // A Chart's points in the data (DECISIONS 92): each a point it draws, as written points are held. The count is the
-    // loop's above; a list refused there is not read again.
-    if (name === "Chart" && isBinding(component.points) && CHART_KINDS.includes(component.kind)) {
-      const listPointer = component.points.path.startsWith("/") ? component.points.path : `${scope}/${component.points.path}`;
-      const points = resolvePath(component.points.path, model, scope);
-      if (!refused.has(listPointer) && points !== undefined && errors.length < MAX_ERRORS) {
-        const at = `/data${listPointer}`;
-        const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
-        if (!Array.isArray(points)) {
-          shape.fail(at, "a Chart's points are a list of { label, value }, one per bar or per point of the line", CHART_POINTS_EXAMPLE);
-        } else {
-          checkChartPoints(points, component.kind, at, shape, false, () => {});
-        }
-        if (shape.errors.length > 0) {
-          refused.add(listPointer);
-          errors.push({ ...shape.errors[0], hint: shape.errors[0].hint ?? CHART_POINT_HINT });
-        }
+    // A Chart's lists in the data (DECISIONS 92): its points and a line's second series, each a list of points it
+    // draws, and the second against the first.
+    if (name === "Chart" && CHART_KINDS.includes(component.kind) && errors.length < MAX_ERRORS) {
+      const error = chartInData(component, scope, model, refused, components.indexOf(component));
+      if (error) {
+        errors.push(error);
       }
     }
     // A tab's panel, as countRenderedNodes reads it.
@@ -3856,6 +3967,52 @@ export function checkBoundLists(card, data) {
   };
   visit("root", "", 1, new Set());
   return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+/**
+ * A Chart's lists where they sit in the data (DECISIONS 92; lanes/chart.md, "Second series"): bound points, and a
+ * line's bound compare, each a list of points the chart draws, held as written ones are (`checkChartPoints`); then the
+ * second series against the first (`alignChartCompare`) when either is bound, reported at compare's points, in the data
+ * or in the card (`index` is the component's place in it). The counts are `checkBoundLists`' loop's: a list refused
+ * there is not read again, and a bound list not in the data yet is nothing to check. Returns the first error, or
+ * undefined.
+ */
+function chartInData(component, scope, model, refused, index) {
+  const shape = { errors: [], fail: (path, message, hint) => shape.errors.push({ path, message, hint }) };
+  const read = {};
+  let bound = false;
+  for (const prop of ["points", "compare"]) {
+    const value = component[prop];
+    if (!isBinding(value)) {
+      read[prop] = Array.isArray(value) ? { list: value, at: `/components/${index}/${prop}` } : undefined;
+      continue;
+    }
+    bound = true;
+    const listPointer = dataPointer(value.path, scope);
+    const list = resolvePath(value.path, model, scope);
+    if (refused.has(listPointer) || list === undefined) {
+      continue;
+    }
+    const at = `/data${listPointer}`;
+    const kind = prop === "points" ? component.kind : "line";
+    const points = Array.isArray(list) ? checkChartPoints(list, kind, at, shape, false, (cap) => shape.fail(at, `at most ${cap} here, the most a ${kind} Chart draws (got ${list.length})`, listCapHint("Chart", prop, component)), prop) : undefined;
+    if (!Array.isArray(list)) {
+      shape.fail(at, `a Chart's ${prop} are a list of { label, value }, ${prop === "points" ? "one per bar or per point of the line" : "the second line's points under the labels of points"}`, prop === "points" ? CHART_POINTS_EXAMPLE : CHART_COMPARE_EXAMPLE);
+    }
+    if (points === undefined) {
+      refused.add(listPointer);
+      return { ...shape.errors[0], hint: shape.errors[0].hint ?? CHART_POINT_HINT };
+    }
+    read[prop] = { list: points, at, listPointer };
+  }
+  // An empty first series draws nothing and waits for its points; the second is held to them once they come.
+  if (bound && component.kind === "line" && read.points?.list.length && read.compare && !alignChartCompare(read.points.list, read.compare.list, read.compare.at, shape)) {
+    if (read.compare.listPointer) {
+      refused.add(read.compare.listPointer);
+    }
+    return shape.errors[0];
+  }
+  return undefined;
 }
 
 /** A binding's pointer into the data, a relative one under the template item it is read for. */
