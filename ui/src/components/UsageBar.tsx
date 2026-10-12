@@ -25,8 +25,11 @@ import { useMinuteNow } from "@/hooks/useMinuteNow";
  * is this?" versus "who turned this off?") and happen to share the red end of
  * the ramp. Do not fold them together: a single map would have to mean both,
  * and the next palette ruling on one would silently repaint the other.
+ *
+ * The provider strip's tile meters read it too (planning/ui-shell B61), so a
+ * tile and the bars in its panel never disagree.
  */
-function usageBarColor(percent: number): string {
+export function usageBarColor(percent: number): string {
   if (percent >= 85) return "bg-destructive";
   if (percent >= 60) return "bg-[hsl(var(--status-warn))]";
   // Below the warning band the fill is the primary, not a hue: nothing is

@@ -7,7 +7,7 @@
  * until the accounts have been read; and the same panel opening below it.
  * The data hooks are stubbed; the chip builder and the popover are real.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
@@ -239,5 +239,128 @@ describe("ProviderStatusIndicator readout", () => {
     expect(panel.querySelector("[data-popup-arrow]")).not.toBeNull();
     expect(panel.className).not.toContain("overflow-hidden");
     expect(tabs.closest<HTMLElement>("[data-header-popover] > div")!.className).toContain("rounded-[inherit]");
+  });
+});
+
+/**
+ * The provider strip (planning/ui-shell B61): the demo's segmented control.
+ * Flat tiles on a recessed track with no borders or rings, the selected tile
+ * lifted on the surface tier; the alert mute as a toggle in the selected
+ * provider's header, keeping its labels and pressed state; and the unread dot
+ * keyed on the alert, so a change of tab never replays its three beats.
+ */
+describe("the provider strip", () => {
+  function renderOpenPanel() {
+    const tree = () => (
+      <MemoryRouter>
+        <ProviderStatusIndicator variant="corner" />
+      </MemoryRouter>
+    );
+    const view = render(tree());
+    fireEvent.click(screen.getByLabelText(/^Provider status/));
+    return { rerender: () => view.rerender(tree()) };
+  }
+
+  const claudeTitle = "Claude: anthropic:default@example.test";
+
+  it("draws tiles without borders or rings, the selected one lifted on the surface tier", async () => {
+    arrange({ accounts: accounts() });
+    renderOpenPanel();
+    const tablist = await screen.findByRole("tablist", { name: "Provider status" });
+    expect(tablist.className).toContain("bg-sidebar");
+    // 12px corners, concentric with the 9px tiles at the track's 3px inset;
+    // each tile a snap point, so a scroll rests on a whole tile.
+    expect(tablist.className).toContain("rounded-[12px]");
+    expect(tablist.className).toContain("snap-mandatory");
+    // The tiles are the track's only children: no mute row above them, no
+    // chevron under the selected one.
+    const tiles = Array.from(tablist.children) as HTMLElement[];
+    expect(tiles.map((tile) => tile.getAttribute("role"))).toEqual(["tab", "tab", "tab"]);
+    const [claude, chatgpt, background] = tiles;
+    expect(claude!.getAttribute("aria-selected")).toBe("true");
+    expect(claude!.className).toContain("bg-card");
+    expect(claude!.className).toContain("shadow-surface");
+    for (const tile of [chatgpt!, background!]) {
+      expect(tile.className).not.toContain("shadow-surface");
+      expect(tile.className).toContain("hover:bg-accent");
+    }
+    for (const tile of tiles) expect(tile.className).not.toMatch(/ring-1|ring-inset|\bborder\b/);
+    for (const tile of tiles) expect(tile.className).toContain("snap-start");
+    expect(background!.getAttribute("aria-label")).toBe("Background services");
+  });
+
+  it("keeps the alert mute as a toggle in the selected provider's header", async () => {
+    arrange({ accounts: accounts(), issues: [signedOut()] });
+    renderOpenPanel();
+    // Opening the panel selects the alerting provider and marks its alert seen.
+    expect(await screen.findByRole("tab", { name: `${claudeTitle}, ·, alert seen` })).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: `Mute ${claudeTitle} alerts permanently` });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    // The visible word starts the accessible name (WCAG 2.5.3).
+    expect(toggle.textContent).toBe("Mute");
+    // A current alert, seen or not, shows the speaker in the alert red.
+    expect(toggle.querySelector("svg")!.getAttribute("class")).toContain("text-red-700");
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    const pressed = screen.getByRole("button", { name: `Unmute ${claudeTitle} alerts` });
+    expect(pressed).toBe(toggle);
+    expect(pressed.getAttribute("aria-pressed")).toBe("true");
+    expect(pressed.textContent).toBe("Unmute");
+    expect(pressed.className).toContain("bg-sidebar-primary");
+    expect(document.activeElement).toBe(pressed);
+    // The tile shows the exception, and stays red: health is not the mute.
+    const tile = screen.getByRole("tab", { name: `${claudeTitle}, ·, alerts muted` });
+    expect(tile.className).toContain("text-red-700");
+    expect(tile.querySelector("svg.lucide-volume-x")).not.toBeNull();
+
+    // Unmuting a current alert re-applies the seen state, so it does not ring again.
+    fireEvent.click(pressed);
+    expect(screen.getByRole("tab", { name: `${claudeTitle}, ·, alert seen` })).toBeTruthy();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("marks an alert that arrives while the panel is open with a dot a change of tab does not replay", async () => {
+    arrange({ accounts: accounts() });
+    const { rerender } = renderOpenPanel();
+    await screen.findByRole("tablist", { name: "Provider status" });
+    expect(document.querySelector("[data-alert-dot]")).toBeNull();
+
+    arrange({ accounts: accounts(), issues: [signedOut()] });
+    rerender();
+    const dot = document.querySelector<HTMLElement>("[data-alert-dot]");
+    expect(dot).not.toBeNull();
+    expect(dot!.className).toContain("alert-dot-pulse");
+    expect(dot!.getAttribute("aria-label")).toBe("Alert");
+
+    // Choosing another tile re-renders every tile. The dot is the same
+    // element, so its three beats (index.css) do not play again.
+    const chatgpt = screen.getAllByRole("tab")[1]!;
+    fireEvent.mouseDown(chatgpt, { button: 0 });
+    expect(chatgpt.getAttribute("aria-selected")).toBe("true");
+    expect(document.querySelector("[data-alert-dot]")).toBe(dot);
+  });
+
+  it("fills a track too narrow for every tile with whole tiles", async () => {
+    // jsdom has no layout: the track gets a phone's width and no stylesheet,
+    // so no inset or gap. 160px holds two 76px tiles, so each takes half and
+    // the third starts the next page; no tile is left cut at the edge.
+    const width = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockImplementation(function (this: Element) {
+        return this.getAttribute("role") === "tablist" ? 160 : 0;
+      });
+    try {
+      arrange({ accounts: accounts() });
+      renderOpenPanel();
+      const tablist = await screen.findByRole("tablist", { name: "Provider status" });
+      await waitFor(() => {
+        const tiles = Array.from(tablist.children) as HTMLElement[];
+        expect(tiles).toHaveLength(3);
+        for (const tile of tiles) expect(tile.style.flexBasis).toBe("80px");
+      });
+    } finally {
+      width.mockRestore();
+    }
   });
 });

@@ -18,6 +18,7 @@ import {
   formatRemaining,
   headerChipAlertStateKey,
   headerChipHasAlert,
+  headerChipMeterPercents,
   headerStatusFreshness,
   resolveHeaderProviderAlert,
   sortHeaderChipsByProviderOrder,
@@ -319,6 +320,7 @@ describe("consolidated header status", () => {
     const tabs = buildHeaderStatusTabs(chips);
 
     expect(tabs.map((tab) => tab.label)).toEqual(["Claude 1", "D2", "Grok"]);
+    expect(tabs.map((tab) => tab.shortLabel)).toEqual(["#1", "D2", null]);
     expect(tabs.map((tab) => tab.chip.key)).toEqual([
       "anthropic:default",
       "anthropic:work",
@@ -350,12 +352,129 @@ describe("consolidated header status", () => {
 
   it("keeps degraded provider tiles red independently of notification state", () => {
     // red-700, not the lighter --destructive: the dropdown's alert red matches
-    // the All-projects pill in the project selector.
-    expect(providerStatusTabClassName(true)).toContain("text-red-700");
-    expect(providerStatusTabClassName(true)).toContain("ring-red-700/70");
-    expect(providerStatusTabClassName(true)).toContain("dark:text-red-400");
-    expect(providerStatusTabClassName(false)).toContain("ring-border/40");
-    expect(providerStatusTabClassName(false)).not.toContain("text-red-700");
+    // the All-projects pill in the project selector. The red is the text
+    // alone (planning/ui-shell B61): no red border, no ring, no tint.
+    // The keyboard's focus ring is the only ring a tile has.
+    const unfocused = (classes: string) =>
+      classes.split(/\s+/).filter((cls) => !cls.startsWith("focus-visible:")).join(" ");
+    for (const selected of [false, true]) {
+      const degraded = providerStatusTabClassName({ degraded: true, selected });
+      expect(degraded).toContain("text-red-700");
+      expect(degraded).toContain("dark:text-red-400");
+      expect(unfocused(degraded)).not.toContain("ring-");
+      expect(degraded).not.toMatch(/\bborder\b|bg-red-|\/\d{2}\b/);
+
+      const healthy = providerStatusTabClassName({ degraded: false, selected });
+      expect(healthy).not.toContain("text-red-700");
+      expect(unfocused(healthy)).not.toContain("ring-");
+    }
+  });
+
+  it("shows the selected tile by elevation, not by a box (B61)", () => {
+    // The demo's segmented control: the chosen tile lifts as a surface card on
+    // the surface tier, the strip's only shadow; the rest sit flat on the
+    // track with a tone-step hover that never looks like the card.
+    const selected = providerStatusTabClassName({ degraded: false, selected: true });
+    expect(selected).toContain("bg-card");
+    expect(selected).toContain("shadow-surface");
+
+    const rest = providerStatusTabClassName({ degraded: false, selected: false });
+    expect(rest).toContain("hover:bg-accent");
+    expect(rest).toContain("dark:hover:bg-background");
+    expect(rest).not.toContain("shadow-surface");
+    expect(rest).not.toContain("bg-card");
+
+    for (const classes of [selected, rest]) {
+      // No ring-1 box, no translucent fill under the value (ruling 4).
+      expect(classes).not.toMatch(/ring-1|ring-inset|bg-muted\/|bg-primary\/|\bborder\b/);
+    }
+  });
+
+  it("names a tile only when its family has more than one account (B61)", () => {
+    const providers = [
+      claudeSnap({ profileId: "anthropic:default" }),
+      claudeSnap({ profileId: "anthropic:work" }),
+      claudeSnap({ profileId: "anthropic:other" }),
+      { ...claudeSnap({ profileId: "openai-codex:default" }), provider: "openai-codex", displayName: "Codex" },
+    ];
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:default": { provider: "anthropic", profileSource: "oauth", customName: "D1", fetchedAt: 0 },
+        "anthropic:work": { provider: "anthropic", profileSource: "oauth", customName: "  work  ", fetchedAt: 0 },
+        "anthropic:other": { provider: "anthropic", profileSource: "oauth", email: "third@example.com", fetchedAt: 0 },
+        "openai-codex:default": { provider: "openai-codex", profileSource: "oauth", customName: "Personal", fetchedAt: 0 },
+      },
+      providerIds: ["anthropic", "openai-codex"],
+    };
+
+    const tabs = buildHeaderStatusTabs(
+      buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null }),
+    );
+    const byKey = Object.fromEntries(tabs.map((tab) => [tab.chip.key, tab]));
+
+    // Repeated family: the account's own name, else "#N" (never a bare
+    // number, which beside the Claude logo reads as a model).
+    expect(byKey["anthropic:default"]?.shortLabel).toBe("D1");
+    expect(byKey["anthropic:work"]?.shortLabel).toBe("work");
+    expect(byKey["anthropic:other"]?.shortLabel).toBe("#3");
+    // A single-account family shows its logo alone, even with a custom name.
+    expect(byKey["openai-codex:default"]?.shortLabel).toBeNull();
+    // The full name stays in the title the tile carries.
+    expect(byKey["anthropic:other"]?.title).toBe("Claude: third@example.com");
+  });
+
+  it("draws one meter bar per usage window, and none for anything else (B61)", () => {
+    const [windows] = buildHeaderChips({
+      providers: [
+        claudeSnap({
+          windows: [
+            { label: "5h", usedPercent: 13 },
+            { label: "Week", usedPercent: 96 },
+            { label: "Sonnet Week", usedPercent: 100 },
+          ],
+        }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+    expect(formatHeaderChipValue(windows!)).toBe("13/96/100");
+    expect(headerChipMeterPercents(windows!)).toEqual([13, 96, 100]);
+
+    const [balance] = buildHeaderChips({
+      providers: [
+        claudeSnap({
+          provider: "kimi",
+          displayName: "Kimi Code",
+          windows: [],
+          balance: { label: "Available balance", amount: "0", currency: "USD" },
+        }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+    expect(headerChipMeterPercents(balance!)).toBeNull();
+
+    const tokens = { hour: z(), day: { totalTokens: 31_000, sessionCount: 2 }, week: z() };
+    const grok = buildHeaderChips({
+      providers: [],
+      accounts: { byProvider: {}, byProfile: {}, providerIds: ["xai"] },
+      ollamaTokens: null,
+      grokTokens: tokens,
+    }).find((chip) => chip.family === "Grok");
+    expect(grok).toBeDefined();
+    expect(headerChipMeterPercents(grok!)).toBeNull();
+
+    const [signedOut] = buildHeaderChips({
+      providers: [claudeSnap({ error: "Signed out", windows: [{ label: "5h", usedPercent: 40 }] })],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+    expect(formatHeaderChipValue(signedOut!)).toBe("–");
+    expect(headerChipMeterPercents(signedOut!)).toBeNull();
   });
 
   it("formats the original compact meter values for provider tabs", () => {

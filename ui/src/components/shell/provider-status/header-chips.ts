@@ -356,6 +356,11 @@ export function sortHeaderChipsByProviderOrder(
 export type HeaderStatusTab = {
   value: string;
   label: string;
+  /** The name the tile shows beside the logo (planning/ui-shell B61): the
+   *  account's own name, or "#N", when its family has more than one account,
+   *  so several Claude tiles can be told apart. Null for a family with one
+   *  account, whose logo says it all. The full name stays in the title. */
+  shortLabel: string | null;
   title: string;
   chip: HeaderChip;
 };
@@ -364,14 +369,17 @@ export type HeaderStatusTab = {
  *  and carries no mute control: there is nothing about it to alert on. */
 export const BACKGROUND_STATUS_TAB_VALUE = "background";
 
-export const STATUS_TAB_WIDTH_PX = 72;
-export const STATUS_TAB_GAP_PX = 6;
+/** A tile's floor (B61): wide enough for "13/96/100". Tiles share any spare
+ *  width equally and never shrink below this or their own content. */
+export const STATUS_TAB_WIDTH_PX = 76;
+export const STATUS_TAB_GAP_PX = 2;
 /** Enough for the identity block and an alert to share the subscription row
  *  before flex-wrap drops the alert onto its own line. Only a floor: the panel
  *  grows with the tab strip, and is capped at the viewport (minus a gutter) so
  *  a phone gets a panel that fits rather than one that overflows. */
 export const STATUS_PANEL_MIN_WIDTH_PX = 380;
-export const STATUS_PANEL_HORIZONTAL_CHROME_PX = 26;
+/** The strip's 8px side padding plus the track's 3px inset, on both sides. */
+export const STATUS_PANEL_HORIZONTAL_CHROME_PX = 22;
 
 /** Repeated provider families keep one tab per account, with a short numeric
  * suffix so no account disappears into an aggregate. */
@@ -383,18 +391,28 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
   return chips.map((chip): HeaderStatusTab => {
     const index = (seen.get(chip.family) ?? 0) + 1;
     seen.set(chip.family, index);
-    const label =
-      chip.account?.customName?.trim() ||
-      ((totals.get(chip.family) ?? 0) > 1 ? `${chip.family} ${index}` : chip.family);
+    const repeated = (totals.get(chip.family) ?? 0) > 1;
+    const customName = chip.account?.customName?.trim();
+    const label = customName || (repeated ? `${chip.family} ${index}` : chip.family);
     const identity =
       chip.account?.customName ?? chip.account?.email ?? chip.account?.planLabel;
     return {
       value: `provider:${chip.key}`,
       label,
+      // "#4", not "4": beside the Claude logo a bare number reads as a model.
+      shortLabel: repeated ? customName || `#${index}` : null,
       title: identity ? `${chip.family}: ${identity}` : chip.family,
       chip,
     };
   });
+}
+
+/** The tile meter's bars (B61): one per usage window, in the order of the
+ *  value's numbers, and only when the tile's value is those numbers. A signed
+ *  out account ("–"), a balance and a token count draw no meter. */
+export function headerChipMeterPercents(chip: HeaderChip): number[] | null {
+  if (chip.percents.length === 0) return null;
+  return formatHeaderChipValue(chip) === chip.percents.join("/") ? chip.percents : null;
 }
 
 /** The compact value shown beside the original provider glyph in a status tab. */

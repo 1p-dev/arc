@@ -118,7 +118,8 @@ describe("ClearType guards", () => {
   });
 
   it("alert motion plays three times and ends, holding no layer at rest (B50)", () => {
-    for (const selector of [".alert-bell-ripple", ".alert-bell-icon-flash", ".alert-text-pulse"]) {
+    // .alert-dot-pulse: the provider tile's unread dot (B61).
+    for (const selector of [".alert-bell-ripple", ".alert-bell-icon-flash", ".alert-text-pulse", ".alert-dot-pulse"]) {
       const animation = animationOf(selector);
       expect(animation, selector).toMatch(/ 3$/);
       expect(animation, selector).not.toContain("infinite");

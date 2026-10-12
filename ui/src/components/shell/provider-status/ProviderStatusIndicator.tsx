@@ -25,7 +25,7 @@
  *
  * The pure helpers (chips, ordering, tabs, alerts) live in ./header-chips.ts.
  */
-import { Check, X, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, Plug, RefreshCw, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
+import { Check, X, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, RefreshCw, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -46,12 +46,18 @@ import {
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
-import { UsageBar } from "@/components/UsageBar";
+import { UsageBar, usageBarColor } from "@/components/UsageBar";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ProviderDetailModal, providerStatusUrl } from "@/components/ProviderDetailModal";
 import {
   PassthroughIndicatorView,
@@ -103,6 +109,7 @@ import {
   formatRemaining,
   formatTokenCount,
   headerChipAlertStateKey,
+  headerChipMeterPercents,
   headerStatusFreshness,
   resolveHeaderProviderAlert,
   sortHeaderChipsByProviderOrder,
@@ -122,10 +129,13 @@ export interface ProviderStatusIndicatorProps {
 }
 
 /** Friendly label for the usage-panel header. The runtime reports the ChatGPT
- *  subscription provider as "Codex"; show the brand names operators recognise. */
-function providerPanelLabel(displayName: string): string {
-  if (/codex|chatgpt/i.test(displayName)) return "ChatGPT Subscription";
-  if (/claude|anthropic/i.test(displayName)) return "Claude Subscription";
+ *  subscription provider as "Codex"; show the brand names operators recognise.
+ *  `heading` is the panel's own heading row, in sentence case (B37, B61); the
+ *  details modal keeps the product name's capital. */
+function providerPanelLabel(displayName: string, { heading = false }: { heading?: boolean } = {}): string {
+  const noun = heading ? "subscription" : "Subscription";
+  if (/codex|chatgpt/i.test(displayName)) return `ChatGPT ${noun}`;
+  if (/claude|anthropic/i.test(displayName)) return `Claude ${noun}`;
   return displayName;
 }
 
@@ -223,11 +233,9 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
  *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
 function AccountSummary({
   account,
-  heading,
   onOpenDetails,
 }: {
   account: ProviderAccount;
-  heading: string;
   onOpenDetails: () => void;
 }) {
   const tier = planTierLabel(account);
@@ -236,17 +244,17 @@ function AccountSummary({
   // sign-in path returned no email.
   const primary = account.customName ?? account.email ?? tier ?? account.planLabel;
 
-  // The whole block opens the full-detail modal; the chevron signals it.
+  // The whole block opens the full-detail modal; the chevron signals it. Its
+  // heading is the panel's header row above it (B61). The hover is opaque
+  // (ruling 4), on the Active tone in dark, where the hover tone is the
+  // popover's own colour.
   return (
     <button
       type="button"
       onClick={onOpenDetails}
       title="View full account details"
-      className="group h-full w-full px-3 pb-2 pt-3 text-left transition-colors hover:bg-accent/40"
+      className="group h-full w-full px-3 pb-2 pt-1 text-left transition-colors hover:bg-accent dark:hover:bg-sidebar-primary"
     >
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-        {heading}
-      </div>
       <div className="flex items-center gap-1.5">
         {/* ChatGPT exposes emailVerified via details; Claude doesn't. */}
         {verified && (
@@ -356,40 +364,132 @@ function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
   );
 }
 
-function ProviderStatusTabLabel({
-  tab,
-  align = "center",
-  showName = true,
-}: {
-  tab: HeaderStatusTab;
-  align?: "center" | "start";
-  showName?: boolean;
-}) {
-  return (
-    <span
-      className={`flex min-w-0 flex-col gap-1 leading-none ${
-        align === "start" ? "items-start" : "items-center"
-      }`}
-    >
-      {showName ? (
-        <span className="max-w-20 truncate text-xs font-medium text-muted-foreground">
-          {tab.label}
-        </span>
-      ) : null}
-      <span
-        className={`inline-flex tabular-nums tracking-tight ${
-          showName
-            ? "items-center gap-1.5 text-xs font-bold"
-            : "flex-col items-center gap-1 text-xs font-semibold"
-        }`}
-      >
-        <ProviderStatusGlyph family={tab.chip.family} />
-        <span>{formatHeaderChipValue(tab.chip)}</span>
+/** The strip's scroll arrows and More (B61): bare round buttons on the popover,
+ *  outside the track. Hover is the Active tone in dark, where the hover tone is
+ *  the popover's own colour; disabled changes colour, never opacity. 32px for
+ *  a finger. */
+const STRIP_EDGE_BUTTON_CLASS =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors [corner-shape:round] "
+  + "hover:bg-accent hover:text-foreground dark:hover:bg-sidebar-primary disabled:pointer-events-none disabled:text-input "
+  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover";
+
+/** The strip track's width inside its 3px inset, and the gap between tiles. */
+function stripTrackMetrics(list: HTMLElement): { inner: number; gap: number } {
+  const style = getComputedStyle(list);
+  return {
+    inner: list.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0),
+    gap: parseFloat(style.columnGap) || 0,
+  };
+}
+
+/** The value row's type, shared by the provider tiles and Background services. */
+const TILE_VALUE_CLASS = "whitespace-nowrap text-[12.5px] font-semibold leading-none tabular-nums tracking-[-0.015em]";
+
+/**
+ * A tile's meter (planning/ui-shell B61): one short bar per usage window, in
+ * the order of the value's numbers, so "13/96/100" reads as fine, full, full
+ * at a glance. The fills are UsageBar's colours, so a tile and the bars in its
+ * panel never disagree. A tile without windows keeps an invisible groove, so
+ * every value sits on the same line.
+ */
+function ProviderStatusMeter({ percents, selected }: { percents: number[] | null; selected: boolean }) {
+  if (!percents) {
+    return (
+      <span aria-hidden className="invisible flex h-[3px] w-12">
+        <span className="flex-1" />
       </span>
+    );
+  }
+  return (
+    <span aria-hidden className="flex h-[3px] w-12 gap-0.5">
+      {percents.map((percent, index) => (
+        <span
+          key={index}
+          className={cn(
+            "relative flex-1 overflow-hidden rounded-full bg-input [corner-shape:round]",
+            // On the light hover tone the hairline groove vanishes; it takes
+            // the page tone there. Dark keeps the hairline, which reads.
+            !selected && "group-hover/tile:bg-background dark:group-hover/tile:bg-input",
+          )}
+        >
+          <span
+            className={cn("absolute inset-y-0 left-0 rounded-full [corner-shape:round]", usageBarColor(percent))}
+            style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+          />
+        </span>
+      ))}
     </span>
   );
 }
 
+/**
+ * A provider tile's face (B61), in three rows: the logo with the account's
+ * short name and one status mark, the compact value, and the meter. The mark
+ * shows only the exceptions: the unread alert dot, or the crossed speaker when
+ * the provider is muted for good. The dot is keyed on the alert, so it pulses
+ * three times when an alert arrives and never again for a change of selection.
+ */
+function ProviderStatusTileFace({
+  tab,
+  selected,
+  alertStateKey,
+  muteMode,
+}: {
+  tab: HeaderStatusTab;
+  selected: boolean;
+  alertStateKey: string | null;
+  muteMode: ProviderAlertMuteMode;
+}) {
+  const value = formatHeaderChipValue(tab.chip);
+  const quiet = value === "·" && alertStateKey === null;
+  return (
+    <>
+      <span className="flex h-3.5 max-w-full items-center justify-center gap-1">
+        <ProviderStatusGlyph family={tab.chip.family} />
+        {tab.shortLabel ? (
+          <span
+            className={cn(
+              "min-w-0 max-w-16 truncate text-[11px] font-medium leading-[14px]",
+              selected ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {tab.shortLabel}
+          </span>
+        ) : null}
+        {muteMode === "forever" ? (
+          <VolumeX className="h-3 w-3 shrink-0 text-muted-foreground" strokeWidth={2.25} aria-hidden />
+        ) : muteMode === "none" && alertStateKey ? (
+          <span
+            key={alertStateKey}
+            aria-label="Alert"
+            data-alert-dot=""
+            className="alert-dot-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-red-700 [corner-shape:round] dark:bg-red-400"
+          />
+        ) : null}
+      </span>
+      <span className={cn(TILE_VALUE_CLASS, quiet && "font-medium text-muted-foreground")}>{value}</span>
+      <ProviderStatusMeter percents={headerChipMeterPercents(tab.chip)} selected={selected} />
+    </>
+  );
+}
+
+/** A hidden tile's name in the overflow menu: the family leads unless the
+ *  label already starts with it ("Claude D1", "Claude 2", "ChatGPT"). */
+function overflowTabName(tab: HeaderStatusTab): string {
+  return tab.label === tab.chip.family || tab.label.startsWith(tab.chip.family)
+    ? tab.label
+    : `${tab.chip.family} ${tab.label}`;
+}
+
+/**
+ * The provider's alert mute (B61): a toggle in the selected provider's header
+ * row, one per provider, each in its own panel. Three looks: a muted speaker
+ * normally; the speaker in the alert red while an alert is current (seen
+ * included), as the control has always shown it; pressed on the Active tone
+ * when muted for good. The visible word starts the accessible name (WCAG
+ * 2.5.3). Hover is the Active tone in dark, where the hover tone is the
+ * popover's own colour.
+ */
 function ProviderAlertMuteControl({
   providerName,
   alertStateKey,
@@ -412,18 +512,27 @@ function ProviderAlertMuteControl({
     <button
       type="button"
       onClick={permanentlyMuted ? onUnmute : onMuteForever}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+      className={cn(
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full pl-2 pr-2.5 text-xs font-medium transition-colors [corner-shape:round]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-popover",
         permanentlyMuted
-          ? "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
-          : alertStateKey
-            ? "text-destructive hover:bg-destructive/10"
-            : "text-muted-foreground/60 hover:bg-accent hover:text-foreground"
-      }`}
+          ? "bg-sidebar-primary text-foreground"
+          : "text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-sidebar-primary",
+      )}
       aria-label={label}
       aria-pressed={permanentlyMuted}
       title={label}
     >
-      {permanentlyMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+      {permanentlyMuted ? (
+        <VolumeX className="h-[15px] w-[15px] shrink-0" strokeWidth={1.75} aria-hidden />
+      ) : (
+        <Volume2
+          className={cn("h-[15px] w-[15px] shrink-0", alertStateKey && "text-red-700 dark:text-red-400")}
+          strokeWidth={1.75}
+          aria-hidden
+        />
+      )}
+      <span>{permanentlyMuted ? "Unmute" : "Mute"}</span>
     </button>
   );
 }
@@ -490,22 +599,31 @@ function providerStatusId(chip: HeaderChip): string | undefined {
 
 function ProviderStatusTab({
   chip,
+  providerName,
   cooled,
   healthIssue,
   alertStateKey,
+  muteMode,
   nowTick,
   onClose,
   onOpenDetails,
   onStatusRefresh,
+  onMuteForever,
+  onUnmute,
 }: {
   chip: HeaderChip;
+  /** The tab's title ("Claude: D1"), which the mute toggle's name carries. */
+  providerName: string;
   cooled: ProviderAccountCooldown | null;
   healthIssue: ProviderAccountIssue | null;
   alertStateKey: string | null;
+  muteMode: ProviderAlertMuteMode;
   nowTick: number;
   onClose: () => void;
   onOpenDetails: () => void;
   onStatusRefresh: () => void;
+  onMuteForever: () => void;
+  onUnmute: () => void;
 }) {
   const gw = useGateway();
   const resolvedAlert = resolveHeaderProviderAlert(chip, cooled, healthIssue);
@@ -516,10 +634,27 @@ function ProviderStatusTab({
   const showAlertNotice = resolvedAlert !== null;
   const statusId = providerStatusId(chip);
   const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
-  const panelTitle = providerPanelLabel(chip.provider?.displayName ?? chip.family);
+  const panelTitle = providerPanelLabel(chip.provider?.displayName ?? chip.family, { heading: true });
 
   return (
     <div>
+      {/* The panel's header row (B61): the heading, in sentence case, and the
+          provider's alert mute on the right. The mute used to sit above each
+          tile in the strip, a row of speakers; each provider's toggle now
+          lives in its own panel, and the tiles show only the exceptions.
+          The move waits on the operator's yes (B61); the fallback is a
+          24px speaker row above the tiles. */}
+      <div className="flex min-h-10 items-center justify-between gap-3 pl-3 pr-2.5 pt-3">
+        <span className="truncate text-xs font-medium text-muted-foreground">{panelTitle}</span>
+        <ProviderAlertMuteControl
+          providerName={providerName}
+          alertStateKey={alertStateKey}
+          muteMode={muteMode}
+          onMuteForever={onMuteForever}
+          onUnmute={onUnmute}
+        />
+      </div>
+
       {/* Identity on the left, any alert on the right of the same row. The
           alert used to be a full-width band under the row, which pushed the
           usage meters -- the reason the panel is open -- below the fold. The
@@ -530,16 +665,8 @@ function ProviderStatusTab({
       <div className="flex flex-wrap items-stretch border-b border-border">
         <div className="min-w-0 flex-[1_1_11rem]">
           {chip.account && (chip.account.customName || chip.account.email || chip.account.planLabel) ? (
-            <AccountSummary
-              account={chip.account}
-              heading={panelTitle}
-              onOpenDetails={onOpenDetails}
-            />
-          ) : (
-            <div className="px-3 pt-3 pb-1.5 text-[11px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-              {panelTitle}
-            </div>
-          )}
+            <AccountSummary account={chip.account} onOpenDetails={onOpenDetails} />
+          ) : null}
         </div>
 
         {showAlertNotice && (
@@ -655,6 +782,9 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
   const tabsListRef = useRef<HTMLDivElement>(null);
   const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
   const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
+  // Each tile's width when the track is too narrow for them all (null: the
+  // tile class's own 76px). See fitTilesToTrack.
+  const [tileBasis, setTileBasis] = useState<number | null>(null);
 
   // The operator's provider order, the same list the Providers page sorts its
   // cards by. Read when the panel opens as well as on connect, so a reorder
@@ -807,24 +937,49 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
     );
   }, []);
 
+  // On a track too narrow for every tile (a phone, or a capped panel), the
+  // tiles share its width in whole tiles. With the track's snap, every resting
+  // position then shows whole tiles only, and no value is cut through its
+  // digits at either edge ("18/36/55" read "3/36/55"). A track wide enough
+  // for all of them is unchanged: the tiles grow to fill it as before. The
+  // 1px of slack keeps a panel sized for all its tiles from dropping to one
+  // tile fewer per page over a rounding error.
+  const fitTilesToTrack = useCallback(() => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    const { inner, gap } = stripTrackMetrics(list);
+    if (inner <= 0) return;
+    const perPage = Math.max(1, Math.floor((inner + gap + 1) / (STATUS_TAB_WIDTH_PX + gap)));
+    const next = Math.max(STATUS_TAB_WIDTH_PX, (inner - (perPage - 1) * gap) / perPage);
+    setTileBasis((current) => (current !== null && Math.abs(current - next) < 0.25 ? current : next));
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const list = tabsListRef.current;
     if (!list) return;
 
-    const frame = window.requestAnimationFrame(updateTabScroll);
-    const observer = new ResizeObserver(updateTabScroll);
+    const measure = () => {
+      fitTilesToTrack();
+      updateTabScroll();
+    };
+    const frame = window.requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
     observer.observe(list);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [open, tabs, updateTabScroll]);
+    // tileBasis: re-measure the scroll state once the tiles take a new width.
+  }, [open, tabs, tileBasis, fitTilesToTrack, updateTabScroll]);
 
+  // The arrows page by a track's width of whole tiles, and the snap lands
+  // each page on a tile's start.
   const scrollTabs = useCallback((direction: -1 | 1) => {
     const list = tabsListRef.current;
     if (!list) return;
-    list.scrollBy({ left: direction * Math.max(180, list.clientWidth * 0.6), behavior: "smooth" });
+    const { inner, gap } = stripTrackMetrics(list);
+    list.scrollBy({ left: direction * Math.max(STATUS_TAB_WIDTH_PX, inner + gap), behavior: "smooth" });
   }, []);
 
   const selectStatusTab = useCallback((value: string) => {
@@ -839,6 +994,7 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
   }, []);
 
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  const tileStyle = tileBasis === null ? undefined : { flexBasis: tileBasis };
   const refreshLocalProviderStatus = useCallback(() => {
     refetchCooldowns();
     refetchProviderHealth();
@@ -977,14 +1133,24 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
           className="z-[600] flex max-h-[calc(100vh-5rem)] w-auto max-w-[calc(100vw-2rem)] flex-col p-0"
         >
           <Tabs value={activeTab} onValueChange={setSelectedTab} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
-            <div className="shrink-0 border-b border-border px-3 pt-3 pb-2.5">
-              <div className="flex items-end gap-1">
+            {/* The strip (planning/ui-shell B61): the demo's segmented control
+                at tile size. One recessed track in the sidebar tone holds flat
+                tiles; the selected one lifts as a surface card, the strip's
+                only shadow. No borders: the track's tone step separates the
+                strip from the panel below. The scroll arrows and the hidden
+                tabs' menu sit outside the track, on the popover, and show only
+                when the tiles overflow. The track's 12px corners are the 9px
+                tiles' plus the 3px inset, so a lifted end tile keeps an even
+                gap. It snaps each tile's start to that inset, so a scroll
+                never stops with a value cut through its digits. */}
+            <div className="shrink-0 px-2 pt-2">
+              <div className="flex items-center gap-0.5">
                 {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
                   <button
                     type="button"
                     onClick={() => scrollTabs(-1)}
                     disabled={!tabScroll.canScrollLeft}
-                    className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    className={STRIP_EDGE_BUTTON_CLASS}
                     aria-label="Scroll status tabs left"
                     title="Scroll tabs left"
                   >
@@ -994,7 +1160,8 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
                 <TabsList
                   ref={tabsListRef}
                   onScroll={updateTabScroll}
-                  className="min-w-0 flex-1 items-end justify-start"
+                  variant={null}
+                  className="min-w-0 flex-1 snap-x snap-mandatory justify-start gap-0.5 rounded-[12px] bg-sidebar p-[3px] scroll-px-[3px]"
                   aria-label="Provider status"
                 >
                   {tabs.map((tab) => {
@@ -1004,97 +1171,54 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
                       tab.chip.key,
                       tabAlertState,
                     );
-                    const tabMuted = tabMuteMode !== "none";
+                    const selected = activeTab === tab.value;
                     return (
-                      <div
+                      <TabsTrigger
                         key={tab.value}
-                        role="presentation"
-                        className="flex shrink-0 flex-col items-center gap-0.5"
+                        value={tab.value}
+                        variant={null}
+                        data-status-tab-value={tab.value}
+                        style={tileStyle}
+                        aria-label={`${tab.title}, ${formatHeaderChipValue(tab.chip)}${
+                          tabMuteMode === "forever"
+                            ? ", alerts muted"
+                            : tabMuteMode === "state"
+                              ? ", alert seen"
+                              : ""
+                        }`}
+                        title={tab.title}
+                        className={providerStatusTabClassName({ degraded: tabAlertState !== null, selected })}
                       >
-                        <div className="flex h-7 items-center justify-center">
-                          <ProviderAlertMuteControl
-                            providerName={tab.title}
-                            alertStateKey={tabAlertState}
-                            muteMode={tabMuteMode}
-                            onMuteForever={() => {
-                              setAlertMutes((current) =>
-                                withProviderAlertMuteForever(current, tab.chip.key),
-                              );
-                            }}
-                            onUnmute={() => {
-                              setAlertMutes((current) => {
-                                const unmuted = withoutProviderAlertMute(current, tab.chip.key);
-                                return tabAlertState
-                                  ? withProviderAlertMute(unmuted, tab.chip.key, tabAlertState)
-                                  : unmuted;
-                              });
-                            }}
-                          />
-                        </div>
-                        <TabsTrigger
-                          value={tab.value}
-                          data-status-tab-value={tab.value}
-                          aria-label={`${tab.title}, ${formatHeaderChipValue(tab.chip)}${
-                            tabMuteMode === "forever"
-                              ? ", alerts muted"
-                              : tabMuteMode === "state"
-                                ? ", alert seen"
-                                : ""
-                          }`}
-                          title={tab.title}
-                          className={providerStatusTabClassName(tabAlertState !== null)}
-                        >
-                          <ProviderStatusTabLabel tab={tab} showName={false} />
-                          {!tabMuted && tabAlertState ? (
-                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-red-700 dark:bg-red-400" aria-label="Alert" />
-                          ) : null}
-                        </TabsTrigger>
-                        <div className="flex h-3.5 items-center justify-center" aria-hidden>
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 transition-opacity ${
-                              activeTab === tab.value
-                                ? `${tabAlertState ? "text-red-700 dark:text-red-400" : "text-primary"} opacity-100`
-                                : "opacity-0"
-                            }`}
-                          />
-                        </div>
-                      </div>
+                        <ProviderStatusTileFace
+                          tab={tab}
+                          selected={selected}
+                          alertStateKey={tabAlertState}
+                          muteMode={tabMuteMode}
+                        />
+                      </TabsTrigger>
                     );
                   })}
-                  <div
-                    role="presentation"
-                    className="flex shrink-0 flex-col items-center gap-0.5"
+                  <TabsTrigger
+                    value={BACKGROUND_STATUS_TAB_VALUE}
+                    variant={null}
+                    data-status-tab-value={BACKGROUND_STATUS_TAB_VALUE}
+                    style={tileStyle}
+                    aria-label="Background services"
+                    title="Background services"
+                    className={providerStatusTabClassName({
+                      degraded: false,
+                      selected: activeTab === BACKGROUND_STATUS_TAB_VALUE,
+                    })}
                   >
-                    {/* No mute control, so an empty row keeps this tab's glyph
-                        on the same line as the providers' rather than riding
-                        up where their mute buttons sit. */}
-                    <div className="h-7" aria-hidden />
-                    <TabsTrigger
-                      value={BACKGROUND_STATUS_TAB_VALUE}
-                      data-status-tab-value={BACKGROUND_STATUS_TAB_VALUE}
-                      aria-label="Background services"
-                      title="Background services"
-                      className={providerStatusTabClassName(false)}
-                    >
-                      <PassthroughTabLabel clients={backgroundClients} />
-                    </TabsTrigger>
-                    <div className="flex h-3.5 items-center justify-center" aria-hidden>
-                      <ChevronDown
-                        className={`h-3.5 w-3.5 transition-opacity ${
-                          activeTab === BACKGROUND_STATUS_TAB_VALUE
-                            ? "text-primary opacity-100"
-                            : "opacity-0"
-                        }`}
-                      />
-                    </div>
-                  </div>
+                    <PassthroughTabLabel clients={backgroundClients} />
+                  </TabsTrigger>
                 </TabsList>
                 {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
                   <button
                     type="button"
                     onClick={() => scrollTabs(1)}
                     disabled={!tabScroll.canScrollRight}
-                    className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    className={STRIP_EDGE_BUTTON_CLASS}
                     aria-label="Scroll status tabs right"
                     title="Scroll tabs right"
                   >
@@ -1106,14 +1230,16 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        // Open, it keeps the Active tone (B60: keyed on aria-expanded).
+                        className={cn(STRIP_EDGE_BUTTON_CLASS, "aria-expanded:bg-sidebar-primary aria-expanded:text-foreground")}
                         aria-label="Show hidden status tabs"
                         title="More status tabs"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="z-[650] min-w-44">
+                    <DropdownMenuContent align="end" className="z-[650] min-w-[248px]">
+                      <DropdownMenuLabel>More providers</DropdownMenuLabel>
                       {hiddenTabs.map((tab) => {
                         const tabAlertState = alertStates[tab.chip.key] ?? null;
                         const tabMuteMode = getProviderAlertMuteMode(
@@ -1126,22 +1252,34 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
                           <DropdownMenuItem
                             key={tab.value}
                             onSelect={() => selectStatusTab(tab.value)}
-                            className="min-h-11 gap-3"
+                            className="gap-[9px]"
                           >
-                            <ProviderStatusTabLabel tab={tab} align="start" />
-                            <span className="ml-auto inline-flex items-center gap-2">
-                              {!tabMuted && tabAlertState && (
-                                <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                            <ProviderStatusGlyph family={tab.chip.family} />
+                            <span className="min-w-0 flex-1 truncate">{overflowTabName(tab)}</span>
+                            <span
+                              className={cn(
+                                "shrink-0 text-[13px] tabular-nums",
+                                tabAlertState
+                                  ? "font-medium text-red-700 dark:text-red-400"
+                                  : "text-muted-foreground",
                               )}
-                              {tabMuteMode === "forever" ? (
-                                <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-label="Alerts muted" />
-                              ) : (
-                                <Volume2
-                                  className="h-3.5 w-3.5 text-muted-foreground/60"
-                                  aria-label={tabMuteMode === "state" ? "Alert seen" : "Alerts unmuted"}
-                                />
-                              )}
+                            >
+                              {formatHeaderChipValue(tab.chip)}
                             </span>
+                            {!tabMuted && tabAlertState && (
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-700 [corner-shape:round] dark:bg-red-400"
+                                aria-label="Alert"
+                              />
+                            )}
+                            {tabMuteMode === "forever" ? (
+                              <VolumeX className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Alerts muted" />
+                            ) : (
+                              <Volume2
+                                className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
+                                aria-label={tabMuteMode === "state" ? "Alert seen" : "Alerts unmuted"}
+                              />
+                            )}
                           </DropdownMenuItem>
                         );
                       })}
@@ -1152,25 +1290,45 @@ export function ProviderStatusIndicator({ variant = "corner" }: ProviderStatusIn
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {tabs.map((tab) => (
-                <TabsContent key={tab.value} value={tab.value} className="mt-0">
-                  <ProviderStatusTab
-                    chip={tab.chip}
-                    cooled={cooldownForChip(cooldowns, tab.chip.profileId)}
-                    healthIssue={
-                      tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
-                    }
-                    alertStateKey={alertStates[tab.chip.key] ?? null}
-                    nowTick={nowTick}
-                    onClose={() => setOpen(false)}
-                    onOpenDetails={() => {
-                      setOpen(false);
-                      setDetailsChipKey(tab.chip.key);
-                    }}
-                    onStatusRefresh={refreshLocalProviderStatus}
-                  />
-                </TabsContent>
-              ))}
+              {tabs.map((tab) => {
+                const tabAlertState = alertStates[tab.chip.key] ?? null;
+                return (
+                  <TabsContent key={tab.value} value={tab.value} className="mt-0">
+                    <ProviderStatusTab
+                      chip={tab.chip}
+                      providerName={tab.title}
+                      cooled={cooldownForChip(cooldowns, tab.chip.profileId)}
+                      healthIssue={
+                        tab.chip.profileId ? (healthIssues[tab.chip.profileId] ?? null) : null
+                      }
+                      alertStateKey={tabAlertState}
+                      muteMode={getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState)}
+                      nowTick={nowTick}
+                      onClose={() => setOpen(false)}
+                      onOpenDetails={() => {
+                        setOpen(false);
+                        setDetailsChipKey(tab.chip.key);
+                      }}
+                      onStatusRefresh={refreshLocalProviderStatus}
+                      onMuteForever={() => {
+                        setAlertMutes((current) =>
+                          withProviderAlertMuteForever(current, tab.chip.key),
+                        );
+                      }}
+                      onUnmute={() => {
+                        // Unmuting a provider whose alert is current re-applies
+                        // the seen state, so the alert does not ring again.
+                        setAlertMutes((current) => {
+                          const unmuted = withoutProviderAlertMute(current, tab.chip.key);
+                          return tabAlertState
+                            ? withProviderAlertMute(unmuted, tab.chip.key, tabAlertState)
+                            : unmuted;
+                        });
+                      }}
+                    />
+                  </TabsContent>
+                );
+              })}
               <TabsContent value={BACKGROUND_STATUS_TAB_VALUE} className="mt-0">
                 <PassthroughIndicatorView
                   clients={backgroundClients}

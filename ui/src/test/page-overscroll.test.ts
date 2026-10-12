@@ -49,4 +49,11 @@ describe("the page's overscroll", () => {
     // html and body share their height and overflow, not their overscroll.
     for (const shared of blocks("html, body")) expect(overscroll(shared)).toBeNull();
   });
+
+  // In the installed app #root is the fixed page and a scroll container on every swipe's way to html (#873), where
+  // body stands in a tab: `none` there sent 9 of 10 sideways probes on the shell-phone gallery to the back gesture,
+  // `auto none` 0 of 10 (lanes strip-overscroll and shell-swipe, `?app=installed`). Down it stays refused.
+  it("is passed on across by the installed app's #root, and refused down", () => {
+    expect(blocks("html.installed-app #root").map(overscroll).filter(Boolean)).toEqual(["auto none"]);
+  });
 });

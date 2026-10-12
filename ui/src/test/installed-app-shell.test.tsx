@@ -75,7 +75,9 @@ describe("the installed app's shell", () => {
     expect(root).toContain("position: fixed;");
     expect(root).toContain("inset: 0;");
     expect(root).toContain("overflow-y: auto;");
-    expect(root).toContain("overscroll-behavior: none;");
+    // Across it is auto, so a sideways swipe goes on to html's none and is not taken for the back swipe; down it
+    // stays none (page-overscroll.test.ts).
+    expect(root).toContain("overscroll-behavior: auto none;");
     expect(root).toContain("padding-top: env(safe-area-inset-top, 0px);");
     expect(root).toContain("padding-left: env(safe-area-inset-left, 0px);");
     expect(root).toContain("padding-right: env(safe-area-inset-right, 0px);");

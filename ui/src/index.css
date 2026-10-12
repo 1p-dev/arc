@@ -612,7 +612,13 @@
     position: fixed;
     inset: 0;
     overflow-y: auto;
-    overscroll-behavior: none;
+    /* Across, auto: #root is a scroll container on every swipe's way to html,
+     * and a none here stopped a sideways swipe short of html's none, so Chrome
+     * took it for its back swipe, as body's none did in a tab (9 of 10 probes
+     * on the shell-phone gallery went back; 0 of 10 with auto across; lanes
+     * strip-overscroll and shell-swipe). Down, none: no bounce or pull to
+     * refresh at the page's end. */
+    overscroll-behavior: auto none;
     padding-top: env(safe-area-inset-top, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
@@ -1189,10 +1195,26 @@
   animation: alert-text-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 3;
 }
 
+/* The provider tile's unread alert dot (planning/ui-shell B61): three beats
+   when it appears, then still. The tile keys it on the alert, so a new alert
+   replays it and selecting another tile does not. */
+@keyframes alert-dot-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.7);
+  }
+}
+.alert-dot-pulse {
+  animation: alert-dot-pulse 0.9s ease-in-out 3;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .alert-bell-ripple,
   .alert-bell-icon-flash,
-  .alert-text-pulse {
+  .alert-text-pulse,
+  .alert-dot-pulse {
     animation: none;
   }
 }

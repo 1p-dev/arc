@@ -5,21 +5,38 @@ type ProviderStatusTabLike = {
   chip: { key: string };
 };
 
+/**
+ * The provider strip's tiles (planning/ui-shell B61): the demo's segmented
+ * control (.segctl in shell-mock.html) at tile size. Tiles are flat on the
+ * track's sidebar tone, with no border and no ring; the selected one lifts as
+ * a surface card on the surface tier. That is the strip's only shadow, so the
+ * shadow means "selected" and decorates nothing. Hover is a flat tone step
+ * that never looks like the card: the hover tone in light (darker than the
+ * track), the page tone in dark (a step between the track and the card).
+ * Focus is the house double ring: 1px of the track's tone, then 2px of ring.
+ * Each tile is a snap point (snap-start), so a scrolled strip rests with a
+ * whole tile at its leading edge. On a track too narrow for every tile the
+ * strip overrides the 76px basis inline, so the tiles fill it in whole tiles
+ * (fitTilesToTrack in ProviderStatusIndicator.tsx).
+ */
 const PROVIDER_STATUS_TAB_BASE_CLASS =
-  "relative min-h-12 w-[4.5rem] rounded-xl bg-muted/40 px-1.5 py-1.5 text-xs shadow-none ring-1 ring-inset data-[state=active]:shadow-none";
-const PROVIDER_STATUS_TAB_HEALTHY_CLASS =
-  "ring-border/40 hover:bg-muted/70 hover:ring-border/70 data-[state=active]:bg-primary/10 data-[state=active]:text-foreground data-[state=active]:ring-primary/35";
+  "group/tile relative flex h-[60px] flex-[1_0_76px] min-w-max snap-start flex-col items-center justify-center gap-[5px] "
+  + "rounded-[9px] px-[5px] text-xs font-normal transition-[background-color,box-shadow] duration-150 "
+  + "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar";
+const PROVIDER_STATUS_TAB_REST_CLASS = "bg-transparent hover:bg-accent dark:hover:bg-background";
+const PROVIDER_STATUS_TAB_SELECTED_CLASS = "bg-card shadow-surface";
+const PROVIDER_STATUS_TAB_HEALTHY_CLASS = "text-foreground";
 /**
  * Alerts in the header's provider dropdown use a deeper red than the
  * --destructive default (which is a red-500), matching the All-projects pill
  * in the project selector. The lighter red read as pink against the popover's
  * own surface. Dark mode stays on red-400: a 700 there is unreadable.
+ *
+ * The red is the text alone (B61): no ring, no tint, no fill. The value takes
+ * it; the meter's bars from 85% are the destructive fill they are in the
+ * panel's own bars.
  */
-const PROVIDER_STATUS_TAB_DEGRADED_CLASS =
-  "text-red-700 ring-red-700/70 hover:bg-red-700/10 hover:text-red-700 hover:ring-red-700 "
-  + "data-[state=active]:bg-red-700/10 data-[state=active]:text-red-700 data-[state=active]:ring-red-700 "
-  + "dark:text-red-400 dark:ring-red-400/70 dark:hover:text-red-400 dark:hover:ring-red-400 "
-  + "dark:data-[state=active]:text-red-400 dark:data-[state=active]:ring-red-400";
+const PROVIDER_STATUS_TAB_DEGRADED_CLASS = "text-red-700 dark:text-red-400";
 
 export function firstDegradedProviderTabValue(
   tabs: readonly ProviderStatusTabLike[],
@@ -28,8 +45,22 @@ export function firstDegradedProviderTabValue(
   return tabs.find((tab) => Boolean(alertStates[tab.chip.key]))?.value ?? null;
 }
 
-export function providerStatusTabClassName(degraded: boolean): string {
-  return `${PROVIDER_STATUS_TAB_BASE_CLASS} ${
-    degraded ? PROVIDER_STATUS_TAB_DEGRADED_CLASS : PROVIDER_STATUS_TAB_HEALTHY_CLASS
-  }`;
+/**
+ * A tile's classes. `degraded` is a current alert, read from the raw alert
+ * states and never from the mutes, so a seen or muted alert stays red.
+ * `selected` is the strip's active tab, the same value Radix renders as
+ * data-state, passed in so nothing hangs on the order of data-state variants.
+ */
+export function providerStatusTabClassName({
+  degraded,
+  selected,
+}: {
+  degraded: boolean;
+  selected: boolean;
+}): string {
+  return [
+    PROVIDER_STATUS_TAB_BASE_CLASS,
+    degraded ? PROVIDER_STATUS_TAB_DEGRADED_CLASS : PROVIDER_STATUS_TAB_HEALTHY_CLASS,
+    selected ? PROVIDER_STATUS_TAB_SELECTED_CLASS : PROVIDER_STATUS_TAB_REST_CLASS,
+  ].join(" ");
 }
