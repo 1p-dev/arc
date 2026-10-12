@@ -1158,15 +1158,27 @@
    grids, an empty fact list) shows nothing, and a disclosure over it or a choice row's detail draws nothing: "Fare
    rules" on a fare with no rules, an empty gap under a picked place with no hours or links. A heading over a list with
    no items draws nothing either, nor does the list, nor a block that is only the two: method-card's Ingredients and
-   Method, one-thing's Pros, Cons, Where to buy and Sources, a section or a day with no rows, and the same in a card the
-   agent built. A heading is an overline, as the recipes and the skill draw a section's name; a name over a strip of
-   pictures is not one. Rules, not measures, so they follow an update that fills or empties a body or a list. */
+   Method, one-thing's Pros, Cons, Where to buy and Sources, a section with no rows, and the same in a card the agent
+   built. A heading is an overline, as the recipes and the skill draw a section's name; a name over a strip of pictures
+   is not one. Rules, not measures, so they follow an update that fills or empties a body or a list.
+   A day of a pick is not a section: its name over a choice with no options that closes the day (time-slots, and a pick
+   per day the agent built) stays, since a day with nothing to pick is news ("Fully booked", "Shop closed"; live check
+   2026-10-12, R18). Its note says why where it has one (a caption between the two, which this rule never matches);
+   where it has none, the empty pick draws a dash under the name, saying so in no language at all. */
 .ui-card .uc-disc:not(:has(.uc-disc-inner :not(.uc-column, .uc-row, .uc-list, li, .uc-grid, .uc-facts-wrap))),
 .ui-card .uc-detail:not(:has(.uc-detail-inner :not(.uc-column, .uc-row, .uc-list, li, .uc-grid, .uc-facts-wrap))),
-.ui-card .uc-text[data-variant="overline"]:has(+ :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty),
+.ui-card .uc-text[data-variant="overline"]:has(+ :is(.uc-list, .uc-grid, .uc-facts-wrap):empty),
+.ui-card .uc-text[data-variant="overline"]:has(+ .uc-choices-wrap:empty:not(:last-child)),
 .ui-card :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty,
-.ui-card :is(.uc-column, .uc-row):has(> .uc-text[data-variant="overline"]:first-child + :is(.uc-list, .uc-grid, .uc-choices-wrap, .uc-facts-wrap):empty:last-child) {
+.ui-card :is(.uc-column, .uc-row):has(> .uc-text[data-variant="overline"]:first-child + :is(.uc-list, .uc-grid, .uc-facts-wrap):empty:last-child) {
   display: none;
+}
+.ui-card .uc-text[data-variant="overline"] + .uc-choices-wrap:empty:last-child {
+  display: block;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-text[data-variant="overline"] + .uc-choices-wrap:empty:last-child::before {
+  content: "\2014" / "";
 }
 .ui-card .uc-disc-btn {
   display: inline-flex;
@@ -1538,8 +1550,9 @@
   font-size: 12px;
   color: var(--uc-muted-fg);
 }
-/* A row that may be one of several picks starts with a tick circle: a hairline ring, then the success fill and the
-   tick once picked (the demo's status rows) */
+/* A row that may be one of several picks starts with a tick circle: a ring in the edge colour, then the success fill
+   and the tick once picked (the demo's status rows). The ring is the unticked box's edge (tokens.css), 3:1 or more on
+   the row in both themes; the hairline it had was 1.25:1 light and 1.52:1 dark (live check 2026-10-12, R12) */
 .ui-card .uc-choice-tick {
   flex: none;
   display: grid;
@@ -1548,7 +1561,7 @@
   height: 20px;
   margin-top: 1px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--uc-hair-strong);
+  box-shadow: inset 0 0 0 1.5px var(--uc-edge);
   color: var(--uc-on-tone);
 }
 .ui-card .uc-choice[aria-checked="true"] .uc-choice-tick {
@@ -1858,14 +1871,27 @@
   font: inherit;
   color: inherit;
 }
+/* Keyboard focus on the deck (where it lands when the fan closes) rings the whole stage, the top card and the turned
+   cards round it, in the theme's full ring colour: the soft ring 10 px off the top card was 1.8:1 at best and hidden
+   behind the turned faces (live check 2026-10-12, R15). Drawn on a layer over the cards (CardStack.tsx stacks them 0 to
+   n - 1, under a hundred), so their shadows, which reach past the stage, never dim it */
 .ui-card .uc-deck:focus-visible {
-  outline-offset: 10px;
-  border-radius: 20px;
+  outline: 0;
 }
+.ui-card .uc-deck-stage:has(> .uc-deck:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--uc-ring);
+  border-radius: 22px;
+  z-index: 100;
+  pointer-events: none;
+}
+/* 6 px under the stage, so the deck's focus ring (2 px at 2 px off the stage) clears the caption's words */
 .ui-card .uc-deck-caption {
   text-align: left;
   max-width: 100%;
-  margin: 2px 0 0;
+  margin: 6px 0 0;
   color: var(--uc-muted-fg);
   font-size: 12.5px;
 }
@@ -2211,8 +2237,12 @@
 
 /* ── Touch: on a coarse pointer every control takes a press of at least 44 by 44 px (ui-responsive's hit areas; live
    check 2026-10-12, fault 9) ──
-   Nothing is drawn differently: the hit area is an invisible layer centred on the control, never smaller than it, so
-   only what is under 44 px grows. A measured pill clips its label sideways only, so its layer reaches out above and
+   Nothing is drawn differently: the hit area is an invisible layer round the control, never smaller than it, so only
+   what is under 44 px grows; centred on it, it reaches 44 by 44. No layer reaches over another control's face or layer
+   (recheck R13: a link's layer under a button's 2 px below it): hit-areas.ts fits each to the controls round it,
+   stopping it at the middle of a gap it shares with another layer and at the edge of a face, and writes its insets as
+   --uc-hit; until it has (a first frame, a page with no script) the layer is the centred square. A measured pill clips
+   its label sideways only, so its layer reaches out above and
    below. A segmented track's row makes room for its items' layers inside its own clip (surfaces.css, where the track is
    written), the pill and its thumb drawn where they were. Two places move: rows of tick boxes or radios, 28 px
    apart, cannot each reach 44 px without one row's press covering the next row's box, so on a touch screen each row is
@@ -2227,11 +2257,7 @@
   .ui-card :is(.uc-btn, .uc-link, .uc-chip, .uc-disc-btn, .uc-kv-remove, .uc-audio-play, .uc-answered-change, .uc-track-item, .uc-checkbox, .uc-radio)::before {
     content: "";
     position: absolute;
-    top: 50%;
-    left: 50%;
-    width: max(100%, 44px);
-    height: max(100%, 44px);
-    transform: translate(-50%, -50%);
+    inset: var(--uc-hit, min(0px, 50% - 22px));
   }
   .ui-card .uc-btn-measured {
     overflow: visible;
@@ -3429,14 +3455,11 @@
 .ui-card .uc-chart :is(.uc-chart-value, .uc-chart-name) {
   fill: var(--uc-fg);
 }
-/* A value keeps a 2 px halo of the background the dots' rings wear, so a line crossing it (the other line, a steep
- * run of its own) passes behind the figures rather than through them */
+/* A line's value is placed clear of both lines, and its box is cut out of the lines and gridlines under it (Chart.tsx,
+ * the mask), so it needs no halo of its own (live check 2026-10-12, R38: a per-glyph halo left a line showing between
+ * the figures, "-76 /100") */
 .ui-card .uc-chart .uc-chart-value {
   font-weight: 500;
-  stroke: var(--uc-bg);
-  stroke-width: 4px;
-  stroke-linejoin: round;
-  paint-order: stroke;
 }
 .ui-card .uc-chart .uc-chart-value[data-dim] {
   fill: var(--uc-muted-fg);

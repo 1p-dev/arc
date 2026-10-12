@@ -1,0 +1,96 @@
+/**
+ * Presses that never overlap (live check 2026-10-12, recheck R13). On a coarse pointer every control under 44 px takes an
+ * invisible press layer reaching 44 by 44 px (components.css, the touch block). Centred on each control alone, a layer
+ * reached over a neighbour closer than that: a tap low on a "Product page" link pressed the Shortlist button 2 px under
+ * it, and answered the card; a link under a picture took the bottom of the picture's own press. So each layer is fitted
+ * to the controls round it: where a neighbour sits closer than the layer would reach, the layer stops at the middle of
+ * the gap when the neighbour has a layer of its own (or short of the neighbour's own reach, if that leaves it more), and
+ * at the neighbour's edge when it has none. No point is then two controls' presses, and a press on a control's face is
+ * always that control's. Chrome hit-tests a box on whole pixels, so two layers sharing a gap stop half a pixel short of
+ * its middle, and a layer stops a pixel short of a face. The reach is written as `--uc-hit` (the layer's insets) on each
+ * control, measured on the card's own boxes whenever the card's size, a control's size, its tree, a picture's load or
+ * a scroll inside it changes.
+ */
+import { useEffect, type RefObject } from "react";
+
+/**
+ * The controls components.css gives a layer (each a button or a link), and every control a layer keeps clear of. A box
+ * here is `[top, right, bottom, left]`, the order of the layer's insets.
+ */
+const LAYERED = ".uc-btn,.uc-link,.uc-chip,.uc-disc-btn,.uc-kv-remove,.uc-audio-play,.uc-answered-change,.uc-track-item,.uc-checkbox,.uc-radio";
+const CONTROLS = "button,a[href],input,textarea,select,[role=button],[role=radio],[role=checkbox],[role=tab],[role=slider]";
+
+/**
+ * Each layered control's reach past its face, fitted to its neighbours: for every other control, apart along the axis
+ * with the wider gap, the reaches that would come within a pixel of each other across that gap are cut back. Returns
+ * every control found, drawn or not yet (one hidden until a card turns), so a change in its size fits them again.
+ */
+export function fitHitAreas(root: ParentNode): HTMLElement[] {
+  const controls = [...root.querySelectorAll<HTMLElement>(CONTROLS)];
+  const all = controls.flatMap((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return [];
+    const on = el.matches(LAYERED);
+    const x = on ? Math.max(0, 22 - r.width / 2) : 0;
+    const y = on ? Math.max(0, 22 - r.height / 2) : 0;
+    return [{ el, on, box: [r.top, r.right, r.bottom, r.left], want: [y, x, y, x], reach: [y, x, y, x] }];
+  });
+  for (const a of all) {
+    for (const b of all) {
+      if (!a.on || a === b || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const gx = Math.max(b.box[3] - a.box[1], a.box[3] - b.box[1]);
+      const gy = Math.max(b.box[0] - a.box[2], a.box[0] - b.box[2]);
+      if (gx < 0 && gy < 0) continue;
+      // Apart along the wider gap (its near and far sides); across it (the same), whether the two would reach within a
+      // pixel of each other, as far as each would reach.
+      const [near, far, m, g] = gy >= gx ? [0, 2, 3, 1] : [3, 1, 0, 2];
+      if (a.box[m] - a.want[m] >= b.box[g] + b.want[g] + 1 || b.box[m] - b.want[m] >= a.box[g] + a.want[g] + 1) continue;
+      const [side, other] = a.box[near] < b.box[near] ? [far, near] : [near, far];
+      const gap = Math.max(gx, gy);
+      a.reach[side] = Math.min(a.reach[side], Math.max(0, gap / 2 - 0.5, gap - b.want[other] - 1));
+    }
+  }
+  for (const { el, on, reach } of all) if (on) el.style.setProperty("--uc-hit", reach.map((r) => `${-Math.floor(r * 10) / 10}px`).join(" "));
+  return controls;
+}
+
+/**
+ * Fits the press layers under `ref` (and the chat's mount round it, whose answered tag is a control too) on a coarse
+ * pointer, once laid out and again a frame after any change that can move a control (the card's size or a control's,
+ * a font or a picture coming in, its tree, a picture's load, a scroll inside it), and once more when a move it set off
+ * has settled.
+ */
+export function useHitAreas(ref: RefObject<HTMLElement | null>, on = true): void {
+  useEffect(() => {
+    const el = ref.current;
+    // No coarse pointer, or no window that can say so (a test's), draws no layer to fit.
+    if (!on || !el || !window.matchMedia?.("(pointer: coarse)").matches) return;
+    const root = el.closest<HTMLElement>(".uc-mount") ?? el;
+    let frame = 0;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      for (const control of fitHitAreas(root)) size.observe(control);
+    };
+    const fit = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      frame = requestAnimationFrame(run);
+      // Again once a move it set off has settled (a card turning over, a fan opening): a box read mid-move is not
+      // where it comes to rest, and a transform moves nothing a size observer sees.
+      late = setTimeout(run, 700);
+    };
+    const size = new ResizeObserver(fit);
+    size.observe(root);
+    const tree = new MutationObserver(fit);
+    tree.observe(root, { childList: true, subtree: true });
+    for (const event of ["scroll", "load"]) root.addEventListener(event, fit, true);
+    fit();
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      size.disconnect();
+      tree.disconnect();
+      for (const event of ["scroll", "load"]) root.removeEventListener(event, fit, true);
+    };
+  }, [ref, on]);
+}

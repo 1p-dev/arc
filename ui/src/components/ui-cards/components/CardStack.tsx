@@ -8,6 +8,7 @@ import { Listing } from "./Card";
 import { CardSummaryContext } from "./card-summary";
 import { PicturesOpen } from "./Image";
 import { lockScroll } from "./scroll-lock";
+import { useHitAreas } from "./hit-areas";
 import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
 import { ChromeIcon } from "./icons";
 import { afterAnimations, EASE, SPRING_DECK, useReduce } from "./motion";
@@ -211,6 +212,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const [w, setW] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1024));
   const deckBtn = useRef<HTMLButtonElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  // The fan's own controls (its bar, an opened card's marks and links) pressed on a touch screen, fitted as the card's are.
+  useHitAreas(overlay, open);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const closing = useRef(false);
   const centredRef = useRef(false);
@@ -528,11 +531,23 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     close();
   };
 
-  const centreY = Math.round(Math.max(0, (typeof window !== "undefined" ? window.innerHeight : 800) / 2 - cardH / 2));
+  const viewH = typeof window !== "undefined" ? window.innerHeight : 800;
+  const centreY = Math.round(Math.max(0, viewH / 2 - cardH / 2));
   const narrow = w < 700;
   // The opened card: the chat column's width, a reading surface (DECISIONS 54); a flashcard opens no wider than a card.
   const faceW = flip ? Math.min(openW, FLIP_W) : openW;
-  const spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
+  let spread = narrow ? 34 : Math.min(170, (w - 300) / Math.max(n - 1, 1));
+  // A desktop fan keeps every card inside the viewport, 12 px from each edge (live check 2026-10-12, R19: twelve tall
+  // faces reached past the right edge at 1280, and past the bottom at 1280 by 720). Each card's turned box, at its tilt
+  // of 6 degrees a step out, bounds the step across and the drop that grows with the square of the step.
+  let drop = 9;
+  for (let i = 0; i < n && !narrow; i += 1) {
+    const k = Math.abs(i - (n - 1) / 2);
+    const turn = (k * Math.PI) / 30;
+    if (!k) continue;
+    spread = Math.min(spread, Math.max(0, (w / 2 - 12 - (CARD_W / 2) * Math.cos(turn) - (cardH / 2) * Math.sin(turn)) / k));
+    drop = Math.min(drop, Math.max(0, (viewH - 12 - centreY - cardH / 2 - (CARD_W / 2) * Math.sin(turn) - (cardH / 2) * Math.cos(turn)) / (k * k)));
+  }
   const fanPos = (i: number, ord: Item[]): Pose => {
     const k = i - (n - 1) / 2;
     // The opened card: centred at the column's width, its top a little under the bar, never scaled, over every other.
@@ -540,7 +555,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     if (focus && ord[i].id === focus) return { x: -Math.round((faceW - CARD_W) / 2), y: Math.round(72 - centreY), rotate: 0, zIndex: 20 + n };
     return narrow
       ? { x: k * spread, y: Math.abs(k) * 10, rotate: k * 5, zIndex: 10 - Math.abs(Math.round(k)) }
-      : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, zIndex: 10 + i };
+      : { x: k * spread, y: k * k * drop, rotate: k * 6, zIndex: 10 + i };
   };
   const t = reduce ? { duration: 0 } : SPRING_DECK;
   // A covered card fades rather than springs (opacity never springs): out as the opened card grows, back as it returns.

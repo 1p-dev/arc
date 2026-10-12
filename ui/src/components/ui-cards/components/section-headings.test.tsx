@@ -1,7 +1,8 @@
 /**
  * A heading over a list with nothing in it draws nothing (lane cards-row-details-2, after DECISIONS 79): method-card's
- * Ingredients and Method, one-thing's Pros, Cons, Where to buy and Sources, a menu section or a day with no rows, and
- * the same in a card the agent built. The cards are drawn through the real surface with data as a fill stores it (the
+ * Ingredients and Method, one-thing's Pros, Cons, Where to buy and Sources, a menu section with no rows, and the same in
+ * a card the agent built. A day of a pick is not a section: a day with no slots keeps its name, its note or a dash
+ * saying so (live check 2026-10-12, R18). The cards are drawn through the real surface with data as a fill stores it (the
  * recipe's components, the agent's data with a list left out); what draws nothing is a rule of the stylesheet,
  * matched here against the drawn elements (test-styles.ts). A full fill keeps every heading.
  */
@@ -133,7 +134,7 @@ describe("one-thing", () => {
   });
 });
 
-describe("a section or a day with no rows", () => {
+describe("a section with no rows, and a day with no slots", () => {
   it("sections: a section with no items draws no name", async () => {
     const menu = recipe("sections");
     const sections = menu.data.sections as Array<{ name: string; items: unknown[] }>;
@@ -145,9 +146,13 @@ describe("a section or a day with no rows", () => {
     expect(drawn(heading("Drinks"))).toBe(false);
   });
 
-  it("time-slots: a day with no entries draws no name", async () => {
+  /** The dash an empty pick closing a day draws under its name (components.css), as a selector the test can match. */
+  const DASH = '.ui-card .uc-text[data-variant="overline"] + .uc-choices-wrap:empty:last-child';
+  const dayOf = (name: string) => heading(name).parentElement as HTMLElement;
+
+  it("time-slots: a day with no entries keeps its name, with its note when it has one and a dash when it has none", async () => {
     const slots = recipe("time-slots");
-    const weeks = slots.data.weeks as Array<{ name: string; badge: unknown; days: Array<{ name: string; entries?: unknown[] }> }>;
+    const weeks = slots.data.weeks as Array<{ name: string; badge: unknown; days: Array<{ name: string; note?: string; entries?: unknown[] }> }>;
     const first = weeks[0] as (typeof weeks)[number];
     const data = { ...slots.data, weeks: [{ ...first, days: [...first.days, { name: "Sat 18 Oct", entries: [] }] }] };
     const components = slots.components.map((component) =>
@@ -156,7 +161,36 @@ describe("a section or a day with no rows", () => {
     render(<UiSurface card={card(components, data, slots.finalActions)} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("Tue 14 Oct");
     expect(drawn(heading("Tue 14 Oct"))).toBe(true);
-    expect(drawn(heading("Sat 18 Oct"))).toBe(false);
+    // The sample's own full day: its name and its note, and no dash (the note says it).
+    expect(first.days.find((day) => day.name === "Wed 15 Oct")).toEqual({ name: "Wed 15 Oct", note: "Fully booked", entries: [] });
+    expect(drawn(heading("Wed 15 Oct"))).toBe(true);
+    expect(drawn(dayOf("Wed 15 Oct"))).toBe(true);
+    expect(drawn(screen.getByText("Fully booked"))).toBe(true);
+    expect(dayOf("Wed 15 Oct").querySelector(".uc-choices-wrap")?.matches(DASH)).toBe(false);
+    // A day with neither: its name, and the dash under it.
+    expect(drawn(heading("Sat 18 Oct"))).toBe(true);
+    expect(drawn(dayOf("Sat 18 Oct"))).toBe(true);
+    expect(dayOf("Sat 18 Oct").querySelector(".uc-choices-wrap")?.matches(DASH)).toBe(true);
+    expect(dayOf("Tue 14 Oct").querySelector(".uc-choices-wrap")?.matches(DASH)).toBe(false);
+  });
+
+  it("time-slots as mai filled it in the recheck: the news in a day's name is kept, Thursday fully booked and Sunday closed", async () => {
+    // Card ui_vdjv64jc5z2dtkw64uzl: the recipe's components before the note, the days' news in their names.
+    const slots = recipe("time-slots");
+    const components = slots.components
+      .filter((component) => !["week2", "week3", "day-note"].includes(component.id))
+      .map((component) => (component.id === "weeks" ? { ...component, tabs: (component.tabs as unknown[]).slice(0, 1) } : component.id === "day" ? { ...component, children: ["day-name", "day-entries"] } : component));
+    const days = [
+      { name: "Thursday 16 October · Fully booked (no tasting slots)", entries: [] },
+      { name: "Friday 17 October", entries: [{ value: "fri17-1000", title: "Tasting at the hamper shop", meta: "10:00" }] },
+      { name: "Sunday 19 October · Shop closed (no tasting slots)", entries: [] },
+    ];
+    render(<UiSurface card={card(components, { weeks: [{ name: "16–19 October", badge: { label: "1 slot", tone: "info" }, days }] }, ["choose"])} onAction={() => {}} readOnly={false} live />);
+    await screen.findByText("Friday 17 October");
+    for (const name of ["Thursday 16 October · Fully booked (no tasting slots)", "Sunday 19 October · Shop closed (no tasting slots)"]) {
+      expect(drawn(heading(name)), name).toBe(true);
+      expect(drawn(dayOf(name)), name).toBe(true);
+    }
   });
 });
 

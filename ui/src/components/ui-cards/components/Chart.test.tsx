@@ -406,3 +406,174 @@ describe("Chart through the real surface", () => {
     expect(container.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
   });
 });
+
+/**
+ * The recheck of the live check on mai (2026-10-12, R38 and R40): the two cards mai stored, drawn at a phone's room and a
+ * desktop's. A value's words are reckoned here on their own (7 px a character at 12 px, from 9 px over the baseline to
+ * 3 px under it, the glyphs of a value), not with the view's own reckoning, and every segment of both lines is read
+ * from the drawn paths.
+ */
+describe("Chart: values clear of the lines, and a lone point drawn (live check 2026-10-12, R38 and R40)", () => {
+  const PRIYA = [52, 58, 61, 57, 66, 70, 68, 74, 79, 83].map((value, i) => ({ label: `S${i + 1}`, value }));
+  const TOMASZ = [64, 60, 63, undefined, 69, 65, undefined, 71, 72, 76].flatMap((value, i) => (value === undefined ? [] : [{ label: `S${i + 1}`, value }]));
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"];
+  const THIS_YEAR = [1412, 1240.5, 1105, 1330, 1198, 1520, 1610, 1785, 1262].map((value, i) => ({ label: MONTHS[i], value }));
+  const LAST_YEAR = [1288, undefined, 1160, 1275, 1402, 1345, 1490, 1560, 1318].flatMap((value, i) => (value === undefined ? [] : [{ label: MONTHS[i], value }]));
+  const CHARTS: Array<[string, Partial<ChartProps> & Pick<ChartProps, "kind" | "points">]> = [
+    ["scores", { kind: "line", points: PRIYA, compare: TOMASZ, series: ["Priya", "Tomasz"], unit: "/100", highlight: "S5" }],
+    ["spending", { kind: "line", points: THIS_YEAR, compare: LAST_YEAR, series: ["2026", "2025"], unit: "£", highlight: "Jul" }],
+    ["one line", { kind: "line", points: THIS_YEAR, unit: "£", highlight: "Aug" }],
+  ];
+
+  /** Every segment of a drawn path, `[x1, y1, x2, y2]`, a moveto starting afresh. */
+  const segments = (d: string) => {
+    const out: number[][] = [];
+    let at: number[] | null = null;
+    for (const [, command, x, y] of d.matchAll(/([ML])\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)) {
+      const next = [Number(x), Number(y)];
+      if (command === "L" && at) out.push([...at, ...next]);
+      at = next;
+    }
+    return out;
+  };
+  /** A value's glyphs as a box, from its x, its baseline and its anchor. */
+  const glyphs = (text: SVGTextElement) => {
+    const x = Number(text.getAttribute("x"));
+    const y = Number(text.getAttribute("y"));
+    const width = (text.textContent ?? "").length * 7;
+    const anchor = text.getAttribute("text-anchor");
+    const left = anchor === "end" ? x - width : anchor === "middle" ? x - width / 2 : x;
+    return { left, right: left + width, top: y - 9, bottom: y + 3 };
+  };
+  /** Whether a segment passes through a box, its 2 px stroke with it: sampled every 0.25 px along it. */
+  const through = ([x1, y1, x2, y2]: number[], box: ReturnType<typeof glyphs>) => {
+    const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 4);
+    for (let s = 0; s <= steps; s += 1) {
+      const x = x1 + ((x2 - x1) * s) / steps;
+      const y = y1 + ((y2 - y1) * s) / steps;
+      if (x >= box.left - 1 && x <= box.right + 1 && y >= box.top - 1 && y <= box.bottom + 1) return true;
+    }
+    return false;
+  };
+
+  /** The mask's cuts round the values, as boxes. */
+  const cutsOf = (figure: HTMLElement) =>
+    [...figure.querySelectorAll("mask rect")].slice(1).map((rect) => {
+      const left = Number(rect.getAttribute("x"));
+      const top = Number(rect.getAttribute("y"));
+      return { left, top, right: left + Number(rect.getAttribute("width")), bottom: top + Number(rect.getAttribute("height")) };
+    });
+
+  for (const width of [358, 680]) {
+    for (const [name, props] of CHARTS) {
+      it(`draws no line through a value of the ${name} chart at ${width} px: a line under a value's words is cut out under its box`, () => {
+        room = width;
+        const { figure } = draw(props);
+        const lines = [...figure.querySelectorAll("path.uc-chart-line")].flatMap((path) => segments(path.getAttribute("d") ?? ""));
+        const cuts = cutsOf(figure);
+        const inside = (box: { left: number; right: number; top: number; bottom: number }, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+        const drawnThrough = [...figure.querySelectorAll<SVGTextElement>("text.uc-chart-value")]
+          .filter((text) => {
+            const g = glyphs(text);
+            const box = { left: g.left - 1, right: g.right + 1, top: g.top - 1, bottom: g.bottom + 1 };
+            return lines.some(([x1, y1, x2, y2]) => {
+              const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 4);
+              return Array.from({ length: steps + 1 }, (_, s) => [x1 + ((x2 - x1) * s) / steps, y1 + ((y2 - y1) * s) / steps]).some(([x, y]) => inside(box, x, y) && !cuts.some((cut) => inside(cut, x, y)));
+            });
+          })
+          .map((text) => text.textContent);
+        expect(drawnThrough).toEqual([]);
+      });
+    }
+  }
+
+  it("places every value clear of both lines where there is room, and only the spending's September 2025 under a cut", () => {
+    for (const width of [358, 680]) {
+      room = width;
+      const crossed = CHARTS.map(([, props]) => {
+        const { figure } = draw(props);
+        const lines = [...figure.querySelectorAll("path.uc-chart-line")].flatMap((path) => segments(path.getAttribute("d") ?? ""));
+        return [...figure.querySelectorAll<SVGTextElement>("text.uc-chart-value")].filter((text) => lines.some((segment) => through(segment, glyphs(text)))).map((text) => text.textContent);
+      });
+      // Both lines come down steeply into September from August's peaks, the first from the upper left of the second's
+      // dot too: no place over that dot is clear, so £1,318 keeps it and its box cuts the two lines under it.
+      expect(crossed, `${width} px`).toEqual([[], ["£1,318"], []]);
+    }
+  });
+
+  it("still writes the higher value over its dot and the lower under its own, after moving them clear", () => {
+    for (const width of [358, 680]) {
+      room = width;
+      const { figure } = draw(CHARTS[0][1]);
+      const value = (text: string) => Number([...figure.querySelectorAll("text.uc-chart-value")].find((node) => node.textContent === text)?.getAttribute("y"));
+      const dot = (second: boolean, at: number) => [...figure.querySelectorAll(`circle.uc-chart-dot${second ? "[data-compare]" : ":not([data-compare])"}`)].map((node) => Number(node.getAttribute("cy")))[at];
+      // S10: Priya 83 over Tomasz 76; S5: Tomasz 69 over Priya 66.
+      expect(value("83 /100")).toBeLessThan(dot(false, 1));
+      expect(value("76 /100")).toBeGreaterThan(dot(true, 1));
+      expect(value("69 /100")).toBeLessThan(dot(true, 0));
+      expect(value("66 /100")).toBeGreaterThan(dot(false, 0));
+    }
+  });
+
+  it("backs every value with a solid box: the lines and gridlines are drawn under a mask that cuts a box round each value's words", () => {
+    for (const width of [358, 680]) {
+      room = width;
+      const { figure } = draw(CHARTS[1][1]);
+      const svg = figure.querySelector("svg") as SVGSVGElement;
+      const masked = svg.querySelector("g[mask]");
+      const id = /^url\(#(.+)\)$/.exec(masked?.getAttribute("mask") ?? "")?.[1];
+      expect(id).toBeTruthy();
+      const mask = svg.querySelector(`mask[id="${id}"]`) as SVGMaskElement;
+      // The mask's region is the drawing's own box and a tenth round it (the default), which holds every line.
+      // Both lines and every gridline are under it; the dots and the values are not.
+      expect(masked?.querySelectorAll("path.uc-chart-line")).toHaveLength(2);
+      expect(masked?.querySelectorAll("line")).toHaveLength(svg.querySelectorAll("line").length);
+      expect(masked?.querySelector("text.uc-chart-value, circle")).toBeNull();
+      const [all, ...rest] = [...mask.querySelectorAll("rect")];
+      // Everything shows but the cuts: a white sheet over the whole drawing, then a box round each value's words.
+      expect([all.getAttribute("x"), all.getAttribute("y"), all.getAttribute("width"), all.getAttribute("height"), all.getAttribute("fill")]).toEqual([null, null, "100%", "100%", "#fff"]);
+      const cuts = rest.map((rect) => ({
+        left: Number(rect.getAttribute("x")),
+        top: Number(rect.getAttribute("y")),
+        right: Number(rect.getAttribute("x")) + Number(rect.getAttribute("width")),
+        bottom: Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")),
+        fill: rect.getAttribute("fill"),
+      }));
+      const texts = [...figure.querySelectorAll<SVGTextElement>("text.uc-chart-value")];
+      expect(cuts).toHaveLength(texts.length);
+      texts.forEach((text, i) => {
+        const g = glyphs(text);
+        expect(cuts[i].fill).toBeNull();
+        expect(cuts[i].left <= g.left && cuts[i].right >= g.right && cuts[i].top <= g.top && cuts[i].bottom >= g.bottom, text.textContent ?? "").toBe(true);
+      });
+    }
+    // The per-glyph halo is gone: a value's backing is its box, not a stroke round each figure.
+    const css = readFileSync(path.resolve(__dirname, "../styles/components.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = css.slice(css.indexOf(".ui-card .uc-chart .uc-chart-value {"), css.indexOf("}", css.indexOf(".ui-card .uc-chart .uc-chart-value {")));
+    expect(rule).not.toMatch(/stroke|paint-order/);
+  });
+
+  it("draws a second-series point with no neighbour as its hollow dot: January 2025, with no February after it", () => {
+    for (const width of [358, 680]) {
+      room = width;
+      const { figure } = draw(CHARTS[1][1]);
+      const [jan] = segments(figure.querySelector("path.uc-chart-line:not([data-compare])")?.getAttribute("d") ?? "");
+      const lone = [...figure.querySelectorAll("circle.uc-chart-dot[data-compare]")].filter((dot) => Number(dot.getAttribute("cx")) === jan[0]);
+      expect(lone).toHaveLength(1);
+      // Under the first line's January (£1,412) by the drop to £1,288, and at a dot's size.
+      expect(Number(lone[0].getAttribute("cy"))).toBeGreaterThan(jan[1]);
+      expect(lone[0].getAttribute("r")).toBe("4");
+      expect(lone[0].hasAttribute("data-lone")).toBe(true);
+    }
+  });
+
+  it("draws one dot, not two, at a lone point that is also dotted for its value, and none where the line runs on", () => {
+    const { figure } = draw({ ...CHARTS[1][1], compare: LAST_YEAR.filter((point) => point.label !== "Aug"), highlight: undefined });
+    // September 2025 stands alone after a gap at August, and is the last label: one hollow dot there, with its value.
+    expect(figure.querySelectorAll("circle.uc-chart-dot[data-compare]")).toHaveLength(2);
+    expect(figure.querySelectorAll("circle.uc-chart-dot[data-lone]")).toHaveLength(1);
+    expect([...figure.querySelectorAll("text.uc-chart-value")].map((node) => node.textContent)).toEqual(["£1,262", "£1,318"]);
+    const scores = draw(CHARTS[0][1]).figure;
+    expect(scores.querySelectorAll("circle.uc-chart-dot[data-lone]")).toHaveLength(0);
+  });
+});

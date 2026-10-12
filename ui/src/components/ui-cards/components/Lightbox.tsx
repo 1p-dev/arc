@@ -54,6 +54,7 @@ import { ChromeIcon } from "./icons";
 import { afterAnimations, SPRING_DECK, tween, useReduce } from "./motion";
 import { fitRect, fromThumbnail, poseAt, readThumbnail, type Pose } from "./lightbox-geometry";
 import { lockScroll } from "./scroll-lock";
+import { useHitAreas } from "./hit-areas";
 
 export type { LightboxPicture } from "./lightbox-geometry";
 import type { LightboxPicture } from "./lightbox-geometry";
@@ -106,6 +107,8 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const dialog = useRef<HTMLDivElement>(null);
+  // The viewer's buttons pressed on a touch screen, fitted as a card's are.
+  useHitAreas(dialog);
   const figure = useRef<HTMLDivElement>(null);
   const zoom = useRef<ZoomApi | null>(null);
   const closing = useRef(false);

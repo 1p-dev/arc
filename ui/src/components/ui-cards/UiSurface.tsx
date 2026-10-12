@@ -34,6 +34,7 @@ import { collectFieldValues, declaredFieldPaths } from "./host/fieldValues";
 import { A2UI_VERSION, DISMISS_ACTION, REOPEN_ACTION, isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
+import { useHitAreas } from "./components/hit-areas";
 import "./styles";
 
 /** A press as the surface hands it to its host: the event, and the declared fields' values read from the data model at that moment (BUILD.md S5). */
@@ -244,9 +245,12 @@ export default function UiSurface({
     () => current.diagnostics,
   );
   const surface = current.engine.surface(card.uiId);
+  // On a touch screen, each control's press is fitted to the controls round it (live check 2026-10-12, recheck R13).
+  const root = useRef<HTMLDivElement>(null);
+  useHitAreas(root);
 
   return (
-    <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
+    <div ref={root} data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="ui-card min-w-0">
       <HostProvider
         value={{
           onAction: (event) => dispatch(current.press(event)),

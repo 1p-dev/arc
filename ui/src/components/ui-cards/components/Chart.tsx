@@ -15,15 +15,23 @@
  *
  * A line may carry a second series (`compare`, named with the first in `series`; lanes/chart.md, "Second series"):
  * dashed in its own colour, broken where a label has no value of its own, hollow dots where the first has filled ones,
- * so it reads apart from the first without its colour; a legend of the two names over the drawing; at a dotted label
- * the higher value is written over its dot and the lower under its own, so the two never meet. Bars draw one series.
+ * so it reads apart from the first without its colour, and a point with no neighbour on either side drawn as its dot;
+ * a legend of the two names over the drawing; at a dotted label the higher value is written over its dot and the lower
+ * under its own, so the two never meet. Bars draw one series.
+ *
+ * A line's values keep clear of both lines (live check 2026-10-12, R38): each is tried at its place over or under its
+ * dot, then a step further out and to either side, and takes the first place where no segment of either line, no dot
+ * and no value already placed meets its words. Each value also has a solid backing: the lines and gridlines are drawn
+ * under a mask that cuts a box round its words, so where nothing near its dot is clear a line stops at the box rather
+ * than running through the figures, and the box is the colour of whatever the chart sits on, framed or not, in either
+ * theme.
  *
  * The drawing is decorative to a screen reader: the values are a visually hidden list (both lines' on each label),
  * then the caption. A chart in a card that arrives after load draws in (motion.css: the bars grow from the baseline,
  * the line along its length and a second one wiped in from the start with it, then the values, under 300 ms); one at
  * rest, and every one under reduced motion, is drawn complete.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { chartPointText, chartValueText, readChart, type ChartReading } from "../host/canon";
 import { weightStyle, type ComponentProps } from "./types";
 
@@ -54,6 +62,33 @@ function wide(text: string): number {
 
 /** A hairline's coordinate, on the pixel grid. */
 const crisp = (v: number) => Math.round(v) + 0.5;
+
+type Box = number[];
+/** A value's words as a box, `[left, top, right, bottom]`, written at `x` by its anchor with its baseline at `y`, with 3 px round them. */
+function wordsBox(text: string, x: number, y: number, anchor: string): Box {
+  const w = wide(text);
+  const l = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+  return [l - 3, y - 11, l + w + 3, y + 5];
+}
+/** Whether two boxes overlap. */
+const meet = (p: Box, q: Box) => p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3];
+/** Whether the segment `[x1, y1, x2, y2]` passes through a box (Liang-Barsky). */
+function crosses([a, b, c, d]: number[], [l, t, r, u]: Box): boolean {
+  let lo = 0;
+  let hi = 1;
+  for (const [p, q] of [
+    [a - c, a - l],
+    [c - a, r - a],
+    [b - d, b - t],
+    [d - b, u - b],
+  ]) {
+    if (p) {
+      if (p < 0) lo = Math.max(lo, q / p);
+      else hi = Math.min(hi, q / p);
+    } else if (q < 0) return false;
+  }
+  return lo <= hi;
+}
 
 /** A bar from its baseline `base` to `end` along the value axis, across `at` to `at + size`, rounded at its end only. */
 function bar(across: boolean, base: number, end: number, at: number, size: number): string {
@@ -129,10 +164,11 @@ function bars({ points, mark }: ChartReading, w: number, value: (n: number) => s
  * A line over round gridlines from zero, or over the values' own span when they sit well above it; the labels along
  * the bottom every so many so none overlaps, the last always; a dot and its value on the last point and the
  * highlighted one. A second line (`names`) dashed over the same gridlines, through the labels it has a value at, with
- * its own hollow dot and value at the same two; the labels along the bottom moved down a line so a value written under
- * its dot at the floor stays clear of them.
+ * its own hollow dot and value at the same two, and a hollow dot alone where it has a value with none either side; the
+ * labels along the bottom moved down a line so a value written under its dot at the floor stays clear of them. Each
+ * value is placed clear of the lines (`place`) and cut out of the drawing under it (the mask `cut`).
  */
-function line({ points, mark, names }: ChartReading, w: number, value: (n: number) => string, unit: string | undefined): Plot {
+function line({ points, mark, names }: ChartReading, w: number, value: (n: number) => string, unit: string | undefined, cut: string): Plot {
   const n = points.length;
   const values = points.flatMap((point) => (point.compare === undefined ? [point.value] : [point.value, point.compare]));
   let lo = Math.min(...values);
@@ -148,56 +184,99 @@ function line({ points, mark, names }: ChartReading, w: number, value: (n: numbe
   const span = w - left - 6;
   const x = (i: number) => left + (n > 1 ? (i * span) / (n - 1) : span / 2);
   const y = (v: number) => 22 + ((top - v) / (top - bottom)) * 160;
-  const path = points.map((point, i) => `${i ? "L" : "M"}${x(i)} ${y(point.value)}`).join("");
-  // The second line runs on from the label before when that one has a value too, and starts afresh (a dot, at its
-  // round caps) after a gap.
-  const second = points.map((point, i) => (point.compare === undefined ? "" : points[i - 1]?.compare === undefined ? `M${x(i)} ${y(point.compare)}l0 0` : `L${x(i)} ${y(point.compare)}`)).join("");
+  const first = points.map((point, i) => [x(i), y(point.value)]);
+  const second = points.map((point, i) => (point.compare === undefined ? undefined : [x(i), y(point.compare)]));
+  const path = first.map(([px, py], i) => `${i ? "L" : "M"}${px} ${py}`).join("");
+  // The second line runs on from the label before when that one has a value too, and starts afresh after a gap.
+  const dashed = second.map((at, i) => (at ? `${second[i - 1] ? "L" : "M"}${at[0]} ${at[1]}` : "")).join("");
+  // What a value keeps clear of: every segment of both lines, every dot, the values placed before it.
+  const segments = first.slice(1).flatMap((at, i) => [[...first[i], ...at], ...(second[i] && second[i + 1] ? [[...second[i], ...second[i + 1]]] : [])]);
+  const dotted = [...new Set([mark, n - 1])].filter((i) => i >= 0);
+  // A point of the second line with no value either side is drawn as its dot (a moveto alone draws nothing).
+  const lone = second.flatMap((at, i) => (at && !second[i - 1] && !second[i + 1] && !dotted.includes(i) ? [i] : []));
   const foot = names ? 216 : 200;
-  const room = Math.max(...points.map((point) => wide(point.label))) + 12;
-  const every = Math.ceil(n / Math.max(1, Math.floor(span / room)));
+  const taken: Box[] = [...dotted, ...lone].flatMap((i) => [first[i], second[i]]).flatMap((at) => (at ? [[at[0] - 6, at[1] - 6, at[0] + 6, at[1] + 6]] : []));
   // The first point's words run from it and the last's up to it, so neither leaves the drawing; the rest are centred.
   const anchor = (i: number) => (n < 2 ? "middle" : i ? (i === n - 1 ? "end" : "middle") : "start");
+  /**
+   * A value's place: over its dot (side -1) or under it (1), at its own place or up to three steps of 4 px further out,
+   * each step also to either side of the dot where the point is not the first or the last; the first place none of the
+   * lines, dots or values placed already meets, inside the drawing and above the labels along the bottom. Where the
+   * lines leave no such place near its dot, the nearest place clear of the dots and values, whose box then cuts the
+   * lines under it; a value is never moved further from its dot than that to dodge a line.
+   */
+  const place = (text: string, i: number, [px, py]: number[], sides: number[]) => {
+    const anchors = anchor(i) === "middle" && n > 1 ? ["middle", "start", "end"] : [anchor(i)];
+    let at = { y: sides[0] < 0 ? py - 10 : py + 20, a: anchors[0] };
+    search: for (const steps of [4, 9]) {
+      for (let k = 0; k < steps; k += 1) {
+        for (const side of sides) {
+          for (const a of anchors) {
+            const by = side < 0 ? py - 10 - k * 4 : py + 20 + k * 4;
+            const b = wordsBox(text, px, by, a);
+            if (b[1] >= 0 && b[3] <= foot - 10 && (steps > 4 || !segments.some((segment) => crosses(segment, b))) && !taken.some((other) => meet(other, b))) {
+              at = { y: by, a };
+              break search;
+            }
+          }
+        }
+      }
+    }
+    const box = wordsBox(text, px, at.y, at.a);
+    taken.push(box);
+    return { text, x: px, ...at, box };
+  };
+  // At a dotted label the higher value goes over its dot and the lower under its own; one alone, over first. The last
+  // point's are placed first (they have one way to run, up to it; the highlighted one's three), drawn in label order.
+  const placed = [...dotted]
+    .reverse()
+    .map((i) => {
+      const other = second[i];
+      const under = other !== undefined && other[1] < first[i][1];
+      const own = place(value(points[i].value), i, first[i], other ? [under ? 1 : -1] : [-1, 1]);
+      return other ? [own, { ...place(value(points[i].compare as number), i, other, [under ? -1 : 1]), compare: true }] : [own];
+    })
+    .reverse()
+    .flat();
+  const room = Math.max(...points.map((point) => wide(point.label))) + 12;
+  const every = Math.ceil(n / Math.max(1, Math.floor(span / room)));
+  const hollow = (at: number[], i: number, alone?: boolean) => <circle key={`c${i}`} className="uc-chart-dot" data-compare="" data-lone={alone ? "" : undefined} cx={at[0]} cy={at[1]} r={4} />;
   return {
     layout: "line",
     height: foot + 6,
     marks: (
       <>
-        {grid.map((t, i) => (
-          <g key={t}>
-            <line className={i ? "uc-chart-grid" : "uc-chart-base"} x1={left} x2={w} y1={crisp(y(t))} y2={crisp(y(t))} />
-            <text className="uc-chart-tick" x={0} y={y(t) + 4}>
-              {tickTexts[i]}
-            </text>
-          </g>
-        ))}
-        {names ? <path className="uc-chart-line" data-compare="" d={second} /> : null}
-        <path className="uc-chart-line" pathLength={1} d={path} />
+        <mask id={cut}>
+          <rect width="100%" height="100%" fill="#fff" />
+          {placed.map(({ box }, i) => (
+            <rect key={i} x={box[0]} y={box[1]} width={box[2] - box[0]} height={box[3] - box[1]} rx={3} />
+          ))}
+        </mask>
+        <g mask={`url(#${cut})`}>
+          {grid.map((t, i) => (
+            <g key={t}>
+              <line className={i ? "uc-chart-grid" : "uc-chart-base"} x1={left} x2={w} y1={crisp(y(t))} y2={crisp(y(t))} />
+              <text className="uc-chart-tick" x={0} y={y(t) + 4}>
+                {tickTexts[i]}
+              </text>
+            </g>
+          ))}
+          {names ? <path className="uc-chart-line" data-compare="" d={dashed} /> : null}
+          <path className="uc-chart-line" pathLength={1} d={path} />
+        </g>
         <g className="uc-chart-late">
-          {[...new Set([mark, n - 1])].map((i) => {
-            if (i < 0) return null;
-            const cx = x(i);
-            const cy = y(points[i].value);
-            const other = points[i].compare;
-            const cy2 = other === undefined ? cy : y(other);
-            // The first's value under its dot when the second's dot is higher, so the two values never meet.
-            const under = cy2 < cy;
-            return (
-              <g key={i}>
-                <circle className="uc-chart-dot" cx={cx} cy={cy} r={4} />
-                <text className="uc-chart-value" x={cx} y={under ? cy + 20 : cy - 10} textAnchor={anchor(i)}>
-                  {value(points[i].value)}
-                </text>
-                {other === undefined ? null : (
-                  <>
-                    <circle className="uc-chart-dot" data-compare="" cx={cx} cy={cy2} r={4} />
-                    <text className="uc-chart-value" data-compare="" x={cx} y={under ? cy2 - 10 : cy2 + 20} textAnchor={anchor(i)}>
-                      {value(other)}
-                    </text>
-                  </>
-                )}
-              </g>
-            );
-          })}
+          {lone.map((i) => hollow(second[i] as number[], i, true))}
+          {dotted.map((i) => (
+            <g key={i}>
+              <circle className="uc-chart-dot" cx={first[i][0]} cy={first[i][1]} r={4} />
+              {second[i] ? hollow(second[i], i) : null}
+            </g>
+          ))}
+          {placed.map((v, i) => (
+            <text key={i} className="uc-chart-value" data-compare={"compare" in v ? "" : undefined} x={v.x} y={v.y} textAnchor={v.a}>
+              {v.text}
+            </text>
+          ))}
         </g>
         {points.map((point, i) =>
           i === n - 1 || (i % every === 0 && x(n - 1) - x(i) >= room * 1.5) ? (
@@ -215,6 +294,8 @@ export default function Chart({ kind, points, compare, series, unit, highlight, 
   const chart = readChart({ kind, points, highlight, compare, series });
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
+  // The mask that cuts a line's values out of the drawing under them, named for this chart alone.
+  const cut = `chart-cut-${useId().replace(/\W/g, "")}`;
   const drawn = chart.points.length > 0;
 
   useLayoutEffect(() => {
@@ -231,7 +312,7 @@ export default function Chart({ kind, points, compare, series, unit, highlight, 
   if (!drawn) return null;
   const value = (n: number) => chartValueText(n, unit);
   const w = width || FALLBACK;
-  const plot = chart.kind === "line" ? line(chart, w, value, unit) : bars(chart, w, value);
+  const plot = chart.kind === "line" ? line(chart, w, value, unit, cut) : bars(chart, w, value);
   const text = typeof caption === "string" ? caption.trim() : "";
 
   return (

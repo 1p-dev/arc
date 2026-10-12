@@ -134,7 +134,7 @@ describe("a press on a touch screen (fault 9)", () => {
   const COARSE = "@media (pointer: coarse)";
   const coarse = ALL.filter((rule) => rule.context === COARSE);
 
-  it("gives every control an invisible layer of at least 44 by 44 px centred on it, only under a coarse pointer", () => {
+  it("gives every control an invisible layer, 44 by 44 px centred on it until hit-areas.ts fits it, only under a coarse pointer", () => {
     const layer = coarse.find((rule) => rule.selector.endsWith("::before"));
     expect(layer).toBeTruthy();
     for (const control of [".uc-btn", ".uc-link", ".uc-chip", ".uc-disc-btn", ".uc-kv-remove", ".uc-audio-play", ".uc-answered-change", ".uc-track-item", ".uc-checkbox", ".uc-radio"]) {
@@ -142,11 +142,12 @@ describe("a press on a touch screen (fault 9)", () => {
     }
     expect(declared(layer!.body, "content")).toBe('""');
     expect(declared(layer!.body, "position")).toBe("absolute");
-    expect(declared(layer!.body, "width")).toBe("max(100%, 44px)");
-    expect(declared(layer!.body, "height")).toBe("max(100%, 44px)");
-    expect(declared(layer!.body, "transform")).toBe("translate(-50%, -50%)");
+    // Each side min(0, half the side less 22 px): out to 44 px where the control is smaller, never inside it. The fitted
+    // insets (recheck R13, components/hit-areas.ts) replace it once measured.
+    expect(declared(layer!.body, "inset")).toBe("var(--uc-hit, min(0px, 50% - 22px))");
+    expect(declared(layer!.body, "transform")).toBeUndefined();
     // Nothing outside the media query grows a press: the desktop is drawn and pressed as before.
-    expect(ALL.filter((rule) => rule.context === "" && /max\(100%, 44px\)/.test(rule.body))).toEqual([]);
+    expect(ALL.filter((rule) => rule.context === "" && /--uc-hit|50% - 22px/.test(rule.body))).toEqual([]);
   });
 
   it("lets a measured pill's layer out above and below while its label stays clipped sideways", () => {
@@ -280,5 +281,51 @@ describe("the smaller look faults", () => {
   it("wraps a fare's stops under its line rather than cutting them", () => {
     const stops = ruleFor(".ui-card .uc-route-track + .uc-route-note");
     expect(declared(stops, "white-space")).toBe("normal");
+  });
+});
+
+/**
+ * The recheck of 2026-10-12 (planning/ui-cards/live-check-2026-10-12.md, "Recheck after the fixes"; lane
+ * cards-live-fixes-2): the checklist recipe's unticked circles (R12), the deck's ring once the fan closes (R15) and the
+ * dash under a day with no slots (R18). The gallery's readings in Chrome (ui/dev-cards/gallery-live-fixes-2.shoot.mjs)
+ * are the pixels.
+ */
+describe("the recheck's look faults (lane cards-live-fixes-2)", () => {
+  it("rings a checklist's unticked circle in the edge colour, as the tick boxes are, and fills it once ticked (R12)", () => {
+    expect(declared(ruleFor(".ui-card .uc-choice-tick"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--uc-edge)");
+    const ticked = ruleFor('.ui-card .uc-choice[aria-checked="true"] .uc-choice-tick');
+    expect(declared(ticked, "box-shadow")).toBe("none");
+    expect(declared(ticked, "background")).toBe("var(--uc-success)");
+    // The row it sits on is the surface the edge is measured against (above: 3:1 or more in both themes).
+    expect(declared(rules(surfaces).find((rule) => rule.selector.includes(".uc-choice,"))!.body, "background")).toBe("var(--uc-surface)");
+  });
+
+  it("rings the deck's whole stage in the theme's ring, on a layer over the turned cards, 3:1 or more on the page and the card in both themes (R15)", () => {
+    expect(declared(ruleFor(".ui-card .uc-deck:focus-visible"), "outline")).toBe("0");
+    expect(declared(ruleFor(".ui-card .uc-deck-stage"), "position")).toBe("relative");
+    const layer = ruleFor(".ui-card .uc-deck-stage:has(> .uc-deck:focus-visible)::after");
+    expect(declared(layer, "content")).toBe('""');
+    expect(declared(layer, "position")).toBe("absolute");
+    expect(declared(layer, "border")).toBe("2px solid var(--uc-ring)");
+    // Off the stage, so clear of every turned card; over them all (a deck holds at most a hundred), never in a press's way.
+    expect(Number.parseFloat(declared(layer, "inset")!)).toBeLessThanOrEqual(-4);
+    expect(Number(declared(layer, "z-index"))).toBeGreaterThanOrEqual(100);
+    expect(declared(layer, "pointer-events")).toBe("none");
+    for (const dark of [false, true]) {
+      const { colour } = theme(dark);
+      for (const under of ["--uc-surface", "--uc-bg"]) expect(contrast(colour("--uc-ring"), colour(under)), `${dark ? "dark" : "light"} ${under}`).toBeGreaterThanOrEqual(3);
+    }
+    // The soft ring it replaces, for the record: under 2:1 on the page in both themes.
+    for (const dark of [false, true]) {
+      const { colour } = theme(dark);
+      expect(contrast(mix(colour("--uc-ring"), colour("--uc-bg"), 0.3), colour("--uc-bg"))).toBeLessThan(2);
+    }
+  });
+
+  it("draws a dash, silent to a screen reader, under a day's name when its pick closes the day with nothing in it (R18)", () => {
+    const dash = '.ui-card .uc-text[data-variant="overline"] + .uc-choices-wrap:empty:last-child';
+    expect(declared(ruleFor(dash), "display")).toBe("block");
+    expect(declared(ruleFor(dash), "color")).toBe("var(--uc-muted-fg)");
+    expect(declared(ruleFor(`${dash}::before`), "content")).toBe('"\\2014" / ""');
   });
 });

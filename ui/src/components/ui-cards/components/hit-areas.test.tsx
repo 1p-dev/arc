@@ -1,0 +1,205 @@
+/**
+ * Presses that never overlap on a touch screen (live check 2026-10-12, recheck R13; hit-areas.ts). jsdom lays nothing
+ * out, so each control's box is given here as the browser drew it, and the layer a control's `--uc-hit` describes is
+ * read back from what was written: its box grown by the four insets. The gallery's probe in real Chrome
+ * (ui/dev-cards/gallery-live-fixes-2.shoot.mjs, elementFromPoint on a 2 px grid round every control) is the other half.
+ */
+import { render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import UiSurface from "../UiSurface";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
+import type { CardRecord, CardSpec } from "../host/cardRecord";
+import { fitHitAreas } from "./hit-areas";
+
+type Rect = { left: number; top: number; right: number; bottom: number };
+const boxes = new WeakMap<Element, Rect>();
+const original = Element.prototype.getBoundingClientRect;
+
+beforeEach(() => {
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const r = boxes.get(this) ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, toJSON: () => r } as DOMRect;
+  };
+});
+afterEach(() => {
+  Element.prototype.getBoundingClientRect = original;
+  vi.unstubAllGlobals();
+});
+
+/** A control drawn at a box: `[left, top, width, height]`. */
+function control(html: string, [left, top, width, height]: number[], parent: Element): HTMLElement {
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  const el = holder.firstElementChild as HTMLElement;
+  parent.append(el);
+  boxes.set(el, { left, top, right: left + width, bottom: top + height });
+  return el;
+}
+
+/** A control's press as written: its box grown by `--uc-hit`, or its box alone when it takes no layer. */
+function layer(el: HTMLElement): Rect {
+  const box = boxes.get(el) as Rect;
+  const hit = el.style.getPropertyValue("--uc-hit");
+  if (!hit) return box;
+  const [t, r, b, l] = hit.split(" ").map((v) => -Number.parseFloat(v));
+  return { left: box.left - l, top: box.top - t, right: box.right + r, bottom: box.bottom + b };
+}
+const grow = (r: Rect, by: number): Rect => ({ left: r.left - by, top: r.top - by, right: r.right + by, bottom: r.bottom + by });
+const overlap = (p: Rect, q: Rect) => p.left < q.right && q.left < p.right && p.top < q.bottom && q.top < p.bottom;
+
+/**
+ * Every pair kept apart as Chrome hit-tests, on whole pixels: no two layers within a pixel of each other, no layer
+ * within a pixel of another control's face. Returns the pairs that are not.
+ */
+function clashes(controls: HTMLElement[]): string[] {
+  const out: string[] = [];
+  for (const a of controls) {
+    for (const b of controls) {
+      if (a === b) continue;
+      if (overlap(grow(layer(a), 0.5), grow(layer(b), 0.5)) && a.style.getPropertyValue("--uc-hit") && b.style.getPropertyValue("--uc-hit")) out.push(`${a.textContent} layer / ${b.textContent} layer`);
+      if (overlap(grow(layer(a), 1), boxes.get(b) as Rect)) out.push(`${a.textContent} layer / ${b.textContent} face`);
+    }
+  }
+  return out;
+}
+
+describe("fitHitAreas", () => {
+  it("stops a link's press short of the button 2 px under it and of the picture over it (the products card at 390, R13)", () => {
+    const root = document.createElement("div");
+    const picture = control('<button class="uc-img-open">View picture</button>', [30, 159, 330, 186], root);
+    const link = control('<a class="uc-link" href="https://example.com/a">Product page</a>', [262, 356, 98, 19], root);
+    const button = control('<button class="uc-btn">Shortlist</button>', [279, 377, 81, 34], root);
+    fitHitAreas(root);
+    // Up to the picture with a pixel to spare (11 px of gap), and half the 2 px gap to the button, less half a pixel.
+    expect(link.style.getPropertyValue("--uc-hit")).toBe("-10px 0px -0.5px 0px");
+    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -5px 0px");
+    // A picture is pressed as it is drawn, at 44 px or more: it takes no layer.
+    expect(picture.style.getPropertyValue("--uc-hit")).toBe("");
+    expect(clashes([picture, link, button])).toEqual([]);
+  });
+
+  it("shares a gap between two layers by its middle, gives a whole 44 px where nothing is near, and lets a neighbour that reaches less leave the rest", () => {
+    const root = document.createElement("div");
+    // A chip row 12 px over a disclosure, its button 11 px over the card's Later.
+    const chip = control('<button class="uc-chip">09:00</button>', [34, 100, 60, 32], root);
+    const disclosure = control('<button class="uc-disc-btn">What to bring</button>', [34, 144, 99, 27], root);
+    const later = control('<button class="uc-btn">Later</button>', [34, 182, 61, 34], root);
+    const alone = control('<button class="uc-btn" data-size="icon">Close</button>', [300, 400, 32, 32], root);
+    fitHitAreas(root);
+    // The chip wants 6 px down, the disclosure 8.5 up: 12 px, so each takes up to the middle less half a pixel.
+    expect(chip.style.getPropertyValue("--uc-hit")).toBe("-6px 0px -5.5px 0px");
+    // Disclosure to Later, 11 px: Later wants 5, so the disclosure may take the other 5, less a pixel; Later its 5.
+    expect(disclosure.style.getPropertyValue("--uc-hit")).toBe("-5.5px 0px -5px 0px");
+    expect(later.style.getPropertyValue("--uc-hit")).toBe("-5px 0px -5px 0px");
+    expect(alone.style.getPropertyValue("--uc-hit")).toBe("-6px -6px -6px -6px");
+    expect(clashes([chip, disclosure, later, alone])).toEqual([]);
+  });
+
+  it("keeps a layer off a field's face beside it, and leaves a control alone inside another (a link on a card that opens)", () => {
+    const root = document.createElement("div");
+    const field = control('<input aria-label="Name" />', [20, 20, 200, 40], root);
+    const remove = control('<button class="uc-kv-remove">Remove</button>', [226, 28, 24, 24], root);
+    const card = control('<div role="button">A card</div>', [20, 100, 300, 120], root);
+    const inner = control('<a class="uc-link" href="https://example.com/b">Open</a>', [40, 180, 50, 19], card);
+    fitHitAreas(root);
+    // 6 px from the field: its layer stops a pixel short of the field's face.
+    expect(remove.style.getPropertyValue("--uc-hit")).toBe("-10px -10px -10px -5px");
+    // Inside the card's own press, the link takes its whole 44 over the card.
+    expect(inner.style.getPropertyValue("--uc-hit")).toBe("-12.5px 0px -12.5px 0px");
+    expect(clashes([field, remove]).concat(clashes([inner, field, remove]))).toEqual([]);
+  });
+
+  it("never lets two presses meet, over a hundred laid-out grids of controls of every size", () => {
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const kinds = ['<button class="uc-btn">b</button>', '<a class="uc-link" href="https://example.com/">l</a>', '<button class="uc-chip">c</button>', '<button class="uc-checkbox">x</button>', '<button class="uc-img-open">p</button>', "<input />"];
+    for (let round = 0; round < 100; round += 1) {
+      const root = document.createElement("div");
+      const controls: HTMLElement[] = [];
+      let top = 0;
+      for (let row = 0; row < 4; row += 1) {
+        let left = 0;
+        let tallest = 0;
+        for (let col = 0; col < 3; col += 1) {
+          const width = 14 + Math.floor(random() * 70);
+          const height = 14 + Math.floor(random() * 40);
+          const drop = random() * 3;
+          controls.push(control(kinds[Math.floor(random() * kinds.length)], [left, top + drop, width, height], root));
+          // Two pixels or more between faces: closer than that, two faces are within a pixel of each other on their own.
+          left += width + 2 + random() * 16;
+          tallest = Math.max(tallest, drop + height);
+        }
+        top += tallest + 2 + random() * 16;
+      }
+      fitHitAreas(root);
+      expect(clashes(controls), `round ${round}`).toEqual([]);
+      // Nothing is ever smaller than drawn, and nothing more than 44 px where it is under that.
+      for (const el of controls) {
+        const box = boxes.get(el) as Rect;
+        const press = layer(el);
+        expect(press.left <= box.left && press.top <= box.top && press.right >= box.right && press.bottom >= box.bottom).toBe(true);
+        expect(press.bottom - press.top).toBeLessThanOrEqual(Math.max(44, box.bottom - box.top) + 0.01);
+      }
+    }
+  });
+});
+
+describe("the surface fits its presses on a touch screen", () => {
+  const spec: CardSpec = {
+    components: [
+      { id: "root", component: "Column", children: ["side"] },
+      { id: "side", component: "Column", align: "end", children: ["link", "shortlist"] },
+      { id: "link", component: "Link", label: "Product page", href: "https://example.com/lamp" },
+      { id: "shortlist", component: "Button", child: "shortlist-label", action: { event: { name: "shortlist" } } },
+      { id: "shortlist-label", component: "Text", text: "Shortlist" },
+    ],
+  } as unknown as CardSpec;
+  const record: CardRecord = {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: "ui_hitareas0000000000001",
+    sessionKey: "agent:main:aa:test",
+    projectId: null,
+    title: "A lamp",
+    spec,
+    data: {},
+    finalActions: ["shortlist"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-12T00:00:00.000Z",
+    updatedAt: "2026-10-12T00:00:00.000Z",
+    answeredEntryId: null,
+  };
+  class Observer {
+    observe() {}
+    disconnect() {}
+  }
+  const drawn = (pointer: "coarse" | "fine") => {
+    vi.stubGlobal("ResizeObserver", Observer);
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === `(pointer: ${pointer})`, media: query, addEventListener() {}, removeEventListener() {} }));
+    const out = render(<UiSurface card={record} onAction={() => {}} readOnly={false} live />);
+    const link = out.container.querySelector("a.uc-link") as HTMLElement;
+    const button = out.container.querySelector("button.uc-btn") as HTMLElement;
+    boxes.set(link, { left: 262, top: 356, right: 360, bottom: 375 });
+    boxes.set(button, { left: 279, top: 377, right: 360, bottom: 411 });
+    return { link, button };
+  };
+
+  it("writes each control's fitted press a frame after it is drawn, the link's stopping short of the button under it", async () => {
+    const { link, button } = drawn("coarse");
+    await waitFor(() => expect(link.style.getPropertyValue("--uc-hit")).toBe("-12.5px 0px -0.5px 0px"));
+    expect(button.style.getPropertyValue("--uc-hit")).toBe("-0.5px 0px -5px 0px");
+  });
+
+  it("writes nothing under a mouse: the stylesheet gives no layer there", async () => {
+    const { link } = drawn("fine");
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(link.style.getPropertyValue("--uc-hit")).toBe("");
+  });
+});
