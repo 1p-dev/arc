@@ -2,7 +2,7 @@
   "name": "time-slots",
   "hint": "days of timed entries, to show or pick",
   "when": "Days of timed entries, to show (a week's diary, a timetable, what is on) or to pick one (a class, a slot to book): a tile per week with its pill, each day's entries as tiles with the time. A tap answers; to show, finalActions [].",
-  "vary": "Fill: data shaped like the sample (weeks: name, badge, days); one to three weeks as it is, each day { name, entries: [{ value, title, meta, description, badge, tone }] }, meta the time; finalActions [] for a card to read.",
+  "vary": "Fill: data shaped like the sample (weeks: name, badge, days); one to three weeks, each day { name, note, entries: [{ value, title, meta, description, badge, tone }] }, meta the time; a day with none: entries [], note why (Fully booked); finalActions [] for a card to read.",
   "title": "Swimming lessons",
   "summary": "Marlow Leisure Centre · Stage 3, 30 minutes",
   "components": [
@@ -11,8 +11,9 @@
     {"id":"week1","component":"Column","children":{"componentId":"day","path":"/weeks/0/days"}},
     {"id":"week2","component":"Column","children":{"componentId":"day","path":"/weeks/1/days"}},
     {"id":"week3","component":"Column","children":{"componentId":"day","path":"/weeks/2/days"}},
-    {"id":"day","component":"Column","children":["day-name","day-entries"]},
+    {"id":"day","component":"Column","children":["day-name","day-note","day-entries"]},
     {"id":"day-name","component":"Text","text":{"path":"name"},"variant":"overline"},
+    {"id":"day-note","component":"Text","text":{"path":"note"},"variant":"caption"},
     {"id":"day-entries","component":"ChoiceCards","label":{"path":"name"},"options":{"path":"entries"},"value":{"path":"/selection"},"variant":"mutuallyExclusive","autoSubmit":true,"action":{"event":{"name":"choose"}}}
   ],
   "data": {
@@ -36,6 +37,11 @@
                 "tone": "warning"
               }
             ]
+          },
+          {
+            "name": "Wed 15 Oct",
+            "note": "Fully booked",
+            "entries": []
           },
           {
             "name": "Thu 16 Oct",

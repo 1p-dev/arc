@@ -2714,39 +2714,46 @@ function checkTableLiterals(out, propAt, ctx) {
  * line, named by `series` exactly when `compare` is given, and written compare points held as points are, at the
  * line's cap, each under a label of written points in their order. Bound lists are the data's, held to the same rules
  * by `checkBoundLists` when the card is shown or patched.
+ *
+ * It runs even when a prop of the Chart failed its own check, and reports every rule broken, so one refusal names all
+ * that is wrong with the call (live check 2026-10-12, R46: a series written as objects and a second series on bars took
+ * two refusals). `given(key)` says whether the call wrote a prop at all: one written but refused is absent from `out`,
+ * and is neither checked again nor reported missing.
  */
-function checkChartLiterals(out, propAt, ctx) {
+function checkChartLiterals(out, propAt, ctx, given) {
   if (!CHART_KINDS.includes(out.kind)) {
     // No kind: the required check below says so, and the points wait for it.
     return true;
   }
+  let ok = true;
   let points;
   if (Array.isArray(out.points)) {
     points = checkChartPoints(out.points, out.kind, propAt("points"), ctx, true, (cap) =>
       ctx.fail(propAt("points"), `at most ${cap} points on a ${out.kind} chart (got ${out.points.length})`, listCapHint("Chart", "points", out)),
     );
     if (points === undefined) {
-      return false;
-    }
-    out.points = points;
-    const marked = chartText(out.highlight);
-    if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
-      const hint = nearest(marked, points.map((point) => point.label));
-      ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
-      return false;
+      ok = false;
+    } else {
+      out.points = points;
+      const marked = chartText(out.highlight);
+      if (typeof out.highlight === "string" && marked && !points.some((point) => point.label === marked)) {
+        const hint = nearest(marked, points.map((point) => point.label));
+        ctx.fail(propAt("highlight"), `no point is labelled ${marked}`, hint ? `did you mean ${hint}?` : "the label of the point to mark, as written in points");
+        ok = false;
+      }
     }
   }
-  if (out.compare !== undefined && out.kind !== "line") {
+  if (given("compare") && out.kind !== "line") {
     ctx.fail(propAt("compare"), "only a line chart draws a second series", "two sets of figures by category are a Table with a column each; over ordered points (months, sessions) they are a line");
     return false;
   }
-  if (out.compare !== undefined && out.series === undefined) {
+  if (given("compare") && !given("series")) {
     ctx.fail(propAt("series"), "a second line needs series, the two lines' names for the legend", CHART_SERIES_HINT);
-    return false;
+    ok = false;
   }
-  if (out.compare === undefined && out.series !== undefined) {
+  if (!given("compare") && given("series")) {
     ctx.fail(propAt("series"), "series names two lines, and there is no compare", "give the second line's points in compare, or leave series out");
-    return false;
+    ok = false;
   }
   if (Array.isArray(out.compare)) {
     const compare = checkChartPoints(
@@ -2763,7 +2770,7 @@ function checkChartLiterals(out, propAt, ctx) {
     }
     out.compare = compare;
   }
-  return true;
+  return ok;
 }
 
 /** Props dropped without a word, with the reason in the header. */
@@ -2962,8 +2969,9 @@ function checkProps(component, spec, ctx, actions, generated) {
     failed = true;
   }
 
-  // A Chart's written points against its kind, its highlight and its second series (DECISIONS 92).
-  if (!failed && name === "Chart" && !checkChartLiterals(out, propAt, ctx)) {
+  // A Chart's written points against its kind, its highlight and its second series (DECISIONS 92), checked even after
+  // a prop of it failed, so one refusal names everything wrong with it (live check 2026-10-12, R46).
+  if (name === "Chart" && !checkChartLiterals(out, propAt, ctx, (key) => component.raw[key] !== undefined)) {
     failed = true;
   }
 

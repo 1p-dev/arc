@@ -215,6 +215,39 @@ describe("Chart: a second series on a line", () => {
     expect(refusal(two({ series: { path: "/names" } }))).toMatchObject({ path: "/components/0/series", message: "series takes a literal value, not a binding" });
   });
 
+  // Live check 2026-10-12, R46: a call with two faults (a series written as objects, a second series on bars) was refused
+  // for the first only, and the agent learnt of the second on its next call. One refusal names them all.
+  it("names everything wrong with a Chart in one refusal, a prop's own fault with the chart's rules", () => {
+    const errors = (input: unknown) => {
+      const result = validateCardStructure(input);
+      expect(result.ok).toBe(false);
+      return result.ok ? [] : result.errors.map(({ path, message }) => [path, message]);
+    };
+    expect(errors(chart({ kind: "bar", points: SPENDING, compare: SPENDING, series: [{ name: "September" }, { name: "August" }], highlight: "Rnet" }))).toEqual([
+      ["/components/0/series/0", "expected a string"],
+      ["/components/0/highlight", "no point is labelled Rnet"],
+      ["/components/0/compare", "only a line chart draws a second series"],
+    ]);
+    // On a line: the names written as objects are their own fault, never also "needs series"; a misspelt highlight and
+    // a second series under no label of points come with them.
+    expect(errors(two({ series: [{ name: "This year" }, { name: "Last year" }], highlight: "Sept", compare: [{ label: "Dec", value: 1 }] }))).toEqual([
+      ["/components/0/series/0", "expected a string"],
+      ["/components/0/highlight", "no point is labelled Sept"],
+      ["/components/0/compare/0/label", "points has no point labelled Dec"],
+    ]);
+    // A point refused with the names left out, and the names with no second series: each said in the same refusal.
+    expect(errors(chart({ kind: "line", points: [{ label: "Jan", value: "£1,100" }], compare: NOW }))).toEqual([
+      ["/components/0/points/0/value", "a point's value is a number"],
+      ["/components/0/series", "a second line needs series, the two lines' names for the legend"],
+    ]);
+    expect(errors(chart({ kind: "line", points: NOW, highlight: "Dec", series: ["This year", "Last year"] }))).toEqual([
+      ["/components/0/highlight", "no point is labelled Dec"],
+      ["/components/0/series", "series names two lines, and there is no compare"],
+    ]);
+    // A call with nothing wrong but one is refused for that one alone, as before.
+    expect(errors(two({ highlight: "Sept" }))).toEqual([["/components/0/highlight", "no point is labelled Sept"]]);
+  });
+
   describe("bound to the data", () => {
     const bound = (data: Record<string, unknown>, more: Record<string, unknown> = {}) =>
       checkBoundLists({ components: [{ id: "root", component: "Chart", kind: "line", points: { path: "/thisYear" }, compare: { path: "/lastYear" }, series: ["This year", "Last year"], ...more }] }, data);
