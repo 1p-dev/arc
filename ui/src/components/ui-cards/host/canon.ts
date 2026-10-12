@@ -24,6 +24,7 @@ export {
   RECORD_FIELDS,
   REOPEN_ACTION,
   VAULT_PATH_PATTERN,
+  chartPointText,
   chartValueText,
   isAllowedLinkHref,
   isAllowedMediaUrl,

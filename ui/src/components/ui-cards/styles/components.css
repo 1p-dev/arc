@@ -3256,8 +3256,14 @@
 .ui-card .uc-chart :is(.uc-chart-value, .uc-chart-name) {
   fill: var(--uc-fg);
 }
+/* A value keeps a 2 px halo of the background the dots' rings wear, so a line crossing it (the other line, a steep
+ * run of its own) passes behind the figures rather than through them */
 .ui-card .uc-chart .uc-chart-value {
   font-weight: 500;
+  stroke: var(--uc-bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 .ui-card .uc-chart .uc-chart-value[data-dim] {
   fill: var(--uc-muted-fg);
@@ -3285,4 +3291,42 @@
   fill: var(--uc-brand);
   stroke: var(--uc-bg);
   stroke-width: 2px;
+}
+/* A line's second series (lanes/chart.md, "Second series"): its own colour, and apart from the first without it, as
+ * a dashed line and hollow dots; its values in the muted text colour under the first's in the text colour. The legend
+ * over the drawing names the two in the chart's 12 px muted words, each after a swatch drawn as its line is. */
+.ui-card .uc-chart-line[data-compare] {
+  stroke: var(--uc-compare);
+  stroke-dasharray: 4 5;
+}
+.ui-card .uc-chart-dot[data-compare] {
+  fill: var(--uc-bg);
+  stroke: var(--uc-compare);
+}
+.ui-card .uc-chart .uc-chart-value[data-compare] {
+  fill: var(--uc-muted-fg);
+}
+.ui-card .uc-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--uc-muted-fg);
+}
+.ui-card .uc-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ui-card .uc-chart-legend span::before {
+  content: "";
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--uc-brand);
+}
+.ui-card .uc-chart-legend [data-compare]::before {
+  background: repeating-linear-gradient(90deg, var(--uc-compare) 0 5px, transparent 5px 8px);
 }

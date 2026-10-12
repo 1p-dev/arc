@@ -178,17 +178,22 @@
  * A chart in a card that arrives after load (chat/CardEntrance.tsx marks it `data-entrance="move"`) draws in with the
  * card's own entrance: the bars grow from their baseline and the line draws along its length over 280 ms, then the
  * dots and values arrive by 280 ms; transform, a stroke's offset and opacity only, once, and nothing held once done
- * (`backwards`: the start before it runs, the chart's own look after). A chart at rest (a reload, a later mount) and
- * every chart under reduced motion is drawn complete. */
+ * (`backwards`: the start before it runs, the chart's own look after). A second line (lanes/chart.md, "Second series")
+ * is dashed, which the drawing dash would cover, so it is wiped in from the drawing's start over the same 280 ms, a
+ * clip on the drawing's own box. A chart at rest (a reload, a later mount) and every chart under reduced motion is
+ * drawn complete. */
 .ui-card [data-entrance="move"] .uc-chart-grow[data-axis="y"] {
   animation: uc-chart-y 0.28s var(--uc-ease) backwards;
 }
 .ui-card [data-entrance="move"] .uc-chart-grow[data-axis="x"] {
   animation: uc-chart-x 0.28s var(--uc-ease) backwards;
 }
-.ui-card [data-entrance="move"] .uc-chart-line {
+.ui-card [data-entrance="move"] .uc-chart-line:not([data-compare]) {
   stroke-dasharray: 1;
   animation: uc-chart-draw 0.28s var(--uc-ease) backwards;
+}
+.ui-card [data-entrance="move"] .uc-chart-line[data-compare] {
+  animation: uc-chart-wipe 0.28s var(--uc-ease) backwards;
 }
 .ui-card [data-entrance="move"] .uc-chart-late {
   animation: uc-chart-late 0.1s linear 0.18s backwards;
@@ -206,6 +211,14 @@
 @keyframes uc-chart-draw {
   from {
     stroke-dashoffset: 1;
+  }
+}
+@keyframes uc-chart-wipe {
+  from {
+    clip-path: inset(0 100% 0 0) view-box;
+  }
+  to {
+    clip-path: inset(0) view-box;
   }
 }
 @keyframes uc-chart-late {

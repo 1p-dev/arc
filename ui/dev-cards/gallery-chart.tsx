@@ -7,6 +7,10 @@
  * - `spending`: September's spending by category, six bars bound to the data, groceries highlighted, in pounds.
  * - `scores`: quiz scores over ten sessions, a line written in the card, session 8 highlighted, in per cent.
  * - `poll`: a lunch poll of four options with long names, bars in votes, so they lie along rows at every width.
+ * - `scores-two`: two people's quiz scores over ten sessions, a second series written in the card (lanes/chart.md,
+ *   "Second series"), the last session dotted on both lines.
+ * - `spending-years`: this year's spending against last year's by month, both bound to the data, in pounds, this month
+ *   highlighted.
  *
  * At 1280 the spending's bars stand as columns; at 390 they lie along rows under their labels. `?theme=dark`,
  * `?only=<section>,<section>`, `?entrance=move` draws each card as one arriving after load (`chat/CardEntrance.tsx`), so
@@ -110,6 +114,51 @@ const CASES: Case[] = [
         ],
       },
     ],
+  },
+  {
+    id: "scores-two",
+    note: "two people's scores over ten sessions: a second line, dashed with hollow dots, a legend of the two names",
+    title: "Spanish quiz: you and Sam",
+    summary: "Ten sessions each · you 86%, Sam 79% this morning",
+    before: "Here's how the two of you are doing.",
+    after: "Sam started stronger; you passed him at session 7 and have stayed ahead.",
+    components: [
+      {
+        id: "root",
+        component: "Chart",
+        kind: "line",
+        unit: "%",
+        series: ["You", "Sam"],
+        points: [55, 60, 58, 66, 70, 68, 75, 80, 78, 86].map((value, i) => ({ label: `S${i + 1}`, value })),
+        compare: [64, 66, 61, 69, 71, 70, 72, 74, 77, 79].map((value, i) => ({ label: `S${i + 1}`, value })),
+        caption: "Score out of 100, one quiz a session",
+      },
+    ],
+  },
+  {
+    id: "spending-years",
+    note: "this year's spending against last year's by month, both bound to the data, September highlighted",
+    title: "Spending, this year and last",
+    summary: "£10,925 so far, £405 more than by September last year",
+    before: "Month by month against last year:",
+    after: "Most of the gap is August's holiday; the rest of the year has tracked last year closely.",
+    components: [
+      {
+        id: "root",
+        component: "Chart",
+        kind: "line",
+        unit: "£",
+        series: ["This year", "Last year"],
+        points: { path: "/thisYear" },
+        compare: { path: "/lastYear" },
+        highlight: "Sep",
+        caption: "From the current account, January to September",
+      },
+    ],
+    data: {
+      thisYear: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"].map((label, i) => ({ label, value: [1180, 1040, 1105, 990, 1150, 1210, 1260, 1640, 1350][i] })),
+      lastYear: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep"].map((label, i) => ({ label, value: [1210, 1010, 1160, 1045, 1100, 1180, 1290, 1220, 1305][i] })),
+    },
   },
 ];
 

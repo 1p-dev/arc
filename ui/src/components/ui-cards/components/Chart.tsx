@@ -10,22 +10,31 @@
  * width; otherwise (long labels, a phone) each bar lies along a row under its label, its value at its tip. Bars are at
  * most 24 px thick, rounded at the value's end and square at the baseline, a highlighted bar in the full colour and
  * the others fainter. A line is 2 px with round joins over a few round gridlines, its first one the baseline; the
- * last point and the highlighted one carry a dot and their value. One series: a second line cost more of the cards
- * chunk than it had room for (lanes/chart.md). The width is measured (a resize observer), so the words are drawn at
- * their size at any width rather than scaled with the drawing.
+ * last point and the highlighted one carry a dot and their value. The width is measured (a resize observer), so the
+ * words are drawn at their size at any width rather than scaled with the drawing.
  *
- * The drawing is decorative to a screen reader: the values are a visually hidden list, then the caption. A chart in a
- * card that arrives after load draws in (motion.css: the bars grow from the baseline, the line along its length,
- * then the values, under 300 ms); one at rest, and every one under reduced motion, is drawn complete.
+ * A line may carry a second series (`compare`, named with the first in `series`; lanes/chart.md, "Second series"):
+ * dashed in its own colour, broken where a label has no value of its own, hollow dots where the first has filled ones,
+ * so it reads apart from the first without its colour; a legend of the two names over the drawing; at a dotted label
+ * the higher value is written over its dot and the lower under its own, so the two never meet. Bars draw one series.
+ *
+ * The drawing is decorative to a screen reader: the values are a visually hidden list (both lines' on each label),
+ * then the caption. A chart in a card that arrives after load draws in (motion.css: the bars grow from the baseline,
+ * the line along its length and a second one wiped in from the start with it, then the values, under 300 ms); one at
+ * rest, and every one under reduced motion, is drawn complete.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { chartValueText, readChart, type ChartReading } from "../host/canon";
+import { chartPointText, chartValueText, readChart, type ChartReading } from "../host/canon";
 import { weightStyle, type ComponentProps } from "./types";
 
 export interface ChartProps {
   kind: "bar" | "line";
   /** The points, resolved by the host when bound: `{ label, value }` each. */
   points: unknown;
+  /** A line's second series, resolved by the host when bound: `{ label, value }` each, under the labels of points. */
+  compare?: unknown;
+  /** The two lines' names, points' first. */
+  series?: string[];
   unit?: string;
   highlight?: string;
   caption?: string;
@@ -119,11 +128,13 @@ function bars({ points, mark }: ChartReading, w: number, value: (n: number) => s
 /**
  * A line over round gridlines from zero, or over the values' own span when they sit well above it; the labels along
  * the bottom every so many so none overlaps, the last always; a dot and its value on the last point and the
- * highlighted one.
+ * highlighted one. A second line (`names`) dashed over the same gridlines, through the labels it has a value at, with
+ * its own hollow dot and value at the same two; the labels along the bottom moved down a line so a value written under
+ * its dot at the floor stays clear of them.
  */
-function line({ points, mark }: ChartReading, w: number, value: (n: number) => string, unit: string | undefined): Plot {
+function line({ points, mark, names }: ChartReading, w: number, value: (n: number) => string, unit: string | undefined): Plot {
   const n = points.length;
-  const values = points.map((point) => point.value);
+  const values = points.flatMap((point) => (point.compare === undefined ? [point.value] : [point.value, point.compare]));
   let lo = Math.min(...values);
   const hi = Math.max(...values);
   if (lo >= 0 && lo <= hi / 2) lo = 0;
@@ -138,13 +149,17 @@ function line({ points, mark }: ChartReading, w: number, value: (n: number) => s
   const x = (i: number) => left + (n > 1 ? (i * span) / (n - 1) : span / 2);
   const y = (v: number) => 22 + ((top - v) / (top - bottom)) * 160;
   const path = points.map((point, i) => `${i ? "L" : "M"}${x(i)} ${y(point.value)}`).join("");
+  // The second line runs on from the label before when that one has a value too, and starts afresh (a dot, at its
+  // round caps) after a gap.
+  const second = points.map((point, i) => (point.compare === undefined ? "" : points[i - 1]?.compare === undefined ? `M${x(i)} ${y(point.compare)}l0 0` : `L${x(i)} ${y(point.compare)}`)).join("");
+  const foot = names ? 216 : 200;
   const room = Math.max(...points.map((point) => wide(point.label))) + 12;
   const every = Math.ceil(n / Math.max(1, Math.floor(span / room)));
   // The first point's words run from it and the last's up to it, so neither leaves the drawing; the rest are centred.
   const anchor = (i: number) => (n < 2 ? "middle" : i ? (i === n - 1 ? "end" : "middle") : "start");
   return {
     layout: "line",
-    height: 206,
+    height: foot + 6,
     marks: (
       <>
         {grid.map((t, i) => (
@@ -155,25 +170,38 @@ function line({ points, mark }: ChartReading, w: number, value: (n: number) => s
             </text>
           </g>
         ))}
+        {names ? <path className="uc-chart-line" data-compare="" d={second} /> : null}
         <path className="uc-chart-line" pathLength={1} d={path} />
         <g className="uc-chart-late">
           {[...new Set([mark, n - 1])].map((i) => {
             if (i < 0) return null;
             const cx = x(i);
             const cy = y(points[i].value);
+            const other = points[i].compare;
+            const cy2 = other === undefined ? cy : y(other);
+            // The first's value under its dot when the second's dot is higher, so the two values never meet.
+            const under = cy2 < cy;
             return (
               <g key={i}>
                 <circle className="uc-chart-dot" cx={cx} cy={cy} r={4} />
-                <text className="uc-chart-value" x={cx} y={cy - 10} textAnchor={anchor(i)}>
+                <text className="uc-chart-value" x={cx} y={under ? cy + 20 : cy - 10} textAnchor={anchor(i)}>
                   {value(points[i].value)}
                 </text>
+                {other === undefined ? null : (
+                  <>
+                    <circle className="uc-chart-dot" data-compare="" cx={cx} cy={cy2} r={4} />
+                    <text className="uc-chart-value" data-compare="" x={cx} y={under ? cy2 - 10 : cy2 + 20} textAnchor={anchor(i)}>
+                      {value(other)}
+                    </text>
+                  </>
+                )}
               </g>
             );
           })}
         </g>
         {points.map((point, i) =>
           i === n - 1 || (i % every === 0 && x(n - 1) - x(i) >= room * 1.5) ? (
-            <text key={i} x={x(i)} y={200} textAnchor={anchor(i)}>
+            <text key={i} x={x(i)} y={foot} textAnchor={anchor(i)}>
               {point.label}
             </text>
           ) : null,
@@ -183,8 +211,8 @@ function line({ points, mark }: ChartReading, w: number, value: (n: number) => s
   };
 }
 
-export default function Chart({ kind, points, unit, highlight, caption, accessibility, weight }: ComponentProps<ChartProps>) {
-  const chart = readChart({ kind, points, highlight });
+export default function Chart({ kind, points, compare, series, unit, highlight, caption, accessibility, weight }: ComponentProps<ChartProps>) {
+  const chart = readChart({ kind, points, highlight, compare, series });
   const box = useRef<HTMLElement>(null);
   const [width, setWidth] = useState(0);
   const drawn = chart.points.length > 0;
@@ -208,13 +236,18 @@ export default function Chart({ kind, points, unit, highlight, caption, accessib
 
   return (
     <figure ref={box} className="uc-chart" data-view="Chart" data-layout={plot.layout} aria-label={accessibility?.label} title={accessibility?.description} style={weightStyle(weight)}>
-
+      {chart.names ? (
+        <p className="uc-chart-legend" aria-hidden="true">
+          <span>{chart.names[0]}</span>
+          <span data-compare="">{chart.names[1]}</span>
+        </p>
+      ) : null}
       <svg viewBox={`0 0 ${w} ${plot.height}`} width="100%" height={plot.height} aria-hidden="true" focusable="false">
         {plot.marks}
       </svg>
       <ul className="uc-sr">
         {chart.points.map((point, i) => (
-          <li key={i}>{`${point.label}: ${value(point.value)}`}</li>
+          <li key={i}>{chartPointText(point, chart.names, unit)}</li>
         ))}
       </ul>
       {text ? <figcaption className="uc-chart-caption">{text}</figcaption> : null}

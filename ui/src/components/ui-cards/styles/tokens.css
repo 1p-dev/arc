@@ -42,6 +42,11 @@
      the status hues are not a tenant's theme, so nothing a tenant sets is lost */
   --uc-brand: hsl(var(--brand-icon));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 13%, var(--uc-surface));
+  /* A chart's second series (lanes/chart.md, "Second series"): an orange opposite the brand's indigo and the dark
+     theme's cyan, the dataviz reference palette's second slot, stepped per theme. Checked with that skill's validator
+     against the brand in each theme: colour-blind separation 29 (light) and 27 (dark) against the 8 it asks, 3:1 or
+     more on the card in both. Not a status hue, and never colour alone: the line is dashed and its dots hollow */
+  --uc-compare: rgb(235 104 52);
   --uc-success: hsl(var(--status-done));
   --uc-success-fg: rgb(4 120 87);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 12%, var(--uc-surface));
@@ -119,6 +124,7 @@
   /* Dark brand is the app's dark primary (cyan), as the demo's was: the light accent's indigo reads low on a dark surface */
   --uc-brand: hsl(var(--primary));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--primary)) 20%, var(--uc-surface));
+  --uc-compare: rgb(217 89 38);
   --uc-success-fg: rgb(52 211 153);
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
   --uc-warning-fg: rgb(251 191 36);

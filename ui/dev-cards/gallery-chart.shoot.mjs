@@ -3,7 +3,7 @@
  * draw-in. Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3439 --strictPort --host
  * 127.0.0.1`), then:
  *
- *   node ui/dev-cards/gallery-chart.shoot.mjs http://127.0.0.1:3439 .local/cards-shots/chart/gallery [widths] [themes]
+ *   node ui/dev-cards/gallery-chart.shoot.mjs http://127.0.0.1:3439 .local/cards-shots/chart/gallery [widths] [themes] [sections]
  *
  * Writes each section as a PNG per width and theme, and `measure.json`: per width and theme, each chart's layout, its
  * room and the drawing's width, the type and colours its words and marks are drawn in (read from the computed styles,
@@ -23,7 +23,7 @@ const OUT = path.resolve(process.argv[3] ?? ".local/cards-shots/chart/gallery");
 const WIDTHS = (process.argv[4] ?? "1280,390").split(",").map(Number);
 const THEMES = (process.argv[5] ?? "light,dark").split(",");
 const CHROME = "/home/operator/.local/opt/google-chrome/opt/google/chrome/chrome";
-const SECTIONS = ["spending", "scores", "poll"];
+const SECTIONS = (process.argv[6] ?? "spending,scores,poll,scores-two,spending-years").split(",");
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -47,6 +47,17 @@ const measureChart = (section) => {
     lines: figure.querySelectorAll("path.uc-chart-line").length,
     dots: figure.querySelectorAll("circle.uc-chart-dot").length,
     values: [...figure.querySelectorAll("text.uc-chart-value")].map((t) => t.textContent),
+    // A second series (lanes/chart.md, "Second series"): the legend's entries, each on one line or not, and two
+    // values at one label meeting (their boxes overlapping).
+    legend: [...figure.querySelectorAll(".uc-chart-legend span")].map((span) => span.textContent),
+    legendLines: (() => {
+      const legend = figure.querySelector(".uc-chart-legend");
+      return legend ? Math.round(legend.getBoundingClientRect().height / 18) : 0;
+    })(),
+    valuesMeet: (() => {
+      const boxes = [...figure.querySelectorAll("text.uc-chart-value, text:not([class]), text.uc-chart-name")].map((t) => t.getBoundingClientRect());
+      return boxes.some((a, i) => boxes.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    })(),
     labels: [...figure.querySelectorAll("text:not(.uc-chart-value):not(.uc-chart-tick)")].map((t) => t.textContent),
     ticks: [...figure.querySelectorAll("text.uc-chart-tick")].map((t) => t.textContent),
     // Words past the drawing's edges: a label or a value cut off by the card.
@@ -62,7 +73,11 @@ const measureChart = (section) => {
       label: style(figure.querySelector("text:not([class])") ?? figure.querySelector("text.uc-chart-name"), "fontSize", "fill"),
       bar: style(figure.querySelector("path.uc-chart-bar:not([data-dim])"), "fill", "fillOpacity"),
       dimBar: style(figure.querySelector("path.uc-chart-bar[data-dim]"), "fill", "fillOpacity"),
-      line: style(figure.querySelector("path.uc-chart-line"), "stroke", "strokeWidth", "strokeLinejoin"),
+      line: style(figure.querySelector("path.uc-chart-line:not([data-compare])"), "stroke", "strokeWidth", "strokeLinejoin"),
+      compare: style(figure.querySelector("path.uc-chart-line[data-compare]"), "stroke", "strokeWidth", "strokeDasharray"),
+      compareDot: style(figure.querySelector("circle.uc-chart-dot[data-compare]"), "fill", "stroke"),
+      compareValue: style(figure.querySelector("text.uc-chart-value[data-compare]"), "fill"),
+      legend: style(figure.querySelector(".uc-chart-legend"), "fontSize", "color"),
       grid: style(figure.querySelector("line.uc-chart-grid"), "stroke"),
       base: style(figure.querySelector("line.uc-chart-base"), "stroke"),
       caption: style(figure.querySelector("figcaption"), "fontSize", "color", "paddingTop"),
@@ -121,11 +136,13 @@ try {
     await sleep(600);
     const after = await page.evaluate(chartAnimations);
     if (reducedMotion === "no-preference") {
-      // A frame mid-draw, for the record.
-      await page.goto(`${BASE}/dev-cards/gallery-chart.html?entrance=move&only=spending`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector("figure.uc-chart", { timeout: 30000 });
-      await sleep(90);
-      await page.locator('[data-section="spending"]').screenshot({ path: path.join(OUT, "draw-in-spending-mid.png") });
+      // A frame mid-draw, for the record: the bars, and the two lines (the second wiped in beside the first).
+      for (const section of ["spending", "spending-years"]) {
+        await page.goto(`${BASE}/dev-cards/gallery-chart.html?entrance=move&only=${section}`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector("figure.uc-chart", { timeout: 30000 });
+        await sleep(90);
+        await page.locator(`[data-section="${section}"]`).screenshot({ path: path.join(OUT, `draw-in-${section}-mid.png`) });
+      }
     }
     result.drawIn[reducedMotion] = { running, longest: Math.max(0, ...running.map((a) => a.total)), afterSettle: after.length };
     await context.close();
