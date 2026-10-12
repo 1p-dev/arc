@@ -3,14 +3,18 @@
  * thread sits under the floating chat controls at any scroll position, nothing sits under the "Start of reply" or
  * jump pills when the thread rests at its end, the reply a "Start of reply" jump lands on starts in the open, and every
  * reply footer is whole (each piece shown entire or not at all, its actions menu on screen, no dangling separator).
+ * While the composer's field has focus on a phone the controls' band steps aside, as the tab bar does, and returns.
  * At 320, 375, 390 and 430 wide, light and dark, with the composer idle and with a four-line draft and the keyboard
  * up (the window shrunk by the keyboard's height), in a long thread and a short one. At 1280 the desktop thread is
  * pinned as it was: the controls float over the thread with no band, and the footer shows every piece.
  *
  * Gateway-agnostic: the page is the shell-phone gallery (ui/dev-cards/gallery-shell-phone.tsx), the real Thread in a
- * stand-in shell, served by the dev server Playwright points at. Run against this tree's own server:
+ * stand-in shell, served by the dev server Playwright points at. In the main checkout `npm run e2e:mobile` serves it
+ * itself. From a lane worktree, run the worktree's own server from a config that merges `vite.config.ts` with its own
+ * `cacheDir` (the default cache is the main checkout's `node_modules/.vite` through the symlink; dev-skills/testing-live),
+ * then point the run at it:
  *
- *   VITE_NO_HTTPS=1 npx vite --port 3471 --strictPort --host 127.0.0.1   # from ui/
+ *   VITE_NO_HTTPS=1 npx vite --config <lane config> --port 3471 --strictPort --host 127.0.0.1   # from ui/
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3471 PLAYWRIGHT_NO_WEB_SERVER=1 npx playwright test --project=mobile mobile-thread-bands.spec.ts
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -66,6 +70,19 @@ function measure(): Report {
   const obstacles: Array<{ name: string; box: Box }> = pillEls.map((b) => ({ name: (b.textContent ?? "").trim(), box: box(b.getBoundingClientRect()) }));
   if (composer) obstacles.push({ name: "composer", box: box(composer.getBoundingClientRect()) });
 
+  // The part of a box that is drawn: inside every clipping ancestor up to the viewport, and none if an ancestor is
+  // invisible (a collapsed log, a footer's wrapped-away line, the settled row while the progress line runs).
+  const shown = (r: Box, from: Element | null): Box | null => {
+    let seen: Box | null = r;
+    for (let el = from; el && seen; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return null;
+      if (el === scroller) break;
+      if (style.overflowX !== "visible" || style.overflowY !== "visible") seen = clip(seen, box(el.getBoundingClientRect()));
+    }
+    return seen && clip(seen, viewport);
+  };
+
   // Every line of text and every control drawn in the thread, as the part of it the viewport shows.
   const pieces: Array<{ text: string; box: Box }> = [];
   const walker = document.createTreeWalker(scroller, NodeFilter.SHOW_TEXT);
@@ -75,14 +92,14 @@ function measure(): Report {
     const range = document.createRange();
     range.selectNodeContents(node);
     for (const r of range.getClientRects()) {
-      const seen = clip(box(r), viewport);
+      const seen = shown(box(r), node.parentElement);
       if (seen) pieces.push({ text: text.slice(0, 40), box: seen });
     }
   }
   for (const el of scroller.querySelectorAll<HTMLElement>("button, [role=button], svg")) {
     const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1 || getComputedStyle(el).visibility === "hidden") continue;
-    const seen = clip(box(r), viewport);
+    if (r.width < 1 || r.height < 1) continue;
+    const seen = shown(box(r), el);
     if (seen) pieces.push({ text: `<${el.tagName.toLowerCase()} ${el.getAttribute("aria-label") ?? (el.textContent ?? "").trim().slice(0, 30)}>`, box: seen });
   }
   const underControls = controls ? pieces.filter((p) => meets(p.box, controls)).map((p) => ({ ...p, under: "controls" })) : [];
@@ -217,12 +234,23 @@ for (const { width, height } of PHONES) {
             ["Four lines of a draft", "about the Wednesday taster", "and what to bring", "on the day"].join("\n"),
           );
           await settle(page);
+          // The corner band steps aside while the composer's field has focus, as the tab bar does.
+          await expect(page.getByTestId("chat-header-controls")).toBeHidden();
           await scrollThread(page, "end");
           const report = await page.evaluate(measure);
           expectClearOfControls(report, "keyboard, end");
           expectRestingEndClear(report, "keyboard, end");
           await scrollThread(page, 0);
           expectClearOfControls(await page.evaluate(measure), "keyboard, top");
+          // The draft kept and the keyboard down (the window back to its height): the band is back, and still clear.
+          await page.locator(".composer-root textarea").first().blur();
+          await page.setViewportSize({ width, height });
+          await settle(page);
+          await expect(page.getByTestId("chat-header-controls")).toBeVisible();
+          await scrollThread(page, "end");
+          const after = await page.evaluate(measure);
+          expectClearOfControls(after, "draft kept, keyboard down, end");
+          expectRestingEndClear(after, "draft kept, keyboard down, end");
         } finally {
           await close();
         }

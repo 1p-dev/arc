@@ -8,7 +8,9 @@
  * - `short`: one exchange that fits;
  * - `keyboard` (phones only): a four-line draft in the composer and the window shrunk by two fifths for the keyboard.
  *
- * Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3471 --strictPort --host 127.0.0.1`):
+ * Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3471 --strictPort --host 127.0.0.1`; from a
+ * lane worktree with a config of its own `cacheDir`, as dev-skills/testing-live says, so the main checkout's
+ * `node_modules/.vite` is left alone):
  *
  *   node ui/dev-cards/gallery-shell-phone.shoot.mjs http://127.0.0.1:3471 .local/cards-shots/shell-phone/before
  *   node ui/dev-cards/gallery-shell-phone.shoot.mjs compare .local/cards-shots/shell-phone/before .local/cards-shots/shell-phone/after 1280

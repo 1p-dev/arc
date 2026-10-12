@@ -1326,6 +1326,30 @@
   display: none;
 }
 
+/* A line that shows only the pieces that fit whole, the rest left out (the
+   reply footer's model and token usage on a phone, DECISIONS 97). The pieces
+   wrap and every line after the first is clipped away; the zero-width strut
+   holds the first line, so a first piece too wide for it goes to the next line
+   rather than being cut. Each piece carries its own leading separator, so a
+   piece left out takes its "·" with it. Give the line its height (the strut
+   takes it, and the pieces centre on it); the strut's negative margin cancels
+   the gap after it, so a line that fits is drawn exactly as a plain row. */
+.fit-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 0.25rem;
+  min-width: 0;
+  overflow: hidden;
+}
+.fit-line::before {
+  content: "";
+  width: 0;
+  height: 100%;
+  margin-right: -0.25rem;
+}
+
 /* Avatar pop-in: transform+opacity only, so surrounding layout never moves.
    Applied via avatarPopClass() (ui/src/lib/avatarPop.ts) to avatars whose
    item timestamp is fresh -- new arrivals bounce, reloaded history stays

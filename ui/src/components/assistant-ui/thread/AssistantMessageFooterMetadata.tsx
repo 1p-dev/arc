@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Cpu, Gauge } from "lucide-react";
 
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
@@ -323,23 +324,41 @@ function UsageDetails({
       <span
         tabIndex={0}
         aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output this reply${cacheSummary ? `, ${cacheSummary}` : ""}${callsClause(turn.calls)}; ${formatExactTokens(cumulative.newInput)} input and ${formatExactTokens(cumulative.output)} output since last compaction`}
-        className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        // Grows into whatever the footer line has left (basis 0, so it always
+        // keeps its place on the line) and shows the pieces that fit whole. The
+        // pixel of end padding, taken back by the margin, keeps the last
+        // glyph's antialiased edge inside the clip.
+        className="fit-line -mr-px h-4 flex-[1_1_0%] pr-px cursor-help rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
-        <span>{formatTokenCount(turn.newInput)} in</span>
-        <span aria-hidden="true">·</span>
-        <span>{formatTokenCount(turn.output)} out</span>
-        {cacheSummary ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{cacheSummary}</span>
-          </>
-        ) : null}
-        <CallsChip calls={turn.calls} />
+        <FooterPiece>{formatTokenCount(turn.newInput)} in</FooterPiece>
+        <FooterPiece>{formatTokenCount(turn.output)} out</FooterPiece>
+        {cacheSummary ? <FooterPiece>{cacheSummary}</FooterPiece> : null}
+        {turn.calls > 1 ? <FooterPiece>{turn.calls} calls</FooterPiece> : null}
       </span>
     </ComposerActionTooltip>
   );
 }
 
+/** One piece of the reply footer's line with the separator before it, so the
+ *  line can leave the piece out whole, separator and all (`.fit-line`). */
+function FooterPiece({ children }: { children: ReactNode }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      <span aria-hidden="true">·</span>
+      <span>{children}</span>
+    </span>
+  );
+}
+
+/**
+ * The model and token usage at the end of a reply's footer. On a narrow
+ * screen they do not all fit beside the time, the steps and the actions menu,
+ * so the line shows the pieces that fit, each one whole, in the order model,
+ * input, output, cached, calls, and leaves the rest out (DECISIONS 97); the
+ * usage tooltip still holds every number. It shrinks before anything else on
+ * the footer, so the menu after it always stays on screen. Its 2 px of end
+ * padding, taken back by the margin, keeps a focus ring at its edge visible.
+ */
 export function AssistantMessageFooterMetadata({
   model,
   provider,
@@ -356,19 +375,15 @@ export function AssistantMessageFooterMetadata({
   if (!model && !hasUsage) return null;
 
   return (
-    <>
+    <span data-reply-footer-meta className="fit-line -mr-0.5 h-5 pr-0.5">
       {model ? (
-        <>
-          <span aria-hidden="true">·</span>
+        <FooterPiece>
           <ModelDetails model={model} provider={provider} />
-        </>
+        </FooterPiece>
       ) : null}
       {hasUsage && usage && usageAccounting ? (
-        <>
-          <span aria-hidden="true">·</span>
-          <UsageDetails usage={usage} accounting={usageAccounting} />
-        </>
+        <UsageDetails usage={usage} accounting={usageAccounting} />
       ) : null}
-    </>
+    </span>
   );
 }

@@ -127,6 +127,14 @@ const THREAD_ROWS: ThreadRowComponents = {
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
 
+// The room a phone's thread keeps under its last message (DECISIONS 97). The
+// "Start of reply" and jump pills (ThreadNavigationPills) float 8 px (mb-2)
+// above the composer and stand 30 px tall (py-1.5, a 16 px line, a 1 px
+// border), so they cover the viewport's bottom 38 px; 48 px leaves the last
+// footer 10 px clear of them when the thread rests at its end. Kept whether or
+// not a pill shows, so the end never moves when one springs in.
+const THREAD_PILL_ROOM_CLASS = "pb-12";
+
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
   useEffect(() => {
@@ -1246,6 +1254,25 @@ const Thread = ({
   // is speaking. One flag, two placements (desktop band / phone band).
   const ribbonsActive = Boolean(threadIsRunning || (voiceMode && voiceResponseActive));
 
+  // The corner controls on a phone (DECISIONS 97). The thread spans the
+  // screen's width there, so controls floating over its top corners sit on
+  // whatever reaches the top of the view: a card's heading, a reply after a
+  // "Start of reply" jump. On a phone the corners get a band of their own
+  // above the transcript instead; the viewport starts under the controls, so
+  // nothing in the thread ever passes beneath them and every jump that lands
+  // a message at the top of the view lands it in the open. The desktop keeps
+  // its floating corners: its centred reading column clears them.
+  const cornerBand = isMobile && !centered && (topLeft != null || topRight != null);
+  // While the person types in the composer on a phone the keyboard is up and
+  // the thread is a sliver between the top bar and the composer (64 px at 320
+  // by 568 with a four-line draft), so the band steps aside, as the tab bar
+  // does (Layout.tsx), and comes back when the composer's field lets go of
+  // focus. Hidden rather than unmounted, so the controls keep their state.
+  // It goes and comes back with the keyboard, which moves everything anyway;
+  // a thread pinned to its end stays pinned (the viewport's resize re-pins).
+  const [composerTyping, setComposerTyping] = useState(false);
+  const cornerBandAside = cornerBand && keyboardOpen && composerTyping;
+
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
@@ -1259,26 +1286,37 @@ const Thread = ({
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
-      {topLeft != null && (
-        // Floats over the top-left of the chat. pointer-events-none so the
-        // wrapper never absorbs clicks meant for the chat behind it -- only the
-        // button inside (pointer-events-auto) is clickable.
-        <div className="pointer-events-none absolute top-2 left-3 z-[60] flex items-center gap-2">
-          {topLeft}
+      {cornerBand ? (
+        // The phone's band (see cornerBand): the same corners, in flow, at the
+        // same inset from the top and the sides as the floating ones, and 4 px
+        // under them before the transcript's edge so the panel's shadow never
+        // lies on a clipped line.
+        <div
+          data-thread-corner-band
+          className={cn(
+            "pointer-events-none relative z-[60] flex shrink-0 items-center justify-between gap-2 px-3 pb-1 pt-2",
+            cornerBandAside && "hidden",
+          )}
+        >
+          <div className="flex items-center gap-2">{topLeft}</div>
+          <div className="flex items-center gap-2">{topRight}</div>
         </div>
-      )}
-      {topRight != null && (
-        <div className="pointer-events-none absolute right-3 top-2 z-20 flex items-center gap-2">
-          {topRight}
-        </div>
-      )}
-      {loadingOlder && (
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
-          <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-            <span className="text-xs text-muted-foreground">Loading older messages</span>
-          </span>
-        </div>
+      ) : (
+        <>
+          {topLeft != null && (
+            // Floats over the top-left of the chat. pointer-events-none so the
+            // wrapper never absorbs clicks meant for the chat behind it -- only the
+            // button inside (pointer-events-auto) is clickable.
+            <div className="pointer-events-none absolute top-2 left-3 z-[60] flex items-center gap-2">
+              {topLeft}
+            </div>
+          )}
+          {topRight != null && (
+            <div className="pointer-events-none absolute right-3 top-2 z-20 flex items-center gap-2">
+              {topRight}
+            </div>
+          )}
+        </>
       )}
       <div
         data-chat-transcript-region
@@ -1290,6 +1328,17 @@ const Thread = ({
           openedChatPending && "mb-1",
         )}
       >
+        {/* At the top of the transcript, so on a phone it sits under the
+            corner band rather than over the controls; on the desktop the
+            region's top is the thread's, where it always was. */}
+        {loadingOlder && (
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
+            <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+              <span className="text-xs text-muted-foreground">Loading older messages</span>
+            </span>
+          </div>
+        )}
         {openedChatPending && (
           <OpenedChatLoadingState
             overlay
@@ -1323,7 +1372,10 @@ const Thread = ({
             centered
               ? cn("p-0", !isMobile && !hideScrollbar && !riderPanel && "[scrollbar-gutter:stable_both-edges]")
               : isMobile
-                ? "px-[10px] py-4"
+                // The bottom keeps the pill row's room (THREAD_PILL_ROOM_CLASS):
+                // at rest at its end the last footer sits above the "Start of
+                // reply" and jump pills, never under them (DECISIONS 97).
+                ? cn("px-[10px] pt-4", THREAD_PILL_ROOM_CLASS)
                 : riderPanel
                 ? "px-3 py-4"
                 : squeezed
@@ -1472,7 +1524,16 @@ const Thread = ({
           // positioned against: `bottom: calc(100% - 64px)` there reads as "the
           // composer's own height, less the drop". Positioned only on mobile, so
           // the desktop slot's painting order is untouched.
-          <div className={isMobile ? "relative" : undefined}>
+          <div
+            className={isMobile ? "relative" : undefined}
+            // Whether the composer's own field has focus (cornerBandAside); a
+            // press on one of its buttons is not typing.
+            onFocus={(event) => setComposerTyping(event.target instanceof HTMLTextAreaElement)}
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+              if (!(next instanceof HTMLTextAreaElement && event.currentTarget.contains(next))) setComposerTyping(false);
+            }}
+          >
             {isMobile && <ThreadRibbonBand active={ribbonsActive} placement="above-composer" />}
             <Composer extra={composerExtra} footnote={centered ? composerFootnote : undefined} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideSpeakBack={hideSpeakBack} hideVoiceCall={hideVoiceCall} hideVoiceMessage={hideVoiceMessage} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
           </div>
