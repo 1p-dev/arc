@@ -268,7 +268,7 @@ for (const width of widths) {
     // first card opened and turned (Not yet, Knew it), then a product's picture opened with a tap.
     await open(page, gallery("deck,products"));
     await page.evaluate(() => {
-      const deck = document.querySelector('[data-section="deck"] .uc-deck');
+      const deck = document.querySelector('[data-section="deck"] .uc-deck-open');
       deck.scrollIntoView({ block: "center" });
       deck.focus();
     });
@@ -434,7 +434,7 @@ for (const width of widths) {
   if (only.includes("deck")) {
     await open(page, gallery("deck"));
     await page.evaluate(() => {
-      const deck = document.querySelector('[data-section="deck"] .uc-deck');
+      const deck = document.querySelector('[data-section="deck"] .uc-deck-open');
       deck.scrollIntoView({ block: "center" });
       deck.focus();
     });
@@ -445,9 +445,10 @@ for (const width of widths) {
       await sleep(1200);
     }
     const reading = await page.evaluate(() => {
-      const deck = document.querySelector('[data-section="deck"] .uc-deck');
+      const deck = document.querySelector('[data-section="deck"] .uc-deck-open');
       const stage = deck.closest(".uc-deck-stage");
-      // A ring is the deck's outline, the stage's, or a layer over the stage (its ::after's border).
+      // The deck takes focus on its open control (lane cards-deck-a11y; the deck itself is no button). A ring is the
+      // control's outline, the stage's, or a layer over the stage (its ::after's border).
       const ring = (el, pseudo) => {
         const s = getComputedStyle(el, pseudo);
         return pseudo
@@ -505,7 +506,7 @@ for (const width of widths) {
       await page.setViewportSize({ width: vw, height: vh });
       await open(page, gallery("fan"));
       await page.evaluate(() => {
-        const deck = document.querySelector('[data-section="fan"] .uc-deck');
+        const deck = document.querySelector('[data-section="fan"] .uc-deck-open');
         deck.scrollIntoView({ block: "center" });
         deck.focus();
       });
