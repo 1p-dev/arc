@@ -90,6 +90,26 @@ describe("opened chat loading state", () => {
   it("is matched by Thread hiding the transcript's viewport until the thread is revealed", () => {
     const thread = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/Thread.tsx"), "utf8");
     expect(thread).toContain('openedChatPending && "invisible",');
-    expect(thread).toContain("<OpenedChatLoadingState\n            overlay");
+    expect(thread).toMatch(/<OpenedChatLoadingState\s+overlay/);
+  });
+
+  // The operator, 2026-10-13: every chat moved down 4px as it appeared. The overlay's clearance from the composer's
+  // halo was a margin under the whole transcript region, dropped at the reveal, so the viewport grew 4px in the
+  // reveal frame and the browser clamped its scrollTop by 4. The clearance is the overlay's own inset now, and
+  // nothing that lays out the region depends on the loading state.
+  it("keeps the transcript region one height from the first frame to the reveal", () => {
+    const thread = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/Thread.tsx"), "utf8");
+    const region = thread.slice(thread.indexOf("data-chat-transcript-region"), thread.indexOf("{openedChatPending && ("));
+    expect(region).not.toContain("openedChatPending");
+    expect(thread).toMatch(/\{openedChatPending && \([\s\S]{0,700}?<div className="absolute inset-x-0 top-0 bottom-1 z-\[50\]">\s*<OpenedChatLoadingState/);
+  });
+
+  it("gives the transcript's viewport no transition, so a change of layout is instant (planning/panels B7)", () => {
+    // Animated, its padding swept the content width across the outboard-avatar
+    // threshold after a tabs toggle, and a cold load could reveal mid-sweep.
+    const thread = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/Thread.tsx"), "utf8");
+    const viewport = thread.slice(thread.indexOf("<ThreadPrimitive.Viewport"), thread.indexOf("[overflow-anchor:none]") + 40);
+    expect(viewport).toContain('"flex min-h-0 flex-col [overflow-anchor:none]"');
+    expect(viewport).not.toMatch(/transition-(all|\[padding)/);
   });
 });

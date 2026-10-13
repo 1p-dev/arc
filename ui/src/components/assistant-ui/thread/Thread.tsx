@@ -21,7 +21,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { usePhoneLaneSlot } from "@/components/shell/phone-lane";
 import { ThreadRibbonBand } from "./RibbonBand";
 import { useChatAgentIsRemote, useMessageWindow, useChatComposer, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -56,6 +56,7 @@ import {
   reconcileCompletedThreadNavigationKey,
   scheduleThreadMessageCentering,
   scheduleThreadNavigationTargetLookup,
+  shiftThreadReaderAnchor,
   updateThreadNewMessageCounter,
   type ThreadNewMessageCounter,
   type ThreadReaderAnchor,
@@ -63,6 +64,7 @@ import {
 } from "./thread-navigation";
 import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart } from "./reply-start-hold";
 import { createThreadLanding } from "./thread-landing";
+import { endKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
@@ -122,6 +124,28 @@ const THREAD_ROWS: ThreadRowComponents = {
   AssistantMessage: AssistantMessageRow,
   SystemMessage,
 };
+
+/**
+ * Older rows come in above the reader without moving what is on screen (prepend-anchor.tsx). Its own subscription
+ * to the list, so the hold updates in the same commit as the rows and the Thread does not re-render for it. It
+ * renders nothing; the hold reads the messages only when the list changed at its top.
+ */
+function PrependAnchorKeeper({
+  viewportRef,
+  topRoomRef,
+  active,
+  makeRoom,
+  onHeld,
+}: {
+  viewportRef: RefObject<HTMLDivElement | null>;
+  topRoomRef: RefObject<HTMLDivElement | null>;
+  active: () => boolean;
+  makeRoom: (px: number) => void;
+  onHeld: (scrollTop: number | null, again: () => number | null) => void;
+}) {
+  const messages = useAuiState((s) => s.thread.messages);
+  return <PrependAnchorHold messages={messages} viewportRef={viewportRef} topRoomRef={topRoomRef} active={active} makeRoom={makeRoom} onHeld={onHeld} />;
+}
 
 // How close to the bottom (in px) keeps the thread auto-following new content.
 // assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
@@ -664,6 +688,9 @@ const Thread = ({
   const messageCount = useAuiState((s) => s.thread.messages.length);
   // The newest message's identity: it changes when a message arrives, also once the window is full and slides.
   const newestMessageId = useAuiState((s) => s.thread.messages[s.thread.messages.length - 1]?.id ?? null);
+  // Where the list ends, its newest transcript entry (prepend-anchor.tsx): the same when the last row only took in
+  // its own earlier entries and came back under an older id.
+  const newestEndKey = useAuiState((s) => endKeyOf(s.thread.messages[s.thread.messages.length - 1]));
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
@@ -769,14 +796,26 @@ const Thread = ({
   useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
-    const observer = new ResizeObserver(measure);
+    // The observer's update renders at once (flushSync), inside the frame the
+    // width changed in, before it paints. Left to React's own schedule, a
+    // long thread's render landed a frame or more later (about 120 ms beside
+    // tabs): hiding or showing the tabs painted the new width with the old
+    // avatar rows, then every operator row lost or gained its avatar row
+    // (about 20 px), a second reflow the reader saw. The value rarely
+    // changes, and an unchanged one costs nothing.
+    const observer = new ResizeObserver(() => {
+      const room = hasOutboardAvatarRoom(el.clientWidth);
+      flushSync(() => setOutboardAvatarRoom(room));
+    });
     observer.observe(el);
-    measure();
+    setOutboardAvatarRoom(hasOutboardAvatarRoom(el.clientWidth));
     return () => observer.disconnect();
   }, []);
   const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
   const contentRef = useRef<HTMLDivElement>(null);
+  // Less than a pixel of room above the first row, taking up the fraction of a move when older rows come in, so the
+  // scroll that holds the reader's place is whole (prepend-anchor.tsx).
+  const topRoomRef = useRef<HTMLDivElement>(null);
 
   // The one detected case that waits: the opening page does not fill the view
   // and older history exists, so the chat stays hidden while the sentinel
@@ -914,13 +953,45 @@ const Thread = ({
       bottomSpacerRef.current = null;
     };
   }, [followSkip]);
+  // The next message removes the room. A last row that came back under an older id, as older entries of its reply
+  // came in above, is not a next message: the room may be the one the prepend hold just made (makePrependRoom), and
+  // this effect runs after that hold in the same commit.
+  const newestSeenRef = useRef({ id: newestMessageId, end: newestEndKey });
   useLayoutEffect(() => {
-    bottomSpacerRef.current?.collapse();
-  }, [newestMessageId]);
+    const seen = newestSeenRef.current;
+    newestSeenRef.current = { id: newestMessageId, end: newestEndKey };
+    if (seen.id !== newestMessageId && seen.end !== newestEndKey) bottomSpacerRef.current?.collapse();
+  }, [newestMessageId, newestEndKey]);
+  // A thread that did not fill the view has no range to hold its rows by as older ones come in above them: the hold
+  // asks for room under the last message first, and the room goes as the bottom spacer's always does.
+  const makePrependRoom = useCallback((px: number) => bottomSpacerRef.current?.extend(px), []);
   // When following is off, keep one visible message at the same viewport
   // offset. This distinguishes a prepend or resize ABOVE the reader from an
   // append below: total scrollHeight cannot make that distinction.
   const readerAnchorRef = useRef<ThreadReaderAnchor | null>(null);
+  // The scrollTop the reader's anchor reads true at: where it was taken, or where the follow put the view back to it.
+  const readerAnchorTopRef = useRef(0);
+  // The content's height as its resize callback last handled it. A scroll event comes before that callback in the
+  // frame, so one that sees another height sees rows that have changed shape and not yet been put back.
+  const contentSeenHeightRef = useRef<number | null>(null);
+  const anchorReader = useCallback((el: HTMLElement) => {
+    readerAnchorRef.current = captureThreadReaderAnchor(el);
+    readerAnchorTopRef.current = el.scrollTop;
+  }, []);
+  // The reader's anchor at their scroll: taken afresh when the rows are as the content's resize callback left them,
+  // else carried along the scroll, so that callback puts back what the rows moved and keeps the reader's own step
+  // (shiftThreadReaderAnchor).
+  const followReader = useCallback((el: HTMLElement) => {
+    const anchor = readerAnchorRef.current;
+    const seen = contentSeenHeightRef.current;
+    const content = contentRef.current;
+    if (anchor && seen !== null && content && Math.abs(content.getBoundingClientRect().height - seen) > 0.5) {
+      readerAnchorRef.current = shiftThreadReaderAnchor(anchor, el.scrollTop - readerAnchorTopRef.current);
+      readerAnchorTopRef.current = el.scrollTop;
+      return;
+    }
+    anchorReader(el);
+  }, [anchorReader]);
   // The scrollTop the follow below just set to hold the anchor. Its own scroll
   // event arrives a frame later, often after a second wave of reflow (the
   // identity rows swapping when the column's width changes); capturing the
@@ -928,6 +999,47 @@ const Thread = ({
   // shift would never be corrected. Opening and closing the tabs beside the
   // chat lost the reader's place this way (operator, 2026-10-13).
   const ownScrollTopRef = useRef<number | null>(null);
+  // Marks a scrollTop the thread set to hold an anchor as its own. A move that changed nothing fires no event, so
+  // the mark lasts one frame at most.
+  const markOwnScrollTop = useCallback((top: number) => {
+    ownScrollTopRef.current = top;
+    requestAnimationFrame(() => {
+      if (ownScrollTopRef.current === top) ownScrollTopRef.current = null;
+    });
+  }, []);
+  // Older rows came in above, and the hold put the first message on screen back on the very position it had, in the
+  // commit (prepend-anchor.tsx). Its scroll is the thread's own. The move was whole, so the range grew by as much as
+  // the scroll: a chat at its end is still at its end, and a reader's anchor is where it was. What the commit brought
+  // can still change shape before the frame paints, so the content resize callback of that frame puts back what moved
+  // since (prependHoldRef), and only that: a scroll made in between stands.
+  //
+  // Whether the thread followed its end is read here, at the commit, and kept with the hold. Rows of the page that
+  // shrink after the commit (long a2a and teammate messages folding, 1,859 px on a2a-42a207ea) can shorten the range
+  // under the held scrollTop, and the browser clamps it to the end. That clamp is not the reader coming back to the
+  // end: read in the resize callback, the follow it re-armed threw a reader 440 px up the thread to the bottom (the
+  // review of 2026-10-13).
+  //
+  // If no resize settles the hold (a top insertion that changed no height, as older records merge into the first
+  // row), it settles itself two frames later. For a reader away from the end, onScroll ignores the scroll events made
+  // while the hold is pending, the reader's own among them, so the reader's anchor is taken afresh there; dropped
+  // unsettled, the anchor from before their scroll came back with the next resize and undid it (-200 px where -160
+  // was right, the review of 2026-10-13).
+  const prependHoldRef = useRef<{ again: () => number | null; following: boolean } | null>(null);
+  const onPrependHeld = useCallback((top: number | null, again: () => number | null) => {
+    if (top !== null) markOwnScrollTop(top);
+    const hold = { again, following: stickToBottomRef.current };
+    prependHoldRef.current = hold;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (prependHoldRef.current !== hold) return;
+        prependHoldRef.current = null;
+        const el = viewportRef.current;
+        if (hold.following || !el) return;
+        const held = settlePrependHold(el, hold.again, false, () => anchorReader(el));
+        if (held !== null) markOwnScrollTop(held);
+      }),
+    );
+  }, [markOwnScrollTop, anchorReader]);
   const navigationScrollIntentRef = useRef<(deltaY: number) => void>(() => undefined);
   const registerNavigationScrollIntent = useCallback((deltaY: number) => {
     navigationScrollIntentRef.current(deltaY);
@@ -965,7 +1077,7 @@ const Thread = ({
     const releaseFollow = () => {
       lockReleasedRef.current = true;
       recompute();
-      readerAnchorRef.current = captureThreadReaderAnchor(el);
+      followReader(el);
     };
     const registerScrollIntent = (deltaY = 0) => {
       markInput();
@@ -997,9 +1109,33 @@ const Thread = ({
       bottomSpacerRef.current?.trim(el);
       const top = el.scrollTop;
       const height = el.scrollHeight;
+      // Older rows came in for a reader away from the end, and the hold is still to settle (onPrependHeld): this
+      // scroll is the hold's own, or the browser clamping it as rows above shrank. Neither re-arms the follow, and
+      // the frame's resize callback puts the view back and takes the reader's anchor afresh (settlePrependHold), or
+      // the hold settles itself two frames on when no resize comes.
+      const prependHold = prependHoldRef.current;
+      if (prependHold && !prependHold.following) {
+        lastTop = top;
+        lastHeight = height;
+        ownScrollTopRef.current = null;
+        return;
+      }
       // Content shrinking (a tool/reasoning card collapsing) clamps scrollTop down
       // and fires a scroll event -- not an operator scroll-up, so ignore it.
       const shrank = height < lastHeight;
+      // Nor is the clamp the reader coming back to the end. Rows that fold above a reader away from the end, once the
+      // hold above has settled, can shorten the range by more than lay below the view, and the browser clamps
+      // scrollTop to the new end: the last scrollTop is past it. Taken as a return to the end, the clamp re-armed the
+      // follow and the resize callback pinned the reader to the bottom, 440 px on a2a-42a207ea at 1440 with a fold
+      // 60 ms and 400 ms after the page landed (the review of 2026-10-13). The follow stays off and the reader's anchor
+      // stays where it was taken, so the resize callback puts the rows back where the reader had them. A step the
+      // reader scrolled in the same frame is lost in the clamp; nothing tells it apart.
+      if (shrank && !stickToBottomRef.current && lastTop > height - el.clientHeight + 1 && dist() <= 1) {
+        lastTop = top;
+        lastHeight = height;
+        ownScrollTopRef.current = null;
+        return;
+      }
       if (top < lastTop - 1 && !shrank && dist() > 2 && userIntent()) lockReleasedRef.current = true;
       else if (dist() <= 2) lockReleasedRef.current = false; // back at bottom -> re-arm
       lastTop = top;
@@ -1007,9 +1143,7 @@ const Thread = ({
       recompute();
       const own = ownScrollTopRef.current;
       ownScrollTopRef.current = null;
-      if (!stickToBottomRef.current && !(own !== null && Math.abs(top - own) <= 1)) {
-        readerAnchorRef.current = captureThreadReaderAnchor(el);
-      }
+      if (!stickToBottomRef.current && !(own !== null && Math.abs(top - own) <= 1)) followReader(el);
     };
     // Wheel up is the operator's intent even before the scroll lands, so release a
     // frame earlier and stop the band re-pinning them mid-gesture.
@@ -1037,7 +1171,7 @@ const Thread = ({
         navigationScrollIntentRef.current = () => undefined;
       }
     };
-  }, [landing]);
+  }, [landing, followReader]);
 
   // Jump to the bottom -- fired by the composer on any send (click, Enter,
   // double-Enter-to-queue) and by the "scroll to end" pill. A single scrollTo
@@ -1131,22 +1265,37 @@ const Thread = ({
     const growth = createBlockGrowthTracker();
     let turnStart: HTMLElement | null = null;
     const ro = new ResizeObserver(() => {
+      contentSeenHeightRef.current = content.getBoundingClientRect().height;
       const turnStartId = turnStartIdRef.current;
       if (!turnStartId) turnStart = null;
       else if (!turnStart?.isConnected || turnStart.dataset.messageId !== turnStartId) turnStart = findThreadMessageElement(el, turnStartId);
       // Every resize, followed or not, so a block's last height is always the one on screen.
       const grown = growth.grown(content, turnStart);
       // A tab switch in a card has just put its track back where it was (lib/keep-in-place.ts): this frame's
-      // resize is that switch, and following it would undo the hold.
+      // resize is that switch, and following it would undo the hold. So would a prepend hold still to settle, held
+      // again a frame later against the rows' shape before the switch: it is done, and the anchor taken afresh.
       if (followSkip.take()) {
-        if (!stickToBottomRef.current) readerAnchorRef.current = captureThreadReaderAnchor(el);
+        prependHoldRef.current = null;
+        if (!stickToBottomRef.current) anchorReader(el);
+        return;
+      }
+      // Older rows came in this frame (onPrependHeld): put back how far the anchor moved since the commit, as rows
+      // changed shape before the paint. The pin to the bottom would put it back only to the half pixel. Content
+      // that grew below it as well is still followed, when the thread followed its end as the rows came in and a
+      // scroll up has not let go of it since; a reader's anchor is taken afresh, after the hold (settlePrependHold).
+      const prependHold = prependHoldRef.current;
+      if (prependHold) {
+        prependHoldRef.current = null;
+        const following = prependHold.following && stickToBottomRef.current;
+        const top = settlePrependHold(el, prependHold.again, following, () => anchorReader(el));
+        if (top !== null) markOwnScrollTop(top);
         return;
       }
       if (stickToBottomRef.current) {
         if (grown && threadRevealedRef.current && !landing.active && holdsReplyStart(el, grown)) {
           lockReleasedRef.current = true;
           stickToBottomRef.current = false;
-          readerAnchorRef.current = captureThreadReaderAnchor(el);
+          anchorReader(el);
           return;
         }
         el.scrollTop = el.scrollHeight;
@@ -1154,26 +1303,24 @@ const Thread = ({
       }
       const anchor = readerAnchorRef.current;
       if (!anchor) {
-        readerAnchorRef.current = captureThreadReaderAnchor(el);
+        anchorReader(el);
         return;
       }
       const adjustment = getThreadReaderAnchorAdjustment(el, anchor);
       if (adjustment == null) {
-        readerAnchorRef.current = captureThreadReaderAnchor(el);
+        anchorReader(el);
       } else if (Math.abs(adjustment) > 0.5) {
         el.scrollTop += adjustment;
         // The anchor stays the reader's until they scroll: this scroll's own event must not replace it (see
-        // ownScrollTopRef). A move that changed nothing fires no event, so the mark lasts one frame at most.
-        const own = el.scrollTop;
-        ownScrollTopRef.current = own;
-        requestAnimationFrame(() => {
-          if (ownScrollTopRef.current === own) ownScrollTopRef.current = null;
-        });
+        // ownScrollTopRef). It reads true at the scrollTop it was put back to.
+        markOwnScrollTop(el.scrollTop);
+        readerAnchorTopRef.current = el.scrollTop;
       }
     });
     ro.observe(content);
     return () => ro.disconnect();
-  }, [followSkip, landing]);
+  }, [followSkip, landing, markOwnScrollTop, anchorReader]);
+  const prependHoldActive = useCallback(() => threadRevealedRef.current, []);
   useEffect(() => {
     const slot = aboveComposerRef.current;
     if (!slot || !viewportRef.current) return;
@@ -1297,7 +1444,10 @@ const Thread = ({
     if (viewport && !stickToBottomRef.current) {
       // Capture at the actual paging boundary rather than relying on the last
       // scroll event. The sentinel may fire after layout has already changed.
-      readerAnchorRef.current = captureThreadReaderAnchor(viewport);
+      // The commit that brings the rows in is held by PrependAnchorKeeper;
+      // this anchor serves the frames after it, as the older rows' pictures
+      // and cards draw.
+      anchorReader(viewport);
     }
     setLoadingOlder(true);
     try {
@@ -1305,7 +1455,7 @@ const Thread = ({
     } finally {
       setLoadingOlder(false);
     }
-  }, [loadOlder]);
+  }, [loadOlder, anchorReader]);
 
   // The colour ribbons run while the agent is working, and while the voice bot
   // is speaking. One flag, two placements (desktop band / phone band).
@@ -1437,9 +1587,6 @@ const Thread = ({
         className={cn(
           "relative flex min-h-0 min-w-0 flex-col",
           !centered && "flex-1",
-          // The selected composer draws a 3px halo outside its own box. Keep
-          // the loading overlay, which takes presses, clear of that top edge.
-          openedChatPending && "mb-1",
         )}
       >
         {/* At the top of the transcript, so on a phone it sits under the
@@ -1454,10 +1601,19 @@ const Thread = ({
           </div>
         )}
         {openedChatPending && (
-          <OpenedChatLoadingState
-            overlay
-            startedAt={historyLoadingStartedAt}
-          />
+          // The selected composer draws a 3px halo outside its own box. The
+          // loading overlay, which takes presses, keeps clear of that top edge
+          // by its own inset. It used to be a margin under the whole region,
+          // dropped at the reveal: the viewport grew 4px in the reveal frame,
+          // the browser clamped scrollTop by 4 and the thread moved down 4px
+          // as it appeared (the operator, 2026-10-13). The region keeps one
+          // height from the first frame to the reveal.
+          <div className="absolute inset-x-0 top-0 bottom-1 z-[50]">
+            <OpenedChatLoadingState
+              overlay
+              startedAt={historyLoadingStartedAt}
+            />
+          </div>
         )}
         <EntryNavigationNotice
           navigation={entryNavigation}
@@ -1470,7 +1626,13 @@ const Thread = ({
             // scroll anchoring adjusts it upward when content reshapes above
             // the fold (reasoning card collapse mid-stream), which reads as an
             // operator scroll-up to the release latch.
-            "flex min-h-0 flex-col transition-all duration-300 ease-out [overflow-anchor:none]",
+            // No transition: its padding changes with the layout (squeezed
+            // beside tabs, the floating corners) and layout is instant
+            // (planning/panels B7). Animated, the padding swept the content
+            // width across the outboard-avatar threshold mid-way, so every
+            // operator row lost or gained its avatar row 160-260ms after a
+            // tabs toggle, and a cold load could reveal mid-sweep.
+            "flex min-h-0 flex-col [overflow-anchor:none]",
             // Desktop normally reserves a gutter on both sides so its centred
             // column stays symmetric. Mobile and explicitly chrome-free surfaces
             // remain scrollable without showing or reserving a scrollbar.
@@ -1542,10 +1704,14 @@ const Thread = ({
             />
           )}
         </ThreadPrimitive.Empty>
+        {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). */}
+        <div ref={topRoomRef} data-thread-top-room aria-hidden className="shrink-0" />
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
+        {/* After the list, so the rows' own layout effects have run when the hold measures. */}
+        <PrependAnchorKeeper viewportRef={viewportRef} topRoomRef={topRoomRef} active={prependHoldActive} makeRoom={makePrependRoom} onHeld={onPrependHeld} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />
         {/* The free-floating compaction banner lived here until 2026-09-16.

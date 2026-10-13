@@ -3,13 +3,43 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThreadReveal } from "@/components/assistant-ui/thread/useThreadReveal";
+import { rememberHeight } from "@/components/ui-cards/chat/heights";
 
 type Props = Parameters<typeof useThreadReveal>[0];
 
-/** Minimal viewport double: scrollHeight is what the settle loop watches,
- *  scrollTop is what the bottom pin writes. */
+/** Viewport double: scrollHeight is what the settle loop watches, scrollTop is
+ *  what the bottom pin writes. A real element spanning y 0 to 800, so the
+ *  settle's look for a card still drawing reads real markup. */
 function fakeViewport(scrollHeight: number) {
-  return { scrollTop: 0, scrollHeight } as unknown as HTMLElement;
+  const viewport = document.createElement("div");
+  Object.defineProperty(viewport, "scrollHeight", { value: scrollHeight, writable: true });
+  Object.defineProperty(viewport, "scrollTop", { value: 0, writable: true });
+  viewport.getBoundingClientRect = () => ({ top: 0, bottom: 800 }) as DOMRect;
+  return viewport;
+}
+
+/** A card still drawing, its place at `top`: the marker ui-cards/chat/UiCardEntry.tsx lays over the place its mount
+ *  holds until the record and the chunk are in. */
+function drawingCard(viewport: HTMLElement, top: number, height = 96) {
+  const place = document.createElement("div");
+  place.setAttribute("data-ui-cards", "skeleton");
+  place.getBoundingClientRect = () => ({ top, bottom: top + height }) as DOMRect;
+  viewport.appendChild(place);
+  return place;
+}
+
+/** A card still drawing inside its mount, as UiCardEntry renders it: the marker over the place the mount holds. */
+function drawingCardInMount(viewport: HTMLElement, uiId: string, top: number, height: number) {
+  const mount = document.createElement("div");
+  mount.setAttribute("data-ui-cards", "mount");
+  mount.setAttribute("data-ui-id", uiId);
+  mount.getBoundingClientRect = () => ({ top, bottom: top + height, width: 720, height }) as DOMRect;
+  viewport.appendChild(mount);
+  const place = document.createElement("div");
+  place.setAttribute("data-ui-cards", "skeleton");
+  place.getBoundingClientRect = () => ({ top, bottom: top + height }) as DOMRect;
+  mount.appendChild(place);
+  return place;
 }
 
 function renderReveal(overrides: Partial<Props> = {}) {
@@ -28,11 +58,15 @@ function renderReveal(overrides: Partial<Props> = {}) {
 const frame = () => act(() => vi.advanceTimersByTime(16));
 
 describe("useThreadReveal", () => {
+  let start = 0;
   beforeEach(() => {
     vi.useFakeTimers();
+    start = Date.now();
+    window.localStorage.clear();
   });
   afterEach(() => {
     vi.useRealTimers();
+    window.localStorage.clear();
   });
 
   it("stays hidden while the thread is empty", () => {
@@ -130,6 +164,98 @@ describe("useThreadReveal", () => {
       expect(result.current).toBe(false);
       frame();
       expect(result.current).toBe(true);
+    });
+  });
+
+  // The review of 2026-10-13 on 8885b3a2: on every cold load the card in view
+  // grew from its 96 px place to its height after the reveal (375 to 927 px
+  // for its row at 1440, 556 to 1,209 at 390, 91 ms to 1.0 s after the fade
+  // in), and the follow kept the bottom, so everything above its foot moved.
+  describe("a card in view still drawing", () => {
+    it("holds a reveal that is due while the card's place is in view, then settles afresh once it draws", () => {
+      const { result, viewport } = renderReveal();
+      const place = drawingCard(viewport!, 600);
+      for (let i = 0; i < 30; i += 1) frame(); // 480ms: the plain settle was due at the fourth frame
+      expect(result.current).toBe(false);
+      expect(viewport!.scrollTop).toBe(1000);
+      // The card draws: the marker goes and the place grows to the card's height.
+      place.remove();
+      (viewport as { scrollHeight: number }).scrollHeight = 1552;
+      frame();
+      expect(result.current).toBe(false);
+      frame(); frame(); frame();
+      expect(result.current).toBe(true);
+      expect(viewport!.scrollTop).toBe(1552);
+    });
+
+    it("is not held by a card above the view: pinned to the bottom, its growth moves nothing on screen", () => {
+      const { result, viewport } = renderReveal();
+      drawingCard(viewport!, -400);
+      frame(); frame(); frame();
+      expect(result.current).toBe(false);
+      frame();
+      expect(result.current).toBe(true);
+    });
+
+    it("holds 1.5s at most past the reveal that was due", () => {
+      const { result, viewport } = renderReveal();
+      drawingCard(viewport!, 700);
+      for (let i = 0; i < 4 + 88; i += 1) frame(); // 1.41s past the due reveal
+      expect(result.current).toBe(false);
+      for (let i = 0; i < 8; i += 1) frame(); // past 1.5s: shown, the card still drawing
+      expect(result.current).toBe(true);
+    });
+
+    it("keeps to the cap while the height never settles: shown 1.5s past the due reveal, not at the next due point", () => {
+      // The review of 2026-10-13: a height growing 3 px a frame (a streaming reply) restarted the settle after each
+      // pass, the cap was read only when the settle came due again, and the thread showed 1.87 s past the due point.
+      const { result, viewport } = renderReveal();
+      drawingCard(viewport!, 600);
+      const grow = () => {
+        (viewport as { scrollHeight: number }).scrollHeight += 3;
+        frame();
+      };
+      // The never-quiet settle is due after 450 ms; the hold starts there.
+      let due = 0;
+      while (!due) {
+        grow();
+        if (Date.now() - start > 450) due = Date.now();
+      }
+      while (Date.now() - due < 1_450) grow();
+      expect(result.current).toBe(false);
+      while (Date.now() - due < 1_500 + 64) grow();
+      expect(result.current).toBe(true);
+    });
+
+    it("is not held by a card this browser has seen draw: its mount already holds the card's height", () => {
+      // The review of 2026-10-13, warm reloads of 8885b3a2: the mount held 647.9 px from the first frame, the marker
+      // only lay over it, and the hold delayed the reveal 333 ms to 1.5 s for no move at all.
+      rememberHeight("card-seen", 720, 647.875);
+      const { result, viewport } = renderReveal();
+      drawingCardInMount(viewport!, "card-seen", 100, 647.875);
+      frame(); frame(); frame();
+      expect(result.current).toBe(false);
+      frame();
+      expect(result.current).toBe(true);
+    });
+
+    it("holds for a card in its mount that this browser has not seen draw", () => {
+      rememberHeight("card-seen", 720, 647.875);
+      const { result, viewport } = renderReveal();
+      drawingCardInMount(viewport!, "card-new", 600, 96);
+      for (let i = 0; i < 30; i += 1) frame();
+      expect(result.current).toBe(false);
+    });
+
+    it("holds for a mount still at the placeholder when the card's height was remembered after the mount read it", () => {
+      // The review of 2026-10-13: the mount reads the store once, as it first lays out, and the settle read it again
+      // at every due point. A height written in between (another tab, a second mount of the same card) read as a
+      // remembered place while the mount still held 96 px.
+      const { result, viewport } = renderReveal();
+      drawingCardInMount(viewport!, "card-late", 600, 96);
+      rememberHeight("card-late", 720, 647.875);
+      for (let i = 0; i < 30; i += 1) frame();
+      expect(result.current).toBe(false);
     });
   });
 });

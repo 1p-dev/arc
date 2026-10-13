@@ -505,7 +505,16 @@ function captureAnchorBlock(
 }
 
 /** Re-walks a captured path. Returns null if the shape changed under it -- a
- *  reflow never does, but a message streaming new content can. */
+ *  message streaming new content can -- and for a block that is not laid out.
+ *
+ *  A width change can put a hidden element where the captured block was. In
+ *  the narrow column beside the tabs the first child of an operator's message
+ *  is an empty spacer; in the wide column the same element is the name row,
+ *  `md:hidden` there, so `display: none` with a rect of zeros. Its top read as
+ *  the viewport's own, the adjustment came out as half a pixel, and the second
+ *  wave of reflow as the tabs closed (238 px) was never corrected (the review
+ *  of 2026-10-13 on 8fd46d9d). Capture takes only blocks with a height; the
+ *  re-walk holds to the same rule and falls back to the message. */
 function resolveAnchorBlock(
   message: HTMLElement,
   path: readonly number[],
@@ -516,7 +525,8 @@ function resolveAnchorBlock(
     if (!(child instanceof HTMLElement)) return null;
     node = child;
   }
-  return node === message ? null : node;
+  if (node === message) return null;
+  return rectHeight(node.getBoundingClientRect()) > 0 ? node : null;
 }
 
 /** Captures the first message crossing the viewport's top edge, plus a few
@@ -546,6 +556,35 @@ export function captureThreadReaderAnchor(
   const [primary, ...fallbacks] = candidates;
   if (!primary) return null;
   return fallbacks.length > 0 ? { ...primary, fallbacks } : primary;
+}
+
+/** The anchor as it reads once the view has scrolled `by` px further down and
+ *  nothing changed shape: every offset `by` less.
+ *
+ *  For a scroll event that fires after rows changed shape and before the
+ *  content resize callback has put the view back. Measured afresh there, the
+ *  anchor would take the moved rows as where the reader is, and the callback
+ *  would find nothing to correct: on 342aa2c2 at 390 two pictures in the page
+ *  just loaded grew 319.5 px each while the reader flung up through it, and the
+ *  rows on screen jumped 639 px (the review of 2026-10-13). Carried along the
+ *  reader's own scroll instead, the anchor keeps that scroll and the callback
+ *  puts back only what the rows moved. */
+export function shiftThreadReaderAnchor(
+  anchor: ThreadReaderAnchor,
+  by: number,
+): ThreadReaderAnchor {
+  if (by === 0) return anchor;
+  const shift = (point: ThreadReaderAnchorPoint): ThreadReaderAnchorPoint => ({
+    ...point,
+    viewportOffset: point.viewportOffset - by,
+    ...(point.block
+      ? { block: { ...point.block, viewportOffset: point.block.viewportOffset - by } }
+      : {}),
+  });
+  const { fallbacks, ...primary } = anchor;
+  return fallbacks
+    ? { ...shift(primary), fallbacks: fallbacks.map(shift) }
+    : shift(primary);
 }
 
 /** Returns the scrollTop correction needed to keep the captured reading

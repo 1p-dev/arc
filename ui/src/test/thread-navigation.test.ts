@@ -19,6 +19,7 @@ import {
   scheduleThreadMessageCentering,
   scheduleThreadMessageLookup,
   scheduleThreadNavigationTargetLookup,
+  shiftThreadReaderAnchor,
   updateThreadNewMessageCounter,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
@@ -444,6 +445,35 @@ describe("thread navigation", () => {
     expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(0);
   });
 
+  it("falls back to the message when the block at the captured path is not laid out", () => {
+    // 8fd46d9d, the review of 2026-10-13: beside the tabs an operator's message
+    // opens with an empty spacer, and the anchor's path took it. With the tabs
+    // hidden the same element is the name row, `md:hidden` in the wide column,
+    // so display: none and a rect of zeros. Its top read as a fixed place, the
+    // adjustment came out as half a pixel, and the second wave of reflow (the
+    // message 238 px up the screen) was never corrected.
+    const viewport = document.createElement("div");
+    const message = document.createElement("article");
+    message.dataset.messageId = "operator";
+    viewport.append(message);
+    viewport.getBoundingClientRect = () => ({ top: 100 } as DOMRect);
+    const first = document.createElement("div");
+    const bubble = document.createElement("div");
+    message.append(first, bubble);
+    let messageTop = 100.5;
+    message.getBoundingClientRect = () => ({ top: messageTop, bottom: messageTop + 120 } as DOMRect);
+    first.getBoundingClientRect = () => ({ top: messageTop, bottom: messageTop + 4 } as DOMRect);
+    bubble.getBoundingClientRect = () => ({ top: messageTop + 4, bottom: messageTop + 120 } as DOMRect);
+
+    const anchor = captureThreadReaderAnchor(viewport);
+    expect(anchor?.block).toEqual({ path: [0], viewportOffset: 0.5 });
+
+    // The column widens: the first child is hidden, and the message has moved.
+    first.getBoundingClientRect = () => ({ top: 0, bottom: 0 } as DOMRect);
+    messageTop = 100.5 - 238;
+    expect(getThreadReaderAnchorAdjustment(viewport, anchor!)).toBe(-238);
+  });
+
   it("indexes the block path against the raw children, svg icons included", () => {
     const viewport = document.createElement("div");
     const message = document.createElement("article");
@@ -485,6 +515,23 @@ describe("thread navigation", () => {
       messageId: "short",
       viewportOffset: 40,
     });
+  });
+
+  it("carries an anchor along a scroll: every offset, its blocks' and its fallbacks' included, moves by the scroll", () => {
+    const anchor = {
+      messageId: "visible",
+      viewportOffset: -10,
+      block: { path: [2], viewportOffset: -4 },
+      fallbacks: [{ messageId: "after", viewportOffset: 110 }],
+    };
+    expect(shiftThreadReaderAnchor(anchor, -40)).toEqual({
+      messageId: "visible",
+      viewportOffset: 30,
+      block: { path: [2], viewportOffset: 36 },
+      fallbacks: [{ messageId: "after", viewportOffset: 150 }],
+    });
+    expect(shiftThreadReaderAnchor(anchor, 0)).toBe(anchor);
+    expect(shiftThreadReaderAnchor({ messageId: "short", viewportOffset: 40 }, 15)).toEqual({ messageId: "short", viewportOffset: 25 });
   });
 
   it("anchors to visible message geometry rather than total chat height", () => {
