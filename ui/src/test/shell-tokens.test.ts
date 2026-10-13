@@ -35,7 +35,8 @@ describe("the shell's light tokens", () => {
     ["page", "60 25% 98%"],
     ["card", "0 0% 100%"],
     ["primary", "40 4% 14%"],
-    ["ring", "40 4% 14%"],
+    // The soft focus grey, not the primary (operator 2026-10-13, B71).
+    ["ring", "40 4% 46%"],
     ["sidebar-background", "48 20% 95%"],
     ["sidebar-primary", "50 10% 88%"],
     ["brand-icon", "40 4% 14%"],
@@ -50,7 +51,7 @@ describe("the shell's dark tokens", () => {
     ["page", "60 3% 14%"],
     ["card", "60 1% 19%"],
     ["primary", "45 10% 92%"],
-    ["ring", "45 10% 92%"],
+    ["ring", "45 4% 55%"],
     ["sidebar-background", "60 4% 10%"],
     ["sidebar-primary", "40 3% 22%"],
     ["brand-icon", "45 10% 92%"],

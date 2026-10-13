@@ -168,7 +168,10 @@
        affordance. */
     --border: 50 14% 92%;                      /* #EDECE7                  */
     --input: 50 10% 89%;                       /* #E5E4DF hairline         */
-    --ring: 40 4% 14%;                         /* #262523                  */
+    /* Focus rings take the soft grey, not the near-black primary (operator,
+       2026-10-13: a softer grey select border); the same tone as --focus-ring, 3:1 or better
+       on every surface (test/focus-ring-contrast.test.ts). */
+    --ring: 40 4% 46%;                         /* #7A7771                  */
     /* The global keyboard ring (:focus-visible above): a mid-grey at 4.3:1
        on the page, 4.5:1 on a card, 4.1:1 on the sidebar. */
     --focus-ring: 40 4% 46%;                   /* #7A7771                  */
@@ -193,7 +196,7 @@
     --sidebar-accent: 50 12% 91%;              /* #EAE9E4 hover            */
     --sidebar-accent-foreground: 60 3% 6%;
     --sidebar-border: 50 10% 89%;              /* #E5E4DF hairline         */
-    --sidebar-ring: 40 4% 14%;                 /* #262523                  */
+    --sidebar-ring: 40 4% 46%;                 /* #7A7771, as --ring        */
 
     --warning: var(--status-warn);
     --warning-foreground: 0 0% 100%;
@@ -276,7 +279,7 @@
        have a deeper, quieter outline; inputs retain the hairline. */
     --border: 40 3% 17%;                       /* #2E2D2B                  */
     --input: 40 3% 23%;                        /* #3C3B39 hairline         */
-    --ring: 45 10% 92%;                        /* #EDECE9                  */
+    --ring: 45 4% 55%;                         /* #918F88                  */
     /* 4.7:1 on the page, 4.0:1 on a card, 5.3:1 on the sidebar. */
     --focus-ring: 45 4% 55%;                   /* #918F88                  */
     --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
@@ -286,7 +289,7 @@
     --sidebar-accent: 30 2% 19%;               /* #323130 hover            */
     --sidebar-accent-foreground: 45 10% 92%;
     --sidebar-border: 40 3% 23%;               /* #3C3B39 hairline         */
-    --sidebar-ring: 45 10% 92%;
+    --sidebar-ring: 45 4% 55%;
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.943 0.004 91.45);         /* #EDECE9 as oklch         */
     --brand-icon: 45 10% 92%;                  /* #EDECE9, the dark primary */
@@ -346,7 +349,7 @@
     --sidebar-accent: 208 15% 22%;
     --sidebar-accent-foreground: 208 10% 95%;
     --sidebar-border: 208 15% 24%;
-    --sidebar-ring: 45 10% 92%;
+    --sidebar-ring: 45 4% 55%;
     /* The nav icons take the dark primary (near-white) against the grey
        ground; the light theme's near-black would disappear into it (B25: the
        cyan is retired here too). */
@@ -522,7 +525,7 @@
       --accent-foreground: 40 10% 94%;
       --border: 220 12% 24%;
       --input: 220 12% 24%;
-      --ring: 45 10% 92%;
+      --ring: 45 4% 55%;
       --focus-ring: 45 4% 55%;
     }
   }
