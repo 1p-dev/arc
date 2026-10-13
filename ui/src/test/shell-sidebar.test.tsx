@@ -602,6 +602,33 @@ describe("the nav", () => {
     expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
   });
 
+  it("makes the whole row right of the Dashboard label its open-close press (operator 2026-10-13)", () => {
+    // The zone is measured from the label's own text: it starts 8px after the
+    // word and runs to the row's right edge. Layout is stubbed, jsdom has none.
+    const rect = (left: number, width: number) =>
+      ({ left, right: left + width, width, top: 0, bottom: 36, height: 36, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const original = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute("data-nav-label-text")) return rect(44, 72);
+      if (this.querySelector?.(":scope > [data-nav-section-toggle]")) return rect(8, 240);
+      return original.call(this);
+    };
+    try {
+      render(
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <NavMenu tree={MAIN_NAV} pathname="/dashboard" openKey="dashboard" onToggle={() => undefined} onNavigate={() => undefined} shape="row" />
+        </MemoryRouter>,
+      );
+      const zone = screen.getByRole("button", { name: "Collapse Dashboard" });
+      // 44 + 72 - 8 (the row's left) + 8 (the gap) = 116px in.
+      expect(zone.style.left).toBe("116px");
+      expect(zone.className).not.toContain("w-1/4");
+      expect(zone.className).toContain("right-0");
+    } finally {
+      Element.prototype.getBoundingClientRect = original;
+    }
+  });
+
   it("opens the Dashboard section when its row is clicked from elsewhere", () => {
     render(<Harness path="/manage/memories" />);
     expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();

@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { activeNavRoute, navPathMatches, type NavNode } from "./nav-tree";
@@ -209,8 +209,11 @@ export default function NavMenu({
                 {!collapsed && (
                   <>
                     <span className="flex-1 min-w-0 truncate">
-                      {node.label}
-                      {renderLabelSuffix?.(node, active)}
+                      {/* The label's own width: a section's toggle zone starts just after it. */}
+                      <span data-nav-label-text>
+                        {node.label}
+                        {renderLabelSuffix?.(node, active)}
+                      </span>
                     </span>
                     {badge > 0 && (
                       // The run count on an opaque fill (ruling 4: no
@@ -231,16 +234,11 @@ export default function NavMenu({
                 )}
               </NavLink>
               {isGroup && !collapsed && (
-                <button
-                  type="button"
-                  aria-label={`${open ? "Collapse" : "Expand"} ${node.label}`}
-                  aria-expanded={open}
-                  className={`absolute right-0 top-0 z-10 h-full w-1/4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${column ? "rounded-r-[9px]" : "rounded-r-full"}`}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    onToggle(node.key);
-                  }}
+                <SectionToggleZone
+                  label={node.label}
+                  open={open}
+                  column={column}
+                  onToggle={() => onToggle(node.key)}
                 />
               )}
             </div>
@@ -287,5 +285,70 @@ function NavMenuChild({
       />
       <span className="flex-1 min-w-0 truncate">{node.label}</span>
     </NavLink>
+  );
+}
+
+/** The gap between a section's label and its toggle zone, so a press on the word itself still opens the page. */
+const TOGGLE_ZONE_GAP_PX = 8;
+
+/**
+ * The open and close press of a section that is also a page (Dashboard): the
+ * whole of the row to the right of its label, so the chevron is easy to hit
+ * while the label and icon still open the page (operator, 2026-10-13: "up to
+ * almost the word 'dashboard'"). It is measured from the label's own text, so
+ * it follows the label's length and the font; until it is measured (and in a
+ * test without layout) it covers the row's last quarter, as it used to.
+ */
+function SectionToggleZone({
+  label,
+  open,
+  column,
+  onToggle,
+}: {
+  label: string;
+  open: boolean;
+  column: boolean;
+  onToggle: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [left, setLeft] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const zone = ref.current;
+    const row = zone?.parentElement;
+    const text = row?.querySelector<HTMLElement>("[data-nav-label-text]");
+    if (!zone || !row || !text) return;
+    const measure = () => {
+      const rowBox = row.getBoundingClientRect();
+      const textBox = text.getBoundingClientRect();
+      if (rowBox.width <= 0 || textBox.width <= 0) {
+        setLeft(null);
+        return;
+      }
+      const start = Math.round(textBox.right - rowBox.left + TOGGLE_ZONE_GAP_PX);
+      // Never a sliver: the zone keeps at least the old quarter of the row.
+      setLeft(Math.min(start, Math.round(rowBox.width * 0.75)));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [label]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      data-nav-section-toggle
+      aria-label={`${open ? "Collapse" : "Expand"} ${label}`}
+      aria-expanded={open}
+      style={left === null ? undefined : { left }}
+      className={`absolute right-0 top-0 z-10 h-full ${left === null ? "w-1/4" : ""} cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${column ? "rounded-r-[9px]" : "rounded-r-full"}`}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onToggle();
+      }}
+    />
   );
 }
