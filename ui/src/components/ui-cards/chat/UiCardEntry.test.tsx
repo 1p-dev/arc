@@ -188,7 +188,8 @@ function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI
 
 const PREVIEW = "Delete the draft?: confirm\nname: Ada";
 
-const confirmButton = () => screen.findByRole("button", { name: "Confirm" });
+// The first tests here wait for the lazy cards chunk's cold load, which takes over a second on a loaded machine.
+const confirmButton = () => screen.findByRole("button", { name: "Confirm" }, { timeout: 15_000 });
 const answerRow = (uiId = UI_ID) => ({ role: "user", content: `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->` });
 
 const matchMedia = window.matchMedia;

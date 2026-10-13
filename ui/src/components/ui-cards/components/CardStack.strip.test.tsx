@@ -395,7 +395,8 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(document.activeElement).toBe(inPlace(dialog)[0]);
     fireEvent.keyDown(inPlace(dialog)[0], { key: "Home" });
     expect(place(dialog)).toBe("1 / 5");
-  });
+    // Many steps over a fresh deck: past vitest's 5 s default on a loaded machine, though it takes about 1 s alone.
+  }, 20_000);
 
   it("brings a peeking card into place with a tap on it, and closes on a tap beside the cards", async () => {
     const { dialog } = await openSites(12);
