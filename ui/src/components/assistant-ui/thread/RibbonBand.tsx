@@ -4,7 +4,10 @@ import CubeSwarm from "@/components/animations/cube-swarm/CubeSwarm";
 import { SWARM_REACH_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
 import { useRunStrands } from "@/components/animations/cube-swarm/runStrands";
 
+import { useWorkingAnimationOn } from "@/lib/working-animation";
+
 import { useCurrentReplySteps } from "./useCurrentReplySteps";
+import { WorkingAnimationHover } from "./WorkingAnimationHover";
 
 /**
  * The band the "working" animation draws in while the agent runs: the cube
@@ -17,7 +20,9 @@ import { useCurrentReplySteps } from "./useCurrentReplySteps";
  * behind the input and show beside it; on a phone they only just peek over the
  * card's top edge. The band reaches SWARM_REACH_PX above the axis, so its top
  * edge never cuts a cube. The swarm opens out as the run goes: one school as
- * it starts, one more with each step the reply takes, up to four.
+ * it starts, one more with each step the reply takes, up to four. Hovering it
+ * on a desktop offers a switch to turn it off in this browser
+ * (WorkingAnimationHover); Admin > User turns it back on.
  */
 
 /** Desktop: the axis's depth into the composer card, as a share of the card's height. */
@@ -99,9 +104,12 @@ function useCardBox(bandRef: RefObject<HTMLDivElement | null>, enabled: boolean)
 export function ThreadRibbonBand({ active, placement }: { active: boolean; placement: RibbonBandPlacement }) {
   const aboveComposer = placement === "above-composer";
   const bandRef = useRef<HTMLDivElement>(null);
+  // The person can turn the animation off in this browser (the pop-up below, or Admin > User).
+  const [animationOn] = useWorkingAnimationOn();
+  const playing = active && animationOn;
   const steps = useCurrentReplySteps();
-  const strands = useRunStrands(active, steps);
-  const measured = useCardBox(bandRef, active && !aboveComposer);
+  const strands = useRunStrands(playing, steps);
+  const measured = useCardBox(bandRef, playing && !aboveComposer);
   return (
     <div
       ref={bandRef}
@@ -110,7 +118,8 @@ export function ThreadRibbonBand({ active, placement }: { active: boolean; place
       className="absolute left-0 right-0 pointer-events-none z-0"
       style={ribbonBandStyle(placement, measured ?? DESKTOP_CARD_DEFAULT)}
     >
-      <CubeSwarm active={active} streams={strands} axisY={SWARM_REACH_PX} />
+      <CubeSwarm active={playing} streams={strands} axisY={SWARM_REACH_PX} />
+      <WorkingAnimationHover bandRef={bandRef} enabled={playing && !aboveComposer} />
     </div>
   );
 }

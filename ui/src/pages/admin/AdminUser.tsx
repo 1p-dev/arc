@@ -4,6 +4,7 @@ import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import { AppearanceSection } from "@/components/settings/BrandingSection";
 import { UserSection } from "@/components/settings/UserSection";
+import { WorkingAnimationSection } from "@/components/settings/WorkingAnimationSection";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -20,13 +21,13 @@ const USER_ASSIST_DEF = defineAssist({
   title: "User",
   coverage: {
     level: "partial",
-    notes: "The operator's name, line and picture are on their contact card; the theme is a browser-local switch.",
+    notes: "The operator's name, line and picture are on their contact card; the theme and the working animation are browser-local switches.",
   },
   summary:
     "Admin > User: a link to the operator's own contact card in Contacts, where their name, the line under it " +
     "and their picture are edited (shown in the sidebar user card, beside their chat messages and to their " +
-    "connections), plus the browser-local light/dark theme. The installation's own name, logo and app icon are " +
-    "on Admin > Branding.",
+    "connections), plus the browser-local light/dark theme and whether the working animation (the cubes behind " +
+    "the chat input while an agent works) plays. The installation's own name, logo and app icon are on Admin > Branding.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "User", placeholder: "Ask about your name or theme…" },
 });
@@ -46,13 +47,17 @@ export default function AdminUser() {
               title="Help with your user settings"
             />
           )}
-          description="Where your own name and picture live, and the light or dark theme for this browser."
+          description="Where your own name and picture live, and the theme and working animation for this browser."
         />
 
         <UserSection />
 
         <div className="border-t border-border pt-6">
           <AppearanceSection />
+        </div>
+
+        <div className="border-t border-border pt-6">
+          <WorkingAnimationSection />
         </div>
       </div>
     </PageShell>
