@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
   threadProps: [] as Record<string, unknown>[],
   panelsOpen: vi.fn(async () => ({ ok: true })),
   panelsState: { tabs: [] as Array<Record<string, unknown>>, activeTabId: null as string | null, rev: 0 },
+  panelsLoaded: true,
 }));
 
 vi.mock("sonner", () => ({
@@ -122,7 +123,7 @@ vi.mock("@/components/panels/PanelHost", () => ({ default: () => <div data-testi
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({
     state: mocks.panelsState,
-    loaded: true,
+    loaded: mocks.panelsLoaded,
     activeTab: null,
     open: mocks.panelsOpen,
     focus: vi.fn(),
@@ -191,5 +192,28 @@ describe("the flap that collapses the tabs", () => {
     view.rerender(workspace());
     await act(async () => {});
     expect(screen.getByTestId("panel-host")).toBeTruthy();
+  });
+
+  it("paints at the width this browser last saw while the runtime's answer is on its way, and remembers the answer (ruling 30)", async () => {
+    localStorage.setItem(`easy:panels-seen:${CHAT}`, "1");
+    mocks.panelsState = { tabs: [], activeTabId: null, rev: 0 };
+    mocks.panelsLoaded = false;
+    try {
+      const view = render(workspace());
+      await act(async () => {});
+      // The narrow chat and the panel's room, before any tab has arrived.
+      expect(mocks.threadProps.at(-1)?.squeezed).toBe(true);
+      expect(mocks.threadProps.at(-1)?.historyLoading).toBeFalsy();
+      expect(screen.queryByTestId("panel-host")).toBeNull();
+
+      // The answer: no tabs after all. The chat widens, and the next visit paints wide.
+      mocks.panelsLoaded = true;
+      view.rerender(workspace());
+      await act(async () => {});
+      expect(mocks.threadProps.at(-1)?.squeezed).toBe(false);
+      expect(localStorage.getItem(`easy:panels-seen:${CHAT}`)).toBeNull();
+    } finally {
+      mocks.panelsLoaded = true;
+    }
   });
 });

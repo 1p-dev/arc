@@ -186,6 +186,28 @@ function looksLikeFilePath(path: string): boolean {
   return /^[^.].*\.[A-Za-z0-9]{1,10}$/.test(name);
 }
 
+/** Whether a chat had tabs when this browser last read them, so it paints at its final width before the runtime answers. */
+const PANELS_SEEN_PREFIX = "easy:panels-seen:";
+
+function readTabsSeen(sessionKey: string | undefined): boolean {
+  if (!sessionKey) return false;
+  try {
+    return window.localStorage.getItem(PANELS_SEEN_PREFIX + sessionKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeTabsSeen(sessionKey: string | undefined, seen: boolean): void {
+  if (!sessionKey) return;
+  try {
+    if (seen) window.localStorage.setItem(PANELS_SEEN_PREFIX + sessionKey, "1");
+    else window.localStorage.removeItem(PANELS_SEEN_PREFIX + sessionKey);
+  } catch {
+    // Storage unavailable: the chat may narrow once its tabs arrive.
+  }
+}
+
 /** Whether a chat's tab stack is collapsed by the flap, per chat in this browser. */
 const PANELS_COLLAPSED_PREFIX = "easy:panels-collapsed:";
 
@@ -397,7 +419,21 @@ function ChatArtifactWorkspaceView({
   // other device with the chat open. Everything shown beside the chat is a tab;
   // the single-slot pane is gone (ruling 27).
   const panels = usePanels(sessionKey);
-  const tabsExist = !hideRightPanel && panels.state.tabs.length > 0;
+  // A chat paints once, at its final width (ruling 30): until the runtime has
+  // answered, what this browser last saw of the chat's tabs decides the
+  // layout, so restored tabs never narrow a chat that has already painted, and
+  // nothing waits for the answer.
+  const [tabsSeen, setTabsSeen] = useState(() => readTabsSeen(sessionKey));
+  const [tabsSeenFor, setTabsSeenFor] = useState(sessionKey);
+  if (tabsSeenFor !== sessionKey) {
+    setTabsSeenFor(sessionKey);
+    setTabsSeen(readTabsSeen(sessionKey));
+  }
+  const tabCount = panels.state.tabs.length;
+  useEffect(() => {
+    if (panels.loaded) writeTabsSeen(sessionKey, tabCount > 0);
+  }, [sessionKey, panels.loaded, tabCount]);
+  const tabsExist = !hideRightPanel && (tabCount > 0 || (!panels.loaded && tabsSeen));
   // The flap collapses the whole tab area (operator, 2026-10-13): the tabs are unmounted, freeing their pages, and
   // stay stored with the chat; the flap at the screen's edge brings the stack back. Remembered per chat in this
   // browser, and undone by the agent opening a new tab.
@@ -416,18 +452,6 @@ function ChatArtifactWorkspaceView({
   );
   // A phone has no flap, so a collapse made on the desktop never hides its tabs.
   const hasTabs = tabsExist && (isMobile || !panelsCollapsed);
-  // The chat paints once, at its final width: until the runtime has said which
-  // tabs the chat has, the thread stays behind its opening loader, or restored
-  // tabs narrow it a moment after it appeared and every message shifts (the
-  // 2026-10-13 load measurement). A phone's tabs never narrow the chat, and a
-  // runtime that does not answer is waited for at most a second and a half.
-  const [tabsWaitOver, setTabsWaitOver] = useState(false);
-  useEffect(() => {
-    setTabsWaitOver(false);
-    const timer = window.setTimeout(() => setTabsWaitOver(true), 1500);
-    return () => window.clearTimeout(timer);
-  }, [sessionKey]);
-  const tabsSettled = !sessionKey || hideRightPanel || isMobile || panels.loaded || tabsWaitOver;
   useEffect(() => {
     setPanelsOpen(hasTabs);
     return () => setPanelsOpen(false);
@@ -1380,7 +1404,7 @@ function ChatArtifactWorkspaceView({
                     composerExtra={composerExtra}
                     placeholder={placeholder}
                     centerOnEmpty={centerOnEmpty}
-                    historyLoading={historyLoading || !tabsSettled}
+                    historyLoading={historyLoading}
                     historyLoadingStartedAt={historyLoadingStartedAt}
                     centerFooter={centerFooter}
                     composerFootnote={composerFootnote}
@@ -1405,7 +1429,7 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
-                  {hasTabs ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : null}
+                  {hasTabs && tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : null}
                 </TabsContent>
               </Tabs>
             </div>
@@ -1426,7 +1450,7 @@ function ChatArtifactWorkspaceView({
                       composerExtra={composerExtra}
                       placeholder={placeholder}
                       centerOnEmpty={centerOnEmpty}
-                      historyLoading={historyLoading || !tabsSettled}
+                      historyLoading={historyLoading}
                       historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
                       composerFootnote={composerFootnote}
@@ -1536,7 +1560,8 @@ function ChatArtifactWorkspaceView({
                       {hasTabs ? (
                         // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
                         <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
-                          <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} />
+                          {/* The tabs this browser last saw, still on their way from the runtime: the panel holds their room. */}
+                          {tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : <div className="h-full bg-card" />}
                         </div>
                       ) : null}
                     </ResizablePanel>

@@ -208,15 +208,12 @@ describe("preview-url wiring in the chat workspace (#645)", () => {
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
-  it("keeps the chat behind its opening loader until its tabs are known, so it paints at its final width", async () => {
+  it("never holds the chat back while its tabs load", async () => {
     mocks.panelsLoaded = false;
     try {
-      const view = render(workspace());
+      render(workspace());
       await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
-      expect(mocks.threadProps.at(-1)?.historyLoading).toBe(true);
-      mocks.panelsLoaded = true;
-      view.rerender(workspace());
-      expect(mocks.threadProps.at(-1)?.historyLoading).toBe(false);
+      expect(mocks.threadProps.at(-1)?.historyLoading).toBeFalsy();
     } finally {
       mocks.panelsLoaded = true;
     }
