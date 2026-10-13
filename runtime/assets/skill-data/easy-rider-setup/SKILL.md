@@ -1,28 +1,31 @@
 ---
 name: easy-rider-setup
 parent: rider-router
-description: "Install Player One Rider on a Windows PC or Mac, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Player One Rider, or when it will not connect."
+description: "Install Sidekick on a Windows PC or Mac, or its browser extension, and connect it to this instance: download, install, sign in, approve the device and choose the access. Load when the operator asks to set up, install or pair Sidekick, or when it will not connect."
 tier: deferred
 tags: [easy-rider, install, setup, connect, pairing, sign-in, device, tray, windows, macos, access-mode, observe-only, change-things, full-access, download, wizard, companion, gatekeeper, smartscreen, power-user, tick-boxes, off, computer, machine, fix, approve, browser, extension, chrome, brave, edge, unpacked, web-store, side-panel, debugger, never-capture, browser-extension, chrome-web-store, connect-device, signed, smart-apps-limited, publisher]
 metadata:
   easy:
     emoji: "🔌"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# Getting Player One Rider connected
+# Getting Sidekick connected
 
-**First check they do not already have it.** `oc_nodes` with `devices` lists every computer this instance has paired. A computer listed there but not connected is installed and paired already: it only needs waking, so name it and ask them to open Player One Rider on it and sign in, rather than sending them to install anything. This skill is for a computer that has never been paired.
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
 
-Player One Rider is a small app that sits in the tray of a computer and connects it to this instance, so agents can work on that machine; a person can pair as many as they like, each with its own access. It is the same app on Windows and on a Mac (macOS 14 or later, Apple silicon or Intel); only the install and the Mac's permission grants differ, below.
+**First check they do not already have it.** `oc_nodes` with `devices` lists every computer this instance has paired. A computer listed there but not connected is installed and paired already: it only needs waking, so name it and ask them to open Sidekick on it and sign in, rather than sending them to install anything. This skill is for a computer that has never been paired.
+
+Sidekick is a small app that sits in the tray of a computer and connects it to this instance, so agents can work on that machine; a person can pair as many as they like, each with its own access. It is the same app on Windows and on a Mac (macOS 14 or later, Apple silicon or Intel); only the install and the Mac's permission grants differ, below.
 
 You are guiding a person through their own screen, one step at a time. Plain words, no internal names, and wait for them after each step. When they are done, `easy-rider-use` is the skill for actually working on the machine.
 
 ## Before anything else: they accept what this is
 
-Player One Rider is a power-user feature. Say so, in plain words, before the download link and before any step, and wait for a clear yes:
+Sidekick is a power-user feature. Say so, in plain words, before the download link and before any step, and wait for a clear yes:
 
-> Player One Rider gives an AI real control of a computer. Depending on the access you choose, it can read what is on the screen, click and type, run commands and change files, and nothing undoes what it does. Using it means accepting the consequences of that on your own machine. It is recommended for people who already have some experience working with AI. Do you want to go ahead?
+> Sidekick gives an AI real control of a computer. Depending on the access you choose, it can read what is on the screen, click and type, run commands and change files, and nothing undoes what it does. Using it means accepting the consequences of that on your own machine. It is recommended for people who already have some experience working with AI. Do you want to go ahead?
 
 No yes, no setup: answer their questions, and stop. A "yes" given with a question inside it ("yes but is it safe?") is answered honestly first, then asked again. Do not soften it into a formality, and do not claim a safety net that does not exist. Once they have agreed, do not repeat it at every step; the access choices later are where the detail of what each level allows belongs.
 
@@ -37,12 +40,12 @@ Never suggest turning Gatekeeper or SmartScreen off, and never send anyone to a 
 
 ## The steps
 
-1. **Install.** They run the installer. Player One Rider starts, puts an icon in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) or in the menu bar on a Mac (top right; there is no Dock icon), and opens its **setup wizard** by itself: a row of numbered steps, **Welcome**, **Connect**, **Access** and **Done**, each with Back, Continue and **Skip for now**. Walk them through it step by step; **Set up Player One Rider...** under **This app** runs it again later.
+1. **Install.** They run the installer. Sidekick starts, puts an icon in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) or in the menu bar on a Mac (top right; there is no Dock icon), and opens its **setup wizard** by itself: a row of numbered steps, **Welcome**, **Connect**, **Access** and **Done**, each with Back, Continue and **Skip for now**. Walk them through it step by step; **Set up Easy Rider...** under **This app** runs it again later.
 2. **Connect.** The wizard's Connect step is the **Add connection** box: they type this instance's address (the app tidies it as they leave the box) and choose **Sign in with browser**, or press Enter.
 3. **Sign in.** Their normal browser opens on this instance's own login page. They sign in the way they always do; the app never sees their password.
 4. **Approve.** The page then asks **"Connect Easy Rider on \<their computer\>?"** with Approve and Cancel. They choose Approve, the tab says they can close it, and the app shows the connection as signed in. A computer that was paired before and reinstalled shows up instead as a pairing request on this instance's Devices page, with **Approve and replace** the old row as the first offer; the `ui-devices` skill has that page.
 5. **Choose the access.** The wizard's Access step, or the connection's page in the companion window afterwards, where four choices sit one under the other: **Off**, **Observe only**, **Change things** and **Full access (YOLO)**. A new connection starts at **Observe only**. The middle two show tick boxes underneath, and what is ticked is what the agent may do.
-6. **Grants, on a Mac.** After the access choice the wizard adds one step per permission that choice needs: **Screen Recording** for seeing the screen, **Accessibility** for clicking and typing. Each step's **Open System Settings** opens the right pane with Player One Rider listed; they switch it on and come back, and the step's line flips to **Granted**. Screen Recording reaches a fresh start only, so that step then offers **Relaunch Player One Rider**. If macOS still shows Not granted after the switch is on, the step's own fallback sentence applies: in that pane select the Player One Rider row, press **−**, then **+** and choose Player One Rider at the path the step names, then relaunch. Until the Mac build is signed these grants lapse after every update and have to be given again; the app says so. Windows has no such step.
+6. **Grants, on a Mac.** After the access choice the wizard adds one step per permission that choice needs: **Screen Recording** for seeing the screen, **Accessibility** for clicking and typing. Each step's **Open System Settings** opens the right pane with Sidekick listed; they switch it on and come back, and the step's line flips to **Granted**. Screen Recording reaches a fresh start only, so that step then offers **Relaunch Easy Rider**. If macOS still shows Not granted after the switch is on, the step's own fallback sentence applies: in that pane select the Sidekick row, press **−**, then **+** and choose Sidekick at the path the step names, then relaunch. Until the Mac build is signed these grants lapse after every update and have to be given again; the app says so. Windows has no such step.
 7. **Done.** The last step sums up the connection, the access and, on a Mac, each grant's state, with **Start at login** ticked by default.
 
 Signing in is the only verb that connects, and signing out is the only one that disconnects and forgets the pairing. There is no separate connect or disconnect button to hunt for. Where a control is in the app, and what each part of the companion window does, is the `ui-rider-app` skill.
@@ -58,9 +61,9 @@ A person can change any of this at any moment. It survives a restart of the app 
 
 ## The browser extension
 
-Player One Rider also comes as a browser extension, which pairs the browser itself rather than the computer it runs on. It is a pairing of its own: a person can have both, or either, and page work belongs to the extension where there is one. One Chromium build serves Chrome, Brave and Edge.
+Sidekick also comes as a browser extension, which pairs the browser itself rather than the computer it runs on. It is a pairing of its own: a person can have both, or either, and page work belongs to the extension where there is one. One Chromium build serves Chrome, Brave and Edge.
 
-**It is in the Chrome Web Store**, as **Player One Rider**, and the store keeps it up to date. Chrome and Brave install it from there as they would any extension; Edge installs it too once **Allow extensions from other stores** is on. Then they pin the Player One Rider icon from the puzzle-piece menu and click it to open the side panel. The store's copy has the id `flnabefpklgfgenlnjgkibgiieliholn`, which is the id the approval page shows when they sign in. An unpacked build (**Developer mode** and **Load unpacked** on `chrome://extensions`) is for development; do not offer it to a customer.
+**It is in the Chrome Web Store**, as **Easy Rider**, and the store keeps it up to date. Chrome and Brave install it from there as they would any extension; Edge installs it too once **Allow extensions from other stores** is on. Then they pin the Sidekick icon from the puzzle-piece menu and click it to open the side panel. The store's copy has the id `flnabefpklgfgenlnjgkibgiieliholn`, which is the id the approval page shows when they sign in. An unpacked build (**Developer mode** and **Load unpacked** on `chrome://extensions`) is for development; do not offer it to a customer.
 
 The browser's install prompt names the **debugger** permission, and the browser shows "Easy Rider started debugging this browser" for as long as Player One is on a page. That banner is the point: it is how they see when an agent is working in their tab, and cancelling it takes control back.
 

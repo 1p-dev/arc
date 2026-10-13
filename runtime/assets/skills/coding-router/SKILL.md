@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 ## Objective
 
-A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Easy's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
+A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Player One's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
 
 This skill is reached directly from `nano-common-router`. It owns the coding mechanism choice; the actual work is done by the coding agent, harnesses, and craft skills it points at.
 
@@ -55,7 +55,7 @@ For anything beyond a one-file tab, load **`website-builder`** (via `hosting-rou
 
 ## Step 2 — Whoever does it, bring the craft
 
-Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Easy's tools. Don't re-derive it.
+Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Player One's tools. Don't re-derive it.
 
 ## Step 3 — Send coding work to a coding agent
 
@@ -76,12 +76,12 @@ For a persisted job task, use the coordinator's atomic `task_spawn_worker` path 
 ## Step 4 — A harness runs on its OWN provider's models — the platform now picks it for you
 
 This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does
-**not** use Easy's model router or `taskType` for its turns — it runs on **its own
+**not** use Player One's model router or `taskType` for its turns — it runs on **its own
 provider's models only**, via the connected account. You cannot make Claude Code use a GPT
 or Gemini model. And its built-in default is often wrong for coding (e.g. acpx's codex
 default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 
-**On the Easy ACP runtime path (`oc_sessions_spawn runtime:"acp"` — the default in
+**On the Player One ACP runtime path (`oc_sessions_spawn runtime:"acp"` — the default in
 `acp-router`), the runtime now resolves and injects the harness model automatically. You do
 NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 
@@ -125,9 +125,9 @@ session:
 | Drive the bundled `claw` agent (build/compile/test/fix) | `claw-code` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
 | Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
-| Want the Claude Code working method on Easy | `claudeish` |
-| Want the Codex working method on Easy | `codexish` |
-| Want the Gemini CLI working method on Easy | `geminish` |
+| Want the Claude Code working method on Player One | `claudeish` |
+| Want the Codex working method on Player One | `codexish` |
+| Want the Gemini CLI working method on Player One | `geminish` |
 | Offload a slice to one background helper | `delegate` |
 | Coordinate several agents on one build | `job-coordinator` |
 | Ask the user to choose with a card no recipe is close to | `ui-cards` |

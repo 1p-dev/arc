@@ -53,7 +53,7 @@ The optional styles are `success`, `primary`, and `danger`. `secondary` is not s
 
 For cron and other saved prompts, require the buttons explicitly and include the payload shape. A generic instruction to 'send a Telegram message' may produce plain text. When `oc_message` sends the visible reply, do not repeat the same message in the ordinary assistant response.
 
-A card shown with `ui_show` on a Telegram turn is projected here: a choice or a confirmation becomes this message with buttons, and a form or a secret field becomes a link to answer it in Easy. Never collect a secret in Telegram text or `callback_data`.
+A card shown with `ui_show` on a Telegram turn is projected here: a choice or a confirmation becomes this message with buttons, and a form or a secret field becomes a link to answer it in Player One. Never collect a secret in Telegram text or `callback_data`.
 
 ## Hard Limits
 
@@ -80,7 +80,7 @@ When in doubt, prefer plain text. A reply that renders cleanly always beats one 
 - Be brief. Telegram is a phone-first surface -- long walls of text are hard to read on a small screen.
 - Use bullets sparingly. Two or three is fine; ten is a wall.
 - No emojis unless the user is using them. Telegram conversations skew more formal than webchat.
-- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Telegram, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Telegram, and the web chat shows them on its progress line. Any other line lands in the chat.
 
 ## Reply Length
 

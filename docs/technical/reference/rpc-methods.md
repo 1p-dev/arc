@@ -458,7 +458,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `inbox.read` | `operator.read` |  | `gateway/server-methods/inbox.ts` | A coding harness's inbox: rows others wrote, after an opaque cursor, in its `mcp` chats and the chats it started, bounded by rows and bytes. Refused for any caller that is not a harness key. Also `inbox` on `/mcp`. |
 | `instance.overview` | `operator.read` | operator + node | `gateway/server-methods/instance-overview.ts` | One read of what this instance is: gateway version and uptime, the agents with names and avatar URLs, session counts, the site name and whether it has a logo, and the signed-in user. |
 
-The one method both roles may call. The Player One Rider companion connects as a `node` and the web client as an `operator`, and both draw the same instance header, so the facts live in one method rather than in four calls per surface. Sharing it did not widen the node surface: the closed node set in `gateway/method-scopes.ts` is unchanged, so `agents.list` and everything else stay operator-only.
+The one method both roles may call. The Sidekick companion connects as a `node` and the web client as an `operator`, and both draw the same instance header, so the facts live in one method rather than in four calls per surface. Sharing it did not widen the node surface: the closed node set in `gateway/method-scopes.ts` is unchanged, so `agents.list` and everything else stay operator-only.
 
 `user` is present only on an operator connection that has a live sign-in behind its device id, and never on a node connection. Everything else is always present.
 

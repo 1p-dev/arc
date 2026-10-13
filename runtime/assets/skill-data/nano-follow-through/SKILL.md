@@ -46,7 +46,7 @@ If neither asking nor scheduling is the right move (truly out of scope, or the q
 - **Do not** block the operator's current request on the investigation. Deliver what you can now; the investigation is parallel.
 - **Do not** promise a timeline you can't back. "I'll report back when it finishes" is honest; "in 5 minutes" is not.
 
-## If the investigation suggests a broader Easy problem
+## If the investigation suggests a broader Player One problem
 
 If the findings suggest a missing capability, a bug, or a documentation gap, save a learning before closing the job -- update the relevant skill (your loop's step 3) or save it into a memory system via `save_memory` (`save_memory({})` to find the writable one, then file it). Don't close silently. The next agent will hit the same wall otherwise.
 

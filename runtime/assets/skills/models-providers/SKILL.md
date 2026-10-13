@@ -112,13 +112,13 @@ a provider — that restarts the runtime and is exactly the path this replaces.
 
 ### First: the customer confirms the provider's own data terms
 
-A model provider handles the customer's data under ITS terms, not Easy's. Before
+A model provider handles the customer's data under ITS terms, not Player One's. Before
 you connect any provider for someone (an API key, a subscription sign-in or a
 custom endpoint), say so and get a clear yes in the chat. Use this, with the
 provider's name in it:
 
-> "[Provider] handles your data under its own terms, not Easy's. Everything we
-> send it (messages, files, tool results) leaves your Easy and is processed by
+> "[Provider] handles your data under its own terms, not Player One's. Everything we
+> send it (messages, files, tool results) leaves your Player One and is processed by
 > [Provider]. API accounts and subscription plans often have different data
 > terms, and consumer plans may use your chats for training unless you turn that
 > off in the provider's own settings. Have you checked how [Provider] uses your
@@ -217,7 +217,7 @@ service — see the `image-generation` skill.
 - If routing is skipping a model because its ACCOUNTS are off, unignoring will not help -- that is a different level, and only the operator can lift it on the Providers page.
 - Use Unignore to retry a model after an automatic quarantine. Read the model or routing status back before confirming the change.
 
-## Calling Easy models from an external app
+## Calling Player One models from an external app
 
 When a user asks how to call this instance's models from their own app or script, point their SDK at the base URL for the protocol it speaks:
 
@@ -237,7 +237,7 @@ The ID is still sent verbatim; `behavesAs` names a model that release knows and 
 
 Auth is a tenant API key (prefix `ek_`) with the `completions` scope, sent as `Authorization: Bearer ek_...` or `x-api-key: ek_...`, and it opens all three. Keys are created and revoked in the web UI at `/admin/api-keys` (under Security; they were on `/admin/endpoints` until 2026-08-18), with optional expiry; the full key is shown once at creation. You can explain all of this and link the page, but creating or revoking keys is operator-only in the UI.
 
-An endpoint serves the models in Easy's runtime catalogue the tenant holds a usable credential for, and the strict Anthropic one serves the Claude models among those. Anthropic takes any connected Anthropic account: an API key, a Claude subscription or a setup token all serve it, so a subscription-only tenant has a full strict endpoint. Other providers need a plain API key, because the Anthropic adapter is the only one that shapes a subscription credential for the wire itself. An empty strict endpoint means no Anthropic account is connected at all, and the 404 says so. Send model IDs exactly as `GET .../models` gives them.
+An endpoint serves the models in Player One's runtime catalogue the tenant holds a usable credential for, and the strict Anthropic one serves the Claude models among those. Anthropic takes any connected Anthropic account: an API key, a Claude subscription or a setup token all serve it, so a subscription-only tenant has a full strict endpoint. Other providers need a plain API key, because the Anthropic adapter is the only one that shapes a subscription credential for the wire itself. An empty strict endpoint means no Anthropic account is connected at all, and the 404 says so. Send model IDs exactly as `GET .../models` gives them.
 
 With several Anthropic accounts connected, a proxy call picks one the way a chat turn does: the operator's configured order, a benched or rate-limited account behind a healthy one, and a walk to the next account for the same model when one refuses. Nothing in the reply says which account or which kind served.
 

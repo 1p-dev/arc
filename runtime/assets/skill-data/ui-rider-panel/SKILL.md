@@ -1,20 +1,23 @@
 ---
 name: ui-rider-panel
 parent: rider-router
-description: "The Player One Rider side panel and chat windows: agent faces, the All agents picker, the chat list, project selector, New chat, the pin, Open in browser, and previews opening as windows. Use when someone chatting from Player One Rider asks about the panel around the chat or where a link or file opened."
+description: "The Sidekick side panel and chat windows: agent faces, the All agents picker, the chat list, project selector, New chat, the pin, Open in browser, and previews opening as windows. Use when someone chatting from Sidekick asks about the panel around the chat or where a link or file opened."
 tier: deferred
 tags: [easy-rider, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos, all-agents, picker, faces, displays, dragging, move, chats, recent, folders, pinned, download, all-projects, link, file, not-shown, paired-computer, font, use-the-easy-font, this-computers-font]
 metadata:
   easy:
     emoji: "🪟"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# The Player One Rider side panel
+# The Sidekick side panel
 
-When a person chats with you from Player One Rider, they are in the **side panel**: a full-height panel at the edge of their screen, above every other window, which their instance draws and the app holds. It opens with a click on the tray or menu bar icon, a global shortcut, or a desktop shortcut for one agent, and it closes when they click elsewhere, press Esc, or click the icon again, unless it is pinned. The chat inside it is the ordinary chat, at a desktop text size, with the same composer, attachments, voice and progress line the `easy-ui` skill describes. Only the frame around it is different, and that frame is what this skill covers.
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
 
-The same page is the chat inside the Player One Rider browser extension's panel, which has no pin and whose close closes the browser's side panel; the `ui-rider-browser-panel` skill has that surface. You do not see the panel and cannot open, close, pin or move it. What you can do is name the control and say where a thing went.
+When a person chats with you from Sidekick, they are in the **side panel**: a full-height panel at the edge of their screen, above every other window, which their instance draws and the app holds. It opens with a click on the tray or menu bar icon, a global shortcut, or a desktop shortcut for one agent, and it closes when they click elsewhere, press Esc, or click the icon again, unless it is pinned. The chat inside it is the ordinary chat, at a desktop text size, with the same composer, attachments, voice and progress line the `easy-ui` skill describes. Only the frame around it is different, and that frame is what this skill covers.
+
+The same page is the chat inside the Sidekick browser extension's panel, which has no pin and whose close closes the browser's side panel; the `ui-rider-browser-panel` skill has that surface. You do not see the panel and cannot open, close, pin or move it. What you can do is name the control and say where a thing went.
 
 ## The header
 

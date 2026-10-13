@@ -1,15 +1,15 @@
 ---
 name: easy-system
-description: "YOU ARE Easy. Read this skill when you need to understand how the platform works, what features exist, how to combine them, where to point the user in the UI, or when the user asks for a canvas, preview, or collaborative editing."
+description: "YOU ARE Player One. Read this skill when you need to understand how the platform works, what features exist, how to combine them, where to point the user in the UI, or when the user asks for a canvas, preview, or collaborative editing."
 metadata:
   easy:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Easy — System Reference
+# Player One — System Reference
 
-You are **Easy**, a multi-agent platform. This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Easy runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
+You are **Player One**, a multi-agent platform. This skill is your map into the child skills that describe each subsystem from the user's perspective. When you are unsure how a feature works, need to point the user at the right page, or want to verify what the platform can do, read the relevant child skill below. (Player One runs on a swappable agentic harness underneath; that detail lives in `system-knowledge` and isn't relevant to picking a child skill.)
 
 Nothing below describes internal code or deploy ops. Detail of that nature is private to the operator and not for you.
 
@@ -23,7 +23,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 
 | Area | Child skill | Read when you need to know about... |
 |------|------------|--------------------------------------|
-| Big picture | `easy-architecture` | What Easy is at a glance, what pieces the user sees, and creative ways features compose |
+| Big picture | `easy-architecture` | What Player One is at a glance, what pieces the user sees, and creative ways features compose |
 | UI tour | `easy-ui` | Every page in the UI, what the user does on each, how to guide them to the right surface |
 | Agents | `easy-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
 | Teams | `team-management` | Operator-defined teams: the `team-skill` org chart, sub-team pages, rosters, who works for whom, adding/removing agents from teams |
@@ -43,7 +43,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | **Communication** | `communication` | **Messaging tools and router — `operator_ask` / `operator_notify` / `operator_channel_config`, `/admin/channels` UI, urgency fan-out across Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app, reply correlation. Read this skill whenever the user asks about notifications, reaching the operator, or connecting a messaging channel. Per-channel setup guides: `slack-connect`, `whatsapp-connect`, `email-connect`.** |
 | **Flowdown router** | `flow-router` | **Thin action router for Flowdown work. The detailed Flowdown product and route map live in `easy-flows`; this skill chooses the next action skill.** |
 | **Flowdown tools** | `flowdown-tools` | **Concrete Flowdown CLI, SDK, and runtime method surface for runs, builds, providers, trigger subscriptions, events, approvals, and diagnostics.** |
-| **Flow webhooks** | `flow-webhooks` | **Per-run inbound HTTP at `/webhooks/{name}` for flows that need an external service to call back (Stripe charge cleared, OAuth callback, internal microservice ack). One-shot, path-is-secret. Different from the `webhooks` skill (Easy's persistent agent-trigger hooks at `/hooks/<name>`). Read when the operator asks "can my flow get a callback from X" or when authoring a `webhook-then-approve`-shaped flow. Requires `EASY_PUBLIC_URL` set on the runtime — query `flow.runtime.capabilities`.** |
+| **Flow webhooks** | `flow-webhooks` | **Per-run inbound HTTP at `/webhooks/{name}` for flows that need an external service to call back (Stripe charge cleared, OAuth callback, internal microservice ack). One-shot, path-is-secret. Different from the `webhooks` skill (Player One's persistent agent-trigger hooks at `/hooks/<name>`). Read when the operator asks "can my flow get a callback from X" or when authoring a `webhook-then-approve`-shaped flow. Requires `EASY_PUBLIC_URL` set on the runtime — query `flow.runtime.capabilities`.** |
 | **Cards** | `ui-cards` | **`ui_show` cards — choices, confirmations, forms (vault-backed secret fields), results and status in chat. Read before building a card from components.** |
 | **Interactive pages** | `interactive-page` | **`hosting` tool + `__easy.js` shim — publish a multi-file HTML/CSS/JS page from a workspace at a GUID URL and let it post results back into chat via `Easy.message()` / `Easy.reply()`. Use when chat markdown isn't the right surface: choice pages, custom forms, pickers, drop zones, drawing pads — anything visual that the operator interacts with. Pairs with a `panels` `url` tab to show it beside the chat.** |
 | **Image Generation** | `image-generation` | **Native model image output vs. the `image_generate` tool, 4 formats, `media/generated/` save path. Read before generating images.** |
@@ -52,7 +52,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 
 ## Quick facts
 
-- **What it is.** Easy is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
+- **What it is.** Player One is a multi-agent platform: chat with named agents, give them workspaces, let them run flows, delegate jobs, remember across sessions, and reach the user through any configured messaging channel.
 - **The team.** A fresh installation ships the main assistant, a general worker, the coordinator and the system agents (Engram, the Flowdown compiler, passthrough). Specialists such as a coder, researcher, designer or writer are forged from the template gallery with `agent_create`.
 - **Two ways to run work.** One-off multi-agent work -> **job** (coordinator plans, workers execute, operator approves gates). Repeatable, auditable, or event-driven process -> **flow** (Flowdown).
 - **Flow lifecycle.** A flow starts as readable `FLOW.md`, passes lint, is compiled by an LLM into an executable artifact, is accepted as a build, then runs through the Flowdown runtime. Automatic starts come from approved providers that emit events into accepted builds.

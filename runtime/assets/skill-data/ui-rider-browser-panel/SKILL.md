@@ -1,18 +1,21 @@
 ---
 name: ui-rider-browser-panel
 parent: rider-router
-description: "The Player One Rider extension's own panel in a Chromium browser: the strip, the Connection view with its access and ticks, the sites Player One never sees, and the prompt before a page is used. Load when someone chatting from that panel asks what a control does, why Player One will not touch a page, or how to change what it may do."
+description: "The Sidekick extension's own panel in a Chromium browser: the strip, the Connection view with its access and ticks, the sites Player One never sees, and the prompt before a page is used. Load when someone chatting from that panel asks what a control does, why Player One will not touch a page, or how to change what it may do."
 tier: deferred
 tags: [easy-rider, rider, extension, browser, chromium, chrome, brave, edge, side-panel, panel, strip, connection, access, observe, change-things, ticks, see-the-page, act-on-the-page, open-and-close-tabs, never-capture, sites, prompt, consent, allow-once, allow-always, stop, pause, banner, debugging, sign-in, sign-out, device, name, rename, remove-connection, hand-back, chat-per-tab, close, on-another-tab, details, subdomains, reload]
 metadata:
   easy:
     emoji: "🧩"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# The Player One Rider panel in a person's browser
+# The Sidekick panel in a person's browser
 
-A standing line that reads `Easy Rider **in**` means they are in a Chromium browser with the Player One Rider extension, and this skill is the frame around their chat: the controls they can press and what each one decides. What you can do **through** that browser, and every refusal you might meet, is the `easy-rider-use` skill; this is the part they are looking at.
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
+
+A standing line that reads `Easy Rider **in**` means they are in a Chromium browser with the Sidekick extension, and this skill is the frame around their chat: the controls they can press and what each one decides. What you can do **through** that browser, and every refusal you might meet, is the `easy-rider-use` skill; this is the part they are looking at.
 
 You cannot see the panel, open it, or press anything in it. What you can do is name a control exactly as it reads and say what it will do, so they can find it.
 
@@ -26,7 +29,7 @@ One row at the top, always there:
 
 ## The chat below the strip
 
-Under the strip is the same chat panel the Player One Rider app shows, and the `ui-rider-panel` skill has its header, chat list and footer. Two things differ here: there is no pin, because a browser's side panel stays open until they close it, and **Close the panel**, the cross at the right of that header, closes the browser's side panel. **Open in browser** opens the chat as an ordinary page in a new tab.
+Under the strip is the same chat panel the Sidekick app shows, and the `ui-rider-panel` skill has its header, chat list and footer. Two things differ here: there is no pin, because a browser's side panel stays open until they close it, and **Close the panel**, the cross at the right of that header, closes the browser's side panel. **Open in browser** opens the chat as an ordinary page in a new tab.
 
 **A chat per tab.** The panel remembers which chat each tab was on and moves to it when they switch tabs, so the chat on screen changes as they move between tabs. A tab it has not seen keeps whatever chat is open. It forgets when the browser restarts.
 

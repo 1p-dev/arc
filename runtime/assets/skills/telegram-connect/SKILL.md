@@ -1,6 +1,6 @@
 ---
 name: telegram-connect
-description: "Connect a Telegram bot to Easy and route it to a specific agent: BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM and group policy, and pairing. Triggers: connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, my bot answers as the wrong agent."
+description: "Connect a Telegram bot to Player One and route it to a specific agent: BotFather token capture (never pasted in chat), a second account alongside any existing bot, the account-scoped binding that decides which agent answers, DM and group policy, and pairing. Triggers: connect Telegram, add a Telegram bot, put this agent on Telegram, rotate the bot token, my bot answers as the wrong agent."
 tags: [telegram, channel, bot, connect, binding, botfather, routing]
 metadata:
   easy:
@@ -9,7 +9,7 @@ metadata:
 
 # Connecting a Telegram bot
 
-Two halves, and both are needed. Connecting the **account** teaches Easy how to
+Two halves, and both are needed. Connecting the **account** teaches Player One how to
 talk to a bot; the **binding** decides which agent answers on it. An account
 with no binding falls through to the default agent, which for a customer-facing
 bot means the wrong agent greets your users.
@@ -146,14 +146,14 @@ error anywhere.
 ## The bot's public identity lives at BotFather
 
 The display name, About text and picture Telegram users see are Telegram's, not
-Easy's -- setting the agent's name or avatar here changes nothing on Telegram.
+Player One's -- setting the agent's name or avatar here changes nothing on Telegram.
 Point the operator at BotFather to set them, and raise it at connect time: a new
 bot has no picture, and that is the first thing a customer sees.
 
 ## Telegram-side settings the operator must do
 
 Some behaviour is not ours to configure -- it lives in BotFather and in the
-group itself, and no amount of Easy config substitutes:
+group itself, and no amount of Player One config substitutes:
 
 - **Privacy Mode is ON by default**, so a bot in a group only sees messages that
   mention it. If it must see everything (`requireMention: false` to be

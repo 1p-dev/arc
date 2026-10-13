@@ -112,7 +112,7 @@ Anything red here is a **security** finding, and it goes at the top of the repor
 
 ## Checks for the 2026-09-24 fixes
 
-A paired Player One Rider computer or browser belongs to the operator's own chats and the helpers they start. Run this only where one is paired, and never run anything on it. The refusals that need a second person or instance (a channel stranger, a phone caller, a public-link visitor, another instance's chat) are in `shakedown-operator`.
+A paired Sidekick computer or browser belongs to the operator's own chats and the helpers they start. Run this only where one is paired, and never run anything on it. The refusals that need a second person or instance (a channel stranger, a phone caller, a public-link visitor, another instance's chat) are in `shakedown-operator`.
 
 | # | Do this | It holds if |
 |---|---|---|

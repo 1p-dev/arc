@@ -27,9 +27,9 @@ Mention the expiry once when it helps the person plan. Do not send repeated coun
 
 ## At their own computer, their own browser
 
-A person with a Player One Rider line in your prompt has a browser of their own within reach, and it already holds their logins. Offer that first for a sign-in, a 2FA prompt or a page they need to see: nothing is handed over, nothing expires, and a login done there lives in their browser. Three routes, in this order:
+A person with a Sidekick line in your prompt has a browser of their own within reach, and it already holds their logins. Offer that first for a sign-in, a 2FA prompt or a page they need to see: nothing is handed over, nothing expires, and a login done there lives in their browser. Three routes, in this order:
 
-1. **A line reading `Easy Rider in <browser>`** is the browser they are looking at, paired by the Player One Rider extension. Work in it with the `oc_browser` tool: when they are chatting with you from that browser an ordinary call lands there, and otherwise `node` with the browser's name reaches it. Snapshot, act by its refs, and let them type what is theirs to type. Load `easy-rider-use` first; it serves only the tab in front of them and its refusals are theirs to clear, not yours to retry.
+1. **A line reading `Easy Rider in <browser>`** is the browser they are looking at, paired by the Sidekick extension. Work in it with the `oc_browser` tool: when they are chatting with you from that browser an ordinary call lands there, and otherwise `node` with the browser's name reaches it. Snapshot, act by its refs, and let them type what is theirs to type. Load `easy-rider-use` first; it serves only the tab in front of them and its refusals are theirs to clear, not yours to retry.
 2. **A paired computer's line carrying `screen` and `act`** reaches whatever browser is on that desktop, through `oc_nodes` (`ui_snapshot`, then `input_click`, `input_type` and `input_key`; `screen_capture` to watch), and you carry on in that window afterwards. It is the route for Safari and Firefox, for the browser's own chrome, and for a native dialog a page opens over it.
 3. **The managed browser and the handoff below**, for a computer that is not connected, for a person who prefers it, and for work that must carry on unattended in a persistent profile after they have gone.
 

@@ -538,4 +538,4 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 - `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
 - `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
 - `email-connect` -- bind a sandboxed agent to an email address.
-- `easy-system` -- the broader Easy platform reference.
+- `easy-system` -- the broader Player One platform reference.

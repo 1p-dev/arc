@@ -211,7 +211,7 @@ Worth saying plainly to the operator, since it sounds like a step backwards: *"I
 
 ## Send-only: connecting a sending service (agent-facing)
 
-Some operators want Easy to **send** mail but not receive it -- or want a sending service (Brevo, SendGrid, Mailgun, Postmark, Amazon SES) for deliverability instead of a personal mailbox. The email channel accepts a **send-only** account: an `outbound.smtp` block + a verified `from`, and **no `inbound`**. No mailbox is watched; mail goes out over the service's SMTP relay.
+Some operators want Player One to **send** mail but not receive it -- or want a sending service (Brevo, SendGrid, Mailgun, Postmark, Amazon SES) for deliverability instead of a personal mailbox. The email channel accepts a **send-only** account: an `outbound.smtp` block + a verified `from`, and **no `inbound`**. No mailbox is watched; mail goes out over the service's SMTP relay.
 
 To the operator: *"I can send through a sending service -- which one, and do you have the sending details (server, username, key) and a from-address?"* Brand names are fine; don't say "SMTP relay".
 

@@ -59,7 +59,7 @@ tools.exec.safeBinProfiles                           -- per-binary positional li
 tools.exec.approvalRunningNoticeMs
 ```
 
-**`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Player One Rider computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
+**`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Sidekick computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
 
 **`tools.exec.strictInlineEval: true`** is a sensible hardening default. It downgrades blanket allowlists to ask-each-time for inline-eval forms.
 

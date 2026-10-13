@@ -43,7 +43,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Alerts (`/admin/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | API keys (`/admin/api-keys`) | the `ui-endpoints` skill | two tabs: **LLM endpoints**, the keys external apps use to reach this installation through its LLM endpoints, and **MCP** (`/admin/api-keys/mcp`), harness keys for a coding harness connecting over MCP: create or reissue with the MCP page's key picker, revoke, and see last use |
-| Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Player One Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
+| Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Sidekick computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
 | Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, preview, and install a missing dependency. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 | Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |

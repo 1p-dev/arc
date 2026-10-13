@@ -1,23 +1,26 @@
 ---
 name: ui-devices
 parent: ui-admin
-description: "The Devices page (/admin/devices): every browser and Player One Rider computer paired to this installation, pairing requests waiting for approval, and per device Rename, Forget and Revoke. Load when the operator asks about a pairing request, an unknown or lost device, signing a browser out, or clearing old devices."
+description: "The Devices page (/admin/devices): every browser and Sidekick computer paired to this installation, pairing requests waiting for approval, and per device Rename, Forget and Revoke. Load when the operator asks about a pairing request, an unknown or lost device, signing a browser out, or clearing old devices."
 tags: [devices, device, paired, pairing, approve, approval, reject, rename, forget, revoke, stale, sign-out, signed-in, browser, easy-rider, computer, security, lost, replace, oc-nodes, revoke-all-others]
 metadata:
   easy:
     emoji: "💻"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
 # Devices (/admin/devices)
 
-In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Player One Rider. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
+
+In the sidebar: Admin → Security → Devices. One list of everything that holds a credential for this installation: each browser a person signed in from, and each computer or browser paired through Sidekick. The page re-reads itself every fifteen seconds while open, so a request or a reconnect shows without a reload.
 
 Talk about "this computer" and "this browser", and about forgetting and revoking in the page's own words below; a device is a security matter and the two verbs mean different things.
 
 ## Pairing requests
 
-A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. **Reject** leaves it unpaired. A browser sign in from Player One Rider pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
+A device asking to pair sits at the top, with the name and hardware it claims and when it asked. A request from a machine that is already paired is a reinstall, and the row says so: "Same machine as *name*, new install". Its first offer is **Approve and replace *the old pairing***, which keeps one row for the computer instead of two; **Approve as a new device** is beside it for the rare case the person wants both. **Reject** leaves it unpaired. A browser sign in from Sidekick pairs by itself and never appears here; what appears is a computer whose key the installation does not know, and the request expires after a few minutes if nobody answers.
 
 ## The list
 
@@ -35,10 +38,10 @@ Above the list: **Forget stale devices** forgets every row not seen for fourteen
 
 ## Your half
 
-- The `oc_nodes` tool's `devices` action lists the Player One Rider computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Player One Rider extension paired. It does not list a browser someone only signed in from.
-- The `oc_nodes` tool's `forget` action removes one Player One Rider pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
+- The `oc_nodes` tool's `devices` action lists the Sidekick computers with their name, platform, hardware, whether connected now and the access each is on, or when it was last seen, and the browsers the Sidekick extension paired. It does not list a browser someone only signed in from.
+- The `oc_nodes` tool's `forget` action removes one Sidekick pairing, immediately for a computer that is offline and, for a connected one, only after its owner confirms a prompt on that computer. It is the page's Forget, never its Revoke.
 - No tool approves a request, revokes a device, renames one, or signs a browser out. Name the control and wait.
-- A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Player One Rider owner says their app reads "Access revoked", this page is where it happened.
+- A computer forgotten here can pair again with a browser sign in from the app; one revoked here cannot, and the person needs a fresh install identity. When a Sidekick owner says their app reads "Access revoked", this page is where it happened.
 
 ## Related places
 
@@ -47,6 +50,6 @@ Common destinations from here, with the routes to build links from -- the route 
 - Vault, where an agent's standing permissions are granted -- `/admin/vault`
 - API keys, the other credentials external things hold -- `/admin/api-keys`
 
-The `web-ui-pages` skill is the authority for any route not listed here -- never guess one. The Player One Rider app's own side of a pairing (sign in, sign out, remove connection) is the `ui-rider-app` skill.
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one. The Sidekick app's own side of a pairing (sign in, sign out, remove connection) is the `ui-rider-app` skill.
 
-Coverage is partial: you list and forget Player One Rider computers with the `oc_nodes` tool; approving, revoking, renaming and everything about browsers is the operator's, on the page.
+Coverage is partial: you list and forget Sidekick computers with the `oc_nodes` tool; approving, revoking, renaming and everything about browsers is the operator's, on the page.

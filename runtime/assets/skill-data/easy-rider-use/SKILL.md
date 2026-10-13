@@ -1,16 +1,19 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for a computer or browser paired through Player One Rider: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
+description: "Operating manual for a computer or browser paired through Sidekick: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
   easy:
     emoji: "⌨️"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# Working on a computer through Player One Rider
+# Working on a computer through Sidekick
+
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
 
 The manual behind `rider-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 
@@ -153,7 +156,7 @@ The two verbs stand alone as well, for a look that belongs to no action:
 
 ### The foreground
 
-Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Player One Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
+Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Sidekick puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
 
 ### What bites on Windows
 
@@ -163,7 +166,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 ## In the person's own browser
 
-The Player One Rider extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
+The Sidekick extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
 
 ```
 [Easy Rider in Brave on Windows: Change things: page, act]
@@ -217,10 +220,10 @@ On a site you do not know, ask for the snapshot with no filters at all. A small 
 
 | Code | What to do |
 |---|---|
-| `RIDER_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Player One Rider panel, or to turn the pause off. |
+| `RIDER_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Sidekick panel, or to turn the pause off. |
 | `RIDER_TOOL_NOT_GRANTED` | The access is already right and that box is not ticked; `details.tool` names it, `page`, `act` or `tabs`. Ask them to tick it. Raising the access is not the control that fixes this. |
 | `RIDER_TAKEOVER_REQUIRED` | They denied the prompt, or nobody answered it. Say what the page is for and ask them to press **Allow once**, or **Allow always** if they would rather not be asked again. |
-| `RIDER_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. **The refusal names the site and tells you nothing else: not the title, not what is on the page, not which part of the site they are on.** Say that you cannot see it and name the site; do not say what the page is, and never state a title you have not read. A refusal answered with a confident description reads to a person as proof their list failed, and on 2026-09-20 one did exactly that. Only they can take the site off the list, in the Player One Rider panel. Ask, or do the work another way. |
+| `RIDER_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. **The refusal names the site and tells you nothing else: not the title, not what is on the page, not which part of the site they are on.** Say that you cannot see it and name the site; do not say what the page is, and never state a title you have not read. A refusal answered with a confident description reads to a person as proof their list failed, and on 2026-09-20 one did exactly that. Only they can take the site off the list, in the Sidekick panel. Ask, or do the work another way. |
 | `RIDER_PAGE_NOT_ATTACHABLE` | The tab is one no extension may attach to: the browser's own pages (`chrome://`, `brave://`), the Web Store, another extension's page. Ask them for an ordinary web page. |
 | `RIDER_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
 | `RIDER_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
@@ -265,7 +268,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Player One Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Sidekick computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 

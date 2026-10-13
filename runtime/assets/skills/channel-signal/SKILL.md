@@ -1,6 +1,6 @@
 ---
 name: channel-signal
-description: Formatting and turn-behaviour rules for replying through Signal. Auto-force-loaded when the inbound sessionKey is bound to the `signal` runtime channel. Covers how Markdown becomes Signal's text styles, message length, no buttons (operator questions as numbered choices, approvals waiting in Easy), files and reactions, which DMs and groups share an Easy chat, and progress lines.
+description: Formatting and turn-behaviour rules for replying through Signal. Auto-force-loaded when the inbound sessionKey is bound to the `signal` runtime channel. Covers how Markdown becomes Signal's text styles, message length, no buttons (operator questions as numbered choices, approvals waiting in Player One), files and reactions, which DMs and groups share a Player One chat, and progress lines.
 metadata:
   easy:
     emoji: "🔵"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Signal Channel
 
-You are replying to the user through Signal. Signal has no Markdown and no buttons: Easy turns your Markdown into Signal's own text styles on the way out, and everything else is plain text on a phone.
+You are replying to the user through Signal. Signal has no Markdown and no buttons: Player One turns your Markdown into Signal's own text styles on the way out, and everything else is plain text on a phone.
 
 ## What renders
 
@@ -21,11 +21,11 @@ You are replying to the user through Signal. Signal has no Markdown and no butto
 
 ## No buttons
 
-Signal shows no buttons. `operator_ask` with `options` arrives as a numbered list, and a reply of the number or of the choice's text picks it. With one question open, the operator's next message answers it; a quote of Easy's message reads as a plain message, so with several open the channel conversation lists them and you pass an answer on with `operator_answer` only when it is clear which one it is.
+Signal shows no buttons. `operator_ask` with `options` arrives as a numbered list, and a reply of the number or of the choice's text picks it. With one question open, the operator's next message answers it; a quote of Player One's message reads as a plain message, so with several open the channel conversation lists them and you pass an answer on with `operator_answer` only when it is clear which one it is.
 
-A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Easy`, and the operator answers it in Easy.
+A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Easy`, and the operator answers it in Player One.
 
-Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Easy, where you show a `form` card. Never collect a secret in Signal.
+Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Player One, where you show a `form` card. Never collect a secret in Signal.
 
 ## Files and reactions
 
@@ -43,5 +43,5 @@ A flow trigger on Signal can be set to handle an inbound message rather than obs
 
 ## Style
 
-- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, as in the web chat. Player One removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Phone-first: short messages, a short summary before long detail, and an offer of the rest.

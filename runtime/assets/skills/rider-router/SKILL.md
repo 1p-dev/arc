@@ -1,6 +1,6 @@
 ---
 name: rider-router
-description: "Router for a computer paired through Player One Rider, the user's own or one they name (PC or Mac: its desktop, screen, files and apps), and for their own browser when the extension paired it. Use when they say on my machine, my computer, the office PC, the NAS, my screen, my browser, this page, the tab I am looking at, run this locally, install Player One Rider, connect my computer."
+description: "Router for a computer paired through Sidekick, the user's own or one they name (PC or Mac: its desktop, screen, files and apps), and for their own browser when the extension paired it. Use when they say on my machine, my computer, the office PC, the NAS, my screen, my browser, this page, the tab I am looking at, run this locally, install Sidekick, connect my computer."
 tier: core
 tags: [easy-rider, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
@@ -8,12 +8,15 @@ metadata:
     emoji: "🖥️"
     always: false
 disable-model-invocation: true
-# dev (not loaded -- frontmatter comment): One-screen entry for Player One Rider, reached from nano-common-router. Children in skill-data, unsearchable, loaded by name from here.
+# dev (not loaded -- frontmatter comment): One-screen entry for Sidekick, reached from nano-common-router. Children in skill-data, unsearchable, loaded by name from here.
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# Player One Rider
+# Sidekick
 
-Player One Rider is the companion app that pairs a Windows PC or Mac to this instance. A person can pair several, the one they are sitting at and others they name (the office PC, the NAS), each with its own access and its own line in this chat, a system message written when the chat starts and again whenever that computer connects, disconnects or changes access. The newest line for a computer is how it is now:
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
+
+Sidekick is the companion app that pairs a Windows PC or Mac to this instance. A person can pair several, the one they are sitting at and others they name (the office PC, the NAS), each with its own access and its own line in this chat, a system message written when the chat starts and again whenever that computer connects, disconnects or changes access. The newest line for a computer is how it is now:
 
 ```
 [Easy Rider on Frank's PC (Dell XPS 15 9530, Intel Core i7-13700H, 32 GB): Full access, PowerShell 7]
@@ -23,7 +26,7 @@ Player One Rider is the companion app that pairs a Windows PC or Mac to this ins
 
 The name is the computer, and the machine itself follows it when the companion said what it is, which is how you know whether a heavy job belongs there at all. The middle is the access its owner chose, the bracket is what they ticked and which folders they shared, and the last part is the shell. Four accesses: **Off** admits nothing; **Observe only** reads (`screen`, `files` read-only); **Change things** does what is ticked (`screen`, `act`, `shell`, `files`); **Full access** has everything on. Read the line before you plan, as a summary written when something changed rather than a live reading. Before you tell the person something is not allowed, check it now: `oc_nodes` with `devices` lists every connection, browsers included, with its access as it stands, and the call itself answers too, since a refusal names the entry or the tick that is missing. Only the person can change their access, on the connection's page in the app.
 
-A line that reads **in** rather than **on** is the browser the person is using, paired by the Player One Rider extension rather than by the app. Three accesses there, not four, since a browser has no shell and no files, and three ticks: `page` (see the page), `act` (click, type, keys, navigate, which implies seeing) and `tabs` (open a tab, close one, bring one to the front), the last of which is off unless the person ticked it. It answers the `oc_browser` tool and nothing else (not `browser`, which is not a registered name: a call by it fails), so `exec` and `oc_nodes` are for computers only. **When they are chatting with you from that browser, page work goes there by itself**: an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet, and there is nothing to pass. When that line is in this chat but they are writing to you from somewhere else, or two browsers are paired, name the one you mean with `node`. Then a paired computer's acting tools, then a managed browser of Player One's own. What is different in a browser is in `easy-rider-use`, and reading it first saves turns.
+A line that reads **in** rather than **on** is the browser the person is using, paired by the Sidekick extension rather than by the app. Three accesses there, not four, since a browser has no shell and no files, and three ticks: `page` (see the page), `act` (click, type, keys, navigate, which implies seeing) and `tabs` (open a tab, close one, bring one to the front), the last of which is off unless the person ticked it. It answers the `oc_browser` tool and nothing else (not `browser`, which is not a registered name: a call by it fails), so `exec` and `oc_nodes` are for computers only. **When they are chatting with you from that browser, page work goes there by itself**: an ordinary `oc_browser` call lands in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet, and there is nothing to pass. When that line is in this chat but they are writing to you from somewhere else, or two browsers are paired, name the one you mean with `node`. Then a paired computer's acting tools, then a managed browser of Player One's own. What is different in a browser is in `easy-rider-use`, and reading it first saves turns.
 
 These machines are the operator's, so they answer the operator's own chats and the helpers those start. In a chat somebody outside this instance started, in a sandboxed agent, for a channel sender or a phone caller who is not the operator, and for work any of those passed on (a teammate message, a helper chat, a coding-harness session, a job they created), `exec` on a node, `oc_nodes` and `oc_browser` on their browser answer with a refusal: do the work on this instance instead, and pass on the refusal's advice when the person may be the operator.
 
@@ -36,13 +39,13 @@ These machines are the operator's, so they answer the operator's own chats and t
 - **Their browser** is on that desktop too. For a sign-in, a 2FA prompt or a page they need to see, offer their own browser before a managed browser: it already holds their logins, and nothing is handed over. The extension's own line is the better route where there is one, and the acting tools are the answer otherwise, for Safari and Firefox, and for the browser's own chrome and the native dialogs a page opens. `browser-login` says when each applies.
 - **Full access** is the person's own account with no sandbox. Say what you are about to do, prefer the reversible step, and check before deleting, overwriting or installing.
 
-The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and fail on a Player One Rider computer: every shell command goes through `exec`.
+The `oc_nodes` tool's `run` and `invoke` actions are for headless node hosts and fail on a Sidekick computer: every shell command goes through `exec`.
 
 ## No standing line for the computer they mean
 
-Call `oc_nodes` with `devices` before answering. A computer listed but not connected is installed and paired: ask them to open Player One Rider on it and sign in, and carry on when its line appears. Nothing listed means a first install: `easy-rider-setup`. Someone whose computer is merely asleep, sent to download an installer, ends up reinstalling and still not connected.
+Call `oc_nodes` with `devices` before answering. A computer listed but not connected is installed and paired: ask them to open Sidekick on it and sign in, and carry on when its line appears. Nothing listed means a first install: `easy-rider-setup`. Someone whose computer is merely asleep, sent to download an installer, ends up reinstalling and still not connected.
 
-A person chatting from the Player One Rider app is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
+A person chatting from the Sidekick app is in its side panel at the edge of their screen: every link you give them opens in their browser and every preview opens as a window of its own, and nothing about which window they are in changes what you may do on the computer.
 
 ## The detail lives in six skills
 
@@ -52,7 +55,7 @@ A person chatting from the Player One Rider app is in its side panel at the edge
 | Getting the app from **rider.host.example.com**, installing it, installing the browser extension, signing in, pairing, and choosing the access and its ticks | `easy-rider-setup` |
 | A refusal, a computer that will not connect or has gone, a missing OS permission, a stale pairing, an instance too old to sign a browser in, a snapshot that came back blank | `easy-rider-troubleshoot` |
 | Where a control is in the app itself: the menu, the Connections and Connection pages, the Access section and its tick boxes, the take control prompt, the setup wizard and the Mac's Permissions card, updates | `ui-rider-app` |
-| The side panel and chat windows the app opens, where a Rider person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-rider-panel` |
+| The side panel and chat windows the app opens, where a Sidekick person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-rider-panel` |
 | The EXTENSION's own panel in their browser, which is a different surface: the strip, the Connection view, the three accesses and their ticks, naming this browser, the sites Player One never sees, the prompt that asks before a page is used, Stop and Pause | `ui-rider-browser-panel` |
 
 ## Related

@@ -65,7 +65,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Engram](memory/engram.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
-- [Player One Rider](subsystems/easy-rider.md)
+- [Sidekick](subsystems/easy-rider.md)
 
 ## Reference (Phase 3)
 

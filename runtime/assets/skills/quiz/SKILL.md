@@ -75,7 +75,7 @@ Save the round's result first (Keeping results): the score card waits and ends y
 
 ## On a channel
 
-Questions work as buttons, and the settled message shows ✓ or ✗ with the note. Flashcards arrive as their fronts and a link to Easy: say the cards are best in Easy, or offer a quiz instead. Prefer questions with no picture there, since pictures do not reach the channel.
+Questions work as buttons, and the settled message shows ✓ or ✗ with the note. Flashcards arrive as their fronts and a link to Player One: say the cards are best in Player One, or offer a quiz instead. Prefer questions with no picture there, since pictures do not reach the channel.
 
 ## Keeping results
 

@@ -52,7 +52,7 @@ Tell them three things plainly. Ollama has no login, so anyone holding the URL c
 
 The serving port is open to anyone who learns the hostname. Before the tunnel starts, that `sshd` takes keys only, with password login off (the `ssh-into-windows` rules apply to any host), and the tunnel stops when the work is done.
 
-A paired computer already gives you a shell through `exec`, so SSH earns its place for machines Player One Rider does not run on (a Linux server, a NAS) and for the person's own tools reaching something remote (scp, rsync, an editor's remote mode).
+A paired computer already gives you a shell through `exec`, so SSH earns its place for machines Sidekick does not run on (a Linux server, a NAS) and for the person's own tools reaching something remote (scp, rsync, an editor's remote mode).
 
 ## Handing back
 

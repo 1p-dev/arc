@@ -1,18 +1,21 @@
 ---
 name: ui-rider-app
 parent: rider-router
-description: "The Player One Rider app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and Permissions card. Load when the operator asks where a control in the app is, what it does, or how to change what Player One may do on their computer."
+description: "The Sidekick app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and Permissions card. Load when the operator asks where a control in the app is, what it does, or how to change what Player One may do on their computer."
 tier: deferred
 tags: [easy-rider, rider, app, tray, menu-bar, connections, connection, access, observe-only, change-things, full-access, folders, take-control, wizard, permissions, screen-recording, accessibility, updates, windows, macos, about, add-connection, pause, idle-timeout, companion, tick-boxes, refusal]
 metadata:
   easy:
     emoji: "🧭"
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): sidekick-bridge. The "Until the next release" paragraph under the title, and the app's own labels below that still read Easy Rider, change when the Sidekick release that renames the app's own strings ships (plan, Phase D).
 ---
 
-# The Player One Rider app
+# The Sidekick app
 
-Player One Rider is a small application that lives in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) and in the menu bar on a Mac. It has no main window of its own that stays open: a click on its icon opens the side panel with the person's chats, a right click opens its menu, and the menu opens a companion window for managing connections. Everything below is the person's to change, on their own screen; you can see the result of their choices in your standing line and in the `oc_nodes` tool, and you can guide them to the control, but nothing in the app is yours to set.
+Until the next release, the app, its tray or menu bar menu, the browser extension and the download page still show the name "Easy Rider": when you point a person at something on their screen, use the name they will see there.
+
+Sidekick is a small application that lives in the tray on Windows (the notification area by the clock, sometimes behind the ^ arrow) and in the menu bar on a Mac. It has no main window of its own that stays open: a click on its icon opens the side panel with the person's chats, a right click opens its menu, and the menu opens a companion window for managing connections. Everything below is the person's to change, on their own screen; you can see the result of their choices in your standing line and in the `oc_nodes` tool, and you can guide them to the control, but nothing in the app is yours to set.
 
 The words in bold are the app's own. Use them, and use "connection" for what the app pairs to, never "profile".
 
@@ -24,7 +27,7 @@ Right click the icon (on a Mac, the menu is also on the panel's own header). It 
 - **Access: <what is allowed>** is the active connection's access as text, and cannot be changed here. While paused it reads **Access: paused (<what it will be> when resumed)**.
 - **Pause all access** is the emergency stop: the computer admits nothing until it is turned back on, and every connection's choices are kept as they were.
 - **Take control requested...** appears only while an agent is asking for the foreground, and reopens the prompt. **Paused: Hand back** appears after the person took control, and gives the keyboard and mouse back to the agent, which looks at the window afresh first. **Agent is controlling: Take control** appears while an agent holds the foreground and pauses its input until they hand back.
-- **About Player One Rider** shows the version in full, the platform, and **Check for updates** with its answer in place.
+- **About Easy Rider** shows the version in full, the platform, and **Check for updates** with its answer in place.
 - **Update to <version> and restart** is present only while an update is waiting, and does the whole thing from that one choice; the item shows its progress. A waiting update is also a red badge with a 1 on the icon. Nothing pops up by itself.
 - **Settings...** opens the companion window (on a Mac, the Settings window, also at Command-comma). **Quit** closes every window, disconnects cleanly and leaves nothing running.
 
@@ -34,7 +37,7 @@ The icon's tooltip says the access and, when one applies, that an agent is contr
 
 One window, three views. Windows shows them as pages with a back arrow; a Mac shows the connections in a sidebar beside the selected one's detail.
 
-**Connections** lists one card per saved connection, the active one first: its name, its host and status word (**Connected**, **Connecting**, **Reconnecting**, **Problem**, **Not connected** when the active one is off, and **Not selected** for every inactive one, which is in no state at all because nothing is talking to it), the active one's access, and the instance's own facts (version, agent count, sessions, uptime) once known, with the faces of its agents underneath. Clicking a face opens that agent's chat. **Add connection** is below the cards. Then **This app**: **Start with Windows** or **Start at login** (on for a fresh install; turning it off sticks), **Version** with **Check for updates**, and **Set up Player One Rider...**, which runs the wizard again. On a Mac this section, with the **Permissions** card, is the Settings window.
+**Connections** lists one card per saved connection, the active one first: its name, its host and status word (**Connected**, **Connecting**, **Reconnecting**, **Problem**, **Not connected** when the active one is off, and **Not selected** for every inactive one, which is in no state at all because nothing is talking to it), the active one's access, and the instance's own facts (version, agent count, sessions, uptime) once known, with the faces of its agents underneath. Clicking a face opens that agent's chat. **Add connection** is below the cards. Then **This app**: **Start with Windows** or **Start at login** (on for a fresh install; turning it off sticks), **Version** with **Check for updates**, and **Set up Easy Rider...**, which runs the wizard again. On a Mac this section, with the **Permissions** card, is the Settings window.
 
 **Connection** is one connection's page, in this order:
 
@@ -70,15 +73,15 @@ A small always-on-top window titled **Take control requested**, with the reason 
 
 ## The setup wizard and the Permissions card
 
-A launch with no connection saved opens the wizard by itself, and **Set up Player One Rider...** runs it again: **Welcome**, **Connect** (the Add connection box; skipped when a connection exists), **Access** (the four choices, starting at Observe only, each saying which grants it needs on this platform), one step per grant the chosen access needs, and **Done**, with a summary and the start-at-login box. Every step has Back, Continue and **Skip for now**; skipping leaves the access as chosen and the grant missing.
+A launch with no connection saved opens the wizard by itself, and **Set up Easy Rider...** runs it again: **Welcome**, **Connect** (the Add connection box; skipped when a connection exists), **Access** (the four choices, starting at Observe only, each saying which grants it needs on this platform), one step per grant the chosen access needs, and **Done**, with a summary and the start-at-login box. Every step has Back, Continue and **Skip for now**; skipping leaves the access as chosen and the grant missing.
 
-On a Mac the grants are the operating system's: **Screen Recording** for seeing the screen and **Accessibility** for clicking and typing. A grant step explains what the grant lets Player One do and has **Open System Settings**, which opens the right pane, and a live **Granted** / **Not granted** line. Screen Recording reaches a fresh start only, so that step offers **Relaunch Player One Rider** after they come back; Accessibility reaches the running app in seconds. Until the Mac build is signed, these grants have to be given again after each update, and the app says so: when a grant the chosen access needs has stopped counting after an update, the wizard opens by itself at that grant's step. The **Permissions** card under This app shows each grant's state with **Open System Settings** per row and **Run setup again**; it is where someone fixes a grant without touching their access, and where a refusal of yours for a missing grant should send them. Windows needs no grants for seeing or acting.
+On a Mac the grants are the operating system's: **Screen Recording** for seeing the screen and **Accessibility** for clicking and typing. A grant step explains what the grant lets Player One do and has **Open System Settings**, which opens the right pane, and a live **Granted** / **Not granted** line. Screen Recording reaches a fresh start only, so that step offers **Relaunch Easy Rider** after they come back; Accessibility reaches the running app in seconds. Until the Mac build is signed, these grants have to be given again after each update, and the app says so: when a grant the chosen access needs has stopped counting after an update, the wizard opens by itself at that grant's step. The **Permissions** card under This app shows each grant's state with **Open System Settings** per row and **Run setup again**; it is where someone fixes a grant without touching their access, and where a refusal of yours for a missing grant should send them. Windows needs no grants for seeing or acting.
 
 ## What you can see and do
 
 - Your standing line carries the computer's name, the machine it is, its access and ticks, the shared folders and the shell; the `rider-router` skill reads it. The `oc_nodes` tool's `devices` action lists every computer paired to this instance with whether it is connected now, and its `forget` action removes a pairing (a connected computer's owner is asked to confirm first).
 - Nothing in the app can be changed from here: no tool signs in, changes access, ticks a box, adds a folder, pauses, or answers a prompt. Name the control and wait for them.
-- A computer paired but not connected needs only Player One Rider opened on it and, if it says signed out, **Sign in with browser**; nothing needs reinstalling. The `easy-rider-troubleshoot` skill has every refusal and its fix.
+- A computer paired but not connected needs only Sidekick opened on it and, if it says signed out, **Sign in with browser**; nothing needs reinstalling. The `easy-rider-troubleshoot` skill has every refusal and its fix.
 
 ## Related places
 
