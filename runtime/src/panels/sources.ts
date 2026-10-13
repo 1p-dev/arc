@@ -220,6 +220,13 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
       }
       return { ok: true, source: { providerId } };
     }
+    case "card": {
+      const uiId = boundedString(raw.uiId, MAX_ID);
+      if (!uiId || !/^ui_[A-Za-z0-9]+$/.test(uiId)) {
+        return refuse("invalid_source", "A card tab needs uiId, the id ui_show returned for a card shown in this chat.");
+      }
+      return { ok: true, source: { uiId } };
+    }
   }
 }
 
@@ -450,6 +457,8 @@ export async function resolvePanelSource(
     case "browser":
     case "forge":
     case "provider-approval":
+    case "card":
+      // A card's owner is checked by the service, which knows the chat (card-owner.ts).
       return { ok: true, source };
   }
 }

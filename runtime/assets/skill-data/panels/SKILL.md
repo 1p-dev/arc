@@ -1,7 +1,7 @@
 ---
 name: panels
 parent: channel-webchat
-description: "Show files, folders, sites, the managed browser, flows, agent templates and provider approvals in tabs beside the web chat with the panels tool: which kind to open, naming tabs, reusing and closing them, and reading what the person did with them."
+description: "Show files, folders, sites, the managed browser, flows, agent templates, provider approvals and cards in tabs beside the web chat with the panels tool: which kind to open, naming tabs, reusing and closing them, and reading what the person did with them."
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
@@ -17,7 +17,7 @@ Show what you make. Open a tab without being asked for a draft, report, page, fl
 
 ## Which kind
 
-- **`file`** (`workspaceId`, `path`): one workspace file. Documents, Markdown, PDF, Word, Excel, images, video, code, and an HTML page that is self-contained in one file. The tab follows the file: your later writes and edits refresh it, so do not open it again after each change. An HTML file renders alone, so its relative CSS, scripts and images fail; host the folder instead (`hosting-router`).
+- **`file`** (`workspaceId`, `path`): one workspace file. Documents, Markdown, PDF, Word, Excel, images, video, code, and an HTML page that is self-contained in one file. The tab follows the file: your later writes and edits refresh it, so do not open it again after each change. An HTML file's own stylesheets, scripts and pictures beside it load with it; what a script fetches while it runs, and what a stylesheet loads itself, do not, so host the folder for a full site (`hosting-router`).
 - **`folder`** (`workspaceId`, optional `path`): the workspace's file browser, for the person to look around in.
 - A **`file`** tab can point at lines: pass `line` (and `lineEnd`) to open a text file with those lines highlighted and scrolled to, when you want the person to look at a particular place. Audio and video files play in a file tab.
 - A YouTube or Vimeo address opened as a **`url`** tab plays in its player inside the tab; give the page's normal address, the tab turns it into the player.
@@ -26,6 +26,7 @@ Show what you make. Open a tab without being asked for a draft, report, page, fl
 - **`flow`** (`workspaceId`, `path` to `flows/<name>/FLOW.md`): the flow visualiser. `panel_command`'s `flowdown.*` commands then steer it.
 - **`forge`** (optional `templateId`): the agent template catalogue, one per chat. `panel_command`'s `forge.*` commands steer it (`forge` skill).
 - **`provider-approval`** (`providerId`): a provider waiting for the person's approval.
+- **`card`** (`uiId`): a card you showed in this chat with `ui_show`, moved into a tab. To show a new card in a tab, call `ui_show` with `placement: "tab"` instead, and with the `tabId` it returned to show the next card in the same tab (a quiz's next question). A card in a tab answers and updates (`ui_update`) as it would in the chat, and the chat shows a line pointing to it.
 
 ## Titles
 

@@ -50,6 +50,10 @@ Fill each with `ui_show { recipe, title, summary, data }`, the data shaped as ab
 - Several right: adapt the components (variant multipleSelection, min and max, no autoSubmit, chooseLabel "Check"), with `answer` a list.
 - A revealed question is settled and its pick cannot be changed; asking it again is a new card.
 
+## In a tab beside the chat
+
+In the web chat, keep a quiz, flashcards or a lesson's checks in one tab: the first card with `placement: "tab"`, every card after it (the next question, the score) with `placement: "tab"` and the `tabId` the first result gave. The tab stays in view as the conversation goes on, and the chat shows a line pointing to it. On a channel the card comes into the chat, and the result says so.
+
 ## Flashcards
 
 - `ui_show { recipe: "flip-cards", data }`: a short unique `value` per card, a short front, the meaning and one example on the back.

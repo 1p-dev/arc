@@ -77,6 +77,12 @@ export const UI_UPDATE_TOOL_NAME = "ui_update";
 
 export const UI_SHOW_WAITING_MESSAGE = "Card shown. The answer arrives as the next user message. End your turn now.";
 export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
+/** A card shown in a tab beside the chat (planning/panels phase 3): the chat carries a line pointing to it. */
+export const UI_SHOW_TAB_WAITING_MESSAGE =
+  "Card shown in a tab beside the chat; the chat shows a line pointing to it. The answer arrives as the next user message. End your turn now.";
+export const UI_SHOW_TAB_SHOWN_MESSAGE = "Card shown in a tab beside the chat; the chat shows a line pointing to it. Carry on.";
+/** Why a card asked for in a tab is in the chat instead: tabs are the web chat's, and the card is never refused for it. */
+export const UI_SHOW_NO_TAB_HINT = "There are no tabs here (a channel or a sandboxed run), so the card is in the chat.";
 export const UI_INVALID_HINT =
   "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
 /** A sandboxed agent cannot load the skill. */
@@ -155,6 +161,13 @@ export type UiToolsDeps = CardBuildDeps & {
   newId?: () => string;
   /** Cards on channels (slice 6): where a card shown in a channel turn goes, and the send. */
   channels?: Pick<CardChannels, "routeFor" | "project">;
+  /**
+   * Puts a shown card in a tab beside the chat (planning/panels phase 3), wired to the panels service at install.
+   * `tabId` names a card tab of this chat to show it in instead of opening another; any other id opens a new tab.
+   */
+  showInTab?: (args: { sessionKey: string; uiId: string; title: string; tabId?: string }) => Promise<
+    { ok: true; tabId: string } | { ok: false; message: string }
+  >;
 };
 
 export type UiToolResult = { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
@@ -200,6 +213,17 @@ export const UiShowInput = {
       type: "array",
       items: { type: "string" },
       description: "The action names that answer the card once. Other actions are repeatable.",
+    },
+    placement: {
+      type: "string",
+      enum: ["chat", "tab"],
+      description:
+        "Where the card shows. chat (the default): in your reply. tab: in a tab beside the chat that stays in view while the conversation goes on, for something the person works through over several turns (a quiz, flashcards, a long form, a checklist); the chat shows a line pointing to it, its answers arrive as usual, and ui_update changes it in place. Only the web chat has tabs; elsewhere the card shows in the chat.",
+    },
+    tabId: {
+      type: "string",
+      description:
+        "With placement tab: the tabId a previous ui_show returned, to show this card in that tab instead of opening another (the next question of a quiz).",
     },
   },
 } as const;
@@ -504,13 +528,41 @@ export function createUiTools(deps: UiToolsDeps): {
       if (turn) {
         rememberWaiting(turn, record.uiId);
       }
-      const notes = fillNotes();
+      // In a tab beside the chat when asked for and there are tabs (the web chat); elsewhere the card is in the chat
+      // and the result says so, never refused for it (planning/panels phase 3).
+      let tabId: string | null = null;
+      let tabNote: string | null = null;
+      if (params.placement === "tab") {
+        if (onChannel || ctx.sandboxed || !sessionKey || !deps.showInTab) {
+          tabNote = UI_SHOW_NO_TAB_HINT;
+        } else {
+          const placed = await deps.showInTab({
+            sessionKey,
+            uiId: record.uiId,
+            title: record.title,
+            ...(typeof params.tabId === "string" && params.tabId ? { tabId: params.tabId } : {}),
+          });
+          if (placed.ok) {
+            tabId = placed.tabId;
+          } else {
+            tabNote = `The card is in the chat: ${placed.message}`;
+          }
+        }
+      }
+      const notes = [...fillNotes(), ...(tabNote ? [tabNote] : [])];
       const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",
         actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
         final: record.finalActions,
-        message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
+        ...(tabId ? { tabId } : {}),
+        message: tabId
+          ? record.wait
+            ? UI_SHOW_TAB_WAITING_MESSAGE
+            : UI_SHOW_TAB_SHOWN_MESSAGE
+          : record.wait
+            ? UI_SHOW_WAITING_MESSAGE
+            : UI_SHOW_SHOWN_MESSAGE,
         ...(notes.length > 0 ? { hint: notes.join(" ") } : {}),
       });
       if (route) {

@@ -7,7 +7,7 @@
  * (`service.ts`), so there is one writer and one shape.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval"] as const;
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card"] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 /** A tab's name as the person reads it on the band: short, one line (planning/panels B10). */
@@ -36,6 +36,8 @@ export type PanelBrowserSource = { url: string };
 export type PanelFlowSource = { workspaceId: string; path: string };
 export type PanelForgeSource = { templateId?: string };
 export type PanelProviderApprovalSource = { providerId: string };
+/** A card this chat showed with `ui_show` (phase 3): it draws, updates and answers in the tab as it would in the chat. */
+export type PanelCardSource = { uiId: string };
 
 export type PanelSourceByKind = {
   file: PanelFileSource;
@@ -45,6 +47,7 @@ export type PanelSourceByKind = {
   flow: PanelFlowSource;
   forge: PanelForgeSource;
   "provider-approval": PanelProviderApprovalSource;
+  card: PanelCardSource;
 };
 
 export type PanelTabView = Record<string, string | number | boolean | null>;

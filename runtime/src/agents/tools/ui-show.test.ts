@@ -37,7 +37,10 @@ import {
   UI_SHOW_DESCRIPTION,
   UI_SHOW_DESCRIPTION_SANDBOXED,
   UI_SHOW_RECIPE_MESSAGE,
+  UI_SHOW_NO_TAB_HINT,
   UI_SHOW_SHOWN_MESSAGE,
+  UI_SHOW_TAB_SHOWN_MESSAGE,
+  UI_SHOW_TAB_WAITING_MESSAGE,
   UI_SHOW_WAITING_MESSAGE,
   UI_UNSUPPORTED_CHANNEL_MESSAGE,
   type UiTool,
@@ -794,5 +797,59 @@ describe("ui_update", () => {
       message: expect.stringContaining("the limit is 64"),
     });
     expect(store.get(uiId)?.revision).toBe(1);
+  });
+});
+
+describe("ui_show { placement: \"tab\" } (planning/panels phase 3)", () => {
+  const card = { title: "Capital cities", components: confirmSpec.components, data: { body: "b" }, finalActions: ["confirm"] };
+
+  it("shows the card in a tab beside the web chat, stored as any card, and says the chat points to it", async () => {
+    const showInTab = vi.fn(async () => ({ ok: true as const, tabId: "t3" }));
+    const out = result(await tools({ showInTab }).uiShow({ sessionKey: SESSION, messageChannel: "webchat" }).execute("c", { ...card, placement: "tab" }));
+    expect(showInTab).toHaveBeenCalledWith({ sessionKey: SESSION, uiId: "ui_aaaaaaaaaaaaaaaaaaaa", title: "Capital cities" });
+    expect(out).toMatchObject({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "waiting", tabId: "t3", message: UI_SHOW_TAB_WAITING_MESSAGE });
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).toMatchObject({ title: "Capital cities", wait: true });
+    // A display card in a tab carries on.
+    const display = result(await tools({ showInTab }).uiShow({ sessionKey: SESSION }).execute("c", { ...card, finalActions: [], placement: "tab" }));
+    expect(display).toMatchObject({ status: "shown", tabId: "t3", message: UI_SHOW_TAB_SHOWN_MESSAGE });
+  });
+
+  it("shows the next card in the tab it names: the next question of a quiz", async () => {
+    const showInTab = vi.fn(async () => ({ ok: true as const, tabId: "t3" }));
+    await tools({ showInTab }).uiShow({ sessionKey: SESSION }).execute("c", { ...card, placement: "tab", tabId: "t3" });
+    expect(showInTab).toHaveBeenCalledWith(expect.objectContaining({ tabId: "t3" }));
+  });
+
+  it("keeps a channel turn's and a sandboxed run's card in the chat, never refused for it, and says so", async () => {
+    const showInTab = vi.fn(async () => ({ ok: true as const, tabId: "t1" }));
+    const route = { channel: "telegram", to: "telegram:5550001", allowedSenders: ["operator", "telegram:5550001"] };
+    const channels = { routeFor: vi.fn(() => route), project: vi.fn(async () => {}) };
+    const onTelegram = result(
+      await tools({ showInTab, channels })
+        .uiShow({ sessionKey: SESSION, messageChannel: "telegram", messageTo: "telegram:5550001", requesterSenderId: "5550001" })
+        .execute("c", { ...card, placement: "tab" }),
+    );
+    expect(onTelegram).toMatchObject({ status: "waiting", message: UI_SHOW_WAITING_MESSAGE, hint: UI_SHOW_NO_TAB_HINT });
+    expect(onTelegram).not.toHaveProperty("tabId");
+    expect(channels.project).toHaveBeenCalledTimes(1);
+    const sandboxed = result(await tools({ showInTab }).uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", { ...card, placement: "tab" }));
+    expect(sandboxed).toMatchObject({ status: "waiting", message: UI_SHOW_WAITING_MESSAGE, hint: UI_SHOW_NO_TAB_HINT });
+    expect(showInTab).not.toHaveBeenCalled();
+  });
+
+  it("puts the card in the chat when the tab cannot open, saying why", async () => {
+    const showInTab = vi.fn(async () => ({ ok: false as const, message: "This chat already has 12 tabs open." }));
+    const out = result(await tools({ showInTab }).uiShow({ sessionKey: SESSION }).execute("c", { ...card, placement: "tab" }));
+    expect(out).toMatchObject({ status: "waiting", message: UI_SHOW_WAITING_MESSAGE, hint: "The card is in the chat: This chat already has 12 tabs open." });
+    expect(out).not.toHaveProperty("tabId");
+  });
+
+  it("holds a tab card that waits to the one waiting card a turn, checked before any tab opens", async () => {
+    const showInTab = vi.fn(async () => ({ ok: true as const, tabId: "t1" }));
+    const uiShow = tools({ showInTab }).uiShow({ sessionKey: SESSION, runId: "run-1" });
+    expect(result(await uiShow.execute("c", { ...card, placement: "tab" }))).toMatchObject({ status: "waiting", tabId: "t1" });
+    const second = result(await uiShow.execute("c", { ...card, placement: "tab", tabId: "t1" }));
+    expect(second).toMatchObject({ error: "ui_card_waiting", waitingFor: "ui_aaaaaaaaaaaaaaaaaaaa" });
+    expect(showInTab).toHaveBeenCalledTimes(1);
   });
 });

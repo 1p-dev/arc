@@ -1,4 +1,5 @@
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
+import { cardBelongsToSession } from "./card-owner.js";
 import { emitPanelsChanged } from "./events.js";
 import { createPanelNotices, type PanelNotices } from "./notices.js";
 import {
@@ -114,9 +115,17 @@ export function createPanelsService(
     kind: PanelTabKind,
     raw: Record<string, unknown>,
     opener: PanelOpener,
+    sessionKey: string,
   ): Promise<ParsedPanelSource> => {
     const parsed = parsePanelSource(kind, raw);
-    return parsed.ok ? resolvePanelSource(kind, parsed.source, opener, deps.sources) : parsed;
+    if (!parsed.ok) {
+      return parsed;
+    }
+    // A card tab shows only a card this chat showed: another chat's card is not this chat's to draw or answer.
+    if (kind === "card" && !cardBelongsToSession((parsed.source as { uiId: string }).uiId, sessionKey)) {
+      return refuse("unknown_card", "No card with that uiId was shown in this chat. Use the uiId ui_show returned here.");
+    }
+    return resolvePanelSource(kind, parsed.source, opener, deps.sources);
   };
 
   return {
@@ -128,7 +137,7 @@ export function createPanelsService(
       if (!isPanelTabKind(kind)) {
         return refuse("invalid_kind", `kind must be one of: ${PANEL_TAB_KINDS.join(", ")}.`);
       }
-      const checked = await checkedSource(kind, source, opener);
+      const checked = await checkedSource(kind, source, opener, sessionKey);
       if (!checked.ok) {
         return checked;
       }
@@ -146,7 +155,7 @@ export function createPanelsService(
       if (source) {
         const current = readPanels(sessionKey, now()).state.tabs.find((t) => t.id === tabId);
         if (current) {
-          checkedSourceValue = await checkedSource(current.kind, source, opener);
+          checkedSourceValue = await checkedSource(current.kind, source, opener, sessionKey);
           if (!checkedSourceValue.ok) {
             return checkedSourceValue;
           }

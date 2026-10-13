@@ -65,6 +65,8 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return "forge";
     case "provider-approval":
       return `provider-approval:${String(s.providerId)}`;
+    case "card":
+      return `card:${String(s.uiId)}`;
   }
 }
 
@@ -308,6 +310,8 @@ export function describePanelTabTarget(tab: PanelTab): string {
       return tab.source.templateId ? `agent template ${quotedValue(tab.source.templateId)}` : "the agent templates";
     case "provider-approval":
       return `approval for provider ${quotedValue(tab.source.providerId)}`;
+    case "card":
+      return `the card ${quotedValue(tab.source.uiId)}`;
   }
 }
 

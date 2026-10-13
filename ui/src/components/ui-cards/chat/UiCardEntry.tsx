@@ -26,6 +26,7 @@ import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider"
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
 import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-hold";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { CardTabPointer } from "@/components/panels/CardTabPointer";
 import { useGateway } from "@/gateway/hooks";
 import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
@@ -71,26 +72,37 @@ function uiIdOf(value: unknown): string | null {
  * the end. Prose that only mentions an id is not a result.
  */
 export function readUiId(result: unknown): string | null {
+  return uiIdOf(readShowResult(result));
+}
+
+/** The `ui_show` result's JSON object, read as `readUiId` describes; null when there is none naming a card. */
+function readShowResult(result: unknown): Record<string, unknown> | null {
   if (Array.isArray(result)) {
-    return readUiId(
+    return readShowResult(
       result
         .filter((part): part is { type: "text"; text: string } => (part as { type?: unknown })?.type === "text" && typeof (part as { text?: unknown }).text === "string")
         .map((part) => part.text)
         .join("\n"),
     );
   }
-  if (typeof result !== "string") return result && typeof result === "object" ? uiIdOf(result) : null;
+  if (typeof result !== "string") return result && typeof result === "object" && uiIdOf(result) ? (result as Record<string, unknown>) : null;
   const starts = [0];
   for (let at = result.indexOf("\n{"); at !== -1; at = result.indexOf("\n{", at + 1)) starts.push(at + 1);
   for (const start of starts) {
     try {
-      const uiId = uiIdOf(JSON.parse(result.slice(start)));
-      if (uiId) return uiId;
+      const parsed: unknown = JSON.parse(result.slice(start));
+      if (uiIdOf(parsed)) return parsed as Record<string, unknown>;
     } catch {
       // Not the JSON yet: a note, or text that only looks like it.
     }
   }
   return null;
+}
+
+/** The tab a card was put in (`ui_show { placement: "tab" }`, planning/panels phase 3), from the call's result. */
+export function readShowTabId(result: unknown): string | null {
+  const tabId = readShowResult(result)?.tabId;
+  return typeof tabId === "string" && tabId ? tabId : null;
 }
 
 function nonEmpty(values: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
@@ -138,7 +150,20 @@ type Press = { key: string; round: number; revision: number; action: string; con
 /** An answer this page sent that the card has moved past (pending, then answered), at the numbers it was sent at. */
 type Passed = { action: string; context?: Record<string, unknown>; round: number; revision: number };
 
-export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, createdAt }: UiCardEntryProps) {
+/**
+ * A `ui_show` call in the transcript: the card itself, or, for a card the agent put in a tab beside the chat
+ * (planning/panels phase 3), a line pointing to that tab. The tab draws the card with this same mount.
+ */
+export const UiCardEntry = memo(function UiCardEntry(props: UiCardEntryProps) {
+  const { sessionKey } = useChatComposer();
+  const uiId = readUiId(props.result);
+  if (uiId && readShowTabId(props.result)) {
+    return <CardTabPointer uiId={uiId} sessionKey={sessionKey} title={typeof props.args?.title === "string" ? props.args.title : undefined} />;
+  }
+  return <UiCardMount {...props} />;
+});
+
+const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
   const { sessionKey, sendMessage } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);

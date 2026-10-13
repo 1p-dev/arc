@@ -45,6 +45,7 @@ describe("the panels tool", () => {
       "flow",
       "forge",
       "provider-approval",
+      "card",
     ]);
   });
 

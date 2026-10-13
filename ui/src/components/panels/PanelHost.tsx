@@ -15,6 +15,7 @@ import { readWorkspaceSortDir, readWorkspaceSortKey, sortWorkspaceEntries } from
 import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
+import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
@@ -423,6 +424,18 @@ function PanelTabContent({
     case "provider-approval":
       return tab.source.providerId ? (
         <ProviderApprovalPane providerId={tab.source.providerId} onClose={onClose} />
+      ) : (
+        <Unsupported tab={tab} />
+      );
+    case "card":
+      // A card the agent put beside the chat (phase 3): the chat's own card mount, so it draws, updates and answers
+      // exactly as in the transcript, in a column of the tab's width.
+      return tab.source.uiId ? (
+        <div data-card-tab={tab.source.uiId} className="h-full overflow-y-auto">
+          <div className="mx-auto max-w-2xl px-5 py-6">
+            <UiCardEntry args={{}} result={{ uiId: tab.source.uiId }} isRunning={false} />
+          </div>
+        </div>
       ) : (
         <Unsupported tab={tab} />
       );

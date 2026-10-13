@@ -2,6 +2,9 @@ import fs from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
+import { setCardOwnerLookup } from "../panels/card-owner.js";
+import { getPanelsService } from "../panels/service.js";
+import { PANEL_TITLE_MAX } from "../panels/types.js";
 import { getEasyDb } from "../easy-db/database.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
@@ -197,6 +200,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       now,
       locateTranscript: locateSessionTranscript,
       channels,
+      showInTab,
     }),
     rebuild,
     dispose: () => {
@@ -205,10 +209,16 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       if (current === runtime) {
         current = null;
         setAcceptedPressKeyLookup(null);
+        setCardOwnerLookup(null);
       }
     },
   };
   current = runtime;
+  // A card tab shows only a card its own chat showed (planning/panels phase 3).
+  setCardOwnerLookup((uiId, sessionKey) => {
+    const card = store.get(uiId);
+    return card !== null && canonicalSessionKey(card.sessionKey) === canonicalSessionKey(sessionKey);
+  });
   return runtime;
 }
 
@@ -328,4 +338,30 @@ export function markUiCardsSessionStale(sessionKey: string): number {
  */
 export function uiCardsTools(): UiCardsRuntime["tools"] | null {
   return current?.tools ?? null;
+}
+
+/**
+ * A shown card into a tab beside its chat (planning/panels phase 3, ruling 45): a new card tab, or, given the id of a
+ * card tab this chat has open, that tab showing the new card and brought forward (the next question of a quiz). An
+ * id that is not one of this chat's card tabs opens a new tab rather than touching anything else.
+ */
+async function showInTab(args: { sessionKey: string; uiId: string; title: string; tabId?: string }): Promise<
+  { ok: true; tabId: string } | { ok: false; message: string }
+> {
+  const panels = getPanelsService();
+  const opener = { actor: "agent" as const, workspace: { sessionKey: args.sessionKey } };
+  const chars = [...args.title.replace(/\s+/g, " ").trim()];
+  const title = chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("") || "Card";
+  if (args.tabId) {
+    const tab = panels.get(args.sessionKey).state.tabs.find((t) => t.id === args.tabId && t.kind === "card");
+    if (tab) {
+      const updated = await panels.update({ sessionKey: args.sessionKey, tabId: tab.id, title, source: { uiId: args.uiId }, opener });
+      if (updated.ok) {
+        panels.focus({ sessionKey: args.sessionKey, tabId: tab.id, opener });
+        return { ok: true, tabId: tab.id };
+      }
+    }
+  }
+  const opened = await panels.open({ sessionKey: args.sessionKey, kind: "card", title, source: { uiId: args.uiId }, opener });
+  return opened.ok ? { ok: true, tabId: opened.change.tab.id } : { ok: false, message: opened.message };
 }

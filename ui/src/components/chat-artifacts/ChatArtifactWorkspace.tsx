@@ -36,6 +36,7 @@ import { RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 import { setPanelsToggle } from "@/lib/panels-toggle-store";
+import { onPanelsReveal } from "@/lib/panels-reveal";
 import PanelHost from "@/components/panels/PanelHost";
 import { CHAT_SPLIT, readPanelsSplit, savePanelsSplit } from "@/components/panels/panels-split";
 import { usePanels } from "@/components/panels/usePanels";
@@ -848,6 +849,8 @@ function ChatArtifactWorkspaceView({
     setPanelsCollapsed(false);
     if (isMobile) setMobileTab("canvas");
   }, [setPanelsCollapsed, isMobile]);
+  // A card's pointer line in the transcript brings its tab forward the same way (planning/panels phase 3).
+  useEffect(() => onPanelsReveal(sessionKey, revealTabs), [sessionKey, revealTabs]);
 
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     // The Easy Rider side panel has no pane beside the chat, so a file opens in

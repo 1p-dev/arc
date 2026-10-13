@@ -1099,9 +1099,9 @@ export const PanelsInput = {
     },
     kind: {
       type: "string",
-      enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval"],
+      enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card"],
       description:
-        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, single-file HTML). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval.",
+        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, single-file HTML). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval. card: a card you showed in this chat with ui_show, moved into a tab (to show a new card in a tab, give ui_show placement tab instead).",
     },
     title: {
       type: "string",
@@ -1138,6 +1138,7 @@ export const PanelsInput = {
     },
     templateId: { type: "string", description: "forge: optional, the agent template to show." },
     providerId: { type: "string", description: "provider-approval: the provider waiting for approval." },
+    uiId: { type: "string", description: "card: the uiId ui_show returned for a card in this chat." },
     focus: {
       type: "boolean",
       description: "open only. false opens the tab without switching the person's view to it. Default true.",

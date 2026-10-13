@@ -27,6 +27,7 @@ vi.mock("../workspaces/access.js", async (importOriginal) => {
 
 import { sessionIndexOnStart } from "../chat-catalog/session-index.js";
 import { closeChatCatalogDbForTests, getChatCatalogDb, setChatCatalogDbPathForTests } from "../chat-catalog/store.js";
+import { setCardOwnerLookup } from "./card-owner.js";
 import { buildOpenTabsContext } from "./context.js";
 import { onPanelsChanged } from "./events.js";
 import type { PanelNotices } from "./notices.js";
@@ -327,5 +328,29 @@ describe("the [Open tabs] trailing context", () => {
         '- t2 "Files" (folder): "docs" in workspace "ws1"',
       ].join("\n"),
     );
+  });
+});
+
+describe("a card in a tab (phase 3)", () => {
+  afterEach(() => setCardOwnerLookup(null));
+
+  it("shows only a card this chat showed, keyed by its id, and says which card it is", async () => {
+    setCardOwnerLookup((uiId, sessionKey) => uiId === "ui_quiz000000000000001" && sessionKey === KEY);
+    const opened = await service.open({ sessionKey: KEY, kind: "card", title: "Capitals", source: { uiId: "ui_quiz000000000000001" }, opener: agent });
+    expect(opened.ok && opened.change.tab).toMatchObject({ kind: "card", source: { uiId: "ui_quiz000000000000001" } });
+    // The same card again is the same tab.
+    const again = await service.open({ sessionKey: KEY, kind: "card", title: "Capitals", source: { uiId: "ui_quiz000000000000001" }, opener: agent });
+    expect(again.ok && again.state.tabs).toHaveLength(1);
+    expect(buildOpenTabsContext(KEY)).toContain('t1 "Capitals" (card, visible): the card "ui_quiz000000000000001"');
+
+    const foreign = await service.open({ sessionKey: KEY, kind: "card", title: "Other", source: { uiId: "ui_other00000000000001" }, opener: agent });
+    expect(foreign).toMatchObject({ ok: false, code: "unknown_card" });
+    const malformed = await service.open({ sessionKey: KEY, kind: "card", title: "Bad", source: { uiId: "../x" }, opener: operator });
+    expect(malformed).toMatchObject({ ok: false, code: "invalid_source" });
+  });
+
+  it("refuses every card before the cards runtime is installed", async () => {
+    const out = await service.open({ sessionKey: KEY, kind: "card", title: "Capitals", source: { uiId: "ui_quiz000000000000001" }, opener: agent });
+    expect(out).toMatchObject({ ok: false, code: "unknown_card" });
   });
 });
