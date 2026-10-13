@@ -17,7 +17,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
-import { useSidebarResize } from "@/hooks/useSidebarResize";
+import { SidebarResizeSeam } from "./SidebarResizeSeam";
 import { EasySwoosh } from "@/components/EasySwoosh";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 
@@ -45,13 +45,6 @@ export default function AdminSidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { width, setWidth, collapsed, setCollapsed } = useAdminSidebar();
-  const onDragStart = useSidebarResize({
-    width,
-    setWidth,
-    storageKey: ADMIN_SIDEBAR_WIDTH_KEY,
-    min: ADMIN_SIDEBAR_MIN_WIDTH,
-    max: ADMIN_SIDEBAR_MAX_WIDTH,
-  });
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const { enabled: promptCaptureEnabled } = usePromptCaptureEnabled();
@@ -257,12 +250,16 @@ export default function AdminSidebar({
         style={{ width: collapsed ? SIDEBAR_RAIL_WIDTH : width }}
       >
         {content}
-        {/* The resize seam, same 1px strip as the main sidebar's. The rail is a
-            fixed width, so there is nothing to drag while collapsed. */}
+        {/* The resize seam, the main sidebar's own: dragged by the pointer, and a separator the arrow keys move.
+            The rail is a fixed width, so there is nothing to resize while collapsed. */}
         {!collapsed && (
-          <div
-            onMouseDown={onDragStart}
-            className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize transition-colors hover:bg-primary/20"
+          <SidebarResizeSeam
+            label="Resize the menu"
+            width={width}
+            setWidth={setWidth}
+            storageKey={ADMIN_SIDEBAR_WIDTH_KEY}
+            min={ADMIN_SIDEBAR_MIN_WIDTH}
+            max={ADMIN_SIDEBAR_MAX_WIDTH}
           />
         )}
       </aside>

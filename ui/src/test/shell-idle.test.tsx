@@ -122,7 +122,7 @@ describe("an idle page commits nothing (B50)", () => {
     expect(chevrons(container)).not.toHaveClass("animate-chevron-stream");
   });
 
-  it("breathes the right panel's nudge three times each time it appears, then rests on its ring", () => {
+  it("breathes the tabs toggle's nudge three times each time it appears, then rests on its ring", () => {
     const css = read("index.css");
     const host = rule(css, ".panel-nudge-pulse");
     const ring = rule(css, ".panel-nudge-pulse::after");
@@ -134,10 +134,10 @@ describe("an idle page commits nothing (B50)", () => {
       // will-change would hold the layer for as long as the toggle is mounted.
       expect(body).not.toContain("will-change");
     }
-    // It still marks the toggle until the first open.
-    expect(read("components/chat-artifacts/ChatArtifactWorkspace.tsx")).toContain(
-      '!rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse',
-    );
+    // It marks the tabs' toggle in the corner until the first open (planning/panels ruling 31; the divider flap
+    // that carried it went in 149990730).
+    expect(read("components/panels/PanelsToggle.tsx")).toContain('attention === "discover" && "panel-nudge-pulse');
+    expect(read("components/chat-artifacts/ChatArtifactWorkspace.tsx")).toContain('!hasOpenedPanel ? "discover"');
   });
 
   it("shines the assist pill twice as the page arrives, then rests", () => {
