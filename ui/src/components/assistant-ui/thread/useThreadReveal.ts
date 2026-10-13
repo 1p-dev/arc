@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * Settle-then-reveal for the chat thread, extracted from Thread so the reveal
@@ -19,19 +19,39 @@ import { useEffect, useState, type RefObject } from "react";
  *   no load churn to hide: pin the bottom once and reveal on the next frame.
  *   Waiting out the stable-height loop instead reads as ~half a second of
  *   overlay, because the atomic open's arrival mid-settle resets the counter.
+ *
+ * `holdReveal` is for one detected case only: the opening page does not fill
+ * the view and the server says older history exists, so the screen would show
+ * a chat with its start missing and have it pop in a moment later. The caller
+ * sets it while that one older page is in flight; the settle restarts once it
+ * lands, and the hold never lasts past HOLD_CAP_MS (the operator, 2026-10-13:
+ * show once everything in view is in place, cap only the detected case).
+ * Every other chat reveals exactly as before.
  */
+const HOLD_CAP_MS = 400;
+
 export function useThreadReveal({
   messageCount,
   suppressAutoScroll,
   seededFromRevisitCache,
   viewportRef,
+  holdReveal = false,
 }: {
   messageCount: number;
   suppressAutoScroll: boolean;
   seededFromRevisitCache: boolean;
   viewportRef: RefObject<HTMLElement | null>;
+  holdReveal?: boolean;
 }): boolean {
   const [threadRevealed, setThreadRevealed] = useState(false);
+  const holdRef = useRef(holdReveal);
+  holdRef.current = holdReveal;
+  // The cap runs from when the hold began, not from the settle's latest
+  // restart: the settle restarts whenever the message count moves, which a
+  // hold's own page does, so a per-run start would let the hold outlive it.
+  const holdStartRef = useRef<number | null>(null);
+  if (holdReveal && holdStartRef.current === null) holdStartRef.current = Date.now();
+  if (!holdReveal) holdStartRef.current = null;
 
   useEffect(() => {
     if (threadRevealed || messageCount === 0) return;
@@ -46,16 +66,26 @@ export function useThreadReveal({
     let stableFrames = 0;
     let lastH = -1;
     const start = Date.now();
+    let settleStart = start;
     const tick = () => {
       const el = viewportRef.current;
       if (!el) { setThreadRevealed(true); return; }
       el.scrollTop = el.scrollHeight; // hold at the bottom while settling
+      // The detected short-chat case: the start's page is in flight. Keep
+      // holding, and settle afresh once it lands so its prepend stays hidden.
+      if (holdRef.current && Date.now() - (holdStartRef.current ?? start) < HOLD_CAP_MS) {
+        stableFrames = 0;
+        lastH = -1;
+        settleStart = Date.now();
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const h = el.scrollHeight;
       if (h === lastH) stableFrames += 1;
       else { stableFrames = 0; lastH = h; }
       // Reveal once height has held for a few frames, or after a safety cap so
       // a never-quiet thread (e.g. actively streaming) still shows promptly.
-      if (stableFrames >= 3 || Date.now() - start > 450) { setThreadRevealed(true); return; }
+      if (stableFrames >= 3 || Date.now() - settleStart > 450) { setThreadRevealed(true); return; }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

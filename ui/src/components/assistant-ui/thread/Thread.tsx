@@ -326,15 +326,18 @@ interface ThreadProps {
   hideVoiceCall?: boolean;
 }
 
-// Auto-loading sentinel -- triggers loadOlder when visible for 100ms.
+// Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
+// once when `eager` (a thread whose top is already on screen).
 function LoadOlderSentinel({
   loadOlder,
   rootRef,
   enabled,
+  eager = false,
 }: {
   loadOlder: () => Promise<boolean>;
   rootRef?: RefObject<HTMLElement | null>;
   enabled: boolean;
+  eager?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const loadOlderRef = useRef(loadOlder);
@@ -387,7 +390,7 @@ function LoadOlderSentinel({
         // settle, then keep paging until there is enough visual history above.
         await afterLayout();
         schedule();
-      }, 100);
+      }, eager ? 0 : 100);
     };
 
     const observer = new IntersectionObserver(
@@ -407,7 +410,7 @@ function LoadOlderSentinel({
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [rootRef, enabled]);
+  }, [rootRef, enabled, eager]);
 
   return <div ref={ref} className="w-full h-px" aria-hidden />;
 }
@@ -775,21 +778,51 @@ const Thread = ({
   const { sessionKey: runtimeSessionKey, agentName: composerAgentId } = useChatComposer();
   const contentRef = useRef<HTMLDivElement>(null);
 
+  // The one detected case that waits: the opening page does not fill the view
+  // and older history exists, so the chat stays hidden while the sentinel
+  // fetches that page (useThreadReveal caps it). Set by the arming effect below.
+  const [prefillHold, setPrefillHold] = useState(false);
+  const prefillHeldAtCountRef = useRef(0);
   const threadRevealed = useThreadReveal({
     messageCount,
     suppressAutoScroll,
     seededFromRevisitCache,
     viewportRef,
+    holdReveal: prefillHold,
   });
 
   // Arm only after the initial bottom pin settles. Once armed, approaching the
   // top widens the local window and then pages older history from the server.
+  // A transcript that does not fill the view is the exception: its top is on
+  // screen, so the history the opening page left out is armed at once, while
+  // the thread settles, and asked for with no dwell (the operator, 2026-10-13:
+  // a short chat's first message must not pop in a second after the rest, and
+  // the chat must not wait for it either). Nothing is pinned above a thread
+  // that does not scroll, so paging early cannot move what the reader sees.
   const [sentinelArmed, setSentinelArmed] = useState(false);
+  const [sentinelEager, setSentinelEager] = useState(false);
   useEffect(() => {
-    if (!threadRevealed || sentinelArmed) return;
+    if (sentinelArmed || messageCount === 0) return;
+    const el = viewportRef.current;
+    if (el && el.scrollHeight <= el.clientHeight + 1) {
+      setSentinelEager(true);
+      setSentinelArmed(true);
+      if (hasOlder && !threadRevealed) {
+        prefillHeldAtCountRef.current = messageCount;
+        setPrefillHold(true);
+      }
+      return;
+    }
+    if (!threadRevealed) return;
     const t = setTimeout(() => setSentinelArmed(true), 500);
     return () => clearTimeout(t);
-  }, [threadRevealed, sentinelArmed]);
+  }, [threadRevealed, sentinelArmed, messageCount, hasOlder]);
+  // The page landed (more messages), or there was nothing older after all:
+  // let the reveal's settle run. The reveal's own cap covers a failed fetch.
+  useEffect(() => {
+    if (!prefillHold) return;
+    if (messageCount !== prefillHeldAtCountRef.current || !hasOlder || threadRevealed) setPrefillHold(false);
+  }, [prefillHold, messageCount, hasOlder, threadRevealed]);
 
   // Keep an opened transcript blank while history hands off into the hidden
   // settling thread. The composer remains available below it. The boolean
@@ -1494,7 +1527,7 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
-        <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
+        <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} eager={sentinelEager} />
         <ThreadMessageList components={THREAD_ROWS} />
         <RemoteReplyWaitingLine />
         <StuckReplyLine />

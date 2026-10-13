@@ -8,9 +8,12 @@ import { cn } from "@/lib/utils";
 export const MOBILE_NAVIGATION_DRAWER_ID = "mobile-navigation-drawer";
 
 // Desktop: the demo's plain .peek-btn (planning/ui-shell B32, B42), 30px with
-// 8px corners (--radius-md) under the hover tone; phone: the floating pill.
+// 8px corners (--radius-md) under the hover tone, 9px from the top as the
+// demo has it (the holder is 10px down for the 32px pills, hence -1px), so its
+// centre is the 48px title row's and it lines up with the name and the search
+// icon; phone: the floating pill, on the floating row's 10px line.
 const TOGGLE_CLASS =
-  "shell-backed flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full [corner-shape:round] bg-card text-muted-foreground shadow-raised transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-[30px] md:w-[30px] md:rounded-[var(--radius-md)] md:[corner-shape:squircle] md:bg-transparent md:shadow-none md:hover:bg-sidebar-accent md:before:hidden";
+  "shell-backed flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full [corner-shape:round] bg-card text-muted-foreground shadow-raised transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:-mt-px md:h-[30px] md:w-[30px] md:rounded-[var(--radius-md)] md:[corner-shape:squircle] md:bg-transparent md:shadow-none md:hover:bg-sidebar-accent md:before:hidden";
 
 // While tabs hold the sidebar's room the chat is a narrow column whose controls float on the floating row's surface,
 // so the icon wears it too, as a round item beside the chat's centred pill (planning/panels ruling 24, operator

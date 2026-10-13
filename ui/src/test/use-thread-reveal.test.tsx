@@ -82,4 +82,54 @@ describe("useThreadReveal", () => {
     }
     expect(result.current).toBe(true);
   });
+
+  describe("holdReveal: the detected short chat whose opening page left out its start", () => {
+    it("stays hidden while held, however stable the height, and keeps the bottom pinned", () => {
+      const { result, viewport } = renderReveal({ holdReveal: true });
+      for (let i = 0; i < 20; i += 1) frame(); // 320ms
+      expect(result.current).toBe(false);
+      expect(viewport!.scrollTop).toBe(viewport!.scrollHeight);
+    });
+
+    it("settles afresh once the older page lands: three stable frames, not at once on a stale cap", () => {
+      const { result, viewport, rerender, props } = renderReveal({ holdReveal: true });
+      for (let i = 0; i < 6; i += 1) frame(); // ~100ms: the page's round trip
+      expect(result.current).toBe(false);
+      (viewport as { scrollHeight: number }).scrollHeight = 1400;
+      rerender({ ...props, holdReveal: false, messageCount: 7 });
+      frame();
+      expect(result.current).toBe(false);
+      frame();
+      frame();
+      frame();
+      expect(result.current).toBe(true);
+      expect(viewport!.scrollTop).toBe(1400);
+    });
+
+    it("never holds past the 400ms cap", () => {
+      const { result } = renderReveal({ holdReveal: true });
+      for (let i = 0; i < 24; i += 1) frame(); // 384ms
+      expect(result.current).toBe(false);
+      for (let i = 0; i < 6; i += 1) frame();
+      expect(result.current).toBe(true);
+    });
+
+    it("keeps the cap from the hold's start when the message count moves under it", () => {
+      const { result, rerender, props } = renderReveal({ holdReveal: true });
+      for (let i = 0; i < 12; i += 1) frame(); // 192ms
+      rerender({ ...props, holdReveal: true, messageCount: 6 }); // the settle restarts
+      for (let i = 0; i < 12; i += 1) frame(); // 384ms from the hold's start
+      expect(result.current).toBe(false);
+      for (let i = 0; i < 6; i += 1) frame(); // past 400ms: released, settles
+      expect(result.current).toBe(true);
+    });
+
+    it("costs nothing when not held: the plain three-frame settle", () => {
+      const { result } = renderReveal({ holdReveal: false });
+      frame(); frame(); frame();
+      expect(result.current).toBe(false);
+      frame();
+      expect(result.current).toBe(true);
+    });
+  });
 });
