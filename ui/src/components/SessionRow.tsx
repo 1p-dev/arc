@@ -1,5 +1,5 @@
 import type { SessionRow as SessionRowData } from "@/monitors/hooks";
-import { sanitizeAssistantText } from "@/lib/sanitize-text";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 import { formatAge, sessionTitle } from "@/components/session-helpers";
 
 /** Collapse markdown to a single line for inline rendering. */
@@ -25,7 +25,7 @@ export interface SessionRowProps {
 
 export function SessionRow({ session: s, onClick, compact }: SessionRowProps) {
   const title = sessionTitle(s);
-  const preview = s.lastMessagePreview ? sanitizeAssistantText(s.lastMessagePreview) || undefined : undefined;
+  const preview = chatPreviewText(s.lastMessagePreview) || undefined;
   const ageTs = s.lastTextAt ?? s.updatedAt;
   const age = ageTs ? formatAge(Date.now() - ageTs) : "\u2014";
 

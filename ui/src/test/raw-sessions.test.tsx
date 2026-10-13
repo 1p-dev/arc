@@ -241,6 +241,43 @@ describe("SessionList", () => {
     expect(within(agentScope).getByRole("option", { name: "Researcher" })).toBeInTheDocument();
   });
 
+  it("describes a chat by its readable last line and says No messages yet only when there is none", async () => {
+    const rows: SessionSummary[] = [
+      {
+        ...indexedSession,
+        sessionKey: "agent:writer:aa:system-tail",
+        sessionId: "system-tail",
+        title: "Failure demo",
+        lastText: "[System message]\nSystem messages provide platform context. The operator int…",
+        messageCount: 3,
+      },
+      {
+        ...indexedSession,
+        sessionKey: "agent:writer:aa:job-tail",
+        sessionId: "job-tail",
+        title: "Memo job",
+        lastText: '[[oc:task-event]] {"type":"completed","taskId":"66f4cf89","jobId":"12babea1","taskTitle":"Write the memo"}',
+      },
+      { ...indexedSession, sessionKey: "agent:writer:aa:fresh", sessionId: "fresh", title: "Fresh chat", lastText: null, messageCount: 0 },
+    ];
+    state.request.mockImplementation((method: string) => {
+      if (method === "session_index.list" || method === "session_index.search") {
+        return Promise.resolve({ ok: true, payload: { sessions: rows, total: rows.length } });
+      }
+      throw new Error(`Unexpected request: ${method}`);
+    });
+    render(<MemoryRouter><SessionList onSelect={vi.fn()} /></MemoryRouter>);
+
+    // A chat whose last row is a system entry has messages: no untrue "No messages yet", no system text.
+    const systemTail = await screen.findByRole("button", { name: "Inspect Failure demo" });
+    expect(systemTail).not.toHaveTextContent("No messages yet");
+    expect(systemTail).not.toHaveTextContent("System messages provide");
+    const jobTail = screen.getByRole("button", { name: "Inspect Memo job" });
+    expect(jobTail).toHaveTextContent("Task completed: Write the memo");
+    expect(jobTail).not.toHaveTextContent("66f4cf89");
+    expect(screen.getByRole("button", { name: "Inspect Fresh chat" })).toHaveTextContent("No messages yet");
+  });
+
   it("keeps Projects-disabled sessions global with no project control", async () => {
     state.project.enabled = false;
     state.project.scopeProjectId = undefined;

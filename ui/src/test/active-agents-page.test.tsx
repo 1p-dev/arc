@@ -401,3 +401,92 @@ describe("ActiveAgents", () => {
     expect(screen.getByText("no memory limit")).toBeInTheDocument();
   });
 });
+
+describe("ActiveAgents card line", () => {
+  // Rows as mai's `sessions.preview` returned them under the operator's report of 2026-10-13.
+  const TASK_EVENT_ROW =
+    '[[oc:task-event]] {"type":"completed","taskId":"66f4cf89-fbed-4887-a816-a96686c174c8","jobId":"12babea1-4fd1-4cda-92ab-9949c93c40a8","taskTitle":"Write half-page recommendation memo"}\n\nTask "Write half-page recommendation memo" completed. Read job_status...';
+  const WORKER_INIT_ROW =
+    '[Team Chat Message]: [[oc:worker-task-init]] {"taskId":"b003c8a4-b677-44c0-baf2-c7cb9c4c62b3","jobId":"e7313275-e422-4237-a6ad-01c60861acaf"}\n\nIMPORTANT FIRST STEPS, in order...';
+
+  function card(overrides: Record<string, unknown>) {
+    state.conversations = [conversation({ liveText: null, liveUpdatedAt: null, ...overrides })];
+    renderPage();
+    return screen.getByRole("link", { name: "Open Launch plan" });
+  }
+
+  it("labels a job's event by the job, never as the operator", () => {
+    const link = card({
+      latestLine: { role: "user", text: "Task completed: Write half-page recommendation memo", source: "job" },
+    });
+
+    expect(link).toHaveTextContent("Task completed: Write half-page recommendation memo");
+    expect(link).toHaveTextContent(/^.*Job.*Task completed/);
+    expect(link).not.toHaveTextContent("You");
+  });
+
+  it("reads a raw control line from the chat index as its summary, with its real source", () => {
+    const link = card({
+      latestLine: null,
+      session: { ...conversation().session, lastText: TASK_EVENT_ROW },
+    });
+
+    expect(link).toHaveTextContent("Task completed: Write half-page recommendation memo");
+    expect(link).not.toHaveTextContent("[[oc:");
+    expect(link).not.toHaveTextContent("66f4cf89");
+    expect(link).not.toHaveTextContent("You");
+    expect(screen.getByText("Job")).toBeInTheDocument();
+  });
+
+  it("calls a coordinator's assignment the coordinator's", () => {
+    const link = card({ latestLine: null, session: { ...conversation().session, lastText: WORKER_INIT_ROW } });
+
+    expect(link).toHaveTextContent("Task assigned");
+    expect(screen.getByText("Coordinator")).toBeInTheDocument();
+    expect(link).not.toHaveTextContent("Team Chat Message");
+    expect(link).not.toHaveTextContent("jobId");
+  });
+
+  it("falls back to a neutral line without a speaker when nothing human is left", () => {
+    const link = card({
+      latestLine: null,
+      session: { ...conversation().session, lastText: '[[oc:tools-loaded]] {"toolsets":["job-admin"]}' },
+    });
+
+    expect(link).toHaveTextContent("Waiting for the next update…");
+    expect(link).not.toHaveTextContent("Latest message");
+    expect(link).not.toHaveTextContent("tools-loaded");
+  });
+
+  it("cleans the live reply as it streams", () => {
+    const link = card({
+      liveText: "<think>Check the totals first.</think>[[e:say]]The totals match.[[/e:say]]",
+      liveUpdatedAt: Date.now(),
+    });
+
+    expect(link).toHaveTextContent("The totals match.");
+    expect(link).not.toHaveTextContent("Check the totals first");
+    expect(link).not.toHaveTextContent("[[e:say]]");
+    expect(link).toHaveTextContent("Writer · live");
+  });
+
+  it("keeps an operator's own words labelled You", () => {
+    card({ latestLine: { role: "user", text: "Collect the latest sources", source: "author" } });
+
+    expect(screen.getByText("You")).toBeInTheDocument();
+    expect(screen.getByText("Collect the latest sources")).toBeInTheDocument();
+  });
+
+  it("paints the preview in opaque tones (ClearType, ruling 4)", () => {
+    card({ latestLine: { role: "assistant", text: "Durable reply", source: "author" } });
+
+    const line = screen.getByText("Durable reply");
+    expect(line).toHaveClass("text-foreground");
+    expect(line.className).not.toMatch(/text-foreground\/\d+/);
+    const box = line.parentElement;
+    expect(box?.className ?? "").not.toMatch(/\bbg-[a-z-]+\/\d+/);
+    // A rounded fill directly under text loses ClearType even when opaque; the
+    // box carries the square inset backing in its own tone.
+    expect(box).toHaveClass("rounded-xl", "shell-backed");
+  });
+});

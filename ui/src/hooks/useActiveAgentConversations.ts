@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { SessionIndexRow } from "@/gateway/jobsApi";
+import { chatPreview, type ChatPreviewSource } from "@/lib/chat-preview-text";
 
 const ACTIVE_REFRESH_MS = 5_000;
 const INDEX_BATCH_SIZE = 400;
@@ -55,6 +56,12 @@ export type ActiveAgentRun = {
 export type ActiveConversationLine = {
   role: "user" | "assistant" | "tool" | "system" | "other";
   text: string;
+  /**
+   * Who the line really comes from. Set on `latestLine`, whose text is already
+   * the readable preview: a job's event is stored as a user row, so the role
+   * alone would call it the operator's.
+   */
+  source?: ChatPreviewSource;
 };
 
 export type ActiveAgentConversation = {
@@ -123,12 +130,30 @@ async function fetchSessionPreviews(
   return previews;
 }
 
+function readableLine(line: ActiveConversationLine | undefined): ActiveConversationLine | null {
+  if (!line) return null;
+  const { text, source } = chatPreview(line.text);
+  return text ? { role: line.role, text, source } : null;
+}
+
+/**
+ * The newest line a person can read, as its preview (`lib/chat-preview-text.ts`):
+ * a control event becomes its summary, and a row with nothing human left in it
+ * is passed over for the one before. A conversation turn first; another role
+ * only when no turn reads.
+ */
 function latestConversationLine(lines: ActiveConversationLine[]): ActiveConversationLine | null {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
-    if (line?.text?.trim() && (line.role === "user" || line.role === "assistant")) return line;
+    if (line?.role !== "user" && line?.role !== "assistant") continue;
+    const readable = readableLine(line);
+    if (readable) return readable;
   }
-  return [...lines].reverse().find((line) => line?.text?.trim()) ?? null;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const readable = readableLine(lines[index]);
+    if (readable) return readable;
+  }
+  return null;
 }
 
 export function useActiveAgentConversations(): {

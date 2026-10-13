@@ -11,7 +11,15 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+type PreviewItem = { role: string; text: string };
+
 class MockGatewayClient {
+  private previewItems: PreviewItem[];
+
+  constructor(previewItems: PreviewItem[] = [{ role: "user", text: "Please prepare the launch plan" }]) {
+    this.previewItems = previewItems;
+  }
+
   status = "connected";
   error = null;
   snapshot = null;
@@ -58,7 +66,7 @@ class MockGatewayClient {
         payload: {
           previews: [{
             key: "agent:writer:aa:launch",
-            items: [{ role: "user", text: "Please prepare the launch plan" }],
+            items: this.previewItems,
           }],
         },
       };
@@ -138,5 +146,45 @@ describe("useActiveAgentConversations", () => {
     });
 
     unmount();
+  });
+
+  it("reads the latest line as a preview: a job's event is the job's, plumbing gives way to the line before", async () => {
+    const taskEvent =
+      '[[oc:task-event]] {"type":"completed","taskId":"66f4cf89-fbed-4887-a816-a96686c174c8","jobId":"12babea1-4fd1-4cda-92ab-9949c93c40a8","taskTitle":"Write half-page recommendation memo"}\n\nTask "Write half-page recommendation memo" completed. Read job_status...';
+    const summarised = new MockGatewayClient([
+      { role: "assistant", text: "Dispatching the memo task now." },
+      { role: "user", text: taskEvent },
+    ]);
+    const first = renderHook(() => useActiveAgentConversations(), { wrapper: wrapperFor(summarised) });
+    await waitFor(() => expect(first.result.current.conversations).toHaveLength(1));
+    expect(first.result.current.conversations[0]?.latestLine).toEqual({
+      role: "user",
+      text: "Task completed: Write half-page recommendation memo",
+      source: "job",
+    });
+    first.unmount();
+
+    const plumbing = new MockGatewayClient([
+      { role: "user", text: "Please prepare the launch plan" },
+      { role: "assistant", text: "<think>Plan first.</think>Here is the outline." },
+      { role: "user", text: '[[oc:tools-loaded]] {"toolsets":["job-admin"],"tools":["job_create"]}' },
+      { role: "assistant", text: "NO_REPLY" },
+    ]);
+    const second = renderHook(() => useActiveAgentConversations(), { wrapper: wrapperFor(plumbing) });
+    await waitFor(() => expect(second.result.current.conversations).toHaveLength(1));
+    expect(second.result.current.conversations[0]?.latestLine).toEqual({
+      role: "assistant",
+      text: "Here is the outline.",
+      source: "author",
+    });
+    second.unmount();
+
+    const nothing = new MockGatewayClient([
+      { role: "user", text: '[[oc:hidden-kickoff]] Introduce yourself.' },
+    ]);
+    const third = renderHook(() => useActiveAgentConversations(), { wrapper: wrapperFor(nothing) });
+    await waitFor(() => expect(third.result.current.conversations).toHaveLength(1));
+    expect(third.result.current.conversations[0]?.latestLine).toBeNull();
+    third.unmount();
   });
 });

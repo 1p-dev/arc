@@ -23,6 +23,7 @@ import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useAgentList } from "@/monitors/hooks";
 import { listProjectMemberIds } from "@/monitors/projects";
 import { chatTitleOrDefault } from "@/components/session-helpers";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 
 /**
  * Raw sessions viewer — the full-transcript inspector.
@@ -325,8 +326,14 @@ function sessionTitle(session: SessionSummary): string {
   return chatTitleOrDefault(session.title, session.label);
 }
 
+/**
+ * The chat's last line as a person reads it. "No messages yet" only when there
+ * is no last line at all: a line that cleans to nothing (a system entry, a
+ * silent control event) leaves the description empty rather than untrue.
+ */
 function sessionDescription(session: SessionSummary): string {
-  return session.lastText?.trim() || "No messages yet";
+  if (!session.lastText?.trim()) return "No messages yet";
+  return chatPreviewText(session.lastText).replace(/\s+/g, " ");
 }
 
 function chatPath(sessionKey: string): string {
@@ -664,6 +671,7 @@ export function SessionList({
             const project = session.projectId ? projectById.get(session.projectId) : undefined;
             const agentName = agent?.name || session.agentId || "Unknown agent";
             const projectName = project?.name || session.projectId || "No project";
+            const description = sessionDescription(session);
             return (
               <div key={session.sessionKey} className="relative border-b border-border/60">
                 <button
@@ -674,8 +682,8 @@ export function SessionList({
                 >
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-foreground">{title}</div>
-                  <div className="truncate text-xs text-muted-foreground" title={sessionDescription(session)}>
-                    {sessionDescription(session)}
+                  <div className="truncate text-xs text-muted-foreground" title={description || undefined}>
+                    {description}
                   </div>
                   <div className="mt-1 flex min-w-0 items-center gap-2 text-[10px] text-muted-foreground lg:hidden">
                     <span className="truncate">{agentName}</span>

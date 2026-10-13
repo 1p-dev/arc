@@ -11,7 +11,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProject } from "@/contexts/ProjectContext";
-import { type ActiveAgentConversation, type QueueResources, type TurnQueueInfo, useActiveAgentConversations } from "@/hooks/useActiveAgentConversations";
+import {
+  type ActiveAgentConversation,
+  type ActiveConversationLine,
+  type QueueResources,
+  type TurnQueueInfo,
+  useActiveAgentConversations,
+} from "@/hooks/useActiveAgentConversations";
+import { CHAT_PREVIEW_SOURCE_LABEL, chatPreview, chatPreviewText } from "@/lib/chat-preview-text";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { useAgentList } from "@/monitors/hooks";
@@ -40,8 +47,30 @@ const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
   },
 });
 
-function cleanLine(text: string | null | undefined): string {
+/** A preview's words on one line. */
+function oneLine(text: string | null | undefined): string {
   return text?.replace(/\s+/g, " ").trim() ?? "";
+}
+
+/**
+ * Who said the line shown on the card. A control event the runtime stored as a
+ * user row names its real source (the job, the coordinator), never "You".
+ */
+function speakerLabel(line: ActiveConversationLine, agentName: string): string {
+  if (line.source && line.source !== "author") return CHAT_PREVIEW_SOURCE_LABEL[line.source];
+  if (line.role === "user") return "You";
+  if (line.role === "assistant") return agentName;
+  return "Latest message";
+}
+
+/**
+ * The durable line for the card: the hook's newest readable line, else the
+ * chat's indexed last text read the same way. Null when nothing reads.
+ */
+function durableLine(conversation: ActiveAgentConversation): ActiveConversationLine | null {
+  if (conversation.latestLine?.text.trim()) return conversation.latestLine;
+  const indexed = chatPreview(conversation.session?.lastText);
+  return indexed.text ? { role: "other", text: indexed.text, source: indexed.source } : null;
 }
 
 function formatDateTime(value: string | number | null | undefined): string {
@@ -91,16 +120,14 @@ function ActiveConversationCard({
 }) {
   const agentName = agent?.identity?.name || agent?.name || conversation.agentId || "Unknown agent";
   const title = conversation.session?.title?.trim() || "Untitled conversation";
-  const liveText = cleanLine(conversation.liveText);
-  const durableLine = cleanLine(conversation.latestLine?.text || conversation.session?.lastText);
-  const latestText = liveText || durableLine || "Waiting for the next update…";
+  const liveText = oneLine(chatPreviewText(conversation.liveText));
+  const durable = durableLine(conversation);
+  const latestText = liveText || oneLine(durable?.text) || "Waiting for the next update…";
   const role = liveText
     ? `${agentName} · live`
-    : conversation.latestLine?.role === "user"
-      ? "You"
-      : conversation.latestLine?.role === "assistant"
-        ? agentName
-        : "Latest message";
+    : durable
+      ? speakerLabel(durable, agentName)
+      : null;
   const updatedAt = conversation.liveUpdatedAt
     ?? (Date.parse(conversation.session?.updatedAt ?? "") || conversation.startedAt);
   const agentLike = agent ?? { id: conversation.agentId, name: agentName };
@@ -152,16 +179,21 @@ function ActiveConversationCard({
             </div>
           </div>
 
-          <div className="min-w-0 rounded-xl border border-border/70 bg-muted/30 px-4 py-3.5 transition-colors group-hover:bg-muted/50">
+          {/* ClearType (ruling 4): an opaque tone, and since a rounded fill
+              directly under text still loses it, `shell-backed` lays a square
+              backing in the same tone 10px in; the text sits 15px in. */}
+          <div className="shell-backed min-w-0 rounded-xl border border-border/70 bg-background px-4 py-3.5 transition-colors group-hover:bg-muted">
             <div className="flex min-w-0 items-center gap-2">
               <MessageSquareText className="h-4 w-4 shrink-0 text-brand-icon" />
               <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
             </div>
-            <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-              {liveText ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[hsl(var(--status-running))]" /> : null}
-              {role}
-            </div>
-            <p className="mt-1.5 line-clamp-2 min-h-10 text-sm leading-5 text-foreground/80">
+            {role ? (
+              <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {liveText ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[hsl(var(--status-running))]" /> : null}
+                {role}
+              </div>
+            ) : null}
+            <p className={`${role ? "mt-1.5" : "mt-3"} line-clamp-2 min-h-10 text-sm leading-5 text-foreground`}>
               {latestText}
             </p>
           </div>

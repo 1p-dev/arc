@@ -1,0 +1,402 @@
+/**
+ * What a person should read in a one- or two-line preview of a chat's latest
+ * line: the Active Agents cards, chat lists, anything that quotes a transcript
+ * row out of context.
+ *
+ * Transcripts carry rows the runtime wrote for the model, not for a person, and
+ * a preview that quotes them raw shows `[[oc:task-event]] {"type":...}` under a
+ * "You" label. The thread itself swaps each of those rows for a card
+ * (`components/assistant-ui/thread/UserMessage.tsx`); this is the same reading
+ * for a line of text: a control event becomes a short summary built from its
+ * payload (never its ids) or nothing at all, the runtime's riders and
+ * envelopes are cut away, and what is left is the person's or the agent's own
+ * words. `source` says who the line really comes from, so a caller labels a
+ * job's event "Job" instead of the row's `user` role.
+ *
+ * Every convention read here is runtime-authored text with a fixed shape, never
+ * the words of the person or the model:
+ *
+ *   - `[[oc:<kind>]] {json}` control events (`coordinator-wake.ts`,
+ *     `task-spawn-worker.ts`, `lifecycle/cancel.ts`, `silent-exit-reminder.ts`,
+ *     `jobs/workers.ts`, the UI's own `jobsApi.ts` restart nudge, tools-loaded,
+ *     hidden kickoffs, voice warm-up, a2a copy lines);
+ *   - `[[e:<kind> ...]]` external events (inbound flow messages, web page
+ *     replies, job-needs-input, voice interrupts, page events, `[[e:say]]`);
+ *   - the `[Team Chat Message]:` transport wrapper and the CLI team-chat block;
+ *   - `[Subagent Context]` / `[Subagent Task]:` kickoffs and the
+ *     `(Easy|OpenClaw) runtime context (internal):` completion block;
+ *   - `[system]` / `[System message]` system entries, the `System: [...]` event
+ *     block a person's row once carried, cron and reminder prompts, sentry polls
+ *     and acknowledgements;
+ *   - HTML-comment riders (`<!-- ui_response:... -->`, `<!-- site-context -->`,
+ *     `<!-- clientId -->`), reasoning tags, NO_REPLY and artifact blocks.
+ *
+ * Pure and total: any string in, a preview out, never a throw. The runtime's
+ * `sessions.preview` cuts each row at a character budget, so a payload often
+ * arrives as truncated JSON; fields are read leniently from what is there.
+ */
+import {
+  INTERNAL_EVENT_MARKER,
+  parseSubagentContext,
+  SUBAGENT_CONTEXT_MARKER,
+} from "@/components/assistant-ui/thread/parsing";
+import { parseAssistantTaggedText, sanitizeAssistantText } from "@/lib/sanitize-text";
+
+/**
+ * Who a preview line really comes from.
+ * - `author`: the row's own role is right (the person, or the agent replying).
+ * - `job`: the job runtime (task events, cancellations, follow-ups, restarts).
+ * - `coordinator`: a coordinator assigning a worker its task.
+ * - `teammate`: another agent's team-chat message.
+ * - `task`: a subagent's brief, or a child task's completion.
+ * - `inbound`: a message a flow caught, or a reply a web page sent.
+ * - `schedule`: a scheduled run or reminder firing.
+ */
+export type ChatPreviewSource = "author" | "job" | "coordinator" | "teammate" | "task" | "inbound" | "schedule";
+
+export interface ChatPreview {
+  /** The words to show, line breaks kept; empty when nothing human is left. */
+  text: string;
+  source: ChatPreviewSource;
+}
+
+/** A short label for a non-author source, for the line above a preview. */
+export const CHAT_PREVIEW_SOURCE_LABEL: Record<Exclude<ChatPreviewSource, "author">, string> = {
+  job: "Job",
+  coordinator: "Coordinator",
+  teammate: "Teammate",
+  task: "Task",
+  inbound: "Inbound message",
+  schedule: "Scheduled",
+};
+
+const NOTHING: ChatPreview = { text: "", source: "author" };
+
+// The session-delivery layer's local stamp, `[Sat 2026-05-23 09:56 GMT+2] `.
+const LEADING_STAMP_RE = /^\s*\[[A-Za-z]{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\][ \t]*/;
+// Any one bracketed stamp directly in front of a marker (the card parsers allow the same).
+const STAMP_BEFORE_MARKER_RE = /^\s*\[[^\]\n]*\][ \t]+(?=\[\[(?:oc|e):)/;
+const TEAM_CHAT_PREFIX_RE = /^\s*\[Team Chat Message\]\s*:\s*/i;
+// CLI transcripts keep the model-facing team-chat block (`message-converter.ts`).
+const TEAM_CHAT_MODEL_BLOCK_RE = /^\s*\[Team chat\b[^\]\n]*\]\n\[thread=[^\]\n]*\]\s*/;
+// The queued-event block once prefixed to a person's row: `System: ...` lines, a blank line, the words.
+const SYSTEM_EVENTS_BLOCK_RE = /^(?:System: [^\n]*\n)*System: [^\n]*\n\n(?=\S)/;
+const SYSTEM_EVENT_LINE_RE = /^\s*System:\s*\[/;
+const SYSTEM_ENTRY_RE = /^\s*\[(?:system|System message)\]/i;
+// The completion block's heading, `<Product> runtime context (internal):`, found by
+// its fixed tail (see internalContextStart).
+const INTERNAL_CONTEXT_TAIL = " runtime context (internal):";
+const PRODUCT_NAME_CHAR_RE = /[\w-]/;
+const MARKER_HEAD_RE = /^\[\[(oc|e):([a-z0-9-]+)/i;
+const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
+const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder)|$)/;
+const SENTRY_POLL_RE = /Read (?:SENTRY|HEARTBEAT)\.md if it exists/;
+const SENTRY_ACK_RE = /^\s*(?:SENTRY_OK|HEARTBEAT_OK)\s*$/;
+const ASYNC_COMMAND_RE = /^\s*(?:System:\s*\[[^\]\n]*\]\s*)?An async command you ran earlier has completed/;
+const CRON_TRIGGER_RE = /^\[cron:[a-f0-9-]+\s+([^\]\n]*)\]/;
+const JOB_COMPLETION_RE = /^\[job-completion\]/;
+const JOB_COMPLETION_TITLE_RE = /\*\*Job complete:\s*(.*?)\*\*/;
+const ABORT_NOTICE_RE = /\[Response interrupted(?::\s*[^\]]+|\s+by user)?\]/g;
+const BRIEF_DELIMITER = "--- BRIEF FOLLOWS ---";
+
+/** Control events with nothing for a person to read. */
+const SILENT_MARKERS = new Set([
+  "oc:tools-loaded",
+  "oc:hidden-kickoff",
+  "oc:voice-warmup",
+  "oc:a2a-copy",
+  "e:page-event",
+]);
+
+/*
+ * Linear time throughout: the Active Agents page feeds a streaming reply of any
+ * length through here on every frame, so no pattern may retry from every start
+ * position across a long run of one character class (a hex dump, a base64 blob,
+ * a run of spaces). Such a pattern measured 20s on 100k characters.
+ */
+
+/**
+ * Where the runtime's `<Product> runtime context (internal):` heading starts, or
+ * -1. Loose on the product name on purpose, so a rename cannot leak the block
+ * again: the fixed tail is found first and the name is the word characters
+ * directly in front of it.
+ */
+function internalContextStart(text: string): number {
+  for (let at = text.indexOf(INTERNAL_CONTEXT_TAIL); at !== -1; at = text.indexOf(INTERNAL_CONTEXT_TAIL, at + 1)) {
+    let start = at;
+    while (start > 0 && PRODUCT_NAME_CHAR_RE.test(text[start - 1])) start -= 1;
+    if (start < at) return start;
+  }
+  return -1;
+}
+
+/** The text without its hidden `<!-- ... -->` comments; one with no close (cut off) runs to the end. */
+function stripComments(text: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf("<!--", from);
+    if (open === -1) return out + text.slice(from);
+    out += text.slice(from, open);
+    const close = text.indexOf("-->", open + 4);
+    if (close === -1) return out;
+    from = close + 3;
+  }
+}
+
+function preview(text: string, source: ChatPreviewSource): ChatPreview {
+  const trimmed = text.trim();
+  return trimmed ? { text: trimmed, source } : NOTHING;
+}
+
+/** `Label: detail`, or the label alone when there is no detail. */
+function labelled(label: string, detail: string | undefined): string {
+  const clean = detail?.replace(/\s+/g, " ").trim();
+  return clean ? `${label}: ${clean}` : label;
+}
+
+/**
+ * One string field of a JSON payload. A whole payload parses normally; a payload
+ * cut short by the preview's character budget is read field by field, and a
+ * field that is itself cut short is dropped rather than shown half-escaped.
+ */
+function payloadField(payload: string, key: string): string | undefined {
+  try {
+    const data: unknown = JSON.parse(payload);
+    if (data && typeof data === "object" && !Array.isArray(data)) {
+      const value = (data as Record<string, unknown>)[key];
+      return typeof value === "string" ? value : undefined;
+    }
+    return undefined;
+  } catch {
+    // Truncated or malformed: read the field from the text that did arrive.
+  }
+  const match = payload.match(new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
+  if (!match) return undefined;
+  try {
+    const value: unknown = JSON.parse(`"${match[1]}"`);
+    return typeof value === "string" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The first line a person would read in a brief: no blank lines, no skill-loading preamble, no "Task:" label. */
+function firstMeaningfulLine(text: string): string | undefined {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^\s*(?:#{1,6}\s+|[-*+]\s+|>\s*)/, "").trim())
+    .find((line) => line.length > 0 && !/^First:\s*skills_load\b/i.test(line))
+    ?.replace(/^Task:\s*/i, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
+interface Marker {
+  /** `oc:task-event`, `e:web-page-reply`, ... */
+  kind: string;
+  /** Everything after the closing `]]`. */
+  after: string;
+  /** The rest of the marker's own line: an `[[oc:*]]` event's JSON payload. */
+  payload: string;
+  /** The lines below the marker line. */
+  body: string;
+  /** The `key=value` attributes inside an `[[e:* ...]]` head. */
+  attrs: string;
+  /** The head was cut off before its closing `]]`: no payload, no body. */
+  cut: boolean;
+}
+
+function readMarker(text: string): Marker | null {
+  const head = text.match(MARKER_HEAD_RE);
+  if (!head) return null;
+  const kind = `${head[1].toLowerCase()}:${head[2].toLowerCase()}`;
+  const close = text.indexOf("]]");
+  // The preview's character budget can end inside a long head (an inbound
+  // message's subject): the kind and the attributes that arrived whole are all there is.
+  if (close === -1) return { kind, after: "", payload: "", body: "", attrs: text.slice(head[0].length), cut: true };
+  const after = text.slice(close + 2);
+  const newline = after.indexOf("\n");
+  return {
+    kind,
+    after,
+    payload: (newline === -1 ? after : after.slice(0, newline)).trim(),
+    body: newline === -1 ? "" : after.slice(newline + 1),
+    attrs: text.slice(head[0].length, close),
+    cut: false,
+  };
+}
+
+/** One attribute's value; a quoted value cut off before its closing quote reads as missing. */
+function attr(attrs: string, key: string): string | undefined {
+  const match = attrs.match(new RegExp(`\\b${key}=(?:"([^"]*)"|([^"\\s]\\S*))`));
+  return match ? (match[1] ?? match[2]) : undefined;
+}
+
+function taskEvent(payload: string): string {
+  const type = payloadField(payload, "type");
+  const title = payloadField(payload, "taskTitle");
+  if (type === "completed") return labelled("Task completed", title);
+  if (type === "dropped") return labelled("Task dropped", title);
+  if (type === "failed") {
+    return labelled(payloadField(payload, "taskReason") === "operator_stop" ? "Task stopped" : "Task failed", title);
+  }
+  return labelled("Task update", title);
+}
+
+function workerTaskInit(body: string): string {
+  const delimiter = body.indexOf(BRIEF_DELIMITER);
+  // Without the delimiter the lines are the runtime's boot instructions, not the brief.
+  const brief = delimiter === -1 ? "" : body.slice(delimiter + BRIEF_DELIMITER.length);
+  return labelled("Task assigned", firstMeaningfulLine(brief));
+}
+
+function reasonOf(text: string): string | undefined {
+  return text.match(/^Reason:\s*(.+)$/m)?.[1];
+}
+
+function summariseMarker(marker: Marker, wrapperSource: ChatPreviewSource): ChatPreview {
+  if (SILENT_MARKERS.has(marker.kind)) return NOTHING;
+  // An orchestration event cut off inside its head has no payload left to summarise.
+  if (marker.cut && marker.kind.startsWith("oc:")) return NOTHING;
+  switch (marker.kind) {
+    case "oc:task-event":
+      return preview(taskEvent(marker.payload), "job");
+    case "oc:worker-task-init":
+      return preview(workerTaskInit(marker.body), "coordinator");
+    case "oc:gateway-restart":
+      return preview(labelled("Resumed after a restart", payloadField(marker.payload, "taskTitle")), "job");
+    case "oc:job-cancelled":
+      return preview(labelled("Job cancelled", reasonOf(marker.after)), "job");
+    case "oc:worker-cancelled":
+      return preview(labelled("Worker cancelled", reasonOf(marker.after)), "job");
+    case "oc:silent-exit-reminder":
+      return preview("Task follow-up", "job");
+    case "e:job-needs-input":
+      return preview(labelled("Job needs input", firstMeaningfulLine(cleanProse(marker.body))), "job");
+    case "e:inbound-flow-message": {
+      const body = cleanProse(marker.after);
+      const from = attr(marker.attrs, "from")?.replace(/\s*<[^>]*>\s*$/, "").trim();
+      return preview(body || labelled("Inbound message", from), "inbound");
+    }
+    case "e:web-page-reply": {
+      // The trailing fenced data block is for the agent; the prose is the reply
+      // (the newlines left in front of the fence are trimmed with the prose).
+      const prose = marker.after.replace(/```(?:json)?\s*\n[\s\S]*?(?:\n```\s*)?$/, "");
+      return preview(cleanProse(prose) || "Reply from a web page", "inbound");
+    }
+    case "e:voice-interrupt": {
+      // The note is for the model; the caller's own words follow the first blank line.
+      const split = marker.after.indexOf("\n\n");
+      return preview(split === -1 ? "" : cleanProse(marker.after.slice(split + 2)), wrapperSource);
+    }
+    default:
+      // Any other orchestration event is the runtime talking to the model.
+      if (marker.kind.startsWith("oc:")) return NOTHING;
+      // An external event's body is someone's words (`[[e:say]]` is the agent's own speech).
+      return preview(cleanProse(marker.after), wrapperSource);
+  }
+}
+
+/**
+ * The runtime's completion block for a subagent or cron child. Read field by
+ * field: the preview's budget often ends the block before its `task:` line, and
+ * the block is still a completion with nothing else in it for a person.
+ */
+function internalCompletion(text: string): ChatPreview {
+  const block = text.slice(Math.max(0, text.indexOf(INTERNAL_EVENT_MARKER)));
+  const field = (name: string) => block.match(new RegExp(`^${name}:[ \\t]*(.+)$`, "m"))?.[1]?.trim();
+  const status = field("status")?.toLowerCase() ?? "";
+  const subject = field("source") === "cron" ? "Scheduled task" : "Subagent";
+  const outcome = /(error|fail)/.test(status) ? "failed" : /timeout|timed out/.test(status) ? "timed out" : "finished";
+  return preview(labelled(`${subject} ${outcome}`, field("task")), "task");
+}
+
+function subagentKickoff(text: string): ChatPreview {
+  const parsed = parseSubagentContext(text);
+  if (!parsed) return NOTHING;
+  if (parsed.taskLabel) return preview(parsed.taskLabel, "task");
+  return parsed.children.length > 0 ? preview("Subagent results arrived", "task") : NOTHING;
+}
+
+/**
+ * Ordinary words with the riders taken off: hidden comments (a cut-off one
+ * runs to the end), internal context and everything after it, marker lines,
+ * inline markers, reasoning, NO_REPLY and artifact blocks.
+ */
+function cleanProse(text: string): string {
+  let out = text;
+  const internal = internalContextStart(out);
+  if (internal !== -1) out = out.slice(0, internal);
+  out = stripComments(out)
+    .replace(/^[ \t]*\[\[oc:[^\n]*$/gm, "")
+    // Stopping at `[` as well as `]` keeps each scan inside one marker: linear.
+    .replace(/\[\[\/?(?:oc|e):[^[\]\n]*\]\]/g, "")
+    .replace(ABORT_NOTICE_RE, "");
+  out = sanitizeAssistantText(parseAssistantTaggedText(out).text);
+  return out
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Read one raw transcript line as a preview. */
+export function chatPreview(raw: string | null | undefined): ChatPreview {
+  if (typeof raw !== "string" || !raw.trim()) return NOTHING;
+  try {
+    return readPreview(raw);
+  } catch {
+    // Every step above is total; this guard keeps a future one from blanking a page.
+    return NOTHING;
+  }
+}
+
+/** The words of {@link chatPreview} alone. */
+export function chatPreviewText(raw: string | null | undefined): string {
+  return chatPreview(raw).text;
+}
+
+function readPreview(raw: string): ChatPreview {
+  let text = raw.replace(/\r\n?/g, "\n");
+  let source: ChatPreviewSource = "author";
+
+  text = text.replace(LEADING_STAMP_RE, "");
+  if (TEAM_CHAT_PREFIX_RE.test(text)) {
+    source = "teammate";
+    text = text.replace(TEAM_CHAT_PREFIX_RE, "");
+  } else if (TEAM_CHAT_MODEL_BLOCK_RE.test(text)) {
+    source = "teammate";
+    text = text.replace(TEAM_CHAT_MODEL_BLOCK_RE, "");
+  }
+  text = text.replace(STAMP_BEFORE_MARKER_RE, "").trimStart();
+
+  const marker = readMarker(text);
+  if (marker) return summariseMarker(marker, source);
+  // A marker head cut off before it even names its kind is still the runtime's.
+  if (/^\[\[(?:oc|e):/i.test(text)) return NOTHING;
+
+  // A system entry's body is context for the model, never somebody's words.
+  if (SYSTEM_ENTRY_RE.test(text)) return NOTHING;
+  if (SENTRY_ACK_RE.test(text) || SENTRY_POLL_RE.test(text) || ASYNC_COMMAND_RE.test(text)) return NOTHING;
+  if (SCHEDULED_REMINDER_RE.test(text)) {
+    return preview(cleanProse(text.match(REMINDER_CONTENT_RE)?.[1] ?? ""), "schedule");
+  }
+  // Queued events in front of a person's words: the words. Events alone: nothing.
+  text = text.replace(SYSTEM_EVENTS_BLOCK_RE, "");
+  if (SYSTEM_EVENT_LINE_RE.test(text)) return NOTHING;
+
+  const cron = text.match(CRON_TRIGGER_RE);
+  if (cron) return preview(cron[1], "schedule");
+  if (JOB_COMPLETION_RE.test(text)) {
+    return preview(labelled("Job complete", text.match(JOB_COMPLETION_TITLE_RE)?.[1]), "job");
+  }
+
+  const internal = internalContextStart(text);
+  if (internal !== -1 && !text.slice(0, internal).trim()) return internalCompletion(text);
+  if (text.startsWith(INTERNAL_EVENT_MARKER)) return internalCompletion(text);
+  if (text.startsWith(SUBAGENT_CONTEXT_MARKER)) return subagentKickoff(text);
+
+  return preview(cleanProse(text), source);
+}

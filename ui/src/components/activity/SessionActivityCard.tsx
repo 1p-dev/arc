@@ -4,6 +4,7 @@ import { MessageCircle } from "lucide-react";
 import type { SessionIndexRow } from "@/gateway/jobsApi";
 import type { AgentEntry } from "@/monitors/agents";
 import { relativeTimeShort } from "@/lib/relativeTime";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 import AgentAvatarStack from "./AgentAvatarStack";
 
 interface Props {
@@ -16,7 +17,7 @@ export default function SessionActivityCard({ session, agentMap, isActive }: Pro
   const navigate = useNavigate();
   const agent = agentMap.get(session.agentId);
   const agentName = agent?.name || session.agentId;
-  const title = session.title?.trim() || session.lastText?.trim() || "(untitled session)";
+  const title = session.title?.trim() || chatPreviewText(session.lastText).replace(/\s+/g, " ") || "(untitled session)";
   const ts = session.lastTextAt || session.updatedAt;
   const agentIds = session.agentId ? [session.agentId] : [];
   const activeAgentIds = useMemo(

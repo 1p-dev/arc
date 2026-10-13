@@ -27,7 +27,7 @@ import {
   sessionTitle,
   formatAge,
 } from "@/components/session-helpers";
-import { sanitizeAssistantText } from "@/lib/sanitize-text";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
 import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
@@ -1521,9 +1521,7 @@ function ChatHistoryList({
 
               const s = item.session;
               const title = sessionTitle(s);
-              const preview = s.lastMessagePreview
-                ? sanitizeAssistantText(s.lastMessagePreview)
-                : undefined;
+              const preview = chatPreviewText(s.lastMessagePreview) || undefined;
               const flatPreview = preview
                 ?.replace(/\n+/g, " ")
                 .replace(/#{1,6}\s+/g, "")
