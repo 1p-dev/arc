@@ -3,8 +3,7 @@ import { DashboardStatusRow } from "./DashboardStatusRow";
 import { MemorySleepFaults } from "./MemorySleepFaults";
 import { EngramCoordinatorAlert } from "./EngramCoordinatorAlert";
 import { DeadProviderAlert } from "./DeadProviderAlert";
-import { RunningNow } from "./RunningNow";
-import { RecentRuns } from "./RecentRuns";
+import { RunList } from "./RunList";
 import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
 import { useProject } from "@/contexts/ProjectContext";
 
@@ -17,12 +16,12 @@ import { useProject } from "@/contexts/ProjectContext";
  *   ├─────────────────────────────────────────────────────────┤
  *   │  Attention notices (providers, engram, memory sleep)    │
  *   ├─────────────────────────────────────────────────────────┤
- *   │  Running now: agents, jobs, flows, scheduled tasks      │
- *   ├─────────────────────────────────────────────────────────┤
- *   │  Last 24 hours: jobs, flows, scheduled tasks            │
+ *   │  One list: running now on top (agents, jobs, flows,     │
+ *   │  scheduled tasks), then the last 24 hours' finished     │
+ *   │  jobs, flows and scheduled tasks                        │
  *   └─────────────────────────────────────────────────────────┘
  *
- * The two tables share one row design (`RunTable.tsx`) and one progress model
+ * Every row is one design (`RunTable.tsx`) over one progress model
  * (`run-rows.ts`). Width is the full viewport width with side padding. Any
  * fixed cap left a dead band on the right on wide monitors.
  */
@@ -47,8 +46,7 @@ export function DashboardHome() {
       <DeadProviderAlert />
       <EngramCoordinatorAlert />
       <MemorySleepFaults />
-      <RunningNow feed={automations} projectId={scope.projectId} />
-      <RecentRuns scope={{ ...scope, refreshKey: liveKey }} />
+      <RunList feed={automations} scope={{ ...scope, refreshKey: liveKey }} />
     </div>
   );
 }

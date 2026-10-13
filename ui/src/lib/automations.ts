@@ -1,11 +1,11 @@
-// The Active page (/automations) -- the pure normalisation layer.
+// Automations -- the pure normalisation layer.
 //
-// The hub aggregates three job types (flows, jobs, scheduled/cron) into one
-// list of cards. Each source has its own wire shape; this module folds them
-// into a single `AutomationCard` and provides the one comparator the hub sorts
-// by (`active-order`: active first, then newest-created first). Keep this pure
-// (no React, no runtime) so it is trivially testable and reused by the hook and
-// the card alike.
+// Three job types (flows, jobs, scheduled/cron) fold into one `AutomationCard`
+// shape here, with the one comparator they sort by (`active-order`: active
+// first, then newest-created first). The dashboard's work list draws them
+// (components/dashboard/run-rows.ts); the Active page that first used them was
+// retired on 2026-10-13. Keep this pure (no React, no runtime) so it is
+// trivially testable.
 
 import type { JobSummary } from "@/gateway/jobsApi";
 import { deriveJobState, type JobStateTone } from "@/lib/jobState";

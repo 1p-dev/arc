@@ -10,8 +10,11 @@ import { sidebarMenuStateForPath } from "@/components/sidebar/nav-items";
  * a section, the shape Automations had. No route moved, so every old URL is a
  * Dashboard child's page and opens the section.
  */
+// B70 (operator, 2026-10-13: "we can now get rid of the 'active' page"): the
+// dashboard's own work list replaced Active, so it is no longer a child, and
+// its old links redirect to the dashboard (App.tsx, components/dashboard/
+// dashboard-links.ts).
 const DASHBOARD_CHILDREN = [
-  { label: "Active", to: "/automations" },
   { label: "Flows", to: "/manage/flows" },
   { label: "Jobs", to: "/jobs" },
   { label: "Scheduled", to: "/cron" },
@@ -53,9 +56,6 @@ describe("the Dashboard section (B65)", () => {
   it("opens on its own page and stays open on every child's page, detail pages included", () => {
     for (const path of [
       "/dashboard",
-      "/automations",
-      "/automations/active",
-      "/automations/failed",
       "/manage/flows",
       "/manage/flows/runs",
       "/manage/flows/run-1",

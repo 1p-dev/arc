@@ -1,10 +1,8 @@
 /** @vitest-environment jsdom */
 
 import type { HTMLAttributes, ReactNode } from "react";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -60,7 +58,22 @@ vi.mock("@/components/ui/responsive-tab-header", () => ({
 }));
 
 vi.mock("@/components/dashboard/DashboardStatusRow", () => ({ DashboardStatusRow: () => null }));
-vi.mock("@/components/dashboard/RunningNow", () => ({ RunningNow: () => null }));
+// The work list's live agents come from the Active agents page's source, which
+// is not what these tests are about; the automation feeds are.
+vi.mock("@/hooks/useActiveAgentConversations", () => ({
+  useActiveAgentConversations: () => ({
+    conversations: [],
+    queue: null,
+    resources: null,
+    loading: false,
+    error: null,
+    stoppingSessionKey: null,
+    pausingQueue: false,
+    refresh: vi.fn(),
+    stopConversation: vi.fn(),
+    setQueuePaused: vi.fn(),
+  }),
+}));
 vi.mock("@/components/dashboard/MemorySleepFaults", () => ({ MemorySleepFaults: () => null }));
 vi.mock("@/components/dashboard/EngramCoordinatorAlert", () => ({ EngramCoordinatorAlert: () => null }));
 
@@ -71,7 +84,6 @@ import {
   type AutomationTab,
 } from "@/hooks/useAutomationsFeed";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
-import AutomationsHub from "@/pages/AutomationsHub";
 
 const gateway = {
   status: "connected",
@@ -91,16 +103,6 @@ function contextFeedScope(): AutomationsFeedScope {
       : undefined,
     allProjects: state.projectsEnabled && state.allProjects,
   };
-}
-
-function LocationProbe() {
-  const location = useLocation();
-  return (
-    <>
-      <output data-testid="location-search">{location.search}</output>
-      <output data-testid="location-path">{location.pathname}</output>
-    </>
-  );
 }
 
 beforeEach(() => {
@@ -313,83 +315,9 @@ describe("Automations project scope", () => {
       () => useAutomationsFeed("overview", contextFeedScope()),
       { wrapper: Wrapper },
     );
-    render(
-      <MemoryRouter initialEntries={["/automations"]}>
-        <Wrapper>
-          <Routes>
-            <Route path="/automations" element={<AutomationsHub />} />
-          </Routes>
-        </Wrapper>
-      </MemoryRouter>,
-    );
-
     await waitFor(() => expect(result.current.loading).toBe(true));
     expect(result.current.cards).toEqual([]);
     expect(state.request).not.toHaveBeenCalled();
-    expect(screen.getByText("Loading project scope...", { selector: "[role='status']" })).toBeInTheDocument();
-  });
-
-  it("renders the Active page header without a local switch and preserves query state across tabs", async () => {
-    state.allProjects = true;
-    // Real routes: the views are paths now, so mounting the page bare would
-    // leave useParams empty and quietly assert nothing about the tab.
-    render(
-      <MemoryRouter initialEntries={["/automations/failed?scope=all&keep=recent"]}>
-        <Wrapper>
-          <Routes>
-            <Route path="/automations" element={<AutomationsHub />} />
-            <Route path="/automations/:view" element={<AutomationsHub />} />
-          </Routes>
-          <LocationProbe />
-        </Wrapper>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
-      "flow.runs.list",
-      expect.not.objectContaining({ projectId: expect.anything() }),
-    ));
-    for (const [, params] of state.request.mock.calls) {
-      expect(params).not.toHaveProperty("projectId");
-    }
-    const heading = screen.getByRole("heading", { name: "Active" });
-    const submenu = screen.getByRole("navigation", { name: "Active views" });
-    expect(
-      submenu.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(screen.getByText(/Everything running by itself right now/)).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
-
-    await waitFor(() => {
-      // Overview is the bare path, and the scope survives the tab change.
-      expect(screen.getByTestId("location-path")).toHaveTextContent("/automations");
-      const params = new URLSearchParams(screen.getByTestId("location-search").textContent ?? "");
-      expect(params.get("tab")).toBeNull();
-      expect(params.get("scope")).toBe("all");
-      expect(params.get("keep")).toBe("recent");
-    });
-  });
-
-  it("keeps Projects-disabled installations on the legacy global feed without all-mode chrome", async () => {
-    state.projectsEnabled = false;
-    state.allProjects = true;
-    render(
-      <MemoryRouter initialEntries={["/automations"]}>
-        <Wrapper>
-          <Routes>
-            <Route path="/automations" element={<AutomationsHub />} />
-          </Routes>
-        </Wrapper>
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => expect(state.request).toHaveBeenCalled());
-    for (const [, params] of state.request.mock.calls) {
-      expect(params).not.toHaveProperty("projectId");
-    }
-    expect(screen.queryByRole("switch", { name: "All projects" })).not.toBeInTheDocument();
   });
 });
 
@@ -442,14 +370,5 @@ describe("the infinite-scroll spinner", () => {
     await waitFor(() => expect(flowCalls).toBe(before + 1));
     await act(async () => { releasePage?.(); });
     await waitFor(() => expect(result.current.loadingMore).toBe(false));
-  });
-
-  it("renders the spinner in the list's end row only while a page loads", () => {
-    const page = readFileSync(path.resolve(__dirname, "../pages/AutomationsHub.tsx"), "utf8");
-    const row = page.slice(page.indexOf("data-automations-more"));
-    // The row keeps its height while more pages exist; the spinner inside it
-    // is conditional on the page fetch, not on hasMore alone.
-    expect(row).toMatch(/^data-automations-more[^>]*>\s*\{loadingMore \? \(\s*<Loader2 className="h-5 w-5 animate-spin/);
-    expect(page.match(/animate-spin/g)).toHaveLength(1);
   });
 });

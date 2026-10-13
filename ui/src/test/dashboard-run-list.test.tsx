@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutomationsFeed } from "@/hooks/useAutomationsFeed";
 import type { ActiveAgentConversation, TurnQueueInfo } from "@/hooks/useActiveAgentConversations";
 import type { AutomationCard } from "@/lib/automations";
+import type { FinishedRun } from "@/components/dashboard/run-rows";
 
 const state = vi.hoisted(() => ({
   conversations: [] as ActiveAgentConversation[],
   queue: null as TurnQueueInfo | null,
   agents: [] as Array<Record<string, unknown>>,
+  finished: [] as FinishedRun[],
   stopConversation: vi.fn(async () => undefined),
   cancelJob: vi.fn(async () => ({ ok: true as const })),
 }));
@@ -30,6 +32,9 @@ vi.mock("@/hooks/useActiveAgentConversations", () => ({
     setQueuePaused: vi.fn(),
   }),
 }));
+vi.mock("@/hooks/useRecentRuns", () => ({
+  useRecentRuns: () => ({ runs: state.finished, loading: false }),
+}));
 vi.mock("@/monitors/hooks", () => ({
   useAgentsMonitor: () => ({ data: { agents: state.agents }, loading: false, error: null }),
 }));
@@ -41,7 +46,7 @@ vi.mock("@/lib/agentAvatar", () => ({
   handleAvatarError: () => undefined,
 }));
 
-import { RunningNow } from "@/components/dashboard/RunningNow";
+import { RunList } from "@/components/dashboard/RunList";
 
 const NOW = Date.now();
 
@@ -83,29 +88,47 @@ function feed(cards: AutomationCard[]): AutomationsFeed {
   return { cards, loading: false, hasMore: false, loadingMore: false, loadMore: vi.fn(), armedCronCount: 0 };
 }
 
-function renderRunning(cards: AutomationCard[], projectId: string | undefined = undefined) {
+function renderRunning(cards: AutomationCard[], projectId: string | undefined = undefined, search = "") {
   return render(
-    <MemoryRouter>
-      <RunningNow feed={feed(cards)} projectId={projectId} />
+    <MemoryRouter initialEntries={[`/dashboard${search}`]}>
+      <RunList feed={feed(cards)} scope={{ ready: true, projectId, allProjects: false }} />
     </MemoryRouter>,
   );
 }
 
+/** The run rows' titles in list order; group labels and empty lines have no link. */
 function rowNames(): string[] {
-  const list = screen.getByRole("list", { name: "Running now" });
-  return within(list).getAllByRole("listitem").map((item) => within(item).getAllByRole("link")[0].textContent ?? "");
+  const list = screen.getByRole("list", { name: "Running and recent" });
+  return within(list)
+    .getAllByRole("listitem")
+    .flatMap((item) => within(item).queryAllByRole("link").slice(0, 1))
+    .map((link) => link.textContent ?? "");
+}
+
+function finished(overrides: Partial<FinishedRun>): FinishedRun {
+  return {
+    id: "job:done",
+    kind: "job",
+    title: "October report",
+    href: "/jobs/done",
+    outcome: "done",
+    endedAtMs: NOW - 3_600_000,
+    durationMs: 600_000,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
   state.conversations = [];
   state.queue = null;
+  state.finished = [];
   state.agents = [{ id: "mai", name: "Mai" }, { id: "wanda", name: "Wanda" }, { id: "peer", name: "Planner", executionKind: "a2a" }];
   state.stopConversation.mockClear();
   state.cancelJob.mockClear();
 });
 afterEach(cleanup);
 
-describe("Running now", () => {
+describe("Running and recent", () => {
   it("lists agents, jobs and the queue in one table, waiting work first and the queue last", () => {
     state.conversations = [
       conversation("agent:mai:main", "Weekly meal plan"),
@@ -130,16 +153,17 @@ describe("Running now", () => {
     expect(screen.queryByText("Worker turn")).not.toBeInTheDocument();
   });
 
-  it("filters by kind from the chips, with counts", () => {
+  it("filters by kind from the URL the Kind dropdown writes", () => {
     state.conversations = [conversation("agent:mai:main", "Weekly meal plan")];
-    renderRunning([card({}), card({ id: "cron:triage", kind: "cron", title: "Email triage", sourceId: "triage", progress: undefined })]);
-
-    fireEvent.click(screen.getByRole("button", { name: /^Jobs/ }));
-    expect(screen.getByRole("button", { name: /^Jobs/ })).toHaveAttribute("aria-pressed", "true");
+    const cards = [card({}), card({ id: "cron:triage", kind: "cron", title: "Email triage", sourceId: "triage", progress: undefined })];
+    renderRunning(cards, undefined, "?kind=job");
+    expect(screen.getByRole("combobox", { name: "Kind" })).toHaveTextContent("Jobs");
     expect(rowNames()).toEqual(["Lisbon trip"]);
+    cleanup();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Flows/ }));
+    renderRunning(cards, undefined, "?kind=flow");
     expect(screen.getByText("Nothing of this kind is running.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing finished in the last 24 hours.")).toBeInTheDocument();
   });
 
   it("follows the project scope for agent conversations", () => {
@@ -174,8 +198,59 @@ describe("Running now", () => {
     expect(document.querySelectorAll("[data-remote-agent-badge]")).toHaveLength(1);
   });
 
-  it("says plainly when nothing is running", () => {
+  it("puts running work above the last 24 hours in the one list", () => {
+    state.finished = [
+      finished({}),
+      finished({ id: "job:failed", title: "Porto weekend", outcome: "failed", endedAtMs: NOW - 600_000, progress: { done: 5, total: 8, unit: "tasks" } }),
+    ];
+    renderRunning([card({})]);
+
+    expect(rowNames()).toEqual(["Lisbon trip", "October report", "Porto weekend"]);
+    const labels = within(screen.getByRole("list", { name: "Running and recent" })).getAllByRole("listitem").map((item) => item.textContent ?? "");
+    expect(labels.findIndex((text) => text.startsWith("Running now"))).toBeLessThan(labels.findIndex((text) => text.startsWith("Last 24 hours")));
+    expect(screen.getByRole("progressbar", { name: "Porto weekend" })).toHaveAttribute("aria-valuetext", "Failed · 5 / 8");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveTextContent("All statuses");
+    expect(screen.getByRole("combobox", { name: "Kind" })).toHaveTextContent("All kinds");
+  });
+
+  it("splits by status: Active is the running group, Failed holds failed and stopped history", () => {
+    state.finished = [
+      finished({}),
+      finished({ id: "job:failed", title: "Porto weekend", outcome: "failed" }),
+      finished({ id: "flow:stopped", kind: "flow", title: "Publish post", outcome: "stopped" }),
+    ];
+    renderRunning([card({})], undefined, "?status=failed");
+    expect(rowNames()).toEqual(["Porto weekend", "Publish post"]);
+    expect(screen.queryByText("Running now")).not.toBeInTheDocument();
+    cleanup();
+
+    renderRunning([card({})], undefined, "?status=active");
+    expect(rowNames()).toEqual(["Lisbon trip"]);
+    expect(screen.queryByText("Last 24 hours")).not.toBeInTheDocument();
+    cleanup();
+
+    renderRunning([card({})], undefined, "?status=completed");
+    expect(rowNames()).toEqual(["October report"]);
+  });
+
+  it("falls back to everything for a status it does not know", () => {
+    state.finished = [finished({})];
+    renderRunning([card({})], undefined, "?status=nonsense");
+    expect(rowNames()).toEqual(["Lisbon trip", "October report"]);
+  });
+
+  it("shows the first ten finished rows, then the rest on request", () => {
+    state.finished = Array.from({ length: 13 }, (_, index) => finished({ id: `job:${index}`, title: `Run ${index}`, endedAtMs: NOW - (index + 1) * 60_000 }));
     renderRunning([]);
-    expect(screen.getByText("Nothing is running. Work you start, and anything on a schedule, shows here.")).toBeInTheDocument();
+
+    expect(rowNames()).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: /Show 3 more/ }));
+    expect(rowNames()).toHaveLength(13);
+  });
+
+  it("says plainly when nothing is running and nothing finished", () => {
+    renderRunning([]);
+    expect(screen.getByText("Nothing is running right now.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing finished in the last 24 hours.")).toBeInTheDocument();
   });
 });

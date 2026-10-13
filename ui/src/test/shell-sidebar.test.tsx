@@ -516,13 +516,12 @@ describe("the nav", () => {
     expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: "Dashboard" }))).toBe(true);
   });
 
-  it("holds Active, Flows, Jobs, Scheduled and Active Agents under Dashboard, and no Automations anywhere (B65)", () => {
+  it("holds Flows, Jobs, Scheduled and Active Agents under Dashboard, and no Automations or Active anywhere (B65, B70)", () => {
     render(<Harness path="/jobs" />);
     const block = document.querySelector<HTMLElement>("[data-sidebar-navigation-children]")!;
     const children = [...block.querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")];
-    expect(children.map((row) => row.textContent?.trim())).toEqual(["Active", "Flows", "Jobs", "Scheduled", "Active Agents"]);
+    expect(children.map((row) => row.textContent?.trim())).toEqual(["Flows", "Jobs", "Scheduled", "Active Agents"]);
     expect(children.map((row) => row.getAttribute("href"))).toEqual([
-      "/automations",
       "/manage/flows",
       "/jobs",
       "/cron",
@@ -565,8 +564,6 @@ describe("the nav", () => {
 
   it("keeps the section open on every child's page, detail pages included (B65)", () => {
     for (const [path, current] of [
-      ["/automations", "Active"],
-      ["/automations/failed", "Active"],
       ["/manage/flows/runs", "Flows"],
       ["/jobs", "Jobs"],
       ["/cron/abc", "Scheduled"],

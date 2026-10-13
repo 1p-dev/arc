@@ -268,49 +268,20 @@ export function RunTable({
   );
 }
 
-export function RunTableEmpty({ children }: { children: ReactNode }) {
-  return <li className="px-4 py-7 text-center text-sm text-muted-foreground">{children}</li>;
-}
-
-export interface RunFilterOption<T extends string> {
-  value: T;
-  label: string;
-  count: number;
-}
-
-export function RunFilterChips<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  options: RunFilterOption<T>[];
-  value: T;
-  onChange: (value: T) => void;
-  children?: ReactNode;
-}) {
+export function RunTableEmpty({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      {options.map((option) => {
-        const pressed = option.value === value;
-        return (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant={pressed ? "default" : "outline"}
-            aria-pressed={pressed}
-            className={cn("h-8 rounded-full px-3 text-xs", !pressed && option.count === 0 && "text-muted-foreground")}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-            <span className="tabular-nums opacity-60">{option.count}</span>
-          </Button>
-        );
-      })}
+    <li className={cn("border-t border-border px-4 text-center text-sm text-muted-foreground first:border-t-0", compact ? "py-3" : "py-7")}>
       {children}
-    </div>
+    </li>
+  );
+}
+
+/** A quiet label row that starts a group inside the one list. */
+export function RunTableGroup({ label, meta }: { label: string; meta?: ReactNode }) {
+  return (
+    <li className="flex items-baseline gap-2 border-t border-border bg-muted/30 px-4 py-1.5 text-xs first:border-t-0">
+      <span className="font-semibold text-foreground">{label}</span>
+      {meta ? <span className="tabular-nums text-muted-foreground">{meta}</span> : null}
+    </li>
   );
 }

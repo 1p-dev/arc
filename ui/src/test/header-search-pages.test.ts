@@ -83,7 +83,6 @@ describe("header search pages", () => {
       "/manage/contacts",
       "/admin/agent-sharing/people",
       "/cron",
-      "/automations",
       "/manage/flows",
     ]) {
       expect(headerSearchPage(route), route).toBeDefined();
@@ -122,6 +121,5 @@ describe("header search pages", () => {
     expect(routesInTable).toContain("/manage/memories");
     expect(routesInTable).toContain("/manage/contacts");
     expect(routesInTable).toContain("/cron");
-    expect(routesInTable).toContain("/automations");
   });
 });

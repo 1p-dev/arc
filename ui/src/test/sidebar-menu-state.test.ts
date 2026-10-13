@@ -73,7 +73,6 @@ describe("sidebar presentation navigation", () => {
     expect(drawerRoutes).not.toContain("/automations");
     const drawerDashboard = sidebarNavItemsForPresentation("drawer").find((item) => item.key === "dashboard");
     expect(drawerDashboard?.children?.map((child) => child.to)).toEqual([
-      "/automations",
       "/manage/flows",
       "/jobs",
       "/cron",

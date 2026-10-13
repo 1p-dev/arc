@@ -45,8 +45,6 @@ describe("active nav route", () => {
     expect(openGroupForPath(MAIN_NAV, "/dashboard")).toBe("dashboard");
     for (const path of [
       "/jobs",
-      "/automations",
-      "/automations/failed",
       "/manage/flows/run-1",
       "/jobs/job-1",
       "/cron/abc",
@@ -54,8 +52,8 @@ describe("active nav route", () => {
     ]) {
       expect(openGroupForPath(MAIN_NAV, path), path).toBe("dashboard");
     }
-    // The Active child shares no route with Dashboard, so it keeps its own.
-    expect(activeNavRoute(MAIN_NAV, "/automations/failed")).toBe("/automations");
+    // The retired Active page (B70) is no longer in the tree at all.
+    expect(activeNavRoute(MAIN_NAV, "/automations/failed")).not.toBe("/automations");
     expect(activeNavRoute(MAIN_NAV, "/dashboard")).toBe("/dashboard");
   });
 

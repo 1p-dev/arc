@@ -59,11 +59,6 @@ export const HEADER_SEARCH_PAGES: ReadonlyArray<HeaderSearchPage> = [
     placeholder: "Search Flows...",
     ownsInput: true,
   },
-  {
-    match: (p) => p === "/automations" || p.startsWith("/automations/"),
-    group: "automations",
-    placeholder: "Search Active...",
-  },
   { match: (p) => p === "/agents", group: "agents", placeholder: "Search Agents..." },
   { match: (p) => p === "/admin/skills", group: "skills", placeholder: "Search Skills..." },
   { match: (p) => p === "/activity", group: "activity", placeholder: "Search Messages..." },

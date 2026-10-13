@@ -74,7 +74,7 @@ What is actually inside it depends on the disk, which is why the label changes:
 
 - Jobs (pause or close heavy background work) -- `/jobs`
 - Usage (token and cost spend, a different kind of "usage") -- `/admin/usage`
-- Active, the feed of all automatic work under Dashboard -- `/automations`
+- Dashboard, everything running now and the last 24 hours -- `/dashboard`
 - Active agents (live conversations and the operator Stop control) -- `/manage/active-agents/by-project`
 
 The `page.navigate` panel command can take the operator to any of these; the `web-ui-pages` skill is the authority for routes not listed here.

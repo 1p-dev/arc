@@ -1,4 +1,6 @@
-// The Active page's (/automations) feed engine.
+// The automations feed engine, read by the dashboard (status row and work
+// list). It served the Active page, retired on 2026-10-13, whose tabs it
+// still takes.
 //
 // Aggregates the three job sources (flows / jobs / scheduled-cron) for the
 // active tab into one `active-order` list, paged independently per source with

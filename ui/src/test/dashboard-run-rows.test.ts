@@ -13,6 +13,7 @@ import {
   HISTORY_WINDOW_MS,
   type LiveRun,
 } from "@/components/dashboard/run-rows";
+import { dashboardHrefForAutomationsView, dashboardWorkHref } from "@/components/dashboard/dashboard-links";
 import type { ActiveAgentConversation } from "@/hooks/useActiveAgentConversations";
 import type { JobSummary } from "@/gateway/jobsApi";
 import type { CronJob, CronRunLogEntry } from "@/components/cron/cron-utils";
@@ -265,5 +266,21 @@ describe("the last 24 hours", () => {
     expect(viewFinishedRun(done)).toEqual({ tone: "done", bar: { shape: "fill", fraction: 1 }, detail: "Snapshot saved", status: "Done" });
     const [skipped] = finishedRunsFromCards([cronRun("backup", NOW - HOUR, "skipped", 0)], NOW);
     expect(viewFinishedRun(skipped).status).toBe("Skipped");
+  });
+});
+
+describe("links into the dashboard's list (B70)", () => {
+  it("filters by status in the URL", () => {
+    expect(dashboardWorkHref()).toBe("/dashboard");
+    expect(dashboardWorkHref("failed")).toBe("/dashboard?status=failed");
+  });
+
+  it("lands the retired Active page's views on the matching filter", () => {
+    expect(dashboardHrefForAutomationsView(undefined)).toBe("/dashboard");
+    expect(dashboardHrefForAutomationsView("overview")).toBe("/dashboard");
+    expect(dashboardHrefForAutomationsView("active")).toBe("/dashboard?status=active");
+    expect(dashboardHrefForAutomationsView("completed")).toBe("/dashboard?status=completed");
+    expect(dashboardHrefForAutomationsView("failed")).toBe("/dashboard?status=failed");
+    expect(dashboardHrefForAutomationsView("../admin")).toBe("/dashboard");
   });
 });

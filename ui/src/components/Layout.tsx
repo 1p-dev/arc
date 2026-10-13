@@ -79,7 +79,6 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/workspaces": { title: "Workspaces", subtitle: "Manage workspaces and cloud storage" },
   "/cron": { title: "Scheduled Jobs", subtitle: "Scheduled tasks and automations" },
   "/jobs": { title: "Jobs", subtitle: "Search and manage jobs" },
-  "/automations": { title: "Active" },
   "/manage/flows": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/library": { title: "Flows", subtitle: "Flow management" },
   "/manage/flows/runs": { title: "Flows", subtitle: "Flow management" },
@@ -261,8 +260,6 @@ function AppShellLayout() {
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : location.pathname.startsWith("/manage/active-agents/by-project/")
     ? pageInfo["/manage/active-agents/by-project"]
-    : location.pathname.startsWith("/automations/")
-    ? pageInfo["/automations"]
     : location.pathname.startsWith("/admin/vault/") &&
         !["/admin/vault/items", "/admin/vault/requests", "/admin/vault/activity"].includes(location.pathname)
     ? { title: "Vault item", subtitle: vaultItemSubtitle ?? "Metadata and access grants" }

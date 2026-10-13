@@ -49,8 +49,8 @@ const TABS: TabDef[] = [
     label: "Home",
     icon: Home,
     route: "/dashboard",
-    // Lit across the whole Dashboard section (Active, Flows, Jobs, Scheduled,
-    // Active Agents), read from the sidebar's own tree so the two never drift.
+    // Lit across the whole Dashboard section (Flows, Jobs, Scheduled, Active
+    // Agents), read from the sidebar's own tree so the two never drift.
     matches: (p) => openGroupForPath(MAIN_NAV, p) === "dashboard",
   },
   {

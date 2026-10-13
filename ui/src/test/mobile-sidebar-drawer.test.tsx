@@ -373,8 +373,6 @@ describe("mobile sidebar drawer", () => {
   it("lights Home across the whole Dashboard section, with three tabs and a third-wide pill", () => {
     for (const path of [
       "/dashboard",
-      "/automations",
-      "/automations/failed",
       "/manage/flows/runs",
       "/jobs/job-1",
       "/cron",

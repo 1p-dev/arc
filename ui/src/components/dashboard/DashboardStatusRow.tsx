@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone, type PressureState } from "@/monitors/system-resources";
 import type { Project } from "@/monitors/projects";
+import { dashboardWorkHref } from "./dashboard-links";
 
 interface Metric {
   label: string;
@@ -290,7 +291,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const liveJobs = liveJobCards.length;
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
   const liveJobsHref = onlyLiveJob?.href ?? "/jobs/view/active";
-  const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations/active";
+  const liveHref = liveCards.length === 1 ? liveCards[0].href : dashboardWorkHref("active");
   const providerAttention = collectProviderAttentionItems(
     providerHealth.data,
     providerUsage.data,
@@ -313,7 +314,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
     ? attentionCards[0].href
     : onlyProviderCategory
       ? "/admin/providers"
-      : "/automations/active";
+      : dashboardWorkHref("active");
 
   const snapshot = resources.data?.snapshot ?? null;
   const resourceReady = Boolean(resources.data?.available && snapshot);
@@ -345,7 +346,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
         <StatusCard
           title="Live work"
           href={liveHref}
-          ariaLabel={liveCards.length === 1 ? `Open ${liveCards[0].title}` : "Open the Active page"}
+          ariaLabel={liveCards.length === 1 ? `Open ${liveCards[0].title}` : "Show running work"}
           icon={<Activity className="h-4 w-4" />}
           metrics={[
             {
@@ -394,7 +395,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               label: "Work",
               value: automationAttentionCount ?? "–",
               detail: attentionCards.length === 1 ? attentionCards[0].title : undefined,
-              href: "/automations/active",
+              href: dashboardWorkHref("active"),
               ariaLabel: "Open work needing attention",
             },
             {

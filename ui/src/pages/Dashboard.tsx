@@ -30,8 +30,8 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Dashboard is the operator's overview: live status cards, health warnings such as Memory sleep, " +
-    "a Running now table of agents at work, jobs, flows and scheduled tasks with a progress bar each, " +
-    "and a Last 24 hours table of the jobs, flows and scheduled tasks that finished.",
+    "and one list of work with a progress bar on each row: what is running now at the top (agents at work, " +
+    "jobs, flows and scheduled tasks), then the jobs, flows and scheduled tasks that finished in the last 24 hours.",
   context:
     "Each row's bar says how far along the work is from what its source reports: a job's tasks done over tasks " +
     "planned, a scheduled task's elapsed time against its previous run (striped when it runs longer than usual), " +

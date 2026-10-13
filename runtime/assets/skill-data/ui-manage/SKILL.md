@@ -25,11 +25,10 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 
 `/activity`, the cross-job message and activity feed, is a working route with no menu row; link it directly when it is genuinely what the operator wants.
 
-Dashboard is a link and an expander above Manage: the row opens `/dashboard`, and its chevron holds these pages, in this order:
+Dashboard is a link and an expander above Manage: the row opens `/dashboard` (the `ui-dashboard` skill: status cards, warnings and one list of running and recent work), and its chevron holds these pages, in this order:
 
 | Page | Skill | For |
 |---|---|---|
-| Active (`/automations`) | the `ui-automations` skill | one feed of everything running by itself: jobs, flows and scheduled tasks |
 | Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown Library and Runs in the persisted global project scope; Providers and Configs stay shared and scope-free |
 | Jobs (`/jobs`) | the `ui-jobs` skill | job list and job detail |
 | Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs and timers in the persisted global project scope |

@@ -93,6 +93,7 @@ export const MAIN_NAV: NavNode[] = [
   // Dashboard is a link and a section: the row opens /dashboard, and its
   // chevron zone holds the pages for work that runs by itself and the agents
   // running now (planning/ui-shell B65, which folded Automations in here).
+  // The Active page left it in B70: the dashboard's own list replaced it.
   {
     key: "dashboard",
     to: "/dashboard",
@@ -100,7 +101,6 @@ export const MAIN_NAV: NavNode[] = [
     icon: Home,
     badge: "activeFlowRuns",
     children: [
-      { key: "automations-active", to: "/automations", label: "Active", icon: Activity },
       { key: "flows", to: "/manage/flows", label: "Flows", icon: Workflow },
       { key: "jobs", to: "/jobs", label: "Jobs", icon: Briefcase },
       { key: "cron", to: "/cron", label: "Scheduled", icon: Clock },

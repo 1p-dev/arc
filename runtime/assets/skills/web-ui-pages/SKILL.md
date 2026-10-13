@@ -35,7 +35,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
 | `/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>` | Easy Rider panel | The side panel the Easy Rider app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
 | `/rider/view` | Easy Rider preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
-| `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. Its sidebar row is also a section: Active, Flows, Jobs, Scheduled, Active agents. |
+| `/dashboard` | Dashboard | Landing dashboard: status cards, health warnings, and one list of work: running now on top, the last 24 hours below. Its Status and Kind dropdowns are in the URL: `/dashboard?status=active`, `?status=completed`, `?status=failed`, `?kind=agent`, `job`, `flow` or `cron`. The Agents figure in Live work opens the Active agents page. Its sidebar row is also a section: Flows, Jobs, Scheduled, Active agents. |
 | `/trash` | Trash | Deleted chats follow the global project dropdown: one project when concrete, or grouped across projects in **All projects**. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. Existing sessions remain reachable and preserve **All projects**. |
 | `/agents` | Agents | Browse agents using non-empty tag tabs whose cards and counts follow the global project dropdown. Overflow tabs move into the **...** menu. **New agent** requires a concrete project. |
@@ -67,12 +67,11 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 ## Dashboard section
 
-The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these five pages, in this order: Active, Flows, Jobs, Scheduled and Active agents. Their routes did not change when they moved there, so Flows and Active agents keep their `/manage/` paths although they are no longer in the Manage menu.
+The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these four pages, in this order: Flows, Jobs, Scheduled and Active agents. Their routes did not change when they moved there, so Flows and Active agents keep their `/manage/` paths although they are no longer in the Manage menu.
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/automations` | Active (Dashboard > Active) | One feed of active and recent jobs, flows and scheduled tasks together, following the global project dropdown. Each card links into the specific run, flow or job. |
-| `/automations?scope=all` | Active: legacy global seed | Seeds **All projects** in the global dropdown. Each feed tab is its own route: `/automations/active`, `/automations/completed`, `/automations/failed` (`/automations` is Overview). The old `?tab=<key>` form redirects. |
+| `/automations` | Retired Active page | Redirects to `/dashboard`; `/automations/active`, `/automations/completed` and `/automations/failed` open the dashboard's list with that status filter. Link to the dashboard instead. |
 | `/manage/flows` | Flows | Flow Library and Runs follow the global project dropdown. |
 | `/manage/flows?scope=all` | Flows: legacy global seed | Seeds **All projects** in the global dropdown for project-aware Library and Runs. |
 | `/manage/flows/library` | Flow library | Saved Flowdown artifacts in the global project scope. |

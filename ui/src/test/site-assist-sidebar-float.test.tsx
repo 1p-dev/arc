@@ -32,13 +32,13 @@ function shell(path: string) {
 describe("the side chat and the sidebar", () => {
   it("floats the sidebar while the side chat is open on a page, and gives it back when it closes", () => {
     assist.isOpen = false;
-    const view = render(shell("/automations"));
+    const view = render(shell("/jobs"));
     expect(screen.getByTestId("override").textContent).toBe("pinned");
     assist.isOpen = true;
-    act(() => view.rerender(shell("/automations")));
+    act(() => view.rerender(shell("/jobs")));
     expect(screen.getByTestId("override").textContent).toBe("float");
     assist.isOpen = false;
-    act(() => view.rerender(shell("/automations")));
+    act(() => view.rerender(shell("/jobs")));
     expect(screen.getByTestId("override").textContent).toBe("pinned");
   });
 

@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { EasyLoader } from "./components/EasyLoader";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
+import { dashboardHrefForAutomationsView } from "@/components/dashboard/dashboard-links";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -100,7 +101,6 @@ const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
 const Connections = lazyWithRetry(() => import("./pages/Connections"));
 const Mcp = lazyWithRetry(() => import("./pages/Mcp"));
-const AutomationsHub = lazyWithRetry(() => import("./pages/AutomationsHub"));
 const Observe = lazyWithRetry(() => import("./pages/Observe"));
 // Carries recharts -- must stay lazy so the chart library never lands in the
 // initial bundle (the topbar chip uses a hand-rolled SVG sparkline instead).
@@ -122,6 +122,16 @@ function LegacyRouteRedirect() {
   const target = adminRouteForLegacyPath(location.pathname);
   if (!target) return <NotFound />;
   return <Navigate to={`${target}${location.search}${location.hash}`} replace />;
+}
+
+/**
+ * The Active page was retired for the dashboard's work list (2026-10-13). Its
+ * links, including ones agents have already written into chats, land on the
+ * list with the matching status filter.
+ */
+function AutomationsRedirect() {
+  const { view } = useParams<{ view?: string }>();
+  return <Navigate to={dashboardHrefForAutomationsView(view)} replace />;
 }
 
 /**
@@ -211,9 +221,8 @@ const appRoutes = (
       <Route path="/manage/memories/:slug" element={<Memories />} />
       <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
       <Route path="/debug/sessions" element={<DebugSessions />} />
-      <Route path="/automations" element={<AutomationsHub />} />
-      {/* Hub views are routed, so each tab is a real URL. */}
-      <Route path="/automations/:view" element={<AutomationsHub />} />
+      <Route path="/automations" element={<AutomationsRedirect />} />
+      <Route path="/automations/:view" element={<AutomationsRedirect />} />
       {/* Admin. Every page here is a real route, and every tab
           below a page is a real route too, so deep links and the
           browser Back button both work. */}
