@@ -15,6 +15,7 @@ import type { ActiveAgentConversation, TurnQueueWaiter } from "@/hooks/useActive
 import type { AutomationCard, AutomationKind, AutomationProgress } from "@/lib/automations";
 import { formatRuntime } from "@/lib/automations";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
+import { chatPreviewText } from "@/lib/chat-preview-text";
 import { isInternalPassthroughSession } from "@/lib/sidebarSessions";
 import type { AgentEntry } from "@/monitors/agents";
 
@@ -140,7 +141,10 @@ export function liveRunFromConversation(conversation: ActiveAgentConversation): 
   const title = conversation.session?.title?.trim()
     || lastLine(conversation.session?.firstText)
     || "Conversation";
-  const current = lastLine(conversation.liveText) ?? lastLine(conversation.latestLine?.text);
+  // The streaming reply is raw model output: thinking blocks, expression tags
+  // and NO_REPLY are stripped the way every chat preview strips them. The
+  // durable latest line already arrives clean.
+  const current = lastLine(chatPreviewText(conversation.liveText)) ?? lastLine(conversation.latestLine?.text);
   return {
     id: `agent:${conversation.sessionKey}`,
     kind: "agent",

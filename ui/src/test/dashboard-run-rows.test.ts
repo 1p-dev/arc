@@ -181,6 +181,23 @@ describe("the bar for running work", () => {
     expect(viewLiveRun(run, NOW)).toEqual({ tone: "running", bar: { shape: "sweep" }, detail: "Checking the fridge list", status: "Working" });
   });
 
+  it("cleans the streaming reply before it becomes a row's detail", () => {
+    const base = {
+      sessionKey: "agent:mai:main", sessionId: "s1", agentId: "mai", projectId: "p1", startedAt: NOW - MIN,
+      runs: [], session: { title: "Weekly meal plan" }, latestLine: { role: "user", text: "Plan my meals" }, liveUpdatedAt: NOW,
+    };
+    const tagged = liveRunFromConversation({
+      ...base,
+      liveText: "<think>Which recipes first?</think>Checking the fridge list [[e:say]]",
+    } as unknown as ActiveAgentConversation);
+    const detail = viewLiveRun(tagged, NOW).detail ?? "";
+    expect(detail).toContain("Checking the fridge list");
+    expect(detail).not.toMatch(/<think>|\[\[e:|Which recipes first/);
+
+    const silent = liveRunFromConversation({ ...base, liveText: "NO_REPLY" } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(silent, NOW).detail).toBe("Plan my meals");
+  });
+
   it("queues an agent turn with its place, and skips a job worker's turn", () => {
     const run = queuedRunFromWaiter({ class: "interactive", sessionKey: "agent:general:main", enqueuedAtMs: NOW, position: 1 })!;
     expect(viewLiveRun(run, NOW)).toEqual({ tone: "queued", bar: { shape: "queued" }, detail: "Next in line", status: "Queued" });
