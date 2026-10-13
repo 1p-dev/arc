@@ -261,7 +261,7 @@ export function formatWeekday(day: CronWeekday, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(weekdayDate(day));
 }
 
-function formatTimeOfDay(time: string, locale?: string): string {
+export function formatTimeOfDay(time: string, locale?: string): string {
   const [hour, minute] = time.split(":").map(Number);
   if (!Number.isInteger(hour) || !Number.isInteger(minute)) return time;
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
@@ -270,7 +270,7 @@ function formatTimeOfDay(time: string, locale?: string): string {
 }
 
 /** Weekdays as runs: three or more in a row read as a range ("Mon – Fri"). */
-function formatWeekdays(days: CronWeekday[], locale?: string): string {
+export function formatWeekdays(days: CronWeekday[], locale?: string): string {
   const chosen = new Set(days);
   const parts: string[] = [];
   let run: CronWeekday[] = [];

@@ -35,12 +35,12 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/` | New chat | `concreteProject` | A fresh chat with the main assistant. |
 | `/agents` | Manage > Agents | none | The agent gallery, with a tab per tag. |
 | `/automations` | Dashboard > Active | none | Jobs, flows and scheduled tasks in one feed. |
-| `/cron` | Dashboard > Scheduled | none | Scheduled jobs, timers and their run history. |
+| `/cron` | Dashboard > Scheduled | none | Scheduled jobs and timers grouped by state, with each job's recent runs and the latest runs across jobs. |
 | `/dashboard` | Dashboard | none | Landing page: active work, recent agents and quick actions. |
 | `/jobs` | Dashboard > Jobs | none | The job list, one tab per state. |
 | `/manage/active-agents/by-project` | Dashboard > Active Agents | none | Live agent conversations, grouped by project, with a stop control. |
 | `/manage/contacts` | Manage > Contacts | none | The contacts directory. |
-| `/manage/flows` | Dashboard > Flows | none | Flow library and run history. |
+| `/manage/flows` | Dashboard > Flows | none | Every flow, grouped by what needs attention, with what starts it and its recent runs; tabs for runs, providers and configs. |
 | `/manage/memories` | Manage > Memories | none | Memory Spaces: browse, edit and delete what agents saved. |
 | `/project` | Manage > Project | `projects` and `concreteProject` | The selected project: its details, members and resources. |
 | `/workspaces` | Manage > Files | none | Workspaces: browse and edit files, upload, and connect cloud storage. |
@@ -153,17 +153,19 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in, and the Easy Rider browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Easy Rider is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
 | `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`, and the frame inside the Easy Rider browser extension's side panel. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. Framed by the extension it offers no pin, its close asks the extension to close the browser's side panel, and it follows the person's tabs, a chat per tab. |
 | `/rider/view` | Opened by the panel in a new window, which the companion turns into a native viewer window; `presentation=viewer`. | One file or image in the site's viewer, full bleed, with Download and Open in browser. |
-| `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job, opened on its run history. |
-| `/cron/:jobId/:runTs` | A run row in a scheduled job's history. | One past run of a scheduled job. |
+| `/cron/:jobId` | A job row on the Scheduled page. | One scheduled job's page: its facts, its runs and what it does. |
+| `/cron/:jobId/:runTs` | A run in Recent runs, a failing job's notice, or the Dashboard. | A scheduled job's page with that past run opened. |
 | `/debug/sessions` | By URL only. | The conversation inspector: raw sessions as the runtime stores them. |
 | `/jobs/:jobId/*` | A job row on the Jobs page, or a link an agent writes. | One job. Tabs are `team` (the default), `tasks`, `plan`, `files`, `messages`, `activity` and `projects`; the Team tab takes a further task id and an optional session id. |
 | `/jobs/view/:view` | A state tab on the Jobs page. | One job state. Slugs are `all`, `active`, `needs-input`, `paused`, `completed`, `failed`, `cancelled`, `archived` and `working`, the last of which has no tab and exists for the server-side counts. `/jobs` is All. An unknown slug falls back to All rather than failing. |
 | `/manage/active-agents/by-project/:projectId` | A project group on the Active Agents page. | Live agent conversations in one project. |
-| `/manage/flows/:runId` | A run row on the Flows page. | One flow run: the live visualiser, inputs, result and event log. |
+| `/manage/flows/:runId` | A run row on the Flows page, a flow's page or the Dashboard. | One flow run: a summary, then the live visualiser beside its facts, inputs, result and event log. |
 | `/manage/flows/configs` | A tab on the Flows page. | Shared flow and provider configuration files. |
-| `/manage/flows/library` | A tab on the Flows page. | Saved Flowdown artifacts. |
+| `/manage/flows/flow/:workspaceId/:flowName` | A flow row on the Flows page, or a step that calls another flow. | One flow's page: what needs attention, its triggers, its accepted build and acceptance tests, its latest runs. |
+| `/manage/flows/flow/:workspaceId/:flowName/:tab` | A tab on a flow's page. | One tab of a flow's page: `runs`, `definition` (steps, lint and requirements) or `projects`. |
+| `/manage/flows/library` | A tab on the Flows page. | The flow list. With `?flow=<name>&ws=<id>` it redirects to that flow's page. |
 | `/manage/flows/providers` | A tab on the Flows page. | Shared trigger provider configuration for flows. |
-| `/manage/flows/runs` | A tab on the Flows page. | Flow run history. |
+| `/manage/flows/runs` | A tab on the Flows page. | Every flow run, live ones first. |
 | `/manage/memories/:slug` | A Memory Space card on the Memories page. | One Memory Space, on its Readme tab. |
 | `/manage/memories/:slug/:tab` | A tab inside one Memory Space. | One tab of a Memory Space: `read`, `write`, `files`, `fold`, `access`, `sleep` and, when Projects is on, `projects`. |
 | `/project/*` | A tab on Manage > Project. | The project tabs. `/project` is Overview; the rest are `/project/agents`, `/project/automations` with `flows` and `scheduled-tasks` under it, `/project/manage` (Resources) with `skills` under it, `/project/knowledge` with `workspaces` and `fold-sources` under it, `/project/instructions` and `/project/advanced`. |

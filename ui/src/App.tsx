@@ -88,6 +88,7 @@ const DebugSessions = lazyWithRetry(() => import("./pages/DebugSessions"));
 const CronJobs = lazyWithRetry(() => import("./pages/CronJobs"));
 const FlowRuns = lazyWithRetry(() => import("./pages/FlowRuns"));
 const FlowRunDetail = lazyWithRetry(() => import("./pages/FlowRunDetail"));
+const FlowDetail = lazyWithRetry(() => import("./pages/FlowDetail"));
 const Alerts = lazyWithRetry(() => import("./pages/Alerts"));
 const Contacts = lazyWithRetry(() => import("./pages/Contacts"));
 const Webhooks = lazyWithRetry(() => import("./pages/Webhooks"));
@@ -209,6 +210,8 @@ const appRoutes = (
       <Route path="/manage/flows/runs" element={<FlowRuns />} />
       <Route path="/manage/flows/providers" element={<FlowRuns />} />
       <Route path="/manage/flows/configs" element={<FlowRuns />} />
+      <Route path="/manage/flows/flow/:workspaceId/:flowName" element={<FlowDetail />} />
+      <Route path="/manage/flows/flow/:workspaceId/:flowName/:tab" element={<FlowDetail />} />
       <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
       <Route path="/manage/contacts" element={<Contacts />} />
       <Route

@@ -60,6 +60,8 @@ type Props = {
   busy?: boolean;
   /** The runtime's timezone, where a cron job with none of its own runs (`cron.status`). */
   runtimeTimezone?: string;
+  /** The tab an edit opens on: the job page's "Edit projects" opens Projects. */
+  initialTab?: "details" | "projects";
 };
 
 function FieldError({ error }: { error?: string }) {
@@ -137,6 +139,7 @@ export default function CronJobForm({
   agents,
   busy,
   runtimeTimezone,
+  initialTab = "details",
 }: Props) {
   const [form, setForm] = useState<CronFormState>({ ...DEFAULT_FORM });
   const [errors, setErrors] = useState<CronFieldErrors>({});
@@ -150,7 +153,7 @@ export default function CronJobForm({
   // Reset form when opening
   useEffect(() => {
     if (open) {
-      setActiveTab("details");
+      setActiveTab(editingJob ? initialTab : "details");
       if (editingJob) {
         setForm(jobToFormState(editingJob));
         setShowPresets(false);
@@ -163,7 +166,7 @@ export default function CronJobForm({
       }
       setErrors({});
     }
-  }, [open, editingJob, cloneSource]);
+  }, [open, editingJob, cloneSource, initialTab]);
 
   const patch = (p: Partial<CronFormState>) => setForm((f) => ({ ...f, ...p }));
   const patchRule = (index: number, change: Partial<CronFormTimesRule>) =>

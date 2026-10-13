@@ -1,14 +1,16 @@
-// /manage/flows           -- tabbed Flows page, Library tab (default)
-// /manage/flows/library   -- Library tab (alias of the default landing)
-// /manage/flows/runs      -- Runs tab (historical + live execution snapshots)
-// /manage/flows/providers -- Providers tab (external event sources)
+// /manage/flows           -- the Flows page, Library tab (default): every flow,
+//                            grouped by what needs the operator
+// /manage/flows/library   -- the same tab (old links)
+// /manage/flows/runs      -- every run, newest first, live ones on top
+// /manage/flows/providers -- the external event sources flows listen to
+// /manage/flows/configs   -- shared flow configuration
 //
-// Library tab leads because it answers "what flows exist + are firing?",
-// which is the more common operator question. Runs is the secondary view
-// for drilling into a specific execution.
+// A flow's own page is FlowDetail (/manage/flows/flow/<ws>/<name>) and a run's
+// is FlowRunDetail (/manage/flows/<runId>). The old way to point at one flow,
+// `/manage/flows/library?flow=<name>&ws=<id>`, redirects to the flow's page.
 
 import { useCallback, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { FlaskConical, Workflow } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -20,6 +22,7 @@ import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
 import FlowProvidersTable from "@/pages/flows/FlowProvidersTable";
 import FlowConfigsTable from "@/pages/flows/FlowConfigsTable";
+import { legacyFlowLink } from "@/pages/flows/flow-links";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -44,18 +47,23 @@ const FLOWS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "This page monitors Flowdown runs and lists the flow library, providers, and configs; acting on " +
-      "flows is done through the flow tools.",
+      "This page lists flows with their health and runs, and can run a flow, turn its triggers on or off and " +
+      "cancel a run; building and changing flows is done in the flow's editing chat and through the flow tools.",
   },
   summary:
-    "The Flows page: Flowdown automations -- a Library tab (what flows exist and are firing), a Runs tab " +
-    "(live + historical executions), and shared Providers/Configs tabs. Library and Runs start with the " +
-    "selected project; choosing All projects in the global project menu broadens those views.",
+    "The Flows page. Library lists every flow grouped by what needs the operator: Needs attention (the last run " +
+    "failed, a run is waiting for a reply, it can't be read, or a trigger has an error), Running now, Ready, Not " +
+    "accepted yet (no accepted build, so nothing can start it), and Off (its triggers are all off). Each row says " +
+    "what starts the flow and shows its " +
+    "recent runs as a bar, one segment per run, and opens the flow's own page. Status and Trigger dropdowns filter " +
+    "the list. Runs lists every run, live ones first; Providers and Configs are shared across projects. Library and " +
+    "Runs follow the project chosen in the sidebar.",
   context:
-    "To act on flows -- start one, inspect a run, manage triggers (list/pause/resume/fire) -- the " +
-    "`flow-router` skill routes to the flow tools and the deeper flowdown skills. For the consumer " +
-    "picture of what flows are and how they help, the `easy-flows` skill has it. This page is where " +
-    "the operator watches runs and browses the library.",
+    "A flow's own page (Overview, Runs, Definition, Projects) has its triggers with on/off switches and test fire, " +
+    "its accepted build and acceptance tests, lint and requirements, and Run, Edit and Show in Files. Disable all " +
+    "triggers is in the list's ... menu. To act on flows beyond that -- start one with inputs, inspect a run, manage " +
+    "triggers -- the `flow-router` skill routes to the flow tools and the deeper flowdown skills. For what flows are " +
+    "and how they help, the `easy-flows` skill has it.",
   panel: {
     title: "Flows",
     placeholder: "Ask about your flows…",
@@ -74,9 +82,6 @@ export default function FlowRuns() {
     ready,
   } = useProject();
   const scopeKey = ready ? (effectiveProjectId ?? "__all-projects__") : "__pending__";
-  // Library is the default landing tab. /manage/flows/runs is the
-  // explicit Runs view; /manage/flows or /manage/flows/library both
-  // land on Library.
   const tab: Tab = pathname.endsWith("/runs")
     ? "runs"
     : pathname.endsWith("/providers")
@@ -109,17 +114,15 @@ export default function FlowRuns() {
   );
 
   const setTab = useCallback((next: Tab) => {
-    // Preserve any query string (deep-link flow/ws params used by
-    // FlowLibraryTable to auto-expand a specific row).
-    const suffix = next === "runs"
-      ? "/runs"
-      : next === "providers"
-        ? "/providers"
-        : next === "configs"
-          ? "/configs"
-          : "";
+    // Keep the query string: the filters live there, and the providers tab
+    // reads its own deep-link params from it.
+    const suffix = next === "library" ? "" : `/${next}`;
     navigate(`/manage/flows${suffix}${search}`, { replace: true });
   }, [navigate, search]);
+
+  // The old way to point at one flow lands on the flow's own page.
+  const legacyTarget = tab === "library" ? legacyFlowLink(new URLSearchParams(search)) : null;
+  if (legacyTarget) return <Navigate to={legacyTarget} replace />;
 
   return (
     <PageShell
@@ -148,31 +151,20 @@ export default function FlowRuns() {
         />
       }
       stickyHeader={
-        <ResponsiveTabHeader
-          role="navigation"
-          aria-label="Flow views"
-        >
-          {TAB_ORDER.map((value) => {
-            const isActive = tab === value;
-            return (
-              <ResponsiveTab
-                key={value}
-                active={isActive}
-                onClick={() => setTab(value)}
-              >
-                {TAB_LABELS[value]}
-              </ResponsiveTab>
-            );
-          })}
+        <ResponsiveTabHeader role="navigation" aria-label="Flow views">
+          {TAB_ORDER.map((value) => (
+            <ResponsiveTab key={value} active={tab === value} onClick={() => setTab(value)}>
+              {TAB_LABELS[value]}
+            </ResponsiveTab>
+          ))}
         </ResponsiveTabHeader>
       }
     >
-      <Notice tone="info" accent className="mb-4">
+      <Notice tone="info" compact className="mb-4">
         <FlaskConical aria-hidden="true" />
         <NoticeTitle>Early access</NoticeTitle>
         <NoticeText>
-          Flows is still in active development. It works, but please don't depend on it
-          for mission-critical work just yet.
+          Flows is still in active development. It works, but please don't depend on it for mission-critical work just yet.
         </NoticeText>
       </Notice>
       {projectScopedTab && !ready && (
@@ -180,12 +172,8 @@ export default function FlowRuns() {
           Loading project scope...
         </div>
       )}
-      {tab === "library" && ready && (
-        <FlowLibraryTable onCountChange={setFlowCount} />
-      )}
-      {tab === "runs" && ready && (
-        <FlowRunsTable projectId={effectiveProjectId} onTotalChange={setRunTotal} />
-      )}
+      {tab === "library" && ready && <FlowLibraryTable onCountChange={setFlowCount} />}
+      {tab === "runs" && ready && <FlowRunsTable projectId={effectiveProjectId} onTotalChange={setRunTotal} />}
       {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}
       {tab === "configs" && <FlowConfigsTable onCountChange={setConfigCount} />}
     </PageShell>

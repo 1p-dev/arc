@@ -1,0 +1,265 @@
+/** @vitest-environment jsdom */
+
+import type { HTMLAttributes, ReactNode } from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { FlowSummary } from "@/hooks/useFlows";
+
+const state = vi.hoisted(() => ({
+  flows: [] as FlowSummary[],
+  flowsLoading: false,
+  flowsParams: null as Record<string, unknown> | null,
+  refreshFlows: vi.fn(),
+  setTriggerState: vi.fn(),
+  testFireTrigger: vi.fn(),
+  activity: { builds: [] as unknown[], runs: [] as unknown[], asks: [] as unknown[], buildsLoaded: true },
+  activityParams: null as Record<string, unknown> | null,
+  runsTableProps: null as Record<string, unknown> | null,
+  lint: null as unknown,
+  capabilities: null as unknown,
+  request: vi.fn(),
+  resetChat: vi.fn(),
+  projectsEnabled: true,
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({ enabled: state.projectsEnabled, ready: true, allProjects: false, scopeProjectId: "p" }),
+}));
+vi.mock("@/contexts/SessionContext", () => ({ useSession: () => ({ resetChat: state.resetChat }) }));
+vi.mock("@/contexts/PageSubtitleContext", () => ({ usePageSubtitle: vi.fn() }));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({ openWithPrompt: vi.fn(), activeDefinition: { prompts: [] } }),
+  useAssistDefinition: vi.fn(),
+}));
+vi.mock("@/components/ui/responsive-tab-header", () => ({
+  ResponsiveTabHeader: ({ children, leading, actions, persistentActions, ...props }: {
+    children: ReactNode; leading?: ReactNode; actions?: ReactNode; persistentActions?: ReactNode;
+  } & HTMLAttributes<HTMLDivElement>) => <div {...props}>{leading}{children}{actions}{persistentActions}</div>,
+  ResponsiveTab: ({ children, onClick, active }: { children: ReactNode; onClick: () => void; active?: boolean }) => (
+    <button type="button" aria-current={active ? "page" : undefined} onClick={onClick}>{children}</button>
+  ),
+}));
+vi.mock("@/hooks/useFlows", () => ({
+  useFlows: (params: Record<string, unknown>) => {
+    state.flowsParams = params;
+    return { flows: state.flows, loading: state.flowsLoading, error: null, refresh: state.refreshFlows };
+  },
+  setTriggerState: state.setTriggerState,
+  testFireTrigger: state.testFireTrigger,
+}));
+vi.mock("@/pages/flows/useFlowActivity", () => ({
+  useFlowActivity: (params: Record<string, unknown>) => {
+    state.activityParams = params;
+    return { ...state.activity, runsTotal: state.activity.runs.length, loading: false, error: null, refresh: vi.fn() };
+  },
+}));
+vi.mock("@/pages/flows/FlowRunsTable", () => ({
+  default: (props: Record<string, unknown>) => {
+    state.runsTableProps = props;
+    return <div>Runs of this flow</div>;
+  },
+}));
+vi.mock("@/components/flowdown/useFlowdownLintAndCaps", () => ({
+  useFlowdownLintAndCaps: () => ({ lint: state.lint, capabilities: state.capabilities, loading: false, error: null, refresh: vi.fn() }),
+}));
+vi.mock("@/components/projects/EntityProjectsTab", () => ({
+  EntityProjectsTab: ({ entityId }: { entityId: string }) => <div>Projects of {entityId}</div>,
+}));
+vi.mock("@/monitors/hooks", () => ({ useAgentsMonitor: () => ({ data: { agents: [] } }) }));
+
+import { GatewayContext } from "@/gateway/store";
+import FlowDetail from "@/pages/FlowDetail";
+
+const FLOW: FlowSummary = {
+  name: "Refund check",
+  description: "Checks refund requests against the policy",
+  shape: "state-machine",
+  path: "/home/u/workspaces/ws-a/flows/refund-check/FLOW.md",
+  workspaceId: "ws-a",
+  workspaceName: "Support",
+  stepCount: 2,
+  steps: [
+    { name: "Read the request", runFlows: [], runSkills: [], runJobs: [], hasWait: false, hasAskOperator: false },
+    { name: "Ask for approval", runFlows: ["Notify finance"], runSkills: [], runJobs: [], hasWait: false, hasAskOperator: true },
+  ],
+  triggers: [{
+    subscriptionId: "sub-email",
+    type: "event",
+    state: "active",
+    declaration: { eventType: "email.received" },
+    registeredAt: 1,
+    fireCount: 4,
+    lastFiredAt: Date.parse("2026-10-13T07:00:00Z"),
+    nextFireAt: null,
+  }],
+  unregisteredTriggerCount: 0,
+  modifiedAt: Date.parse("2026-10-01T00:00:00Z"),
+};
+
+const BUILD = {
+  id: "build-7",
+  workspaceId: "ws-a",
+  flowName: "Refund check",
+  flowPath: FLOW.path,
+  sourceHash: "abcdef1234567890",
+  status: "built",
+  createdAt: "2026-10-02T00:00:00Z",
+  acceptedAt: "2026-10-02T00:05:00Z",
+  acceptance: { status: "passed", runs: [{ runId: "smoke-1", caseName: "Approved refund", result: { ok: true, code: "approved" } }] },
+  entryPointInputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] },
+};
+
+const gateway = { status: "connected", request: state.request };
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname}</output>;
+}
+
+function renderPage(path: string) {
+  return render(
+    <GatewayContext.Provider value={gateway as never}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/manage/flows/flow/:workspaceId/:flowName" element={<><FlowDetail /><LocationProbe /></>} />
+          <Route path="/manage/flows/flow/:workspaceId/:flowName/:tab" element={<><FlowDetail /><LocationProbe /></>} />
+          <Route path="*" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </GatewayContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  state.flows = [FLOW];
+  state.flowsLoading = false;
+  state.refreshFlows.mockReset();
+  state.setTriggerState.mockReset().mockResolvedValue({ ok: true });
+  state.testFireTrigger.mockReset().mockResolvedValue({ ok: true });
+  state.activity = { builds: [BUILD], runs: [], asks: [], buildsLoaded: true };
+  state.runsTableProps = null;
+  state.lint = null;
+  state.capabilities = null;
+  state.request.mockReset().mockResolvedValue({ ok: true, payload: { run: { id: "run-9" } } });
+  state.projectsEnabled = true;
+});
+
+describe("A flow's own page", () => {
+  it("reads the flow from its workspace and the activity of that one flow", () => {
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    expect(state.flowsParams).toEqual({ workspaceId: "ws-a" });
+    expect(state.activityParams).toMatchObject({ workspaceId: "ws-a", flowName: "Refund check" });
+    expect(screen.getByRole("heading", { name: /Refund check/ })).toBeInTheDocument();
+    expect(screen.getByText("Checks refund requests against the policy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Flows" })).toBeInTheDocument();
+  });
+
+  it("shows its triggers in words, and turns one off and test-fires it", async () => {
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    const triggers = screen.getByRole("heading", { name: "Triggers (1)" }).closest("section")!;
+    expect(within(triggers).getByText("On email.received")).toBeInTheDocument();
+    expect(within(triggers).getByRole("link", { name: "email.received" }))
+      .toHaveAttribute("href", "/manage/flows/providers?ws=ws-a&provider=email.received");
+
+    fireEvent.click(within(triggers).getByRole("switch", { name: "Turn trigger off" }));
+    await waitFor(() => expect(state.setTriggerState).toHaveBeenCalledWith(expect.anything(), "sub-email", "disabled"));
+
+    fireEvent.click(within(triggers).getByRole("button", { name: "Test fire" }));
+    await waitFor(() => expect(state.testFireTrigger).toHaveBeenCalledWith(expect.anything(), "sub-email"));
+  });
+
+  it("shows the accepted build, its acceptance tests and the inputs a run asks for", () => {
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    const buildCard = screen.getByRole("heading", { name: "Build and acceptance" }).closest("section")!;
+    expect(within(buildCard).getByText("build-7")).toBeInTheDocument();
+    expect(within(buildCard).getByText("Approved refund")).toBeInTheDocument();
+    expect(within(buildCard).getByRole("link", { name: "Test run" })).toHaveAttribute("href", "/manage/flows/smoke-1");
+    expect(within(buildCard).getByText("orderId")).toBeInTheDocument();
+  });
+
+  it("says what needs the operator: a failed last run, with a way to it", () => {
+    state.activity = {
+      builds: [BUILD],
+      runs: [{
+        id: "run-bad",
+        flowName: "Refund check",
+        flowPath: FLOW.path,
+        workspaceId: "ws-a",
+        status: "failed",
+        startedAt: "2026-10-13T08:00:00Z",
+        completedAt: "2026-10-13T08:01:00Z",
+        terminalReason: "Policy file missing",
+        triggeredBy: { kind: "event", ref: "x" },
+        steps: {},
+        agentId: "main",
+      }],
+      asks: [],
+      buildsLoaded: true,
+    };
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    expect(screen.getByText("The last run failed")).toBeInTheDocument();
+    expect(screen.getAllByText("Policy file missing").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Open the run" })).toHaveAttribute("href", "/manage/flows/run-bad");
+  });
+
+  it("says when it is not accepted, and Run asks for inputs only when the build declares them", async () => {
+    state.activity = { builds: [], runs: [], asks: [], buildsLoaded: true };
+    const { unmount } = renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    expect(screen.getAllByText("Not accepted yet").length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    unmount();
+
+    state.activity = { builds: [BUILD], runs: [], asks: [], buildsLoaded: true };
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Run Refund check");
+    expect(state.request).not.toHaveBeenCalled();
+  });
+
+  it("keeps its tabs in the path, and hands its Runs tab this flow", () => {
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    fireEvent.click(screen.getByRole("button", { name: "Runs" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/ws-a/Refund%20check/runs");
+    expect(state.runsTableProps).toMatchObject({ flow: { workspaceId: "ws-a", name: "Refund check" } });
+  });
+
+  it("lists its steps, lint and requirements on Definition", () => {
+    state.lint = {
+      file: "x", flow: "Refund check", errors: 1, warnings: 0, result: "FAIL",
+      pass1: { results: [{ rule: "W3", status: "error", message: "WAIT has no ON TIMEOUT", step: "Ask for approval", line: 12 }] },
+      pass2: { results: [], skipped: true },
+    };
+    state.capabilities = {
+      file: "x", flow: "Refund check", missing: 1, ready: false,
+      declared: [{ id: "email", kind: "channel", name: "Email", description: "", available: false }],
+      implicit: [],
+    };
+    renderPage("/manage/flows/flow/ws-a/Refund%20check/definition");
+    expect(screen.getByText("WAIT has no ON TIMEOUT")).toBeInTheDocument();
+    expect(screen.getByText("Requires: 1 missing")).toBeInTheDocument();
+    expect(screen.getByText("Not available")).toBeInTheDocument();
+    expect(screen.getByText("ASK OPERATOR")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "flow: Notify finance" }))
+      .toHaveAttribute("href", "/manage/flows/flow/ws-a/Notify%20finance");
+  });
+
+  it("shows project membership on Projects, and hides that tab without projects", () => {
+    const { unmount } = renderPage("/manage/flows/flow/ws-a/Refund%20check/projects");
+    expect(screen.getByText("Projects of ws-a::Refund check")).toBeInTheDocument();
+    unmount();
+    state.projectsEnabled = false;
+    renderPage("/manage/flows/flow/ws-a/Refund%20check");
+    expect(screen.queryByRole("button", { name: "Projects" })).not.toBeInTheDocument();
+  });
+
+  it("says plainly when the flow is gone, and sends an unknown tab to the overview", () => {
+    state.flows = [];
+    const { unmount } = renderPage("/manage/flows/flow/ws-a/Old%20flow");
+    expect(screen.getByText("This flow is not here any more")).toBeInTheDocument();
+    unmount();
+    state.flows = [FLOW];
+    renderPage("/manage/flows/flow/ws-a/Refund%20check/nonsense");
+    expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/ws-a/Refund%20check");
+  });
+});

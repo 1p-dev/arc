@@ -79,21 +79,27 @@ If no accepted build exists, create a compile job first. If required bindings
 are missing, the build can be draft/dry-run only until the operator supplies
 the bindings. Do not run by reading `FLOW.md` and improvising steps in chat.
 
-## Runs management UI
+## The Flows pages
 
-Every run lives in `/manage/flows`:
+Flows live under `/manage/flows` (Dashboard > Flows):
 
 - **Project scope** for Library and Runs comes from the global project dropdown. Choosing **All projects** there broadens both views and persists through tabs and page changes; a legacy `?scope=all` link seeds that global selection once. Providers and Configs are shared instance-level surfaces and remain scope-free whatever the dropdown says.
-- **List** with filters (Active / Completed / Failed / All), text search, and server-side pagination (20 per page).
-- **Sidebar badge** shows live active-run count.
-- **Cancel** any active run inline.
-- **Click through** to the detail page.
+- **Library** (`/manage/flows`) lists every flow grouped by what needs the operator: **Needs attention** (the last run failed, a run is waiting for a reply, it can't be read, or a trigger has an error), **Running now**, **Ready**, **Not accepted yet** (no accepted build, so nothing can start it) and **Off** (it has triggers and none is on). Each row says what starts the flow in words ("Every day at 09:00", "On email.received", "Started by hand") and shows its recent runs as a bar with one segment per run, red where one failed. Status and Trigger dropdowns filter it and live in the URL. Each row has Run, Edit and a menu (open, runs, turn triggers on or off, show in Files, projects). **Disable all triggers** is in the list's ... menu, with a confirmation that names its scope.
+- **Runs** (`/manage/flows/runs`) lists every run, live ones first, with a Status dropdown and Show more. A live run's stop button asks before cancelling; cancelling cannot be undone and cancels the runs it started.
+- **The Dashboard row** in the sidebar carries the count of flow runs in progress.
 
-Detail at `/manage/flows/:runId`:
+A flow's own page is `/manage/flows/flow/<workspaceId>/<flowName>` (the name URL-encoded); the old `/manage/flows/library?flow=<name>&ws=<workspaceId>` link redirects there:
 
-- **Live visualiser** of the flow on the left. The currently-active step flashes.
-- **Right rail** with run metadata, source/build traceability, inputs, progress, saved result, and a reverse-chronological event log. When runtime healing was involved the log says what it DID and how it ended, not only that it was asked — a run whose healing repaired the build and one whose healing died moments after handover no longer leave the same trail.
-- **Clickable events and step rows** pan the visualiser to the affected card — the user can watch the run move through the graph.
+- **Overview** says what needs the operator, then the last run, the recent runs, the next scheduled run and the build; the triggers with on/off switches, test fire, last and next fire and the provider they listen to; the accepted build with its acceptance tests (each linking to its test run) and the inputs a run asks for; and the latest runs. **Run** starts the accepted build (asking for the Entry Point's inputs when it declares any; a flow that runs in its chat opens there), **Edit** opens the flow's editing chat with the flow drawn beside it, and the menu has Show in Files and turning every trigger on or off.
+- **Runs** (`.../runs`) is every run of this flow; **Definition** (`.../definition`) has its steps, lint and requirements and its file; **Projects** (`.../projects`) its project membership.
+- There is no Delete button: a flow is its folder in a workspace, so it is deleted from Files.
+
+A run's page is `/manage/flows/:runId`:
+
+- **Summary** first: its state, when it started, how long it took, what started it, the step in hand, the question it waits on and why it failed. Its back button returns to the flow's page.
+- **Live visualiser** of the flow beside the facts (on a phone, above them). The currently-active step flashes.
+- **Rail** with run metadata, source and build traceability, steps, inputs, the scratchpad, the saved result, and the event log. When runtime healing was involved the log says what it DID and how it ended, not only that it was asked: a run whose healing repaired the build and one whose healing died moments after handover no longer leave the same trail.
+- **Clickable events and step rows** pan the visualiser to the affected card, so the user can watch the run move through the graph.
 - **Live updates** as the run progresses; no refresh needed.
 
 ## Visualiser (right-panel mode)

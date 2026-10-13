@@ -1,67 +1,49 @@
 import { useRef } from "react";
-import {
-  Clock, Play, Pencil, Copy, Trash2, MoreHorizontal,
-  CheckCircle2, XCircle, AlertTriangle, Loader2,
-} from "lucide-react";
-import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import type { CronJob } from "./cron-utils";
-import { formatSchedule, formatSessionTarget, formatRelative, formatAbsolute } from "./cron-utils";
-import TimeText from "./TimeText";
+import { Link, useNavigate } from "react-router-dom";
+import { MoreHorizontal, Play } from "lucide-react";
 
-type Props = {
+import { RunBar } from "@/components/dashboard/RunTable";
+import { agentDisplayName, type RunOutcome } from "@/components/dashboard/run-rows";
+import { RowActionsContextMenu, RowActionsDropdown } from "@/components/RowActionsMenu";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { cn } from "@/lib/utils";
+import type { AgentEntry } from "@/monitors/agents";
+import type { CronJob } from "./cron-utils";
+import { formatAbsolute } from "./cron-utils";
+import {
+  browserTimezone,
+  describeSchedule,
+  isTimerJob,
+  jobView,
+  nextRunView,
+  scheduleTimezone,
+  stripOutcomes,
+} from "./scheduled-model";
+import { jobActions, jobHref, type JobActionHandlers } from "./scheduled-actions";
+import { BAR_TONE, JOB_GRID, SCHEDULED_ROW } from "./scheduled-styles";
+import { RunStrip, ScheduledTile, StatusWord } from "./scheduled-ui";
+
+type Props = JobActionHandlers & {
   job: CronJob;
-  onToggle: (enabled: boolean) => void;
-  onRun: () => void;
-  onEdit: () => void;
-  onClone: () => void;
-  cloneDisabled?: boolean;
-  cloneDisabledReason?: string | null;
-  onRequestDelete: () => void;
-  onShowRuns: () => void;
+  now: number;
+  /** The job's recent runs, oldest first, from the run log. */
+  outcomes?: RunOutcome[];
+  agent?: AgentEntry;
 };
 
-function StatusBadge({ job }: { job: CronJob }) {
-  const state = job.state;
-  if (state.runningAtMs) {
-    return (
-      <Badge variant="outline" className="text-blue-600 border-blue-300 bg-blue-50 dark:bg-blue-950 dark:text-blue-400 dark:border-blue-800 gap-1">
-        <Loader2 className="w-3 h-3 animate-spin" />
-        Running
-      </Badge>
-    );
-  }
-  const status = state.lastRunStatus ?? state.lastStatus;
-  if (!status) return <Badge variant="outline" className="text-muted-foreground">New</Badge>;
-  switch (status) {
-    case "ok":
-      return (
-        <Badge variant="outline" className="text-green-600 border-green-300 bg-green-50 dark:bg-green-950 dark:text-green-400 dark:border-green-800 gap-1">
-          <CheckCircle2 className="w-3 h-3" />
-          OK
-        </Badge>
-      );
-    case "error":
-      return (
-        <Badge variant="outline" className="text-destructive border-red-300 bg-red-50 dark:bg-red-950 dark:text-destructive dark:border-red-800 gap-1">
-          <XCircle className="w-3 h-3" />
-          Error
-        </Badge>
-      );
-    case "skipped":
-      return (
-        <Badge variant="outline" className="text-yellow-600 border-yellow-300 bg-yellow-50 dark:bg-yellow-950 dark:text-yellow-400 dark:border-yellow-800 gap-1">
-          <AlertTriangle className="w-3 h-3" />
-          Skipped
-        </Badge>
-      );
-  }
-}
-
+/**
+ * One scheduled job in the Scheduled list. The name opens the job's page;
+ * Run now, the pause switch and the menu sit above that link as their own
+ * controls. The switch names what it will do ("Pause Daily review"), because
+ * "enabled" is the stored field's word, not the person's.
+ */
 export default function CronJobRow({
   job,
+  now,
+  outcomes,
+  agent,
   onToggle,
   onRun,
   onEdit,
@@ -69,150 +51,138 @@ export default function CronJobRow({
   cloneDisabled,
   cloneDisabledReason,
   onRequestDelete,
-  onShowRuns,
 }: Props) {
-  const isRunning = !!job.state.runningAtMs;
-  // Stops a context-menu-dismissing click from also opening the run history.
+  // Stops a context-menu-dismissing click from also following the row's link.
   const menuClosedAtRef = useRef(0);
-
-  // One action list drives both the ⋮ dropdown and the row's right-click menu.
-  // The Switch and the inline Run-now button stay where they are.
-  const isTimer = job.payload.kind === "sessionInput";
-  const rowActions: RowAction[] = [
-    ...(!isTimer
-      ? [
-          { key: "edit", label: "Edit", icon: Pencil, onSelect: onEdit },
-          {
-            key: "clone",
-            label: "Clone",
-            icon: Copy,
-            onSelect: onClone,
-            disabled: cloneDisabled,
-            hint: cloneDisabledReason ?? undefined,
-          },
-        ]
-      : []),
-    { key: "runs", label: "Run history", icon: Clock, onSelect: onShowRuns },
-    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: onRequestDelete },
-  ];
+  const navigate = useNavigate();
+  const href = jobHref(job);
+  const view = jobView(job, now);
+  const next = nextRunView(job, now);
+  const timer = isTimerJob(job);
+  const running = view.health === "running";
+  const tz = scheduleTimezone(job.schedule);
+  const schedule = `${describeSchedule(job.schedule)}${tz && tz !== browserTimezone() ? ` (${tz})` : ""}`;
+  const agentName = agentDisplayName(agent, job.agentId);
+  const actions = jobActions(job, {
+    onToggle, onRun, onEdit, onClone, cloneDisabled, cloneDisabledReason, onRequestDelete,
+    onOpen: () => navigate(href),
+  });
 
   return (
     <RowActionsContextMenu
-      items={rowActions}
+      items={actions}
       onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
     >
-    <div
-      className={`group flex items-center gap-4 px-4 py-3 rounded-lg border transition-colors hover:bg-muted/50 ${
-        !job.enabled ? "opacity-60" : ""
-      }`}
-    >
-      {/* Pause / resume. The switch says what it will do, because "enabled"
-          is the field name, not what the person is deciding. */}
-      <Switch
-        checked={job.enabled}
-        onCheckedChange={onToggle}
-        title={job.enabled ? "Pause" : "Resume"}
-        aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`}
-        className="shrink-0"
-      />
-
-      {/* Main info */}
-      <button
-        onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; onShowRuns(); }}
-        className="flex-1 min-w-0 text-left"
-      >
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-sm truncate">{job.name}</span>
-          {job.agentId && (
-            <Badge variant="secondary" className="text-xs shrink-0">
-              {job.agentId}
-            </Badge>
-          )}
-        </div>
-        {job.description && (
-          <p className="text-xs text-muted-foreground mt-0.5 truncate">{job.description}</p>
+      <li
+        data-job-id={job.id}
+        className={cn(
+          JOB_GRID,
+          BAR_TONE[view.tone],
+          SCHEDULED_ROW,
         )}
-        <div className="flex items-center gap-3 mt-1 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            {formatSchedule(job.schedule)}
-          </span>
-          {job.sessionTarget !== "main" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">{formatSessionTarget(job.sessionTarget)}</Badge>
-          )}
-          {job.payload.kind === "agentTurn" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">agent</Badge>
-          )}
-          {job.payload.kind === "sessionInput" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">
-              timer {job.state.completedRuns ?? 0}/{job.payload.maxRuns}
-            </Badge>
-          )}
-          {job.delivery?.mode === "announce" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">announce</Badge>
-          )}
-          {job.delivery?.mode === "webhook" && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">webhook</Badge>
-          )}
-          {job.deleteAfterRun && (
-            <Badge variant="outline" className="text-[10px] px-1 py-0">one-shot</Badge>
-          )}
+      >
+        <div className="col-start-1 row-start-1">
+          <ScheduledTile timer={timer} paused={!job.enabled} />
         </div>
-      </button>
 
-      {/* Status + timing */}
-      <div className="flex items-center gap-3 shrink-0">
-        <div className="flex flex-col items-end gap-0.5">
-          <StatusBadge job={job} />
-          {job.state.lastRunAtMs ? (
-            <span
-              className="text-[10px] text-muted-foreground whitespace-nowrap"
-              title={formatAbsolute(job.state.lastRunAtMs)}
-            >
-              ran {formatRelative(job.state.lastRunAtMs)}
+        <div className="col-start-2 row-start-1 min-w-0">
+          <Link
+            to={href}
+            onClick={(event) => { if (Date.now() - menuClosedAtRef.current < 200) event.preventDefault(); }}
+            className={cn(
+              "block truncate text-sm font-semibold after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
+              job.enabled ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {job.name}
+          </Link>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="truncate" title={schedule}>{schedule}</span>
+            {timer && job.payload.kind === "sessionInput" ? (
+              <>
+                <span aria-hidden className="shrink-0">·</span>
+                <span className="shrink-0 tabular-nums">Timer {job.state.completedRuns ?? 0}/{job.payload.maxRuns}</span>
+              </>
+            ) : null}
+            {agentName ? (
+              <>
+                <span aria-hidden className="shrink-0">·</span>
+                <img
+                  src={getAgentAvatarUrl(agent ?? { id: job.agentId ?? "" })}
+                  onError={handleAvatarError(agent ?? { id: job.agentId ?? "" })}
+                  alt=""
+                  className="h-4 w-4 shrink-0 rounded-full object-cover"
+                />
+                <span className="hidden truncate sm:inline">{agentName}</span>
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="col-span-4 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1">
+          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+            <span className="min-w-0 truncate text-muted-foreground" title={view.detail}>
+              {view.detail ?? ""}
             </span>
-          ) : null}
+            <StatusWord tone={view.tone}>{view.status}</StatusWord>
+          </div>
+          {view.live ? (
+            <RunBar bar={view.live.bar} label={job.name} valueText={view.live.status} />
+          ) : (
+            <RunStrip outcomes={stripOutcomes(job, outcomes)} label={`Recent runs of ${job.name}`} />
+          )}
         </div>
-        {job.enabled && !isRunning && job.state.nextRunAtMs ? (
-          <span className="text-xs text-muted-foreground whitespace-nowrap">
-            next <TimeText ms={job.state.nextRunAtMs} />
-          </span>
-        ) : null}
-        {job.state.consecutiveErrors ? (
-          <span className="text-xs text-destructive">{job.state.consecutiveErrors} fails</span>
-        ) : null}
-      </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-1 shrink-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onRun}
-          disabled={isRunning}
-          title="Run now"
+        <div
+          className="col-start-3 row-start-1 whitespace-nowrap text-right md:col-start-4"
+          title={next.atMs ? formatAbsolute(next.atMs) : undefined}
         >
-          <Play className="w-4 h-4" />
-        </Button>
-        <RowActionsDropdown
-          items={rowActions}
-          modal={false}
-          align="end"
-          ariaLabel={`Actions for ${job.name}`}
-          trigger={
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8"
-              aria-label={`Actions for ${job.name}`}
-            >
-              <MoreHorizontal className="w-4 h-4" />
-            </Button>
-          }
-        />
-      </div>
-    </div>
+          <div className={cn("text-sm tabular-nums", next.quiet ? "text-muted-foreground" : "text-foreground")}>
+            {next.label}
+          </div>
+          {next.clock ? <div className="hidden text-xs text-muted-foreground md:block">{next.clock}</div> : null}
+        </div>
+
+        <div className="relative z-10 col-start-4 row-start-1 flex items-center justify-end gap-1 md:col-start-5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="hidden h-8 w-8 text-muted-foreground hover:text-foreground md:inline-flex"
+            onClick={onRun}
+            disabled={running}
+            title="Run now"
+            aria-label={`Run ${job.name} now`}
+          >
+            <Play aria-hidden className="h-4 w-4" />
+          </Button>
+          <Switch
+            size="sm"
+            checked={job.enabled}
+            onCheckedChange={onToggle}
+            title={job.enabled ? "Pause" : "Resume"}
+            aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`}
+            className="mx-1 hidden md:inline-flex"
+          />
+          <RowActionsDropdown
+            items={actions}
+            modal={false}
+            align="end"
+            ariaLabel={`Actions for ${job.name}`}
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                aria-label={`Actions for ${job.name}`}
+              >
+                <MoreHorizontal aria-hidden className="h-4 w-4" />
+              </Button>
+            }
+          />
+        </div>
+      </li>
     </RowActionsContextMenu>
   );
 }

@@ -9,6 +9,7 @@
 
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/RowActionsMenu", async (importOriginal) => {
@@ -36,15 +37,19 @@ const JOB = {
 
 function renderRow(enabled: boolean) {
   return render(
-    <CronJobRow
-      job={{ ...JOB, enabled }}
-      onToggle={vi.fn()}
-      onRun={vi.fn()}
-      onEdit={vi.fn()}
-      onClone={vi.fn()}
-      onRequestDelete={vi.fn()}
-      onShowRuns={vi.fn()}
-    />,
+    <MemoryRouter>
+      <ul>
+        <CronJobRow
+          job={{ ...JOB, enabled }}
+          now={Date.now()}
+          onToggle={vi.fn()}
+          onRun={vi.fn()}
+          onEdit={vi.fn()}
+          onClone={vi.fn()}
+          onRequestDelete={vi.fn()}
+        />
+      </ul>
+    </MemoryRouter>,
   );
 }
 

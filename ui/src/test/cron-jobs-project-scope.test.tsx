@@ -61,7 +61,7 @@ vi.mock("@/hooks/useCronJobs", () => ({
       updateJob: state.updateJob,
       removeJob: vi.fn(),
       runJob: vi.fn(),
-      loadRuns: vi.fn(),
+      loadRuns: vi.fn(async () => ({ entries: [], total: 0, offset: 0, limit: 200, hasMore: false })),
     };
   },
 }));
@@ -112,6 +112,9 @@ vi.mock("@/monitors/hooks", () => ({
 }));
 
 vi.mock("@/monitors/projects", () => ({
+  DEFAULT_PROJECT_ID: "00000000-0000-0000-0000-000000000000",
+  DEFAULT_PROJECT_NAME: "Default Project",
+  getEntityProjectIds: vi.fn(async () => []),
   reconcileProjectEntities: vi.fn(async () => undefined),
   registerProjectEntityCreated: (...args: unknown[]) => state.registerProjectEntityCreated(...args),
   registerProjectEntityDeleted: vi.fn(async () => undefined),
@@ -448,7 +451,12 @@ describe("CronJobs project scope", () => {
 
     renderPage();
 
-    expect(screen.getByRole("button", { name: /View 1 paused/ })).toBeInTheDocument();
+    // Paused jobs fold behind their group's label, which names the count.
+    const paused = screen.getByRole("button", { name: "Paused 1" });
+    expect(paused).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Quarterly tidy-up")).not.toBeInTheDocument();
+    fireEvent.click(paused);
+    expect(screen.getByText("Quarterly tidy-up")).toBeInTheDocument();
     expect(screen.getByText(/2 scheduled jobs in Client Launch; 1 active\./)).toBeInTheDocument();
     expect(screen.queryByText(/disabled/i)).toBeNull();
   });

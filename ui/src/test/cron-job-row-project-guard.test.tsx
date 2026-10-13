@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/RowActionsMenu", async (importOriginal) => {
@@ -32,17 +33,21 @@ describe("CronJobRow project guard", () => {
     const onEdit = vi.fn();
     const onClone = vi.fn();
     render(
-      <CronJobRow
-        job={JOB}
-        onToggle={vi.fn()}
-        onRun={vi.fn()}
-        onEdit={onEdit}
-        onClone={onClone}
-        cloneDisabled
-        cloneDisabledReason="Choose a project to create one"
-        onRequestDelete={vi.fn()}
-        onShowRuns={vi.fn()}
-      />,
+      <MemoryRouter>
+        <ul>
+          <CronJobRow
+            job={JOB}
+            now={Date.now()}
+            onToggle={vi.fn()}
+            onRun={vi.fn()}
+            onEdit={onEdit}
+            onClone={onClone}
+            cloneDisabled
+            cloneDisabledReason="Choose a project to create one"
+            onRequestDelete={vi.fn()}
+          />
+        </ul>
+      </MemoryRouter>,
     );
 
     await act(async () => {
@@ -54,6 +59,12 @@ describe("CronJobRow project guard", () => {
     });
 
     const edit = await screen.findByRole("menuitem", { name: "Edit" });
+    // The menu carries everything the row's own controls do, for a phone,
+    // where the switch and Run now are folded into it.
+    expect(screen.getByRole("menuitem", { name: "Run now" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Pause" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Open" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
     const clone = screen.getByRole("menuitem", { name: /Clone/ });
     expect(edit).not.toHaveAttribute("data-disabled");
     expect(clone).toHaveAttribute("data-disabled");

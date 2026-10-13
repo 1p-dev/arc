@@ -102,6 +102,7 @@ function renderPage(initialEntry: string) {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
+        <Route path="/manage/flows/flow/*" element={<LocationProbe />} />
         <Route
           path="/manage/flows/*"
           element={<><FlowRuns /><LocationProbe /></>}
@@ -122,9 +123,9 @@ beforeEach(() => {
 });
 
 describe("Flows project scope", () => {
-  it("renders the standard header and keeps context scope through tab navigation", async () => {
+  it("renders the standard header and keeps the query through tab navigation", async () => {
     state.allProjects = true;
-    renderPage("/manage/flows?flow=review&ws=workspace-a");
+    renderPage("/manage/flows?status=attention");
 
     const heading = screen.getByRole("heading", { name: "Flows" });
     const submenu = screen.getByRole("navigation", { name: "Flow views" });
@@ -139,10 +140,21 @@ describe("Flows project scope", () => {
     expect(screen.getByText(/Showing flows across all projects/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Runs" }));
-    expect(screen.getByTestId("location")).toHaveTextContent(
-      "/manage/flows/runs?flow=review&ws=workspace-a",
-    );
+    expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/runs?status=attention");
     expect(state.runsProps).toMatchObject({ projectId: undefined });
+  });
+
+  it("sends the old link to one flow to the flow's own page", () => {
+    for (const path of [
+      "/manage/flows/library?flow=review&ws=workspace-a",
+      "/manage/flows?flow=review&ws=workspace-a&scope=all",
+    ]) {
+      state.libraryProps = null;
+      const { unmount } = renderPage(path);
+      expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/flow/workspace-a/review");
+      expect(state.libraryProps).toBeNull();
+      unmount();
+    }
   });
 
   it("passes the selected project to the runs tab by default", () => {

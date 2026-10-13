@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import CronRunHistory from "@/components/cron/CronRunHistory";
@@ -45,8 +46,9 @@ describe("CronRunHistory request races", () => {
       <CronRunHistory
         jobId={null}
         loadRuns={loadSelectedProject}
-        onBack={vi.fn()}
       />,
+      // Across jobs each run is a link to its job's page.
+      { wrapper: MemoryRouter },
     );
 
     expect(await screen.findByText("Selected job")).toBeInTheDocument();
@@ -55,7 +57,6 @@ describe("CronRunHistory request races", () => {
       <CronRunHistory
         jobId={null}
         loadRuns={loadAllProjects}
-        onBack={vi.fn()}
       />,
     );
 
@@ -67,7 +68,6 @@ describe("CronRunHistory request races", () => {
       <CronRunHistory
         jobId={null}
         loadRuns={loadLatestSelectedProject}
-        onBack={vi.fn()}
       />,
     );
 

@@ -7,15 +7,21 @@
 // disable / test-fire) lives on the Flows page.
 
 import { Link } from "react-router-dom";
-import { ExternalLink, Workflow } from "lucide-react";
+import { ChevronRight, ExternalLink, Workflow } from "lucide-react";
 import { useMemo } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useFlows } from "@/hooks/useFlows";
 import { isEntityInProject, useProjectLinksState } from "@/hooks/useProjectLinks";
+import { cn } from "@/lib/utils";
+import { SCHEDULED_CARD, SCHEDULED_HEADER_ROW, SCHEDULED_ROW } from "./scheduled-styles";
 
 function flowKey(flow: { workspaceId: string; name: string }): string {
   return `${flow.workspaceId}::${flow.name}`;
 }
+
+/** The trigger rows' columns, the job rows' rhythm: tile, flow, schedule, next, last, fires. */
+const TRIGGER_GRID =
+  "grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 md:grid-cols-[2rem_minmax(10rem,1.2fr)_minmax(8rem,1fr)_5rem_5rem_3rem_1rem] md:gap-x-4";
 
 function formatRelative(ms: number | undefined | null): string {
   if (!ms) return "—";
@@ -82,94 +88,85 @@ function ResolvedFlowTriggersSection() {
   if (rows.length === 0) return null;
 
   return (
-    <div className="mt-8 space-y-4">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="inline-flex w-9 h-9 rounded-full bg-brand-icon/10 items-center justify-center shrink-0">
-            <Workflow className="w-4 h-4 text-brand-icon" strokeWidth={2.25} />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-[15px] font-bold text-foreground leading-tight">Flow triggers</h2>
-            <p className="text-[12px] text-muted-foreground leading-snug mt-0.5">
-              Cron declarations inside flow files · managed on the Flows page
-            </p>
-          </div>
+    <section aria-labelledby="flow-triggers-heading" className="w-full">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+        <div className="min-w-0">
+          <h2 id="flow-triggers-heading" className="text-base font-semibold text-foreground">Flow triggers</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Schedules declared inside flows. They are changed on the Flows page.
+          </p>
         </div>
         <Link
           to={allProjects ? "/manage/flows/library?scope=all" : "/manage/flows/library"}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-brand-icon/10 text-brand-icon text-[12px] font-semibold hover:bg-brand-icon/20 transition-colors"
+          className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full bg-card px-3 text-xs font-medium text-foreground shadow-surface transition-colors hover:bg-accent"
         >
           Open library
-          <ExternalLink className="w-3.5 h-3.5" />
+          <ExternalLink aria-hidden className="h-3.5 w-3.5" />
         </Link>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
-        <table className="w-full min-w-[680px] text-sm">
-          <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-            <tr>
-              <th className="text-left px-4 py-3">Flow</th>
-              <th className="text-left px-4 py-3">Schedule</th>
-              <th className="text-left px-4 py-3">Next fire</th>
-              <th className="text-left px-4 py-3">Last fired</th>
-              <th className="text-left px-4 py-3">Fires</th>
-              <th className="w-10 px-2 py-3"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const schedule = (r.sub.declaration.schedule as string | undefined) ?? "—";
-              const params = new URLSearchParams({
-                flow: r.flowName,
-                ws: r.workspaceId,
-              });
-              if (allProjects) params.set("scope", "all");
-              const href = `/manage/flows/library?${params.toString()}`;
-              return (
-                <tr key={r.sub.subscriptionId} className="border-t border-border hover:bg-muted/40 transition-colors">
-                  <td className="px-4 py-4">
-                    <Link to={href} className="block">
-                      <div className="text-[14px] font-bold text-foreground truncate max-w-[280px] leading-tight">{r.flowName}</div>
-                      <div className="text-[12px] leading-snug text-muted-foreground truncate max-w-[280px] mt-0.5">
-                        {r.workspaceName}
-                        {r.description ? ` · ${r.description}` : ""}
-                      </div>
-                    </Link>
-                  </td>
-                  <td className="px-4 py-4 font-mono text-[12px] text-foreground">
-                    {schedule}
-                    {r.sub.lastError && (
-                      <span className="ml-1.5 text-[11px] text-destructive" title={r.sub.lastError}>
-                        !
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-4 text-muted-foreground whitespace-nowrap text-[12px] tabular-nums">
-                    {formatRelative(r.sub.nextFireAt)}
-                  </td>
-                  <td className="px-4 py-4 text-muted-foreground whitespace-nowrap text-[12px] tabular-nums">
-                    {formatRelative(r.sub.lastFiredAt)}
-                  </td>
-                  <td className="px-4 py-4">
-                    <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-full bg-muted text-foreground text-[12px] font-bold tabular-nums">
-                      {r.sub.fireCount}
+      <div className={SCHEDULED_CARD}>
+        <div aria-hidden className={cn(TRIGGER_GRID, SCHEDULED_HEADER_ROW)}>
+          <span />
+          <span>Flow</span>
+          <span>Schedule</span>
+          <span className="text-right">Next</span>
+          <span className="text-right">Last</span>
+          <span className="text-right">Fires</span>
+          <span />
+        </div>
+        <ul aria-label="Flow triggers">
+          {rows.map((r) => {
+            const schedule = (r.sub.declaration.schedule as string | undefined) ?? "—";
+            const params = new URLSearchParams({
+              flow: r.flowName,
+              ws: r.workspaceId,
+            });
+            if (allProjects) params.set("scope", "all");
+            const href = `/manage/flows/library?${params.toString()}`;
+            return (
+              <li
+                key={r.sub.subscriptionId}
+                className={cn(TRIGGER_GRID, SCHEDULED_ROW)}
+              >
+                <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[hsl(var(--flow)/0.12)] text-[hsl(var(--flow))]">
+                  <Workflow aria-hidden className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <Link
+                    to={href}
+                    className="block truncate text-sm font-semibold text-foreground after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                  >
+                    {r.flowName}
+                  </Link>
+                  <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {r.workspaceName}
+                    {r.description ? ` · ${r.description}` : ""}
+                  </div>
+                </div>
+                <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 items-center gap-1.5 font-mono text-xs text-foreground md:col-span-1 md:col-start-3 md:row-start-1">
+                  <span className="truncate">{schedule}</span>
+                  {r.sub.lastError ? (
+                    <span className="shrink-0 font-sans text-destructive" title={r.sub.lastError}>
+                      Error
                     </span>
-                  </td>
-                  <td className="px-2 py-4 text-right">
-                    <Link
-                      to={href}
-                      className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
-                      title="Open in Flows library"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  ) : null}
+                </div>
+                <div className="whitespace-nowrap text-right text-sm tabular-nums text-foreground">
+                  {formatRelative(r.sub.nextFireAt)}
+                </div>
+                <div className="hidden whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground md:block">
+                  {formatRelative(r.sub.lastFiredAt)}
+                </div>
+                <div className="hidden text-right text-xs tabular-nums text-muted-foreground md:block">
+                  {r.sub.fireCount}
+                </div>
+                <ChevronRight aria-hidden className="hidden h-4 w-4 justify-self-end text-muted-foreground md:block" />
+              </li>
+            );
+          })}
+        </ul>
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,368 +1,201 @@
-// Flow Runs table (Runs tab of /manage/flows).
-//
-// Extracted from the old single-page FlowRuns so the Library tab can
-// live alongside it in a tabbed layout. Controls (search / status
-// filter / refresh) live here because they're runs-specific; the
-// parent page owns the tab strip and the PageShell.
+// Every flow run (Runs tab of /manage/flows), and one flow's runs on its own
+// page (FlowDetail's Runs tab), in the Dashboard's rows: live runs first, then
+// the newest. A Status dropdown filters them (in the URL, as the Dashboard's
+// list does), and Show more reads further back. A live row's stop button asks
+// before cancelling, because a cancel cannot be undone.
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
-import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search, X } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import type { FlowRun, FlowRunStatus } from "@flowdown/types.js";
 import { Button } from "@/components/ui/button";
-import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RunTable, RunTableEmpty } from "@/components/dashboard/RunTable";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { GatewayContext } from "@/gateway/store";
-import { useSession } from "@/contexts/SessionContext";
-import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
-import {
-  useFlowRuns,
-  cancelFlowRun,
-  type FlowRun,
-  type FlowRunStatus,
-} from "@/hooks/useFlowRuns";
+import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
+import { cancelFlowRun, useFlowRuns } from "@/hooks/useFlowRuns";
+import { waitingAsksByRun, type FlowPendingAsk } from "./flow-model";
+import { FlowRunRows } from "./FlowRunRows";
+import { runTitleForFlowPage } from "./flow-run-view";
+import { CancelRunDialog } from "./flow-ui";
 
-type StatusFilter = "active" | "completed" | "failed" | "all";
+type StatusFilter = "all" | "active" | "completed" | "failed";
 
-const PAGE_SIZE = 20;
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string; statuses?: FlowRunStatus[] }> = [
+  { value: "all", label: "All statuses" },
+  { value: "active", label: "Active", statuses: ["running", "suspended", "awaiting_child"] },
+  { value: "completed", label: "Completed", statuses: ["completed", "stopped"] },
+  // Failed holds what was cancelled too, as the Dashboard's Failed does.
+  { value: "failed", label: "Failed", statuses: ["failed", "cancelled"] },
+];
 
-const ACTIVE_STATUSES: FlowRunStatus[] = ["running", "suspended", "awaiting_child"];
-const FAILED_STATUSES: FlowRunStatus[] = ["failed"];
-const COMPLETED_STATUSES: FlowRunStatus[] = ["completed", "stopped", "cancelled"];
-
-function statusesForFilter(filter: StatusFilter): FlowRunStatus[] | undefined {
-  switch (filter) {
-    case "active":    return ACTIVE_STATUSES;
-    case "completed": return COMPLETED_STATUSES;
-    case "failed":    return FAILED_STATUSES;
-    case "all":       return undefined;
-  }
-}
-
-const STATUS_CLASS: Record<FlowRunStatus, string> = {
-  running:        "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] border-[hsl(var(--status-running)/0.3)]",
-  suspended:      "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
-  awaiting_child: "bg-brand-icon/12 text-brand-icon border-brand-icon/30",
-  completed:      "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
-  failed:         "bg-rose-500/12 text-rose-600 border-rose-500/30",
-  stopped:        "bg-slate-500/15 text-slate-700 border-slate-500/30",
-  cancelled:      "bg-slate-500/12 text-slate-500 border-slate-500/30",
-};
-
-function toWorkspaceRelative(flowPath: string): string {
-  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
-  return m ? m[1] : flowPath;
-}
-
-function formatFlowLocation(flowPath: string, flowName: string): string {
-  const m = flowPath.match(/\/workspaces\/([^/]+)\/flows\/([^/]+)\/FLOW\.md$/i);
-  if (m) {
-    const [, workspace, dir] = m;
-    return dir.toLowerCase() === flowName.toLowerCase() ? workspace : `${workspace} / ${dir}`;
-  }
-  return flowPath
-    .replace(/^\/home\/[^/]+/, "~")
-    .replace(/^~\/\.openclaw\/workspaces\//, "./")
-    .replace(/\/flows\//, "/")
-    .replace(/\/FLOW\.md$/i, "");
-}
-
-function formatRelative(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 0) return "just now";
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return `${s}s ago`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  return `${d}d ago`;
-}
-
-function formatDuration(startIso: string, endIso: string | null): string {
-  const start = new Date(startIso).getTime();
-  const end = endIso ? new Date(endIso).getTime() : Date.now();
-  const ms = Math.max(0, end - start);
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  if (m < 60) return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
-  const h = Math.floor(m / 60);
-  const remM = m % 60;
-  return remM === 0 ? `${h}h` : `${h}h ${remM}m`;
-}
+const PAGE_SIZE = 25;
 
 export interface FlowRunsTableProps {
   onTotalChange?: (total: number) => void;
   projectId?: string;
+  /** One flow's runs (its own page). The row then says how each run started. */
+  flow?: { workspaceId: string; name: string };
 }
 
-export default function FlowRunsTable({ onTotalChange, projectId }: FlowRunsTableProps) {
-  const navigate = useNavigate();
+export default function FlowRunsTable({ onTotalChange, projectId, flow }: FlowRunsTableProps) {
   const gw = useContext(GatewayContext);
-  const { resetChat } = useSession();
-
-  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [params, setParams] = useSearchParams();
+  const status = STATUS_OPTIONS.find((option) => option.value === params.get("status"))?.value ?? "all";
+  const statuses = STATUS_OPTIONS.find((option) => option.value === status)?.statuses;
   const { query } = useHeaderSearch();
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [cancelTarget, setCancelTarget] = useState<FlowRun | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(0);
-  // Stops a context-menu-dismissing click from also navigating to the run.
-  const menuClosedAtRef = useRef(0);
+  const [cancelling, setCancelling] = useState(false);
+  const [asks, setAsks] = useState<FlowPendingAsk[]>([]);
 
-  useEffect(() => { setPage(0); }, [filter, projectId]);
+  useEffect(() => { setLimit(PAGE_SIZE); }, [status, projectId, flow?.workspaceId, flow?.name]);
 
   const { runs, total, loading, error, refresh } = useFlowRuns({
-    projectId,
-    status: statusesForFilter(filter),
-    limit: PAGE_SIZE,
-    offset: page * PAGE_SIZE,
+    ...(flow ? { workspaceId: flow.workspaceId, flowName: flow.name } : { projectId }),
+    status: statuses,
+    limit,
   });
 
   useEffect(() => {
     onTotalChange?.(total);
   }, [total, onTotalChange]);
 
-  const filtered = useMemo(() => {
-    const base = query
-      ? runs.filter((r) => {
-          const q = query.toLowerCase();
-          return (
-            r.flowName.toLowerCase().includes(q) ||
-            r.flowPath.toLowerCase().includes(q) ||
-            (r.currentStep && r.currentStep.toLowerCase().includes(q)) ||
-            r.id.toLowerCase().includes(q)
-          );
-        })
-      : runs;
-    // Latest run first. The backend already orders by startedAt DESC,
-    // but we sort defensively in case a future call path returns
-    // unordered data or the page is mixed across status filters.
-    return [...base].sort(
-      (a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime(),
-    );
-  }, [runs, query]);
+  // Which live runs are waiting on a person, so their rows say so.
+  const liveIds = runs.filter((run) => run.status === "running" || run.status === "suspended" || run.status === "awaiting_child")
+    .map((run) => run.id)
+    .join(",");
+  useEffect(() => {
+    if (!liveIds || gw.status !== "connected") {
+      setAsks([]);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(liveIds.split(",").map((ownerRunId) =>
+      gw.request("flow.runtime.asks.list", { ownerRunId, limit: 20 })
+        .then((res) => (res.ok ? ((res.payload as { asks?: FlowPendingAsk[] } | undefined)?.asks ?? []) : []))
+        .catch(() => [] as FlowPendingAsk[])))
+      .then((lists) => { if (!cancelled) setAsks(lists.flat()); });
+    return () => { cancelled = true; };
+  }, [gw, liveIds]);
+  const waiting = useMemo(() => waitingAsksByRun(asks), [asks]);
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const rangeStart = total === 0 ? 0 : page * PAGE_SIZE + 1;
-  const rangeEnd = Math.min(total, page * PAGE_SIZE + runs.length);
+  const shown = useMemo(() => {
+    const q = (query ?? "").trim().toLowerCase();
+    if (!q) return runs;
+    return runs.filter((run) =>
+      run.flowName.toLowerCase().includes(q)
+      || run.flowPath.toLowerCase().includes(q)
+      || (run.currentStep ?? "").toLowerCase().includes(q)
+      || (run.runCode ?? "").toLowerCase().includes(q)
+      || run.id.toLowerCase().includes(q));
+  }, [query, runs]);
+
+  const setStatus = (value: string) => {
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value === "all") next.delete("status");
+      else next.set("status", value);
+      return next;
+    }, { replace: true });
+  };
 
   const confirmCancel = useCallback(async () => {
     if (!cancelTarget) return;
-    setBusy(true);
-    const res = await cancelFlowRun(gw, cancelTarget.id, "Cancelled from management page");
-    setBusy(false);
+    setCancelling(true);
+    const res = await cancelFlowRun(gw, cancelTarget.id, "Cancelled from the Flows page");
+    setCancelling(false);
     if (res.ok) {
       toast.success("Run cancelled");
       setCancelTarget(null);
       void refresh();
     } else {
-      toast.error(res.error ?? "Failed to cancel run");
+      toast.error(res.error ?? "Failed to cancel run", { duration: Infinity });
     }
   }, [cancelTarget, gw, refresh]);
 
-  const openFlowEditor = useCallback((run: FlowRun) => {
-    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
-    resetChat();
-    const relPath = toWorkspaceRelative(run.flowPath);
-    const params = new URLSearchParams({
-      flowEdit: relPath,
-      wsId: run.workspaceId,
-      flowName: run.flowName,
-    });
-    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
-  }, [resetChat, navigate]);
+  const more = total - runs.length;
+  const footer = more > 0 ? (
+    <div className="flex justify-center border-t border-border">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="my-1 h-8 text-xs text-muted-foreground"
+        disabled={loading}
+        onClick={() => setLimit((value) => Math.min(500, value + PAGE_SIZE))}
+      >
+        Show {Math.min(PAGE_SIZE, more)} more
+        <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <>
-      <div className="py-3 flex items-center gap-2 flex-wrap">
-        <Select value={filter} onValueChange={(v) => setFilter(v as StatusFilter)}>
-          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Select value={status} onValueChange={setStatus}>
+          <SelectTrigger aria-label="Status" className="h-8 w-[9.5rem] text-xs">
+            <SelectValue />
+          </SelectTrigger>
           <SelectContent>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="completed">Completed</SelectItem>
-            <SelectItem value="failed">Failed</SelectItem>
-            <SelectItem value="all">All</SelectItem>
+            {STATUS_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value} className="text-xs">
+                {option.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-        <Button
-          variant="outline"
-          size="icon"
-          onClick={() => void refresh()}
-          aria-label="Refresh"
-          disabled={loading}
-        >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-        </Button>
+        <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+          {total === 0 ? "" : `${runs.length < total ? `${runs.length} of ` : ""}${total} run${total === 1 ? "" : "s"}`}
+        </span>
       </div>
 
-      {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
+      {error ? (
+        <Notice tone="danger" accent className="mb-3">
+          <NoticeText>{error}</NoticeText>
+        </Notice>
+      ) : null}
 
-      {!loading && filtered.length === 0 && (
-        <div className="py-16 text-center text-sm text-muted-foreground">
-          {query
-            ? "No runs match your search."
-            : filter === "active"
-              ? "No active flow runs right now."
-              : "No flow runs yet."}
-        </div>
-      )}
-
-      {filtered.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)]">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-              <tr>
-                <th className="text-left font-medium px-4 py-3">Flow</th>
-                <th className="text-left font-medium px-4 py-3">Status</th>
-                <th className="text-left font-medium px-4 py-3">Current step</th>
-                <th className="text-left font-medium px-4 py-3">Last run</th>
-                <th className="text-left font-medium px-4 py-3">Duration</th>
-                <th className="text-left font-medium px-4 py-3">Events</th>
-                <th className="w-10 px-4 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((r) => {
-                const active = ACTIVE_STATUSES.includes(r.status);
-                // One action list drives the ⋮ dropdown and the row's right-click
-                // menu; the row click stays the primary "open run" action.
-                const rowActions: RowAction[] = [
-                  { key: "edit", label: "Edit flow", icon: Pencil, onSelect: () => openFlowEditor(r) },
-                ];
-                if (active) {
-                  rowActions.push({ key: "cancel", label: "Cancel run", icon: X, onSelect: () => setCancelTarget(r) });
-                }
-                return (
-                  <RowActionsContextMenu
-                    key={r.id}
-                    items={rowActions}
-                    onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
-                  >
-                  <tr
-                    className="border-t cursor-pointer hover:bg-muted/30 transition-colors"
-                    onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/manage/flows/${r.id}`); }}
-                  >
-                    <td className="px-2 py-1 font-medium">
-                      <div className="flex items-center gap-2 max-w-[260px]">
-                        <span className="leading-tight truncate">{r.flowName}</span>
-                        <ShapeBadge shape={r.shape} className="shrink-0" />
-                      </div>
-                      <div className="text-[11px] leading-tight text-muted-foreground truncate max-w-[260px]">
-                        {formatFlowLocation(r.flowPath, r.flowName)}
-                      </div>
-                    </td>
-                    <td className="px-2 py-1 whitespace-nowrap">
-                      <Badge variant="outline" className={`${STATUS_CLASS[r.status]} text-[11px] px-1.5 py-0`}>
-                        {r.status.replace(/_/g, " ")}
-                      </Badge>
-                      {r.errorCount > 0 && (
-                        <span className="ml-1.5 text-[11px] text-rose-600">
-                          {r.errorCount}e
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-2 py-1 text-muted-foreground truncate max-w-[220px]">
-                      {r.currentStep ?? "—"}
-                    </td>
-                    <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">
-                      {formatRelative(r.startedAt)}
-                    </td>
-                    <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">
-                      {formatDuration(r.startedAt, r.completedAt)}
-                    </td>
-                    <td className="px-2 py-1 text-muted-foreground tabular-nums">
-                      {r.eventCount}
-                    </td>
-                    <td className="px-2 py-1 text-right whitespace-nowrap">
-                      <RowActionsDropdown items={rowActions} ariaLabel={`Actions for ${r.flowName}`} />
-                    </td>
-                  </tr>
-                  </RowActionsContextMenu>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {total > 0 && (
-        <div className="mt-3 flex items-center justify-between text-xs text-muted-foreground">
-          <span>
-            {rangeStart}–{rangeEnd} of {total}
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              disabled={page === 0 || loading}
-              aria-label="Previous page"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <span className="tabular-nums">
-              {page + 1} / {pageCount}
-            </span>
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-7 w-7"
-              onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-              disabled={page >= pageCount - 1 || loading}
-              aria-label="Next page"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      <AlertDialog
-        open={!!cancelTarget}
-        onOpenChange={(open) => { if (!open) setCancelTarget(null); }}
+      <RunTable
+        label={flow ? `Runs of ${flow.name}` : "Flow runs"}
+        columns={{ progress: "Progress", time: "Time", when: "When" }}
+        footer={footer}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this flow run?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {cancelTarget && (
-                <>
-                  <strong>{cancelTarget.flowName}</strong> started{" "}
-                  {formatRelative(cancelTarget.startedAt)}.
-                  Cancellation cascades to any child runs.
-                </>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Keep running</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void confirmCancel()}
-              disabled={busy}
-              className="bg-rose-600 hover:bg-rose-700"
-            >
-              Cancel run
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        {loading && runs.length === 0 ? (
+          <RunTableEmpty>
+            <Loader2 aria-hidden className="mr-2 inline h-4 w-4 animate-spin align-[-3px]" />
+            Loading runs
+          </RunTableEmpty>
+        ) : shown.length === 0 ? (
+          <RunTableEmpty>
+            {query
+              ? "No runs match your search."
+              : status === "active"
+                ? "Nothing is running right now."
+                : status === "all"
+                  ? (flow ? "This flow has not run yet." : "No flow runs yet.")
+                  : "No runs match this filter."}
+          </RunTableEmpty>
+        ) : (
+          <FlowRunRows
+            runs={shown}
+            asks={waiting}
+            titleOf={flow ? runTitleForFlowPage : (run) => run.flowName || run.id}
+            onStop={setCancelTarget}
+            stoppingRunId={cancelling ? cancelTarget?.id : null}
+          />
+        )}
+      </RunTable>
+
+      <CancelRunDialog
+        run={cancelTarget}
+        busy={cancelling}
+        onConfirm={() => void confirmCancel()}
+        onClose={() => setCancelTarget(null)}
+      />
     </>
   );
 }

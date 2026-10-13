@@ -72,23 +72,25 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | Route | Page | What the user does here |
 |-------|------|------------------------|
 | `/automations` | Retired Active page | Redirects to `/dashboard`; `/automations/active`, `/automations/completed` and `/automations/failed` open the dashboard's list with that status filter. Link to the dashboard instead. |
-| `/manage/flows` | Flows | Flow Library and Runs follow the global project dropdown. |
+| `/manage/flows` | Flows | Every flow in the global project scope, grouped Needs attention (last run failed, waiting for a reply, can't be read, trigger error), Running now, Ready, Not accepted yet and Off, each row with what starts it and a bar of its recent runs; Run, Edit and a menu on each row. Status and Trigger dropdowns live in the URL (`?status=all|attention|running|ready|unaccepted|off`, `?trigger=all|schedule|event|webhook|poller|manual`). Disable all triggers is in the list's ... menu. |
 | `/manage/flows?scope=all` | Flows: legacy global seed | Seeds **All projects** in the global dropdown for project-aware Library and Runs. |
-| `/manage/flows/library` | Flow library | Saved Flowdown artifacts in the global project scope. |
-| `/manage/flows/runs` | Flow runs | Run history in the global project scope. |
+| `/manage/flows/library` | Flow library | The same list as `/manage/flows`. The old link to one flow, `/manage/flows/library?flow=<name>&ws=<workspaceId>`, redirects to that flow's page. |
+| `/manage/flows/runs` | Flow runs | Every run in the global project scope, live ones first, with a Status dropdown (`?status=all|active|completed|failed`); a live run's stop button asks before cancelling. |
 | `/manage/flows/providers` | Flow providers | Shared instance-level provider configuration for flows; deliberately scope-free. |
 | `/manage/flows/configs` | Flow configs | Shared instance-level flow and provider config files; deliberately scope-free. |
-| `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
+| `/manage/flows/flow/<workspaceId>/<flowName>` | A flow's page | One flow: what needs attention, last run, recent runs, next run, build; its triggers (on/off, test fire), accepted build and acceptance tests, inputs a run asks for, latest runs. Run, Edit and Show in Files. URL-encode the flow name. |
+| `/manage/flows/flow/<workspaceId>/<flowName>/<tab>` | A flow's page: tab | Tab segment is one of `runs` (every run of this flow), `definition` (steps, lint, requirements, the file) and `projects` (when Projects is enabled); no segment is the overview. |
+| `/manage/flows/<runId>` | Flow run detail | A summary (state, started, duration, what started it, the step, a question it waits on, why it failed), then the live visualiser beside the run's facts, build, steps, result, inputs and event log. Its back button returns to the flow's page. |
 | `/jobs` | Jobs list | Browse jobs in the global project scope. Filters, counts, search and empty states use that same scope. |
 | `/jobs?scope=all` | Jobs list: legacy global seed | Seeds **All projects** in the global dropdown. Each view is its own route: `/jobs/view/active`, `/jobs/view/needs-input`, `/jobs/view/paused`, `/jobs/view/completed`, `/jobs/view/failed`, `/jobs/view/cancelled`, `/jobs/view/archived` (`/jobs` is All). The status corner's Jobs counter uses `/jobs/view/active?scope=all`; the old `/jobs?view=<key>` form redirects. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`, and `projects` when Projects is enabled. Lowercase path segments, not querystring. |
 | `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
 | `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
-| `/cron` | Scheduled Jobs | Scheduled jobs, timers, run history and read-only flow triggers in the global project scope. Project-owned writes require a concrete project; timer rows show callback progress and are not editable or cloneable here. |
+| `/cron` | Scheduled Jobs | Scheduled jobs and timers grouped Running now, Needs attention, Up next and Paused, each with its strip of recent runs and next run; recent runs across jobs; read-only flow triggers; all in the global project scope. Status and Sort dropdowns live in the URL (`?status=all|active|attention|paused`, `?sort=next|last|name`). Project-owned writes require a concrete project; timer rows show callback progress and are not editable or cloneable here. |
 | `/cron?scope=all` | Scheduled Jobs: legacy global seed | Seeds **All projects** in the global dropdown for the global list, history and flow triggers. |
-| `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
-| `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
+| `/cron/<jobId>` | Scheduled job | One scheduled job's page: next run, last run, schedule and recent runs at a glance, every run with its result, and what it does; Run now, Pause or Resume, Edit, Clone and Delete. |
+| `/cron/<jobId>/<runTs>` | Scheduled job run | The job's page with that one past run opened and scrolled to. |
 | `/manage/active-agents/by-project` | Active agents | Live agent conversations in the global project scope. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
 | `/manage/active-agents/by-project?scope=all` | Active agents: legacy global seed | Seeds **All projects** in the global dropdown and shows the grouped live view. Preserve `agent` and `sort` query parameters when sharing it. |
 | `/manage/active-agents/by-project/<projectId>` | Active agents in one project | The same live list narrowed to one exact project. Add `?agent=<agentId>` to narrow to one active agent, and `?sort=oldest` for longest-running first. Use a real project ID, not its name. |
@@ -168,8 +170,9 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>/plan` · worker session `/jobs/<jobId>/team/<taskId>` (exact session: append `/<sessionId>`)
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
+- **Flow** — `/manage/flows/flow/<workspaceId>/<flowName>` (URL-encode the name) · its runs `/manage/flows/flow/<workspaceId>/<flowName>/runs`
 - **Flow run** — `/manage/flows/<runId>`
-- **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
+- **Scheduled job** — `/cron/<jobId>` (its own page, with its runs); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
 - **Restore**: one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
 - **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool

@@ -1,145 +1,118 @@
-// Flow run detail (/manage/flows/:runId).
+// One flow run: /manage/flows/:runId.
 //
-// Shows the run's visualiser (reusing FlowCanvas + FlowCard) with a live
-// state overlay, plus a right rail with run metadata, a collapsible
-// scratchpad / inputs, and the event timeline. Refetches on any
-// flow.run.updated / flow.run.cancelled event so live runs animate.
+// The sticky row has the way back to the flow's own page, the run's name and
+// state, Edit and Cancel. Below it a summary says what happened (state,
+// started, duration, what started it, the step in hand, a question it waits
+// on, why it failed), then the visualiser of the flow with the active step
+// highlighted beside a rail of cards: the run's facts, its build, its steps,
+// result, inputs, scratchpad and events. On a phone the visualiser sits above
+// the rail. It refetches when an event for this run lands.
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, ChevronRight, Pencil, RefreshCw, X } from "lucide-react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ChevronDown, ChevronRight, CircleAlert, Loader2, Pencil, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import PageShell from "@/components/PageShell";
+import { PageBackButton } from "@/components/shell/PageBackButton";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { GatewayContext } from "@/gateway/store";
 import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
-import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import { MissingFileOr } from "@/components/MissingFileNotice";
-import { cancelFlowRun, type FlowRun, type FlowRunStatus } from "@/hooks/useFlowRuns";
-import { useSession } from "@/contexts/SessionContext";
+import { RunBar } from "@/components/dashboard/RunTable";
+import { cancelFlowRun, type FlowRun } from "@/hooks/useFlowRuns";
+import { formatRuntime } from "@/lib/automations";
+import { cn } from "@/lib/utils";
 import type { FlowEvent, FlowStepState } from "@flowdown/types.js";
+import {
+  isLiveRun,
+  runStartedBy,
+  toWorkspaceRelative,
+  waitingAsksByRun,
+  type FlowPendingAsk,
+} from "@/pages/flows/flow-model";
+import { flowPageHref } from "@/pages/flows/flow-links";
+import { viewFlowRun } from "@/pages/flows/flow-run-view";
+import { useRowClock } from "@/pages/flows/useRowClock";
+import { useFlowEditorOpener } from "@/pages/flows/useFlowRunStarter";
+import { CancelRunDialog } from "@/pages/flows/flow-ui";
+import { STATUS_TEXT, TONE_FILL, fullTime, relativeTime } from "@/pages/flows/flow-format";
 
-const STATUS_CLASS: Record<FlowRunStatus, string> = {
-  running:        "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] border-[hsl(var(--status-running)/0.3)]",
-  suspended:      "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))] border-[hsl(var(--status-warn)/0.3)]",
-  awaiting_child: "bg-brand-icon/12 text-brand-icon border-brand-icon/30",
-  completed:      "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] border-[hsl(var(--status-done)/0.3)]",
-  failed:         "bg-rose-500/12 text-rose-600 border-rose-500/30",
-  stopped:        "bg-slate-500/15 text-slate-700 border-slate-500/30",
-  cancelled:      "bg-slate-500/12 text-slate-500 border-slate-500/30",
-};
+type Tone = keyof typeof TONE_FILL;
 
-const ACTIVE_STATUSES: FlowRunStatus[] = ["running", "suspended", "awaiting_child"];
-
-function formatFlowLocation(flowPath: string, flowName: string): string {
-  const m = flowPath.match(/\/workspaces\/([^/]+)\/flows\/([^/]+)\/FLOW\.md$/i);
-  if (m) {
-    const [, workspace, dir] = m;
-    return dir.toLowerCase() === flowName.toLowerCase() ? workspace : `${workspace} / ${dir}`;
+function runState(run: FlowRun, waiting: boolean): { word: string; tone: Tone } {
+  if (waiting) return { word: "Waiting for a reply", tone: "warning" };
+  switch (run.status) {
+    case "running": return { word: "Running", tone: "running" };
+    case "suspended": return { word: "Suspended", tone: "warning" };
+    case "awaiting_child": return { word: "Waiting on a sub-flow", tone: "running" };
+    case "completed": return { word: "Done", tone: "done" };
+    case "stopped": return { word: "Stopped by the flow", tone: "done" };
+    case "failed": return { word: "Failed", tone: "danger" };
+    case "cancelled": return { word: "Cancelled", tone: "muted" };
   }
-  return flowPath
-    .replace(/^\/home\/[^/]+/, "~")
-    .replace(/^~\/\.openclaw\/workspaces\//, "./")
-    .replace(/\/flows\//, "/")
-    .replace(/\/FLOW\.md$/i, "");
 }
 
-/**
- * `run.flowPath` is absolute on-disk (`.../workspaces/<ws>/flows/<dir>/FLOW.md`).
- * `useFlowdownFile` takes a workspace-relative path and prepends the
- * workspace root itself. Strip everything up to and including the workspace
- * segment so what's passed in is just `flows/<dir>/FLOW.md`.
- */
-function toWorkspaceRelative(flowPath: string): string {
-  const m = flowPath.match(/\/workspaces\/[^/]+\/(.+)$/i);
-  return m ? m[1] : flowPath;
-}
-
-function formatTime(msOrIso: number | string): string {
-  const d = typeof msOrIso === "number" ? new Date(msOrIso) : new Date(msOrIso);
-  return d.toLocaleString();
-}
-
-function formatDuration(startIso: string, endIso: string | null): string {
-  const start = new Date(startIso).getTime();
-  const end = endIso ? new Date(endIso).getTime() : Date.now();
-  const ms = Math.max(0, end - start);
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  if (m < 60) return rem === 0 ? `${m}m` : `${m}m ${rem}s`;
-  const h = Math.floor(m / 60);
-  const remM = m % 60;
-  return remM === 0 ? `${h}h` : `${h}h ${remM}m`;
-}
-
-const STEP_STATUS_DOT: Record<string, string> = {
-  pending:   "bg-slate-300",
-  running:   "bg-[hsl(var(--status-running))] animate-pulse",
+/** Step dots by state. Still, never pulsing: a page waiting on a person stays at rest. */
+const STEP_DOT: Record<string, string> = {
+  pending: "bg-muted-foreground/40",
+  running: "bg-[hsl(var(--status-running))]",
   completed: "bg-[hsl(var(--status-done))]",
-  failed:    "bg-rose-500",
-  skipped:   "bg-slate-400",
-  waiting:   "bg-[hsl(var(--status-warn))] animate-pulse",
+  failed: "bg-[hsl(var(--tone-danger))]",
+  skipped: "bg-muted-foreground/60",
+  waiting: "bg-[hsl(var(--status-warn))]",
 };
 
 const EVENT_KIND_COLOUR: Record<string, string> = {
-  step_dispatched:   "text-[hsl(var(--status-running))]",
-  step_completed:    "text-[hsl(var(--status-done))]",
-  step_failed:       "text-rose-600",
-  step_retried:      "text-[hsl(var(--status-warn))]",
-  run_started:       "text-[hsl(var(--status-running))]",
-  run_completed:     "text-[hsl(var(--status-done))]",
-  run_failed:        "text-rose-600",
-  run_cancelled:     "text-slate-500",
-  run_stopped:       "text-slate-600",
-  wait_started:      "text-[hsl(var(--status-warn))]",
-  wait_woken:        "text-[hsl(var(--status-done))]",
-  wait_timed_out:    "text-rose-600",
-  operator_prompted: "text-brand-icon",
-  operator_answered: "text-brand-icon",
-  goto_followed:     "text-muted-foreground",
-  branch_taken:      "text-[hsl(var(--status-warn))]",
-  runtime_log:        "text-muted-foreground",
-  runtime_status_updated: "text-[hsl(var(--status-running))]",
-  runtime_progress_updated: "text-[hsl(var(--status-running))]",
-  result_saved:       "text-[hsl(var(--status-done))]",
-  agent_call_started: "text-brand-icon",
-  agent_call_completed: "text-[hsl(var(--status-done))]",
-  agent_call_failed:  "text-rose-600",
-  artifact_started:   "text-[hsl(var(--status-running))]",
-  artifact_completed: "text-[hsl(var(--status-done))]",
-  artifact_failed:    "text-rose-600",
-  healing_requested:  "text-[hsl(var(--status-warn))]",
-  healing_request_failed: "text-rose-600",
-  healing_completed:  "text-[hsl(var(--status-done))]",
-  healing_failed:     "text-rose-600",
-  healing_timed_out:  "text-[hsl(var(--status-warn))]",
+  step_dispatched: "text-[hsl(var(--tone-info-fg))]",
+  step_completed: "text-[hsl(var(--tone-success-fg))]",
+  step_failed: "text-[hsl(var(--tone-danger-fg))]",
+  step_retried: "text-[hsl(var(--tone-warning-fg))]",
+  run_started: "text-[hsl(var(--tone-info-fg))]",
+  run_completed: "text-[hsl(var(--tone-success-fg))]",
+  run_failed: "text-[hsl(var(--tone-danger-fg))]",
+  run_cancelled: "text-muted-foreground",
+  run_stopped: "text-muted-foreground",
+  wait_started: "text-[hsl(var(--tone-warning-fg))]",
+  wait_woken: "text-[hsl(var(--tone-success-fg))]",
+  wait_timed_out: "text-[hsl(var(--tone-danger-fg))]",
+  operator_prompted: "text-foreground",
+  operator_answered: "text-foreground",
+  goto_followed: "text-muted-foreground",
+  branch_taken: "text-[hsl(var(--tone-warning-fg))]",
+  runtime_log: "text-muted-foreground",
+  runtime_status_updated: "text-[hsl(var(--tone-info-fg))]",
+  runtime_progress_updated: "text-[hsl(var(--tone-info-fg))]",
+  result_saved: "text-[hsl(var(--tone-success-fg))]",
+  agent_call_started: "text-foreground",
+  agent_call_completed: "text-[hsl(var(--tone-success-fg))]",
+  agent_call_failed: "text-[hsl(var(--tone-danger-fg))]",
+  artifact_started: "text-[hsl(var(--tone-info-fg))]",
+  artifact_completed: "text-[hsl(var(--tone-success-fg))]",
+  artifact_failed: "text-[hsl(var(--tone-danger-fg))]",
+  healing_requested: "text-[hsl(var(--tone-warning-fg))]",
+  healing_request_failed: "text-[hsl(var(--tone-danger-fg))]",
+  healing_completed: "text-[hsl(var(--tone-success-fg))]",
+  healing_failed: "text-[hsl(var(--tone-danger-fg))]",
+  healing_timed_out: "text-[hsl(var(--tone-warning-fg))]",
 };
 
 export default function FlowRunDetail() {
   const { runId } = useParams<{ runId: string }>();
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
-  const { resetChat } = useSession();
+  const openEditor = useFlowEditorOpener();
 
   const [run, setRun] = useState<FlowRun | null>(null);
   const [events, setEvents] = useState<FlowEvent[]>([]);
+  const [asks, setAsks] = useState<FlowPendingAsk[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [inputsOpen, setInputsOpen] = useState(false);
-  const [scratchOpen, setScratchOpen] = useState(false);
-  const [resultOpen, setResultOpen] = useState(false);
   const [selectedStepName, setSelectedStepName] = useState<string | null>(null);
   const canvasRef = useRef<FlowCanvasHandle | null>(null);
 
@@ -151,25 +124,23 @@ export default function FlowRunDetail() {
       setLoading(true);
       setError(null);
       try {
-        const [runRes, evRes] = await Promise.all([
+        const [runRes, evRes, askRes] = await Promise.all([
           gw.request("flow.runs.get", { runId }),
           gw.request("flow.runs.events", { runId, limit: 500 }),
+          gw.request("flow.runtime.asks.list", { ownerRunId: runId, limit: 20 }).catch(() => null),
         ]);
         if (fetchId.current !== id) return;
         if (runRes.ok && runRes.payload) {
-          const p = runRes.payload as { run?: FlowRun };
-          setRun(p.run ?? null);
+          setRun((runRes.payload as { run?: FlowRun }).run ?? null);
         } else {
           setError("Run not found");
         }
         if (evRes.ok && evRes.payload) {
-          const p = evRes.payload as { events?: FlowEvent[] };
-          setEvents(p.events ?? []);
+          setEvents((evRes.payload as { events?: FlowEvent[] }).events ?? []);
         }
+        setAsks(askRes?.ok ? ((askRes.payload as { asks?: FlowPendingAsk[] } | undefined)?.asks ?? []) : []);
       } catch (e) {
-        if (fetchId.current === id) {
-          setError(e instanceof Error ? e.message : String(e));
-        }
+        if (fetchId.current === id) setError(e instanceof Error ? e.message : String(e));
       } finally {
         if (fetchId.current === id) setLoading(false);
       }
@@ -179,76 +150,54 @@ export default function FlowRunDetail() {
 
   useEffect(() => { void load(); }, [load]);
 
-  // Live refresh: only refetch when an event for THIS run lands.
+  // Refetch only when an event for THIS run lands.
   useEffect(() => {
     if (!runId || gw.status !== "connected") return;
-    const stream = getOrchestrationEventStream(gw);
-    const unsub = stream.subscribe((ev) => {
-      if ((ev.type === "flow.run.updated" || ev.type === "flow.run.cancelled")
-          && ev.runId === runId) {
+    return getOrchestrationEventStream(gw).subscribe((ev) => {
+      if ((ev.type === "flow.run.updated" || ev.type === "flow.run.cancelled") && ev.runId === runId) {
         void load();
       }
     });
-    return unsub;
   }, [gw, runId, load]);
 
-  // Load the source flow file so we can render the visualiser with state.
-  const flowFile = useFlowdownFile(
-    run?.workspaceId ?? "",
-    run?.flowPath ? toWorkspaceRelative(run.flowPath) : "",
-  );
+  const flowFile = useFlowdownFile(run?.workspaceId ?? "", run?.flowPath ? toWorkspaceRelative(run.flowPath) : "");
 
   usePageSubtitle(run?.flowName ?? "Flow run");
+
+  const waitingAsks = useMemo(() => waitingAsksByRun(asks), [asks]);
+  const live = run ? isLiveRun(run) : false;
+  const now = useRowClock(live);
+  const ask = run ? waitingAsks.get(run.id) : undefined;
+  const waiting = Boolean(run && live && (ask || run.waitState?.kind === "operator"));
+  const view = run ? viewFlowRun(run, waitingAsks, now) : null;
 
   const onCancel = async () => {
     if (!run) return;
     setBusy(true);
-    const res = await cancelFlowRun(gw, run.id, "Cancelled from detail page");
+    const res = await cancelFlowRun(gw, run.id, "Cancelled from the run's page");
     setBusy(false);
     if (res.ok) {
       toast.success("Run cancelled");
       setCancelOpen(false);
       void load();
     } else {
-      toast.error(res.error ?? "Failed to cancel run");
+      toast.error(res.error ?? "Failed to cancel run", { duration: Infinity });
     }
   };
 
-  const openFlowEditor = () => {
-    if (!run) return;
-    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
-    resetChat();
-    const relPath = toWorkspaceRelative(run.flowPath);
-    const params = new URLSearchParams({
-      flowEdit: relPath,
-      wsId: run.workspaceId,
-      flowName: run.flowName,
-    });
-    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?${params}`);
-  };
-
-  // Build a set of card ids corresponding to the active / recently-active
-  // step so FlowCanvas can flash them. Cards whose stepName matches the
-  // current step get flashed.
+  // The card for the step in hand flashes on the visualiser.
   const recentlyChanged = useMemo(() => {
     const changed = new Set<string>();
-    const added = new Set<string>();
-    const removed = new Set<string>();
-    if (!run || !flowFile.flowGraph) return { added, changed, removed };
-    const active = run.currentStep?.toLowerCase();
-    if (!active) return { added, changed, removed };
+    const empty = { added: new Set<string>(), changed, removed: new Set<string>() };
+    const active = run?.currentStep?.toLowerCase();
+    if (!active || !flowFile.flowGraph) return empty;
     for (const card of flowFile.flowGraph.cards) {
       if (card.stepName.toLowerCase() === active) changed.add(card.id);
     }
-    return { added, changed, removed };
+    return empty;
   }, [run, flowFile.flowGraph]);
 
-  // Auto-fit the chart to the canvas the first time the graph loads.
-  // The visualiser's natural layout places cards assuming the floating
-  // overlay panel from the preview pane; here the right rail is a
-  // sibling grid column, so the cards' world-coords end up under the
-  // rail (or off to the side) without an explicit fit. Done once per
-  // run so subsequent zooming/panning is the operator's call.
+  // Fit the chart once per run; zooming and panning after that are the operator's.
   const fittedRunIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!flowFile.flowGraph || !canvasRef.current || !runId) return;
@@ -257,7 +206,6 @@ export default function FlowRunDetail() {
     requestAnimationFrame(() => canvasRef.current?.zoomToFit());
   }, [flowFile.flowGraph, runId]);
 
-  // Map stepName -> first matching card id, for event -> card navigation.
   const stepToCardId = useMemo(() => {
     const m = new Map<string, string>();
     for (const c of flowFile.flowGraph?.cards ?? []) {
@@ -283,292 +231,319 @@ export default function FlowRunDetail() {
     );
   }
 
+  const flowRef = run ? { workspaceId: run.workspaceId, name: run.flowName } : null;
+  const state = run ? runState(run, waiting) : null;
+  const startedMs = run ? Date.parse(run.startedAt) : 0;
+  const endedMs = run?.completedAt ? Date.parse(run.completedAt) : null;
+
   return (
     <PageShell
-      padding="p-0"
+      padding="px-[var(--page-gutter)] py-6"
       stickyHeader={
-        <div className="py-3 pr-4 pl-2 flex items-center gap-2 flex-wrap">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => navigate("/manage/flows/runs")}
-            aria-label="Back to runs"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-          <div className="mr-auto">
-            <div className="flex items-center gap-2">
-              <span className="text-base font-semibold leading-tight">{run?.flowName ?? runId}</span>
-              {run && <ShapeBadge shape={run.shape} />}
-            </div>
-            <div className="text-xs text-muted-foreground truncate max-w-[60vw]">
-              {run ? formatFlowLocation(run.flowPath, run.flowName) : "\u00A0"}
-            </div>
+        <div className="flex min-h-[calc(var(--subtab-height)+1px)] flex-wrap items-center gap-x-3 gap-y-2 py-1.5">
+          <PageBackButton
+            to={flowRef ? flowPageHref(flowRef) : "/manage/flows/runs"}
+            label={flowRef ? `Back to ${flowRef.name}` : "Back to runs"}
+          />
+          <div className="mr-auto flex min-w-0 items-center gap-2">
+            {flowRef ? (
+              <Link to={flowPageHref(flowRef)} className="truncate text-sm font-semibold text-foreground underline-offset-2 hover:underline">
+                {run?.flowName}
+              </Link>
+            ) : (
+              <span className="truncate text-sm font-semibold text-foreground">{loading ? "Loading run" : runId}</span>
+            )}
+            {run?.runCode ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{run.runCode}</span> : null}
+            {state ? (
+              <span className={cn("inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-semibold", TONE_FILL[state.tone], STATUS_TEXT[state.tone])}>
+                {state.word}
+              </span>
+            ) : null}
           </div>
-          {run && (
-            <Badge variant="outline" className={`${STATUS_CLASS[run.status]} text-xs px-2 py-0.5`}>
-              {run.status.replace(/_/g, " ")}
-            </Badge>
-          )}
-          {run && (
+          <div className="flex items-center gap-2">
+            {run ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => openEditor({ name: run.flowName, workspaceId: run.workspaceId, path: run.flowPath })}
+              >
+                <Pencil aria-hidden className="h-3.5 w-3.5" />
+                Edit flow
+              </Button>
+            ) : null}
+            {run && live ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-8 gap-1.5 text-xs text-destructive hover:text-destructive"
+                onClick={() => setCancelOpen(true)}
+              >
+                <X aria-hidden className="h-3.5 w-3.5" />
+                Cancel run
+              </Button>
+            ) : null}
             <Button
-              variant="outline"
-              size="sm"
-              className="h-8"
-              onClick={openFlowEditor}
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-muted-foreground"
+              onClick={() => void load()}
+              disabled={loading}
+              aria-label="Refresh"
+              title="Refresh"
             >
-              <Pencil className="h-3.5 w-3.5 mr-1" />
-              Edit
+              {loading ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden className="h-4 w-4" />}
             </Button>
-          )}
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-8 w-8"
-            onClick={() => void load()}
-            disabled={loading}
-            aria-label="Refresh"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </Button>
-          {run && ACTIVE_STATUSES.includes(run.status) && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-rose-600 border-rose-500/40"
-              onClick={() => setCancelOpen(true)}
-            >
-              <X className="h-4 w-4 mr-1" />
-              Cancel
-            </Button>
-          )}
+          </div>
         </div>
       }
     >
-      {error && (
-        <div className="m-4 rounded-xl border border-rose-500/40 bg-rose-500/8 px-3 py-2 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
+      {error ? (
+        <Notice tone="danger" accent className="mb-4">
+          <NoticeText>{error}</NoticeText>
+          <NoticeEnd>
+            <Button size="sm" variant="secondary" className="h-8 text-xs" onClick={() => navigate("/manage/flows/runs")}>All runs</Button>
+          </NoticeEnd>
+        </Notice>
+      ) : null}
 
-      {run && (
-        <div className="grid grid-cols-[1fr_360px] gap-0 items-start">
-          {/* Left: visualiser -- sticky so it stays pinned while the right
-              rail scrolls with the outer page. */}
-          <div className="relative border-r overflow-hidden bg-muted/10 sticky top-[72px] h-[calc(100vh-72px)]">
-            {flowFile.loading && !flowFile.flowGraph && (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                Loading flow…
+      {run && view && state ? (
+        <div className="space-y-4">
+          {/* The summary: what happened, at a glance. */}
+          <section aria-label="Run summary" className="rounded-2xl bg-card p-4 shadow-surface sm:p-5">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
+              <Fact label="State"><span className={cn("font-semibold", STATUS_TEXT[state.tone])}>{state.word}</span></Fact>
+              <Fact label="Started" title={fullTime(run.startedAt)}>{relativeTime(startedMs, now)}</Fact>
+              <Fact label={live ? "Running for" : "Took"}>{formatRuntime(Math.max(0, (endedMs ?? now) - startedMs))}</Fact>
+              <Fact label="Started by" title={`${run.triggeredBy.kind}: ${run.triggeredBy.ref}`}>{runStartedBy(run)}</Fact>
+              <Fact label={live ? "Step" : "Last step"}>{run.currentStep ?? "–"}</Fact>
+            </dl>
+            <div className={cn("mt-4", toneVar(view.tone))}>
+              <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+                {/* A failure's reason has its own notice below; said once. */}
+                <span className="min-w-0 truncate text-muted-foreground">{run.status === "failed" && run.terminalReason ? "" : view.detail ?? ""}</span>
+                <span className={cn("shrink-0 font-semibold tabular-nums", STATUS_TEXT[state.tone])}>{view.status}</span>
               </div>
-            )}
-            {flowFile.error && (
-              <div className="absolute inset-0 flex items-center justify-center overflow-auto">
-                {/* A deleted FLOW.md is the usual reason a run cannot draw
-                    itself, and it is not an error in the sense the raw ENOENT
-                    string implies. Anything else still shows verbatim. */}
-                <MissingFileOr error={flowFile.error} noun="flow">
-                  <p className="px-6 text-center text-sm text-rose-700">{flowFile.error}</p>
-                </MissingFileOr>
-              </div>
-            )}
-            {flowFile.flowGraph && (
-              <FlowCanvas
-                ref={canvasRef}
-                graph={flowFile.flowGraph}
-                selectedCardId={selectedCardId}
-                onSelectCard={(cardId) => {
-                  if (!cardId) { setSelectedStepName(null); return; }
-                  const card = flowFile.flowGraph?.cards.find((c) => c.id === cardId);
-                  setSelectedStepName(card?.stepName ?? null);
-                }}
-                onRunFlow={() => {}}
-                onNavigateStep={() => {}}
-                recentlyChanged={recentlyChanged}
-                /* Run-detail page lays the canvas in its own grid
-                   column; the right rail is a sibling, not an overlay,
-                   so panToCard should treat the wrap's full width as
-                   visible. */
-                rightOverlayWidth={0}
-              />
-            )}
-          </div>
+              <RunBar bar={view.bar} label={`${run.flowName} progress`} valueText={view.status} />
+            </div>
+          </section>
 
-          {/* Right rail: metadata + events (flows with outer page scroll). */}
-          <div>
-            <Section title="Run">
-              <Row label="Started" value={formatTime(run.startedAt)} />
-              <Row label="Duration" value={formatDuration(run.startedAt, run.completedAt)} />
-              {run.completedAt && <Row label="Ended" value={formatTime(run.completedAt)} />}
-              <Row label="Current step" value={run.currentStep ?? "—"} />
-              <Row label="Workspace" value={run.workspaceId} mono />
-              <Row label="Triggered by" value={`${run.triggeredBy.kind}: ${run.triggeredBy.ref}`} />
-              <Row label="Mode" value={run.mode} />
-              {run.terminalReason && <Row label="Reason" value={run.terminalReason} />}
-              <Row label="Events" value={String(run.eventCount)} />
-              {run.errorCount > 0 && <Row label="Errors" value={String(run.errorCount)} />}
-              {run.retryCount > 0 && <Row label="Retries" value={String(run.retryCount)} />}
-            </Section>
+          {waiting ? (
+            <Notice tone="warning" accent>
+              <CircleAlert aria-hidden />
+              <NoticeTitle>Waiting for a reply</NoticeTitle>
+              <NoticeText className="break-words">
+                {ask?.goal?.trim() || run.waitState?.prompt?.question || run.waitState?.reason
+                  || "The flow asked someone a question and continues when they answer."}
+                {" "}It carries on when the answer comes back.
+              </NoticeText>
+            </Notice>
+          ) : null}
+          {run.status === "failed" && run.terminalReason ? (
+            <Notice tone="danger" accent>
+              <NoticeTitle>Why it failed</NoticeTitle>
+              <NoticeText className="break-words">{run.terminalReason}</NoticeText>
+            </Notice>
+          ) : null}
 
-            <Section title="Build">
-              <Row label="Build" value={run.buildId ?? "not recorded"} mono={!!run.buildId} />
-              <Row label="Source" value={run.sourceHash ? run.sourceHash.slice(0, 16) : "not recorded"} mono={!!run.sourceHash} />
-              <Row label="Artifact" value={formatArtifact(run.artifactSnapshot)} mono />
-              <Row label="Agent" value={run.agentId} />
-            </Section>
-
-            {Object.keys(run.steps).length > 0 && (
-              <Section title="Steps">
-                <div className="space-y-1.5">
-                  {Object.entries(run.steps).map(([name, step]) => (
-                    <StepRow
-                      key={name}
-                      name={name}
-                      step={step}
-                      isCurrent={run.currentStep === name}
-                      hasCard={stepToCardId.has(name.toLowerCase())}
-                      isSelected={selectedStepName?.toLowerCase() === name.toLowerCase()}
-                      onClick={() => focusStep(name)}
-                    />
-                  ))}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+            {/* The flow, with the step in hand flashing. */}
+            <div className="relative h-[55vh] overflow-hidden rounded-2xl bg-card shadow-surface lg:sticky lg:top-[calc(var(--subtab-height)+1.5rem)] lg:h-[calc(100dvh-var(--subtab-height)-3rem)]">
+              {flowFile.loading && !flowFile.flowGraph ? (
+                <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">Loading flow…</div>
+              ) : null}
+              {flowFile.error ? (
+                <div className="absolute inset-0 flex items-center justify-center overflow-auto">
+                  {/* A deleted FLOW.md is the usual reason a run cannot draw itself. */}
+                  <MissingFileOr error={flowFile.error} noun="flow">
+                    <p className="px-6 text-center text-sm text-[hsl(var(--tone-danger-fg))]">{flowFile.error}</p>
+                  </MissingFileOr>
                 </div>
-              </Section>
-            )}
-
-            {run.output !== undefined && (
-              <Section title="Result">
-                <Collapsible
-                  open={resultOpen}
-                  onToggle={() => setResultOpen((v) => !v)}
-                  label="latest saved result"
-                  body={
-                    <pre className="text-xs font-mono whitespace-pre-wrap break-words">
-                      {JSON.stringify(run.output, null, 2)}
-                    </pre>
-                  }
+              ) : null}
+              {flowFile.flowGraph ? (
+                <FlowCanvas
+                  ref={canvasRef}
+                  graph={flowFile.flowGraph}
+                  selectedCardId={selectedCardId}
+                  onSelectCard={(cardId) => {
+                    if (!cardId) { setSelectedStepName(null); return; }
+                    const card = flowFile.flowGraph?.cards.find((c) => c.id === cardId);
+                    setSelectedStepName(card?.stepName ?? null);
+                  }}
+                  onRunFlow={() => {}}
+                  onNavigateStep={() => {}}
+                  recentlyChanged={recentlyChanged}
+                  // The rail is a sibling column, not an overlay.
+                  rightOverlayWidth={0}
                 />
-              </Section>
-            )}
+              ) : null}
+            </div>
 
-            <Section title="Inputs">
-              <Collapsible
-                open={inputsOpen}
-                onToggle={() => setInputsOpen((v) => !v)}
-                label={`${Object.keys(run.inputs).length} key${Object.keys(run.inputs).length === 1 ? "" : "s"}`}
-                body={
-                  Object.keys(run.inputs).length === 0
+            <div className="space-y-4">
+              <RailCard title="Run">
+                <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+                  <Fact row label="Started" title={fullTime(run.startedAt)}>{fullTime(run.startedAt) ?? "–"}</Fact>
+                  {run.completedAt ? <Fact row label="Ended">{fullTime(run.completedAt) ?? "–"}</Fact> : null}
+                  <Fact row label="Triggered by"><span className="break-all">{run.triggeredBy.kind}: {run.triggeredBy.ref}</span></Fact>
+                  <Fact row label="Mode">{run.mode === "dry-run" ? "Dry run" : "Live"}</Fact>
+                  {run.terminalReason ? <Fact row label="Reason"><span className="break-words">{run.terminalReason}</span></Fact> : null}
+                  <Fact row label="Events">{run.eventCount}</Fact>
+                  {run.errorCount > 0 ? <Fact row label="Errors">{run.errorCount}</Fact> : null}
+                  {run.retryCount > 0 ? <Fact row label="Retries">{run.retryCount}</Fact> : null}
+                  <Fact row label="Workspace"><span className="font-mono">{run.workspaceId}</span></Fact>
+                  <Fact row label="Agent">{run.agentId}</Fact>
+                </dl>
+              </RailCard>
+
+              <RailCard title="Build">
+                <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+                  <Fact row label="Build"><span className="break-all font-mono">{run.buildId ?? "not recorded"}</span></Fact>
+                  <Fact row label="Source"><span className="font-mono">{run.sourceHash ? run.sourceHash.slice(0, 16) : "not recorded"}</span></Fact>
+                  <Fact row label="Artifact"><span className="break-all font-mono">{formatArtifact(run.artifactSnapshot)}</span></Fact>
+                </dl>
+              </RailCard>
+
+              {Object.keys(run.steps).length > 0 ? (
+                <RailCard title="Steps">
+                  <div className="space-y-0.5">
+                    {Object.entries(run.steps).map(([name, step]) => (
+                      <StepRow
+                        key={name}
+                        name={name}
+                        step={step}
+                        isCurrent={run.currentStep === name}
+                        hasCard={stepToCardId.has(name.toLowerCase())}
+                        isSelected={selectedStepName?.toLowerCase() === name.toLowerCase()}
+                        onClick={() => focusStep(name)}
+                      />
+                    ))}
+                  </div>
+                </RailCard>
+              ) : null}
+
+              {run.output !== undefined ? (
+                <RailCard title="Result">
+                  <Collapsible label="Latest saved result" body={<Json value={run.output} />} />
+                </RailCard>
+              ) : null}
+
+              <RailCard title="Inputs">
+                <Collapsible
+                  label={`${Object.keys(run.inputs).length} value${Object.keys(run.inputs).length === 1 ? "" : "s"}`}
+                  body={Object.keys(run.inputs).length === 0
                     ? <div className="text-xs text-muted-foreground">No inputs.</div>
-                    : <pre className="text-xs font-mono whitespace-pre-wrap break-words">{JSON.stringify(run.inputs, null, 2)}</pre>
-                }
-              />
-            </Section>
-
-            {run.currentStep && run.steps[run.currentStep]?.scratchpad !== undefined && (
-              <Section title="Scratchpad">
-                <Collapsible
-                  open={scratchOpen}
-                  onToggle={() => setScratchOpen((v) => !v)}
-                  label={`current step (${run.currentStep})`}
-                  body={
-                    <pre className="text-xs font-mono whitespace-pre-wrap break-words">
-                      {JSON.stringify(run.steps[run.currentStep].scratchpad, null, 2)}
-                    </pre>
-                  }
+                    : <Json value={run.inputs} />}
                 />
-              </Section>
-            )}
+              </RailCard>
 
-            <Section title={`Events (${events.length})`}>
-              <div className="space-y-0.5">
-                {events.length === 0 && (
-                  <div className="text-xs text-muted-foreground">No events yet.</div>
-                )}
-                {events.slice().map((ev) => {
-                  const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
-                  const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
-                  const summary = summariseEventPayload(ev);
-                  return (
-                    <button
-                      key={ev.id}
-                      type="button"
-                      disabled={!clickable}
-                      onClick={() => focusStep(ev.step)}
-                      className={`w-full text-left text-xs flex items-baseline gap-2 px-1 py-0.5 rounded ${
-                        clickable ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"
-                      } ${isSelected ? "bg-muted/70" : ""}`}
-                      title={clickable ? `Focus step "${ev.step}"` : undefined}
-                    >
-                      <span className="text-muted-foreground tabular-nums w-[56px] shrink-0">
-                        {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`font-medium ${EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground"}`}>
-                          {ev.kind.replace(/_/g, " ")}
+              {run.currentStep && run.steps[run.currentStep]?.scratchpad !== undefined ? (
+                <RailCard title="Scratchpad">
+                  <Collapsible label={`Current step (${run.currentStep})`} body={<Json value={run.steps[run.currentStep].scratchpad} />} />
+                </RailCard>
+              ) : null}
+
+              <RailCard title={`Events (${events.length})`}>
+                <div className="space-y-0.5">
+                  {events.length === 0 ? <div className="text-xs text-muted-foreground">No events yet.</div> : null}
+                  {events.map((ev) => {
+                    const clickable = !!ev.step && stepToCardId.has(ev.step.toLowerCase());
+                    const isSelected = !!ev.step && selectedStepName?.toLowerCase() === ev.step.toLowerCase();
+                    const summary = summariseEventPayload(ev);
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        disabled={!clickable}
+                        onClick={() => focusStep(ev.step)}
+                        className={cn(
+                          "flex w-full items-baseline gap-2 rounded-md px-1.5 py-0.5 text-left text-xs",
+                          clickable ? "cursor-pointer hover:bg-muted" : "cursor-default",
+                          isSelected && "bg-muted",
+                        )}
+                        title={clickable ? `Show step "${ev.step}"` : undefined}
+                      >
+                        <span className="w-[56px] shrink-0 tabular-nums text-muted-foreground">
+                          {new Date(ev.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                         </span>
-                        {ev.step && (
-                          <span className={`ml-2 ${clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground"}`}>
-                            {ev.step}
+                        <span className="min-w-0 flex-1">
+                          <span className={cn("font-medium", EVENT_KIND_COLOUR[ev.kind] ?? "text-foreground")}>
+                            {ev.kind.replace(/_/g, " ")}
                           </span>
-                        )}
-                        {summary && (
-                          <span className="ml-2 text-muted-foreground">
-                            {summary}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </Section>
+                          {ev.step ? (
+                            <span className={cn("ml-2", clickable ? "text-foreground underline decoration-dotted underline-offset-2" : "text-muted-foreground")}>
+                              {ev.step}
+                            </span>
+                          ) : null}
+                          {summary ? <span className="ml-2 text-muted-foreground">{summary}</span> : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </RailCard>
+            </div>
           </div>
         </div>
-      )}
+      ) : !error ? (
+        <div role="status" className="py-16 text-center text-sm text-muted-foreground">
+          <Loader2 aria-hidden className="mr-2 inline h-4 w-4 animate-spin align-[-3px]" />
+          Loading the run
+        </div>
+      ) : null}
 
-      <AlertDialog open={cancelOpen} onOpenChange={setCancelOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Cancel this flow run?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Cancellation cascades to any child runs.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Keep running</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => void onCancel()}
-              disabled={busy}
-              className="bg-rose-600 hover:bg-rose-700"
-            >
-              Cancel run
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <CancelRunDialog
+        run={cancelOpen && run ? run : null}
+        busy={busy}
+        onConfirm={() => void onCancel()}
+        onClose={() => setCancelOpen(false)}
+      />
     </PageShell>
   );
 }
 
-// ---------- small helpers ----------
+// ---------- small pieces ----------
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function toneVar(tone: string): string {
+  switch (tone) {
+    case "waiting": return "[--run-bar-tone:var(--status-warn)]";
+    case "done": return "[--run-bar-tone:var(--status-done)]";
+    case "failed": return "[--run-bar-tone:var(--tone-danger)]";
+    case "running": return "[--run-bar-tone:var(--status-running)]";
+    default: return "[--run-bar-tone:var(--muted-foreground)]";
+  }
+}
+
+function Fact({ label, children, title, row }: { label: string; children: ReactNode; title?: string; row?: boolean }) {
+  if (row) {
+    return (
+      <>
+        <dt className="pt-px text-muted-foreground">{label}</dt>
+        <dd className="min-w-0 text-foreground" title={title}>{children}</dd>
+      </>
+    );
+  }
   return (
-    <div className="border-b px-4 py-3">
-      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">
-        {title}
-      </div>
-      {children}
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 truncate text-foreground" title={title}>{children}</dd>
     </div>
   );
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function RailCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex gap-3 text-sm py-0.5">
-      <div className="w-24 shrink-0 text-muted-foreground text-xs pt-0.5">{label}</div>
-      <div className={`flex-1 ${mono ? "font-mono text-xs break-all" : ""}`}>{value}</div>
-    </div>
+    <section className="rounded-2xl bg-card p-4 shadow-surface">
+      <h2 className="mb-2 text-xs font-semibold text-foreground">{title}</h2>
+      {children}
+    </section>
   );
+}
+
+function Json({ value }: { value: unknown }) {
+  return <pre className="whitespace-pre-wrap break-words font-mono text-xs">{JSON.stringify(value, null, 2)}</pre>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -624,8 +599,7 @@ function summariseEventPayload(event: FlowEvent): string {
     return [decision, summary].filter(Boolean).join(" · ");
   }
   if (event.kind === "healing_failed") {
-    const error = typeof p.error === "string" ? p.error : "healing run failed";
-    return error;
+    return typeof p.error === "string" ? p.error : "healing run failed";
   }
   if (event.kind === "healing_timed_out") {
     const minutes = typeof p.timeoutMs === "number" ? Math.round(p.timeoutMs / 60_000) : null;
@@ -659,45 +633,36 @@ function StepRow({
       type="button"
       disabled={!hasCard}
       onClick={onClick}
-      className={`w-full text-left flex items-center gap-2 text-xs px-1 py-0.5 rounded ${
-        isCurrent ? "font-semibold" : ""
-      } ${hasCard ? "hover:bg-muted/60 cursor-pointer" : "cursor-default"} ${
-        isSelected ? "bg-muted/70" : ""
-      }`}
-      title={hasCard ? `Focus step "${name}"` : undefined}
-    >
-      <span className={`inline-block w-2 h-2 rounded-full ${STEP_STATUS_DOT[step.status] ?? "bg-slate-300"}`} />
-      <span className="truncate flex-1">{name}</span>
-      <span className="text-muted-foreground">{step.status}</span>
-      {step.attempts > 1 && (
-        <span className="text-[hsl(var(--status-warn))]">×{step.attempts}</span>
+      className={cn(
+        "flex w-full items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-xs",
+        isCurrent && "font-semibold",
+        hasCard ? "cursor-pointer hover:bg-muted" : "cursor-default",
+        isSelected && "bg-muted",
       )}
+      title={hasCard ? `Show step "${name}"` : undefined}
+    >
+      <span className={cn("inline-block h-2 w-2 shrink-0 rounded-full [corner-shape:round]", STEP_DOT[step.status] ?? STEP_DOT.pending)} />
+      <span className="flex-1 truncate">{name}</span>
+      <span className="text-muted-foreground">{step.status}</span>
+      {step.attempts > 1 ? <span className="text-[hsl(var(--tone-warning-fg))]">×{step.attempts}</span> : null}
     </button>
   );
 }
 
-function Collapsible({
-  open,
-  onToggle,
-  label,
-  body,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  label: string;
-  body: React.ReactNode;
-}) {
+function Collapsible({ label, body }: { label: string; body: ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
     <div>
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
         className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
-        {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+        {open ? <ChevronDown aria-hidden className="h-3 w-3" /> : <ChevronRight aria-hidden className="h-3 w-3" />}
         {label}
       </button>
-      {open && <div className="mt-2 rounded bg-muted/40 p-2 max-h-[320px] overflow-auto">{body}</div>}
+      {open ? <div className="mt-2 max-h-[320px] overflow-auto rounded-lg bg-muted p-2">{body}</div> : null}
     </div>
   );
 }

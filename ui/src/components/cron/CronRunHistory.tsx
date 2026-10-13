@@ -1,85 +1,265 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
-import {
-  CheckCircle2, XCircle, AlertTriangle, ChevronDown, ChevronUp,
-  Clock, Zap, ArrowLeft, MessageSquare,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { ChevronDown, ChevronRight, Clock, MessageSquare } from "lucide-react";
+
+import type { RunOutcome } from "@/components/dashboard/run-rows";
 import { Button } from "@/components/ui/button";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatRelative, formatRuntime } from "@/lib/automations";
+import { chatPathForSessionKey } from "@/lib/chat-routes";
+import { cn } from "@/lib/utils";
 import type { CronRunLogEntry } from "./cron-utils";
-import { formatDuration } from "./cron-utils";
-import TimeText from "./TimeText";
+import { formatAbsolute } from "./cron-utils";
+import { firstLine, formatWhen, OUTCOME_WORD, runOutcome } from "./scheduled-model";
+import {
+  SCHEDULED_CARD,
+  SCHEDULED_FOOTER,
+  SCHEDULED_GROUP_FILL,
+  SCHEDULED_HEADER_ROW,
+  SCHEDULED_ROW_HOVER,
+  STATUS_ICON,
+  STATUS_TEXT,
+} from "./scheduled-styles";
+import { ScheduledEmptyRow } from "./scheduled-ui";
+
+type LoadRuns = (params: {
+  id?: string;
+  scope?: "job" | "all";
+  limit?: number;
+  offset?: number;
+  status?: string;
+  sortDir?: "asc" | "desc";
+}) => Promise<{ entries: CronRunLogEntry[]; total: number; hasMore: boolean }>;
 
 type Props = {
+  /** One job's runs, or every job's in the scope when null. */
   jobId: string | null;
-  jobName?: string;
-  loadRuns: (params: {
-    id?: string;
-    scope?: "job" | "all";
-    limit?: number;
-    offset?: number;
-    status?: string;
-    sortDir?: "asc" | "desc";
-  }) => Promise<{ entries: CronRunLogEntry[]; total: number; hasMore: boolean }>;
-  onBack: () => void;
-  /** Run (by `ts`) to auto-expand, highlight, and scroll to -- set when deep-linked. */
+  loadRuns: LoadRuns;
+  /** Run (by `ts`) to open, mark and scroll to: set when deep-linked. */
   highlightTs?: number;
+  /** The section's heading. */
+  title?: string;
+  /** Runs per page. */
+  pageSize?: number;
+  /** Re-reads the first page when it changes: a run finished, or Run now. */
+  refreshKey?: string | number;
+  /** The page's clock, for "2h ago". */
+  now?: number;
 };
 
-function RunStatusIcon({ status }: { status?: string }) {
-  switch (status) {
-    case "ok":
-      return <CheckCircle2 className="w-4 h-4 text-green-500" />;
-    case "error":
-      return <XCircle className="w-4 h-4 text-destructive" />;
-    case "skipped":
-      return <AlertTriangle className="w-4 h-4 text-yellow-500" />;
-    default:
-      return <Clock className="w-4 h-4 text-muted-foreground" />;
-  }
-}
+const STATUS_OPTIONS = [
+  { value: "all", label: "All runs" },
+  { value: "ok", label: "Done" },
+  { value: "error", label: "Failed" },
+  { value: "skipped", label: "Skipped" },
+];
 
-function DeliveryBadge({ status }: { status?: string }) {
-  if (!status || status === "not-requested") return null;
-  const variants: Record<string, string> = {
-    delivered: "text-green-600 border-green-300 bg-green-50 dark:bg-green-950",
-    "not-delivered": "text-destructive border-red-300 bg-red-50 dark:bg-red-950",
-    unknown: "text-muted-foreground",
-  };
+const RUN_GRID =
+  "grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 md:grid-cols-[2rem_minmax(0,1fr)_5rem_8.5rem_1rem] md:gap-x-4";
+
+const OUTCOME_TILE: Record<RunOutcome, string> = {
+  done: "bg-[hsl(var(--status-done)/0.12)]",
+  failed: "bg-[hsl(var(--tone-danger)/0.12)]",
+  stopped: "bg-muted",
+  skipped: "bg-muted",
+};
+
+function OutcomeTile({ outcome }: { outcome: RunOutcome | null }) {
+  const Icon = outcome ? STATUS_ICON[outcome] ?? Clock : Clock;
   return (
-    <Badge variant="outline" className={`text-[10px] ${variants[status] ?? ""}`}>
-      {status}
-    </Badge>
+    <span
+      className={cn(
+        "flex h-8 w-8 items-center justify-center rounded-[10px]",
+        outcome ? cn(OUTCOME_TILE[outcome], STATUS_TEXT[outcome]) : "bg-muted text-muted-foreground",
+      )}
+    >
+      <Icon aria-hidden className="h-4 w-4" />
+    </span>
   );
 }
 
-function TokenSummary({ usage }: { usage?: CronRunLogEntry["usage"] }) {
+function tokenSummary(usage: CronRunLogEntry["usage"]): string | null {
   if (!usage) return null;
   const parts: string[] = [];
   if (usage.input_tokens) parts.push(`${usage.input_tokens} in`);
   if (usage.output_tokens) parts.push(`${usage.output_tokens} out`);
   if (usage.cache_read_tokens) parts.push(`${usage.cache_read_tokens} cache`);
-  if (parts.length === 0) return null;
-  return <span className="text-[10px] text-muted-foreground">{parts.join(" / ")}</span>;
+  return parts.length ? parts.join(" / ") : null;
 }
 
-export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highlightTs }: Props) {
+const DELIVERY_WORDS: Record<string, string> = {
+  delivered: "Delivered",
+  "not-delivered": "Not delivered",
+  unknown: "Unknown",
+};
+
+/** Everything a finished run recorded: its facts, its error, its result. */
+function RunDetails({ entry, id }: { entry: CronRunLogEntry; id: string }) {
+  const facts: Array<[string, ReactNode]> = [];
+  if (entry.runAtMs) facts.push(["Scheduled for", formatAbsolute(entry.runAtMs)]);
+  facts.push(["Finished", formatAbsolute(entry.ts)]);
+  if (entry.durationMs != null) facts.push(["Took", formatRuntime(entry.durationMs)]);
+  if (entry.model) facts.push(["Model", entry.provider ? `${entry.provider}/${entry.model}` : entry.model]);
+  if (entry.deliveryStatus && entry.deliveryStatus !== "not-requested") {
+    facts.push(["Delivery", DELIVERY_WORDS[entry.deliveryStatus] ?? entry.deliveryStatus]);
+  }
+  const tokens = tokenSummary(entry.usage);
+  if (tokens) facts.push(["Tokens", tokens]);
+  if (entry.sessionKey) {
+    facts.push([
+      "Transcript",
+      <Link
+        to={chatPathForSessionKey(entry.sessionKey)}
+        className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline"
+        title={entry.sessionKey}
+      >
+        <MessageSquare aria-hidden className="h-3 w-3 shrink-0" />
+        Open chat transcript
+      </Link>,
+    ]);
+  }
+  return (
+    <div id={id} className="space-y-3 px-4 pb-4 pt-1 md:pl-16">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
+        {facts.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="min-w-0 truncate text-foreground">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {entry.error ? (
+        <Notice tone="danger" accent compact>
+          <NoticeText className="whitespace-pre-wrap break-words font-mono text-xs">{entry.error}</NoticeText>
+        </Notice>
+      ) : null}
+      {entry.summary ? (
+        <div className="prose prose-sm prose-neutral max-h-96 max-w-none overflow-auto rounded-xl bg-sidebar p-3 text-sm dark:prose-invert prose-headings:mb-1 prose-headings:mt-0 prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-p:text-sm prose-p:leading-6 prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-code:text-xs prose-pre:my-1 prose-pre:p-2 prose-ol:my-1 prose-ul:my-1 prose-li:my-0.5 prose-li:text-sm prose-li:leading-6 prose-table:my-1 prose-hr:my-2">
+          {/* remarkBreaks keeps single newlines as line breaks: summaries are
+              often plain text, and markdown would run those lines together. */}
+          <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{entry.summary}</ReactMarkdown>
+        </div>
+      ) : null}
+      {entry.deliveryError ? (
+        <Notice tone="warning" accent compact>
+          <NoticeText>Delivery: {entry.deliveryError}</NoticeText>
+        </Notice>
+      ) : null}
+    </div>
+  );
+}
+
+function RunRow({
+  entry,
+  now,
+  jobView,
+  expanded,
+  highlighted,
+  onToggle,
+  rowRef,
+}: {
+  entry: CronRunLogEntry;
+  now: number;
+  /** On a job's page: the run opens in place. Across jobs: it links to its job's page. */
+  jobView: boolean;
+  expanded: boolean;
+  highlighted: boolean;
+  onToggle: () => void;
+  rowRef?: Ref<HTMLLIElement>;
+}) {
+  const detailsId = useId();
+  const outcome = runOutcome(entry.status);
+  const word = outcome ? OUTCOME_WORD[outcome] : "Finished";
+  const result = firstLine(entry.error) ?? firstLine(entry.summary);
+  const undelivered = entry.deliveryStatus === "not-delivered" ? "Not delivered" : null;
+  const title = jobView ? word : entry.jobName || entry.jobId;
+  const sub = [jobView ? null : word, undelivered, result].filter(Boolean).join(" · ");
+  const href = `/cron/${encodeURIComponent(entry.jobId)}/${entry.ts}`;
+  const target = "block truncate text-sm font-semibold text-foreground after:absolute after:inset-0 after:rounded-[inherit] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
+
+  return (
+    <li
+      ref={rowRef}
+      data-run-ts={entry.ts}
+      className={cn(
+        "border-t border-border transition-colors first:border-t-0",
+        (expanded || highlighted) && SCHEDULED_GROUP_FILL,
+        // The deep-linked run: the selection ring, inside the row so the
+        // card's rounded clip never cuts it (ui-surfaces, "Selected").
+        highlighted && "shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]",
+      )}
+    >
+      <div className={cn(RUN_GRID, SCHEDULED_ROW_HOVER, "relative px-4 py-3 transition-colors")}>
+        <OutcomeTile outcome={outcome} />
+        <div className="min-w-0">
+          {jobView ? (
+            <button type="button" aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle} className={cn(target, "text-left")}>
+              {title}
+            </button>
+          ) : (
+            <Link to={href} className={target}>{title}</Link>
+          )}
+          {sub ? <div className="mt-0.5 truncate text-xs text-muted-foreground" title={sub}>{sub}</div> : null}
+        </div>
+        <div className="hidden text-right text-sm tabular-nums text-foreground md:block">
+          {entry.durationMs != null ? formatRuntime(entry.durationMs) : "–"}
+        </div>
+        <div className="whitespace-nowrap text-right" title={formatAbsolute(entry.ts)}>
+          <div className="text-sm tabular-nums text-foreground">{formatRelative(entry.ts, now)}</div>
+          <div className="hidden text-xs text-muted-foreground md:block">{formatWhen(entry.ts, now)}</div>
+        </div>
+        <div className="hidden justify-end md:flex">
+          {jobView ? (
+            <ChevronDown aria-hidden className={cn("h-4 w-4 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none", expanded && "rotate-180")} />
+          ) : (
+            <ChevronRight aria-hidden className="h-4 w-4 text-muted-foreground" />
+          )}
+        </div>
+      </div>
+      {jobView && expanded ? <RunDetails entry={entry} id={detailsId} /> : null}
+    </li>
+  );
+}
+
+const runKey = (entry: CronRunLogEntry) => `${entry.jobId}:${entry.ts}`;
+
+/**
+ * A scheduled job's runs, newest first, on the Scheduled surface. On a job's
+ * page each run opens in place to its result, error, model, delivery and
+ * transcript, and a deep link (`/cron/<jobId>/<runTs>`) opens, marks and
+ * scrolls to its run, loading older pages until it appears. With no job it
+ * lists the scope's latest runs across jobs, each linking to its job's page.
+ */
+export default function CronRunHistory({
+  jobId,
+  loadRuns,
+  highlightTs,
+  title = "Runs",
+  pageSize = 20,
+  refreshKey,
+  now: nowProp,
+}: Props) {
   const [entries, setEntries] = useState<CronRunLogEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [renderedQuery, setRenderedQuery] = useState({ jobId, loadRuns, statusFilter });
-  const highlightRef = useRef<HTMLDivElement | null>(null);
+  const highlightRef = useRef<HTMLLIElement | null>(null);
+  const scrolledToRef = useRef<number | null>(null);
   const requestGenerationRef = useRef(0);
   const currentQueryRef = useRef({ jobId, loadRuns, statusFilter });
   currentQueryRef.current = { jobId, loadRuns, statusFilter };
+  const now = nowProp ?? Date.now();
+  const jobView = jobId !== null;
 
+  // A new job, scope or filter clears the list at once, so a slow answer for
+  // the old one can never paint under the new heading.
   if (
     renderedQuery.jobId !== jobId
     || renderedQuery.loadRuns !== loadRuns
@@ -90,7 +270,7 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
     setTotal(0);
     setHasMore(false);
     setLoading(true);
-    setExpandedIdx(null);
+    setExpandedKey(null);
   }
 
   const fetchRuns = useCallback(
@@ -111,7 +291,7 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
         const result = await loadRuns({
           id: jobId ?? undefined,
           scope: jobId ? "job" : "all",
-          limit: 20,
+          limit: pageSize,
           offset,
           status: statusFilter,
         });
@@ -120,12 +300,12 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
         setTotal(result.total);
         setHasMore(result.hasMore);
       } catch {
-        // silent
+        // A failed read leaves what is shown; the next refresh tries again.
       } finally {
         if (isCurrentRequest()) setLoading(false);
       }
     },
-    [jobId, loadRuns, statusFilter],
+    [jobId, loadRuns, statusFilter, pageSize],
   );
 
   useEffect(() => {
@@ -133,168 +313,95 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
     return () => {
       requestGenerationRef.current += 1;
     };
-  }, [fetchRuns]);
+  }, [fetchRuns, refreshKey]);
 
-  // Auto-expand + scroll to the deep-linked run. If it's past the loaded page,
-  // keep loading more (this re-runs as entries grow) until it appears or the
-  // history is exhausted, so a deep link to an older run still lands on it.
+  // Open and scroll to the deep-linked run. If it is past the loaded page,
+  // keep loading (this re-runs as entries grow) until it appears or the
+  // history runs out, so a link to an older run still lands on it.
   useEffect(() => {
-    if (highlightTs == null) return;
-    const idx = entries.findIndex((e) => e.ts === highlightTs);
-    if (idx < 0) {
+    if (highlightTs == null || !jobView) return;
+    const entry = entries.find((item) => item.ts === highlightTs);
+    if (!entry) {
       if (hasMore && !loading) void fetchRuns(entries.length, true);
       return;
     }
-    setExpandedIdx(idx);
-    requestAnimationFrame(() => highlightRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }));
-  }, [entries, highlightTs, hasMore, loading, fetchRuns]);
+    if (scrolledToRef.current === highlightTs) return;
+    scrolledToRef.current = highlightTs;
+    setExpandedKey(runKey(entry));
+    requestAnimationFrame(() => highlightRef.current?.scrollIntoView({ block: "center" }));
+  }, [entries, highlightTs, hasMore, loading, fetchRuns, jobView]);
+
+  const footer = hasMore ? (
+    <div className={SCHEDULED_FOOTER}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="my-1 h-8 text-xs text-muted-foreground"
+        onClick={() => void fetchRuns(entries.length, true)}
+        disabled={loading}
+      >
+        {loading ? "Loading..." : "Show more"}
+      </Button>
+    </div>
+  ) : null;
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onBack}>
-          <ArrowLeft className="w-4 h-4" />
-        </Button>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-medium truncate">
-            {jobName ? `Run history: ${jobName}` : "All run history"}
-          </h3>
-          <p className="text-xs text-muted-foreground">{total} runs</p>
-        </div>
+    <section aria-label={title} className="w-full">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        {!loading || entries.length > 0 ? (
+          <span className="text-sm tabular-nums text-muted-foreground">{total}</span>
+        ) : null}
         <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-[120px] h-8 text-xs">
-            <SelectValue placeholder="Status" />
+          <SelectTrigger aria-label="Run status" className="ml-auto h-8 w-[8.5rem] text-xs">
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="ok">OK</SelectItem>
-            <SelectItem value="error">Error</SelectItem>
-            <SelectItem value="skipped">Skipped</SelectItem>
+            {STATUS_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value} className="text-xs">
+                {option.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
-
-      {/* Entries */}
-      {loading && entries.length === 0 ? (
-        <div className="py-8 text-center text-sm text-muted-foreground">Loading runs...</div>
-      ) : entries.length === 0 ? (
-        <div className="py-8 text-center text-sm text-muted-foreground">No runs yet</div>
-      ) : (
-        <div className="space-y-1">
-          {entries.map((entry, idx) => {
-            const expanded = expandedIdx === idx;
-            const isHighlight = highlightTs != null && entry.ts === highlightTs;
-            return (
-              <div
-                key={`${entry.ts}-${idx}`}
-                ref={isHighlight ? highlightRef : undefined}
-                className={`border rounded-lg ${isHighlight ? "ring-2 ring-primary" : ""}`}
-              >
-                <button
-                  onClick={() => setExpandedIdx(expanded ? null : idx)}
-                  className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 transition-colors rounded-lg"
-                >
-                  <RunStatusIcon status={entry.status} />
-                  <TimeText
-                    ms={entry.ts}
-                    className="text-xs text-muted-foreground whitespace-nowrap"
-                  />
-                  {entry.jobName && !jobId && (
-                    <Badge variant="secondary" className="text-[10px] truncate max-w-[120px]">
-                      {entry.jobName}
-                    </Badge>
-                  )}
-                  <span className="flex-1" />
-                  {entry.durationMs != null && (
-                    <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Zap className="w-3 h-3" />
-                      {formatDuration(entry.durationMs)}
-                    </span>
-                  )}
-                  <DeliveryBadge status={entry.deliveryStatus} />
-                  {expanded ? (
-                    <ChevronUp className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                  )}
-                </button>
-                {expanded && (
-                  <div className="px-3 pb-3 space-y-2 border-t">
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 pt-2 text-xs">
-                      {entry.model && (
-                        <>
-                          <span className="text-muted-foreground">Model</span>
-                          <span>{entry.provider ? `${entry.provider}/${entry.model}` : entry.model}</span>
-                        </>
-                      )}
-                      {entry.sessionKey && (
-                        <>
-                          <span className="text-muted-foreground">Transcript</span>
-                          <Link
-                            to={`/chat/${entry.sessionKey.replaceAll(":", "/")}`}
-                            className="inline-flex items-center gap-1 text-primary hover:underline truncate"
-                            title={entry.sessionKey}
-                          >
-                            <MessageSquare className="w-3 h-3 shrink-0" />
-                            Open chat transcript
-                          </Link>
-                        </>
-                      )}
-                      {entry.runAtMs && (
-                        <>
-                          <span className="text-muted-foreground">Scheduled for</span>
-                          <TimeText ms={entry.runAtMs} />
-                        </>
-                      )}
-                      {entry.nextRunAtMs && (
-                        <>
-                          <span className="text-muted-foreground">Next run</span>
-                          <TimeText ms={entry.nextRunAtMs} />
-                        </>
-                      )}
-                    </div>
-                    <TokenSummary usage={entry.usage} />
-                    {entry.error && (
-                      <div className="text-xs text-destructive bg-red-50 dark:bg-red-950 rounded p-2 font-mono whitespace-pre-wrap">
-                        {entry.error}
-                      </div>
-                    )}
-                    {entry.summary && (
-                      <div className="text-sm bg-muted rounded p-2.5 max-h-96 overflow-auto prose prose-sm prose-neutral dark:prose-invert max-w-none prose-headings:mt-0 prose-headings:mb-1 prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-p:text-sm prose-p:leading-6 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-sm prose-li:leading-6 prose-pre:my-1 prose-pre:p-2 prose-code:text-xs prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-table:my-1 prose-hr:my-2">
-                        {/* remarkBreaks keeps single newlines as line breaks --
-                            summaries are often plain text where the old
-                            whitespace-pre-wrap preserved them; without it,
-                            markdown would collapse those lines together. */}
-                        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{entry.summary}</ReactMarkdown>
-                      </div>
-                    )}
-                    {entry.deliveryError && (
-                      <div className="text-xs text-destructive bg-red-50 dark:bg-red-950 rounded p-2">
-                        Delivery: {entry.deliveryError}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Load more */}
-      {hasMore && (
-        <div className="text-center">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => fetchRuns(entries.length, true)}
-            disabled={loading}
-          >
-            {loading ? "Loading..." : "Load more"}
-          </Button>
-        </div>
-      )}
-    </div>
+      <div className={SCHEDULED_CARD}>
+        {entries.length > 0 ? (
+          <div aria-hidden className={cn(RUN_GRID, SCHEDULED_HEADER_ROW)}>
+            <span />
+            <span>{jobView ? "Run" : "Job"}</span>
+            <span className="text-right">Took</span>
+            <span className="text-right">Finished</span>
+            <span />
+          </div>
+        ) : null}
+        <ul aria-label={title}>
+          {loading && entries.length === 0 ? (
+            <ScheduledEmptyRow loading>Loading runs...</ScheduledEmptyRow>
+          ) : entries.length === 0 ? (
+            <ScheduledEmptyRow>{statusFilter === "all" ? "No runs yet" : "No runs match this status"}</ScheduledEmptyRow>
+          ) : (
+            entries.map((entry) => {
+              const key = runKey(entry);
+              const isHighlight = jobView && highlightTs != null && entry.ts === highlightTs;
+              return (
+                <RunRow
+                  key={key}
+                  entry={entry}
+                  now={now}
+                  jobView={jobView}
+                  expanded={expandedKey === key}
+                  highlighted={isHighlight}
+                  onToggle={() => setExpandedKey((current) => (current === key ? null : key))}
+                  rowRef={isHighlight ? highlightRef : undefined}
+                />
+              );
+            })
+          )}
+        </ul>
+        {footer}
+      </div>
+    </section>
   );
 }
