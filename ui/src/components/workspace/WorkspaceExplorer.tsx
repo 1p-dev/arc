@@ -35,8 +35,9 @@ export interface WorkspaceExplorerHandle {
   downloadCurrentDirAsZip: () => void;
   /** Navigate to a directory, or open a file (path with extension). `opts.line`
    *  scrolls the opened file's preview to that 1-indexed line (range when
-   *  `lineEnd` is set) -- used by search-hit deep links. */
-  navigateTo: (path: string, opts?: { line?: number; lineEnd?: number }) => void;
+   *  `lineEnd` is set) -- used by search-hit deep links. `opts.directory` says
+   *  the path is a folder, so a dotted folder name is not taken for a file. */
+  navigateTo: (path: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => void;
 }
 
 interface WorkspaceExplorerProps {
@@ -984,11 +985,11 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   // If path looks like a file (has extension), navigate to parent dir and
   // queue the file open; otherwise just navigate. Used by the imperative
   // handle (deep links) and by search-result clicks.
-  const navigateToPath = (path: string, opts?: { line?: number; lineEnd?: number }) => {
+  const navigateToPath = (path: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => {
     const line = opts?.line != null ? { start: opts.line, end: opts.lineEnd } : null;
     const lastSlash = path.lastIndexOf("/");
     const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
-    if (name.includes(".")) {
+    if (!opts?.directory && name.includes(".")) {
       const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
       pendingFileOpenRef.current = name;
       pendingOpenLineRef.current = line;

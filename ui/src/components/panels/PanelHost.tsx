@@ -10,7 +10,7 @@ import ForgePane from "@/components/right-panel/ForgePane";
 import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane";
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
-import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
+import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelControlsSlotProvider } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
@@ -352,11 +352,18 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
     [panels, tab.id],
   );
   const onOpenFile = useCallback((entry: { path: string }) => show(entry.path), [show]);
+  const explorer = useRef<WorkspaceExplorerHandle>(null);
   const crumbs = openFile ? openFile.split("/") : [];
+  // A folder in the open file's path goes back to the listing at that folder (operator, 2026-10-13).
+  const showFolder = (index: number) => {
+    explorer.current?.navigateTo(crumbs.slice(0, index + 1).join("/"), { directory: true });
+    show(null);
+  };
   return (
     <div className="relative h-full">
       <div className={cn("absolute inset-0", openFile && "invisible pointer-events-none")} {...(openFile ? { inert: "" } : {})}>
         <WorkspaceExplorer
+          ref={explorer}
           namedWorkspaceId={workspaceId}
           initialPath={tab.source.path}
           mode="compact"
@@ -379,7 +386,18 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
             {crumbs.map((part, index) => (
               <span key={`${index}:${part}`} className="flex min-w-0 items-center gap-1">
                 <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span className={cn("truncate", index === crumbs.length - 1 && "font-medium text-foreground")}>{part}</span>
+                {index === crumbs.length - 1 ? (
+                  <span className="truncate font-medium text-foreground">{part}</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => showFolder(index)}
+                    title={`Open ${crumbs.slice(0, index + 1).join("/")}`}
+                    className="truncate rounded-md px-1 py-0.5 hover:bg-accent hover:text-foreground"
+                  >
+                    {part}
+                  </button>
+                )}
               </span>
             ))}
           </div>

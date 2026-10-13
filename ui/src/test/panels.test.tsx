@@ -15,13 +15,23 @@ vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
 vi.mock("@/components/right-panel/ForgePane", () => ({ default: () => null }));
 vi.mock("@/components/right-panel/ProviderApprovalPane", () => ({ default: () => null }));
-vi.mock("@/components/workspace/WorkspaceExplorer", () => ({
-  default: ({ onOpenFile }: { onOpenFile?: (entry: { path: string }) => void }) => (
-    <button type="button" onClick={() => onOpenFile?.({ path: "docs/report.md" })}>
-      the listing
-    </button>
-  ),
-}));
+const explorerNavigateTo = vi.hoisted(() => vi.fn());
+vi.mock("@/components/workspace/WorkspaceExplorer", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return {
+    default: react.forwardRef(function Explorer(
+      { onOpenFile }: { onOpenFile?: (entry: { path: string }) => void },
+      ref: React.ForwardedRef<{ navigateTo: typeof explorerNavigateTo }>,
+    ) {
+      react.useImperativeHandle(ref, () => ({ navigateTo: explorerNavigateTo }));
+      return (
+        <button type="button" onClick={() => onOpenFile?.({ path: "docs/report.md" })}>
+          the listing
+        </button>
+      );
+    }),
+  };
+});
 
 import PanelHost from "@/components/panels/PanelHost";
 import { loadPanels, readPanels, resetPanelsStoreForTest, subscribePanels, watchPanels } from "@/components/panels/panels-store";
@@ -244,6 +254,19 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(panels.saveView).toHaveBeenLastCalledWith("t1", { selected: "docs/report.md" });
     expect(panels.open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back to the files" }));
+    expect(screen.queryByTestId("file-pane")).toBeNull();
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", {});
+  });
+
+  it("goes back to the listing at a folder of the open file's path when that folder is clicked", () => {
+    explorerNavigateTo.mockClear();
+    const panels = api({ tabs: [{ ...folder, view: { selected: "jobs/2026/v1.2/plan.md" } }], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    // The file's own name is the current crumb, not a button.
+    expect(screen.queryByRole("button", { name: "plan.md" })).toBeNull();
+    // A dotted folder name is still a folder.
+    fireEvent.click(screen.getByRole("button", { name: "v1.2" }));
+    expect(explorerNavigateTo).toHaveBeenCalledWith("jobs/2026/v1.2", { directory: true });
     expect(screen.queryByTestId("file-pane")).toBeNull();
     expect(panels.saveView).toHaveBeenLastCalledWith("t1", {});
   });
