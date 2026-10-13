@@ -72,7 +72,7 @@ describe("a chat row's right-click (B41)", () => {
   it("in selection mode, on the checkbox and on a selected row, opens the selection's menu, whose Cancel selection leaves it", () => {
     render(<ChatRowsHarness rows={[ALPHA, BETA]} initialSelected={[ALPHA.key]} />);
 
-    expect(rightClick(screen.getByRole("button", { name: "Deselect Alpha chat" }))).toBe(true);
+    expect(rightClick(screen.getByRole("button", { name: "Select Alpha chat" }))).toBe(true);
     fireEvent.click(within(openMenu()).getByRole("menuitem", { name: "Cancel selection" }));
     expect(screen.getByTestId("selection")).toHaveTextContent("off");
   });

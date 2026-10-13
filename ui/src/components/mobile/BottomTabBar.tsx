@@ -67,7 +67,8 @@ export interface BottomTabBarProps {
    *  button, because Admin has no header and therefore no other way in. */
   onOpenMenu?: () => void;
   /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
-   *  so the slide animates; pointer events are disabled while hidden. */
+   *  so the slide animates; while hidden it is inert and aria-hidden, so
+   *  neither a pointer, the Tab key nor a screen reader reaches it. */
   collapsed?: boolean;
 }
 
@@ -131,10 +132,15 @@ export default function BottomTabBar({
   return (
     <nav
       aria-label="Primary navigation"
+      // Collapsed, the bar is off screen but still mounted, so it leaves the
+      // tab order and the accessibility tree too: inert and aria-hidden, not
+      // only pointer-events-none (dev-skills/accessibility).
+      aria-hidden={collapsed || undefined}
+      {...(collapsed ? { inert: "" } : {})}
       // Slides down out of view (translate-y-full) when collapsed, with a
-      // back-out easing so it bounces back up on reveal. Matches the topbar,
-      // which slides up at the same time.
-      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-input bg-background transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] ${
+      // back-out easing so it bounces back up on reveal. With reduced motion
+      // it simply goes and comes back, with no slide and no overshoot.
+      className={`fixed bottom-0 left-0 right-0 z-40 border-t border-input bg-background transition-transform duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)] motion-reduce:transition-none ${
         collapsed ? "translate-y-full pointer-events-none" : ""
       }`}
       style={{
@@ -146,7 +152,7 @@ export default function BottomTabBar({
         {activeIndex >= 0 ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-accent transition-all duration-100 ease-out"
+            className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-accent transition-all duration-100 ease-out motion-reduce:transition-none"
             style={pillStyle}
           />
         ) : null}

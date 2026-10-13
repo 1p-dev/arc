@@ -6,6 +6,17 @@ import { POPUP_ARROW_EDGE } from "@/components/ui/popover";
 import { popupCollisionBoundary } from "@/lib/popup-boundary";
 import { cn } from "@/lib/utils";
 
+/**
+ * A menu item's keyboard focus: the global ring (`:focus-visible` in
+ * index.css, a solid 2px --focus-ring) drawn 2px inside the item, over the
+ * --accent fill. The fill was the only cue, and --accent on --popover is
+ * 1.2:1 in light and 1.0:1 in dark, so the focused item could not be seen;
+ * the ring is 3.7:1 and 4.1:1 on that fill (test/focus-ring-contrast.test.ts).
+ * A pointer's hover focuses an item too and shows only the fill, as
+ * :focus-visible stays off for it. Shared with the context menu.
+ */
+export const MENU_ITEM_FOCUS = "focus-visible:outline-offset-[-2px]";
+
 const DropdownMenu = DropdownMenuPrimitive.Root;
 
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
@@ -27,7 +38,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "flex cursor-default select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal outline-none data-[state=open]:bg-accent focus:bg-accent",
+      `flex cursor-default select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} data-[state=open]:bg-accent focus:bg-accent`,
       inset && "pl-8",
       className,
     )}
@@ -137,7 +148,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] px-2 py-1.5 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
       inset && "pl-8",
       className,
     )}
@@ -153,7 +164,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      `relative flex cursor-pointer select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
       className,
     )}
     checked={checked}
@@ -176,7 +187,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground",
+      `relative flex cursor-default select-none items-center min-h-8 rounded-[9px] py-1.5 pl-8 pr-2 text-sm tracking-normal ${MENU_ITEM_FOCUS} transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 focus:bg-accent focus:text-accent-foreground`,
       className,
     )}
     {...props}

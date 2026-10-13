@@ -235,6 +235,12 @@ describe("the one icon and the aside", () => {
     expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
     expect(aside().className).toContain("relative z-20");
     expect(aside().querySelector(".cursor-col-resize")).not.toBeNull();
+    // The seam is a window splitter the keyboard reaches, not a mouse-only strip.
+    const seam = aside().querySelector<HTMLElement>("[data-sidebar-resize-seam]")!;
+    expect(seam).toHaveAttribute("role", "separator");
+    expect(seam).toHaveAttribute("aria-label", "Resize the sidebar");
+    expect(seam).toHaveAttribute("tabindex", "0");
+    expect(seam).toHaveAttribute("aria-valuenow", "272");
     expect(aside().style.width).toBe("272px");
 
     fireEvent.click(icon);

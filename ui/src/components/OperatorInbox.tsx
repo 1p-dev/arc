@@ -1555,50 +1555,59 @@ export default function OperatorInbox() {
                 ) : null}
                 {group.messages.map((msg) => {
                   const isRead = msg.readBy.length > 0;
+                  // The row's main action is a real button and Dismiss its
+                  // sibling, never inside it: a role="button" row flattened
+                  // the Dismiss button out of the tree (dev-skills/accessibility).
+                  // The open button stretches over the row's left, top and
+                  // bottom padding; a press on what is left of the row (the
+                  // gap and the right padding) opens the chat too, as the
+                  // whole row did. A read message dims through the muted text
+                  // tone it already has, not opacity (ClearType, ruling 4).
                   return (
                     <div
                       key={msg.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => {
-                        void openAlertChat(msg);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          void openAlertChat(msg);
-                        }
+                      data-operator-inbox-message
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget) void openAlertChat(msg);
                       }}
                       className={cn(
                         "flex items-center gap-2 px-4 py-1.5 border-b border-border cursor-pointer transition-colors",
                         openingMessageId === msg.id ? "bg-accent" : "hover:bg-muted/40",
-                        isRead && "opacity-50",
                       )}
                     >
-                      {!isRead && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />
-                      )}
-                      <p
-                        className={cn(
-                          "text-xs truncate flex-1",
-                          isRead ? "text-muted-foreground" : "text-foreground",
-                        )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void openAlertChat(msg);
+                        }}
+                        className="-my-1.5 -ml-4 flex min-w-0 flex-1 items-center gap-2 self-stretch py-1.5 pl-4 text-left focus-visible:outline-offset-[-2px]"
                       >
-                        {msg.subject || msg.bodyPreview}
-                      </p>
-                      <span className="text-[11px] text-muted-foreground shrink-0">
-                        {timeAgo(msg.sentAt)}
-                      </span>
+                        {!isRead && (
+                          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0" />
+                        )}
+                        <span
+                          className={cn(
+                            "text-xs truncate flex-1",
+                            isRead ? "text-muted-foreground" : "text-foreground",
+                          )}
+                        >
+                          {msg.subject || msg.bodyPreview}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground shrink-0">
+                          {timeAgo(msg.sentAt)}
+                        </span>
+                      </button>
                       {!isRead && (
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          type="button"
+                          onClick={() => {
                             void markRead([msg.id]);
                           }}
                           className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                          aria-label="Dismiss"
                           title="Dismiss"
                         >
-                          <X className="w-3 h-3 text-muted-foreground" />
+                          <X aria-hidden="true" className="w-3 h-3 text-muted-foreground" />
                         </button>
                       )}
                     </div>

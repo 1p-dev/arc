@@ -8,6 +8,7 @@ import type { TaggedSessionRow } from "@/monitors/hooks";
 import { LiveCallBadge } from "@/components/chat/LiveCallBadge";
 import { ChatRowPin, HiddenHelpersBadge, SidebarChatSelectButton, UnreadCountPill, UnreadCountText } from "./row-parts";
 import type { LeadHelperToggle } from "./lead-helper-collapse";
+import { SIDEBAR_ROW_DOTS_FOCUS } from "./list-classes";
 import { type SessionMenuAction, displayTitle, sessionRowActions } from "./session-rows";
 import { startsSelectionByClick } from "./useChatSelectionGestures";
 /**
@@ -205,14 +206,17 @@ export function chatRowButtonClassName({
       : "text-sidebar-foreground";
   // Unread reads as bold (planning/ui-shell B38): semibold, a clear step above the open chat's medium, which also carries the Active fill.
   const weight = isUnread ? "font-semibold" : !selectionMode && isActive ? "font-medium" : "font-normal";
-  return `flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm ${selectionMode ? "pl-2.5" : "pl-[9px]"} pr-[9px] ${weight} ${tone}`;
+  // The corner is the row's fill's, so the keyboard ring, drawn inside the
+  // row (index.css, [data-sidebar-navigation-row]), follows it.
+  return `flex min-w-0 flex-1 items-center gap-1.5 rounded-[8px] text-left text-sm ${selectionMode ? "pl-2.5" : "pl-[9px]"} pr-[9px] ${weight} ${tone}`;
 }
 
 /**
  * The hover dots at the row's right end, as they were before the restyle; the
  * square right end it had against the row's old full-bleed edge now follows
  * the row's 9px corner. An element, not a component: Radix's trigger clones it
- * and needs its ref on the button itself.
+ * and needs its ref on the button itself. Keyboard focus rings the dots'
+ * circle (SIDEBAR_ROW_DOTS_FOCUS); a row's menu gives focus back here.
  */
 export function chatRowActionsTrigger(title: string, isActive: boolean): ReactElement {
   return (
@@ -222,7 +226,7 @@ export function chatRowActionsTrigger(title: string, isActive: boolean): ReactEl
       type="button"
       aria-label={`${title} chat actions`}
       onClick={(e) => e.stopPropagation()}
-      className={`absolute right-0 top-px bottom-px flex items-center rounded-r-[8px] pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card"}`}
+      className={`absolute right-0 top-px bottom-px flex items-center rounded-r-[8px] pl-5 pr-1.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity ${SIDEBAR_ROW_DOTS_FOCUS} bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-card [&[data-state=open]>span]:bg-card"}`}
     >
       <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
     </button>

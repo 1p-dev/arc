@@ -16,3 +16,14 @@ export const SIDEBAR_GROUP_HEADING =
 /** A heading's quiet toggle (Pinned's Show, Folders' All), muted 11px text. */
 export const SIDEBAR_GROUP_TOGGLE =
   "flex items-center gap-0.5 whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground transition-colors hover:text-foreground";
+
+/**
+ * Keyboard focus on a row's hover dots (a chat row's, a folder's): the global
+ * ring (`--focus-ring`, 2px, solid) drawn round the dots' own circle, not round
+ * the whole fade-in strip the button covers, so it stays inside the row where
+ * the sticky headings cannot cut it. The button itself draws no outline. It
+ * had none at all, and the dots fading in on a strip barely apart from the
+ * row were the only cue that it held focus, after Escape too.
+ */
+export const SIDEBAR_ROW_DOTS_FOCUS =
+  "outline-none [&:focus-visible>span]:outline [&:focus-visible>span]:outline-2 [&:focus-visible>span]:outline-offset-1 [&:focus-visible>span]:outline-[hsl(var(--focus-ring))]";

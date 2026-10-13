@@ -13,8 +13,8 @@ import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { searchLauncherTarget, shellSearchShortcutLabel } from "@/components/shell/useShellSearch";
 import { useSidebarPeek, type SidebarPeekOptions } from "@/hooks/useSidebarPeek";
-import { useSidebarResize } from "@/hooks/useSidebarResize";
 import { cn } from "@/lib/utils";
+import { SidebarResizeSeam } from "./SidebarResizeSeam";
 import { SidebarToggle } from "./SidebarToggle";
 import { SidebarUserCard } from "./SidebarUserCard";
 import { useAgentsMonitor } from "@/monitors/hooks";
@@ -91,14 +91,6 @@ export default function Sidebar({
     cancelScheduledNavigationRef.current = null;
     finishSidebarNavigation();
   }, []);
-
-  const onDragStart = useSidebarResize({
-    width: sidebarWidth,
-    setWidth: setSidebarWidth,
-    storageKey: SIDEBAR_WIDTH_STORAGE_KEY,
-    min: SIDEBAR_MIN_WIDTH,
-    max: SIDEBAR_MAX_WIDTH,
-  });
 
   const gateway = useContext(GatewayContext);
   const trashCount = useChatTrashCount();
@@ -641,11 +633,16 @@ export default function Sidebar({
               {sidebarContent}
               {/* The floating scrollbar uses z-30. Keep the outer 4px seam above
                   it so resizing remains available while leaving the inner track
-                  draggable. */}
+                  draggable. A keyboard reaches it too: the last stop in the
+                  sidebar, a separator the arrow keys move. */}
               {!hidden && (
-                <div
-                  onMouseDown={onDragStart}
-                  className="absolute right-0 top-0 bottom-0 z-40 w-1 cursor-col-resize bg-primary/0 transition-colors duration-200 hover:bg-primary/20"
+                <SidebarResizeSeam
+                  label="Resize the sidebar"
+                  width={sidebarWidth}
+                  setWidth={setSidebarWidth}
+                  storageKey={SIDEBAR_WIDTH_STORAGE_KEY}
+                  min={SIDEBAR_MIN_WIDTH}
+                  max={SIDEBAR_MAX_WIDTH}
                 />
               )}
             </aside>

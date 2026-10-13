@@ -17,6 +17,7 @@ import {
   type ChatFolderStats,
   type UseChatFolders,
 } from "@/hooks/useChatFolders";
+import { SIDEBAR_ROW_DOTS_FOCUS } from "./list-classes";
 
 // Recursive folder tree for the sidebar: nestable folders with a collapse
 // toggle, an inline name editor shared by "new folder" and "rename", and a
@@ -543,7 +544,9 @@ function FolderTreeInner<Row>(
                 onClick={() => folders.toggleCollapsed(f.id)}
                 aria-expanded={!f.collapsed}
                 aria-label={accessibleFolderName === f.name ? undefined : accessibleFolderName}
-                className={`flex h-full min-w-0 flex-1 items-center gap-2.5 pl-[9px] text-left text-sm font-normal transition-colors ${
+                // The corner the keyboard ring follows, drawn inside the row
+                // as on a chat row (index.css, [data-sidebar-navigation-row]).
+                className={`flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-[8px] pl-[9px] text-left text-sm font-normal transition-colors ${
                   isActive ? "font-medium text-sidebar-primary-foreground" : "text-sidebar-foreground"
                 }`}
               >
@@ -572,7 +575,7 @@ function FolderTreeInner<Row>(
                     data-sidebar-touch-target
                     aria-label={`${accessibleFolderName} folder actions`}
                     onClick={(e) => e.stopPropagation()}
-                    className={`absolute bottom-0 right-0 top-0 flex items-center rounded-r-[9px] bg-gradient-to-r from-transparent to-40% pl-5 pr-1.5 opacity-0 transition-opacity focus:outline-none focus-visible:opacity-100 group-hover/folder-row:opacity-100 data-[state=open]:opacity-100 ${
+                    className={`absolute bottom-0 right-0 top-0 flex items-center rounded-r-[9px] bg-gradient-to-r from-transparent to-40% pl-5 pr-1.5 opacity-0 transition-opacity ${SIDEBAR_ROW_DOTS_FOCUS} focus-visible:opacity-100 group-hover/folder-row:opacity-100 data-[state=open]:opacity-100 ${
                       isActive
                         ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground"
                         : "to-sidebar-accent text-muted-foreground hover:text-foreground"

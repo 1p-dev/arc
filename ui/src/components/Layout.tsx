@@ -34,6 +34,7 @@ import { ChatAgentFilter } from "./search/ChatAgentFilter";
 import { ShellSearch } from "./shell/ShellSearch";
 import { useShellSearch } from "./shell/useShellSearch";
 import { ShellCorner } from "./shell/ShellCorner";
+import { MAIN_CONTENT_ID, SkipToContent } from "./shell/SkipToContent";
 import { isFullCornerRoute } from "./shell/useShellCorner";
 import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX, usePhoneShellRow } from "./shell/usePhoneShellRow";
 import { PhoneLaneSlotContext } from "./shell/phone-lane";
@@ -328,6 +329,9 @@ function AppShellLayout() {
             : "1.5rem",
       }}
     >
+      {/* The first stop in the tab order, ahead of the sidebar's chat list:
+       * it takes focus to the page (the composer's field on a chat page). */}
+      <SkipToContent />
       {/* Safe-mode warning sits at the top of the shell: it gates background
        * work platform-wide, so it outranks branding and must be the first
        * thing an operator sees on any page. */}
@@ -507,19 +511,24 @@ function AppShellLayout() {
         )}
         <main
           data-sidebar-page-surface
+          // "Skip to content" lands here (shell/SkipToContent); <main> is not
+          // a control, so it draws no ring of its own while it holds focus.
+          id={MAIN_CONTENT_ID}
           // Site-assist fallback marker: every routed page advertises its
           // resolved title, so the assistant can locate the operator even on
           // pages without an assist definition.
           data-assist-surface={info.title}
-          className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
+          // The padding's transition is mobile-only so it never overrides the
+          // desktop assist margin-right transition (assistTransitionCls), and
+          // it keeps the tab bar's overshoot only where motion is welcome:
+          // with reduced motion the padding steps, as the bar does.
+          className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none${isMobile ? " motion-safe:[transition:padding-bottom_300ms_cubic-bezier(0.34,1.56,0.64,1)]" : ""}${assistTransitionCls}`}
           style={{
             // Reserve space for the bottom tab bar on mobile. Drop the 64px
             // reservation whenever the bar is hidden (fullscreen Preview, voice
             // mode, or the keyboard). With the keyboard open also drop the safe-area
             // inset -- the home indicator is behind the keyboard -- so the
-            // composer sits flush on top of the keyboard with no empty band. The
-            // inline transition is mobile-only so it never overrides the desktop
-            // assist margin-right transition (assistTransitionCls).
+            // composer sits flush on top of the keyboard with no empty band.
             paddingBottom: !isMobile
               ? undefined
               : keyboardOpen
@@ -538,9 +547,6 @@ function AppShellLayout() {
             paddingTop: mobileAssistTabsVisible && !phoneShellRow
               ? `${MOBILE_ASSIST_TABS_HEIGHT_PX}px`
               : undefined,
-            ...(isMobile
-              ? { transition: "padding-bottom 300ms cubic-bezier(0.34, 1.56, 0.64, 1)" }
-              : null),
           }}
         >
           <PluginBanner />

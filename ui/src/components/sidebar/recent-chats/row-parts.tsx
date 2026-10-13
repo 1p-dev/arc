@@ -135,7 +135,9 @@ export function SidebarChatSelectButton({
       data-sidebar-touch-target
       data-sidebar-chat-select
       aria-disabled={disabled || undefined}
-      aria-label={`${selected ? "Deselect" : "Select"} ${title}`}
+      // One name in both states, with aria-pressed saying which: a name that
+      // flipped to "Deselect" on top of aria-pressed said the state twice.
+      aria-label={`Select ${title}`}
       aria-pressed={selected}
       title={`Select ${title}`}
       onClick={(event) => {

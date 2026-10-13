@@ -179,8 +179,22 @@ describe("starting selection from a chat row (B40)", () => {
     expect(screen.queryByRole("button", { name: /^(Select|Deselect) / })).toBeNull();
 
     fireEvent.click(screen.getByTitle("Alpha chat"), { ctrlKey: true });
-    expect(screen.getByRole("button", { name: "Deselect Alpha chat" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select Alpha chat" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Select Beta chat" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps one name on the checkbox and says the state once, by aria-pressed", () => {
+    // "Deselect Alpha chat" with aria-pressed true read the state twice, and the
+    // name a voice-control user speaks changed under them as they selected.
+    installRowStubs();
+    render(<ChatRowsHarness rows={[ALPHA, BETA]} />);
+    fireEvent.click(screen.getByTitle("Alpha chat"), { ctrlKey: true });
+    const beta = screen.getByRole("button", { name: "Select Beta chat" });
+    expect(beta).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(beta);
+    expect(screen.getByRole("button", { name: "Select Beta chat" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Select Alpha chat" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /^Deselect / })).toBeNull();
   });
 
   it("starts with the row from Select in its right-click menu", () => {

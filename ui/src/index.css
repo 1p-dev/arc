@@ -18,12 +18,28 @@
 
   /* Keyboard focus. Without a rule of our own, anything that sets no focus
      style falls back to the browser's hard black outline, which also shows
-     when a menu closes and hands focus back to its trigger. A soft ring in
-     the theme's ring colour instead. Components that style their own focus
-     (ring utilities, outline-none) win, as utilities come after base. */
+     when a menu closes and hands focus back to its trigger. A soft ring
+     instead: a solid mid-grey (--focus-ring), lighter than the text, standing
+     1px off the control. It was --ring at 30%, about 1.9:1 in light and 2.4:1
+     in dark; a focus indicator needs 3:1 against what it sits on (WCAG
+     1.4.11), and --focus-ring keeps at least 3.4:1 against the page, the card,
+     the sidebar and its hover and active rows in both themes
+     (test/focus-ring-contrast.test.ts). Opaque, so nothing is blended.
+     Components that style their own focus (ring utilities, outline-none) win,
+     as utilities come after base. */
   :focus-visible {
-    outline: 2px solid hsl(var(--ring) / 0.3);
+    outline: 2px solid hsl(var(--focus-ring));
     outline-offset: 1px;
+  }
+
+  /* A sidebar row draws the ring inside itself. The rows sit 1px apart and
+     the chat list's sticky date headings are opaque, so a ring standing
+     outside a row was cut by its neighbours' fills and by the headings,
+     leaving two bars at its sides. Inside, it sits on the row's own fill:
+     3.4:1 or better on the hover and active tones in both themes. */
+  [data-sidebar-navigation-row]:focus-visible,
+  [data-sidebar-navigation-row] :focus-visible {
+    outline-offset: -2px;
   }
 
   /* Native checkboxes, radios, ranges and progress bars. Without this they
@@ -153,6 +169,9 @@
     --border: 50 14% 92%;                      /* #EDECE7                  */
     --input: 50 10% 89%;                       /* #E5E4DF hairline         */
     --ring: 40 4% 14%;                         /* #262523                  */
+    /* The global keyboard ring (:focus-visible above): a mid-grey at 4.3:1
+       on the page, 4.5:1 on a card, 4.1:1 on the sidebar. */
+    --focus-ring: 40 4% 46%;                   /* #7A7771                  */
 
     /*
      * Global radius drives every shadcn primitive that reads
@@ -258,6 +277,8 @@
     --border: 40 3% 17%;                       /* #2E2D2B                  */
     --input: 40 3% 23%;                        /* #3C3B39 hairline         */
     --ring: 45 10% 92%;                        /* #EDECE9                  */
+    /* 4.7:1 on the page, 4.0:1 on a card, 5.3:1 on the sidebar. */
+    --focus-ring: 45 4% 55%;                   /* #918F88                  */
     --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
     --sidebar-foreground: 45 10% 92%;           /* #DCDBD7                  */
     --sidebar-primary: 40 3% 22%;              /* #3A3937 active           */
@@ -331,6 +352,8 @@
        cyan is retired here too). */
     --brand-icon: 45 10% 92%;
     --muted-foreground: 208 8% 64%;
+    /* The dark theme's keyboard ring, as the surface is dark in both. */
+    --focus-ring: 45 4% 55%;
   }
 }
 
@@ -500,6 +523,7 @@
       --border: 220 12% 24%;
       --input: 220 12% 24%;
       --ring: 45 10% 92%;
+      --focus-ring: 45 4% 55%;
     }
   }
 

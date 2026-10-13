@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type RefObject } from "react";
 import { MoreVertical } from "lucide-react";
+import { captureMenuFocus, restoreMenuFocus, type MenuFocusSnapshot } from "@/components/row-actions-focus";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { useSurface } from "@/hooks/use-surface";
 import {
@@ -96,6 +97,37 @@ export function useSubmenusAsSheets(): boolean {
   return mobile || riderPanel;
 }
 
+/**
+ * The row a right-click menu wraps, for a dots menu inside it: when the dots
+ * go (a busy row swaps them for a spinner), focus can come back to the row.
+ */
+const RowElementContext = createContext<RefObject<HTMLElement> | null>(null);
+
+/**
+ * Where focus goes when one of these menus closes (row-actions-focus.ts).
+ * Radix's own return is stopped, so an inline editor an action opened keeps
+ * its focus; when nothing else took it, focus comes back to the row, or to
+ * its nearest neighbour when the row moved or went. A dialog or sheet the
+ * action opened (Delete's confirmation, a picker sheet) keeps focus, and it
+ * comes back the same way once that has closed.
+ */
+function useMenuFocusReturn(row: RefObject<HTMLElement> | null) {
+  const triggerRef = useRef<HTMLElement | null>(null);
+  // A callback ref, so it fits whichever element the trigger renders.
+  const setTrigger = useCallback((el: HTMLElement | null) => { triggerRef.current = el; }, []);
+  const snapshotRef = useRef<MenuFocusSnapshot | null>(null);
+  const capture = useCallback(() => {
+    snapshotRef.current = captureMenuFocus(triggerRef.current, row?.current ?? null);
+  }, [row]);
+  const onCloseAutoFocus = useCallback((event: Event) => {
+    event.preventDefault();
+    const snapshot = snapshotRef.current;
+    snapshotRef.current = null;
+    restoreMenuFocus(snapshot, triggerRef.current?.ownerDocument ?? document);
+  }, []);
+  return { triggerRef, setTrigger, snapshotRef, capture, onCloseAutoFocus };
+}
+
 function itemClassName(action: RowAction): string | undefined {
   return action.destructive ? "text-destructive focus:text-destructive" : undefined;
 }
@@ -135,14 +167,17 @@ export function RowActionsContextMenu({
 }) {
   const openRef = useRef(false);
   const [menuKey, setMenuKey] = useState(0);
+  const focusReturn = useMenuFocusReturn(null);
+  const { capture: captureFocus } = focusReturn;
   const handleOpenChange = useCallback((open: boolean) => {
     // Radix can report a cancelled touch gesture as `false` even though the
     // context menu never opened. Forward only real transitions so row-level
     // post-close guards do not swallow the tap that follows that cancellation.
     if (open === openRef.current) return;
     openRef.current = open;
+    if (open) captureFocus();
     onOpenChange?.(open);
-  }, [onOpenChange]);
+  }, [captureFocus, onOpenChange]);
   const closeMenu = useCallback(() => {
     if (!openRef.current) return;
     openRef.current = false;
@@ -158,17 +193,22 @@ export function RowActionsContextMenu({
 
   if (items.length === 0) return <>{children}</>;
   return (
-    <>
+    // The row, for a dots menu inside it. Around the menu rather than inside
+    // the trigger: asChild hands its props and ref to its one child, which
+    // has to be the row itself.
+    <RowElementContext.Provider value={focusReturn.triggerRef}>
     <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
     <ContextMenu key={menuKey} onOpenChange={handleOpenChange}>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild ref={focusReturn.setTrigger}>{children}</ContextMenuTrigger>
       <ContextMenuContent
         arrow={arrow}
         className={cn("w-44", contentClassName)}
         // An action that opens an inline editor (Rename) mounts an input that
-        // takes focus; without this the closing menu restores focus to the
-        // trigger a moment later, blurring that input and committing it empty.
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        // takes focus; Radix restoring the trigger a moment later would blur
+        // that input and commit it empty. So the return is ours: focus stays
+        // where an action put it, else comes back to the row, else to its
+        // nearest neighbour when the row moved or went.
+        onCloseAutoFocus={focusReturn.onCloseAutoFocus}
       >
         {items.map((action) => (
           <Fragment key={action.key}>
@@ -215,7 +255,7 @@ export function RowActionsContextMenu({
         ))}
       </ContextMenuContent>
     </ContextMenu>
-    </>
+    </RowElementContext.Provider>
   );
 }
 
@@ -258,10 +298,19 @@ export function RowActionsDropdown({
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const resolvedOpen = open ?? uncontrolledOpen;
+  const focusReturn = useMenuFocusReturn(useContext(RowElementContext));
+  const { capture: captureFocus, snapshotRef: focusSnapshotRef } = focusReturn;
   const handleOpenChange = useCallback((nextOpen: boolean) => {
+    // Noted before the menu draws: a modal menu hides the page from the tree.
+    if (nextOpen) captureFocus();
     if (open === undefined) setUncontrolledOpen(nextOpen);
     onOpenChange?.(nextOpen);
-  }, [onOpenChange, open]);
+  }, [captureFocus, onOpenChange, open]);
+  // A parent that opens the menu itself (a controlled `open`) never passes
+  // through the handler above.
+  useEffect(() => {
+    if (resolvedOpen && !focusSnapshotRef.current) captureFocus();
+  }, [captureFocus, focusSnapshotRef, resolvedOpen]);
   const closeMenu = useCallback(() => {
     if (open === undefined) setUncontrolledOpen(false);
     onOpenChange?.(false);
@@ -290,8 +339,15 @@ export function RowActionsDropdown({
       <>
       <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
       <Drawer open={resolvedOpen} onOpenChange={handleOpenChange}>
-        <DrawerTrigger asChild>{trigger ?? defaultTrigger}</DrawerTrigger>
-        <DrawerContent className="flex max-h-[85vh] flex-col">
+        <DrawerTrigger asChild ref={focusReturn.setTrigger}>{trigger ?? defaultTrigger}</DrawerTrigger>
+        <DrawerContent
+          className="flex max-h-[85vh] flex-col"
+          // The sheet's own return goes to the trigger, which Hide or Move
+          // may have taken away, and a picker sheet the item opened would
+          // hand focus back to this sheet's item: the same return as the
+          // dropdown's below.
+          onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+        >
           <DrawerHeader className="pb-2 text-left">
             <DrawerTitle>{sheetTitle}</DrawerTitle>
           </DrawerHeader>
@@ -333,7 +389,7 @@ export function RowActionsDropdown({
     <>
     <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
     <DropdownMenu open={resolvedOpen} onOpenChange={handleOpenChange} modal={modal}>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild ref={focusReturn.setTrigger}>
         {trigger ?? defaultTrigger}
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -341,9 +397,10 @@ export function RowActionsDropdown({
         side={side}
         arrow={arrow}
         className={contentClassName ?? "w-44"}
-        // See RowActionsContextMenu: keep the closing menu from stealing focus
-        // back off an inline editor the action just opened.
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        // See RowActionsContextMenu: an inline editor the action opened keeps
+        // its focus; otherwise focus comes back to the dots, the row, or the
+        // row's nearest neighbour when the row moved or went.
+        onCloseAutoFocus={focusReturn.onCloseAutoFocus}
       >
         {items.map((action) => (
           <Fragment key={action.key}>

@@ -323,6 +323,45 @@ describe("mobile sidebar drawer", () => {
     }
   });
 
+  it("takes the collapsed bar out of the tab order and the tree, not only out of sight", () => {
+    // Collapsed (a full-screen preview, the keyboard, a voice call) the bar is
+    // translated off screen but still mounted; pointer-events-none alone left
+    // its three buttons in the tab order and in the screen reader's list.
+    const { rerender } = render(
+      <MemoryRouter>
+        <BottomTabBar collapsed />
+      </MemoryRouter>,
+    );
+    const bar = document.querySelector("nav[aria-label='Primary navigation']") as HTMLElement;
+    expect(bar).toHaveAttribute("inert");
+    expect(bar).toHaveAttribute("aria-hidden", "true");
+    expect(bar).toHaveClass("translate-y-full");
+    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <BottomTabBar />
+      </MemoryRouter>,
+    );
+    expect(bar).not.toHaveAttribute("inert");
+    expect(bar).not.toHaveAttribute("aria-hidden");
+    expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(bar);
+    expect(within(bar).getAllByRole("button")).toHaveLength(3);
+  });
+
+  it("drops the bar's overshoot slide and the pill's slide under reduced motion", () => {
+    render(<MobileNavigationHarness />);
+    const bar = screen.getByRole("navigation", { name: "Primary navigation" });
+    expect(bar.className).toContain("[transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]");
+    expect(bar).toHaveClass("motion-reduce:transition-none");
+    expect(bar.querySelector("span[aria-hidden]")).toHaveClass("motion-reduce:transition-none");
+    // <main>'s padding follows the bar with the same curve: only where motion is welcome.
+    const layout = readFileSync("src/components/Layout.tsx", "utf8");
+    expect(layout).toContain("motion-safe:[transition:padding-bottom_300ms_cubic-bezier(0.34,1.56,0.64,1)]");
+    expect(layout).not.toMatch(/transition: "padding-bottom 300ms/);
+  });
+
   it("does not mark Chat active on routes outside the three bottom tabs", () => {
     render(<UnmatchedBottomRouteHarness />);
 
