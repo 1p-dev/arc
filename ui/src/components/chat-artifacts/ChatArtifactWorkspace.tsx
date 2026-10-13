@@ -1850,7 +1850,7 @@ function ChatArtifactWorkspaceView({
                         // (poking into the chat area). When expanded we
                         // straddle the resize handle so all four corners
                         // round.
-                        "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-all cursor-pointer",
+                        "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-colors cursor-pointer",
                         rightPanelVisible
                           ? "left-1/2 -translate-x-1/2 rounded-lg"
                           : "right-0 rounded-l-lg rounded-r-none",
