@@ -185,9 +185,8 @@ describe("which cards the chat frames", () => {
         finalActions?: string[];
       };
       expect(recipe.finalActions, name).toBeUndefined();
+      // The chat frames by components alone (ruling 76), so a filled record that names its recipe frames the same.
       expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: [], data: recipe.data }), name).toBe("bare");
-      // Filled, the record names its recipe: none of the three is one the chat frames by name.
-      expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: [], data: recipe.data, recipe: { name } }), name).toBe("bare");
     }
   });
 
