@@ -921,6 +921,13 @@ const Thread = ({
   // offset. This distinguishes a prepend or resize ABOVE the reader from an
   // append below: total scrollHeight cannot make that distinction.
   const readerAnchorRef = useRef<ThreadReaderAnchor | null>(null);
+  // The scrollTop the follow below just set to hold the anchor. Its own scroll
+  // event arrives a frame later, often after a second wave of reflow (the
+  // identity rows swapping when the column's width changes); capturing the
+  // anchor there would take the shifted position as the reader's, and that
+  // shift would never be corrected. Opening and closing the tabs beside the
+  // chat lost the reader's place this way (operator, 2026-10-13).
+  const ownScrollTopRef = useRef<number | null>(null);
   const navigationScrollIntentRef = useRef<(deltaY: number) => void>(() => undefined);
   const registerNavigationScrollIntent = useCallback((deltaY: number) => {
     navigationScrollIntentRef.current(deltaY);
@@ -998,7 +1005,9 @@ const Thread = ({
       lastTop = top;
       lastHeight = height;
       recompute();
-      if (!stickToBottomRef.current) {
+      const own = ownScrollTopRef.current;
+      ownScrollTopRef.current = null;
+      if (!stickToBottomRef.current && !(own !== null && Math.abs(top - own) <= 1)) {
         readerAnchorRef.current = captureThreadReaderAnchor(el);
       }
     };
@@ -1153,6 +1162,13 @@ const Thread = ({
         readerAnchorRef.current = captureThreadReaderAnchor(el);
       } else if (Math.abs(adjustment) > 0.5) {
         el.scrollTop += adjustment;
+        // The anchor stays the reader's until they scroll: this scroll's own event must not replace it (see
+        // ownScrollTopRef). A move that changed nothing fires no event, so the mark lasts one frame at most.
+        const own = el.scrollTop;
+        ownScrollTopRef.current = own;
+        requestAnimationFrame(() => {
+          if (ownScrollTopRef.current === own) ownScrollTopRef.current = null;
+        });
       }
     });
     ro.observe(content);
