@@ -367,7 +367,9 @@ for (const width of widths) {
     at.deck = {
       atRest,
       opened: await page.evaluate(() => {
-        const card = document.querySelector(".uc-overlay .uc-rcard:is([aria-pressed='true'], [data-turn])") ?? document.querySelector(".uc-overlay .uc-rcard-turn");
+        // The opened card: `[data-open]` since lane cards-a11y moved `aria-pressed` to the card's open button; the old
+        // attribute is kept so a build from before that still reads.
+        const card = document.querySelector(".uc-overlay .uc-rcard:is([data-open], [aria-pressed='true'], [data-turn])") ?? document.querySelector(".uc-overlay .uc-rcard-turn");
         const box = card?.querySelector(".uc-img-box")?.getBoundingClientRect();
         const face = card?.getBoundingClientRect();
         return box ? { picture: { w: Math.round(box.width), h: Math.round(box.height) }, card: { w: Math.round(face.width), h: Math.round(face.height) } } : null;
