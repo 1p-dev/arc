@@ -1314,7 +1314,11 @@ const Thread = ({
   // once the sidebar is hidden or peeking (`hidden` covers both) or a wide
   // preview has its room, because that icon then stands at the page's top
   // left. The Rider panel has its own header and no icon.
-  const floatingCorners = !isMobile && !riderPanel && !centered && (topLeft != null || topRight != null);
+  // Beside tabs (squeezed) the chat is a narrow column, too narrow for floating controls to clear its content: the
+  // controls stand centred in a band of their own in flow, the tabs band's 52px, so the transcript starts under them,
+  // as on a phone (planning/panels ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
+  const squeezedBand = !!squeezed && !isMobile && !riderPanel && !centered && (topLeft != null || topRight != null);
+  const floatingCorners = !isMobile && !riderPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);
 
   return (
@@ -1341,7 +1345,17 @@ const Thread = ({
           phoneLaneSlot,
         )
         : null}
-      {cornerBand ? (
+      {squeezedBand ? (
+        // The narrow chat's band (see squeezedBand). The sidebar icon floats at the page's top left, inside the
+        // band's height, so it covers nothing either.
+        <div
+          data-thread-corner-band
+          className="pointer-events-none relative z-[60] flex h-[52px] shrink-0 items-center justify-center gap-2 px-3"
+        >
+          {topLeft != null && <div data-thread-top-left className="flex items-center gap-2">{topLeft}</div>}
+          {topRight != null && <div className="absolute right-3 flex items-center gap-2">{topRight}</div>}
+        </div>
+      ) : cornerBand ? (
         // The phone's band (see cornerBand): the same corners, in flow, at the
         // same inset from the top and the sides as the floating ones, and 4 px
         // under them before the transcript's edge so the panel's shadow never
@@ -1443,7 +1457,9 @@ const Thread = ({
                 : riderPanel
                 ? "px-3 py-4"
                 : squeezed
-                ? cn("overflow-x-hidden px-1 py-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
+                // The narrow column keeps the pill row's room too: its last footer sat under the centred
+                // "Start of reply" pill (the 2026-10-13 shell live check, S6).
+                ? cn("overflow-x-hidden px-1 pt-4", THREAD_PILL_ROOM_CLASS, !hideScrollbar && "[scrollbar-gutter:stable_both-edges]")
                 : compact
                   ? "px-1 py-4"
                   : cn("p-4", !hideScrollbar && "[scrollbar-gutter:stable_both-edges]"),

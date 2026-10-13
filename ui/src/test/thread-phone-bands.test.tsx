@@ -80,7 +80,10 @@ function LaneShell({ children }: { children: ReactNode }) {
 
 const Bare = ({ children }: { children: ReactNode }) => <>{children}</>;
 
-function renderThread(messages = MESSAGES, { sidebar = false, lane = false }: { sidebar?: boolean; lane?: boolean } = {}) {
+function renderThread(
+  messages = MESSAGES,
+  { sidebar = false, lane = false, squeezed = false }: { sidebar?: boolean; lane?: boolean; squeezed?: boolean } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The shell's sidebar state, when a test asks for it; otherwise the context's default (pinned).
   const Shell = sidebar ? SidebarCollapseProvider : Bare;
@@ -99,6 +102,7 @@ function renderThread(messages = MESSAGES, { sidebar = false, lane = false }: { 
                   <Chat messages={messages}>
                     <Thread
                       compact={surface.mobile}
+                      squeezed={squeezed}
                       topLeft={<div data-testid="corner-controls">controls</div>}
                       placeholder="Write to Mai..."
                     />
@@ -263,6 +267,25 @@ describe("the corner controls on the desktop", () => {
     } finally {
       localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
     }
+  });
+});
+
+describe("the chat controls in the narrow chat beside tabs (planning/panels ruling 24)", () => {
+  it("stand centred in a band of their own in flow, the tabs band's height, so the transcript starts under them", async () => {
+    surface.mobile = false;
+    renderThread(MESSAGES, { squeezed: true });
+    const controls = await screen.findByTestId("corner-controls");
+    const band = controls.closest("[data-thread-corner-band]");
+    expect(band, "the controls are in the band").not.toBeNull();
+    expect(band?.className).toContain("h-[52px]");
+    expect(band?.className).toContain("justify-center");
+    expect(band?.className).not.toMatch(/\babsolute\b/);
+    expect(controls.parentElement?.className).not.toMatch(/\babsolute\b/);
+    const region = document.querySelector("[data-chat-transcript-region]");
+    expect(band?.compareDocumentPosition(region as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    // No floating clear band on top, and the pill row's room at the end (the 2026-10-13 shell live check, S6).
+    expect(viewport().className).not.toMatch(/\bpt-16\b/);
+    expect(viewport().className).toMatch(/\bpb-12\b/);
   });
 });
 
