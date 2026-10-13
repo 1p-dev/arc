@@ -37,7 +37,8 @@
  * overturned, ShellCorner): a readout that declares `renderRound` shows that
  * round control instead, so provider status and resources keep their panels
  * and their alerts there (the verify:audit finding A6); the other readouts
- * stay on the desktop.
+ * stay on the desktop. The jobs count is one of them, so a phone shows no
+ * running-jobs count since the resources control's badge went (B67).
  */
 import type { ReactNode } from "react";
 import { Activity, Briefcase, Clock, Coins, Cpu, Plug, StickyNote, type LucideIcon } from "lucide-react";

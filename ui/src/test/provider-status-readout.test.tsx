@@ -133,7 +133,7 @@ describe("ProviderStatusIndicator readout", () => {
     expect(screen.getByLabelText("Provider status")).toBe(trigger);
     // A direct child of the pill: no wrapper, so the pill's edges reach it.
     expect(trigger.parentElement?.hasAttribute("data-pill")).toBe(true);
-    expect(trigger.textContent).toBe("2ok");
+    expect(trigger.textContent).toBe("2 ok");
     expect(trigger.querySelector("svg")).not.toBeNull();
     for (const cls of ["h-full", "gap-[7px]", "pl-[var(--seg-pl,11px)]", "pr-[var(--seg-pr,11px)]", "text-xs", "font-medium", "tabular-nums", "hover:bg-accent"]) {
       expect(trigger.className, cls).toContain(cls);
@@ -150,7 +150,7 @@ describe("ProviderStatusIndicator readout", () => {
     arrange({ accounts: accounts(), issues: [signedOut()] });
     renderReadout();
     const trigger = segment()!;
-    expect(trigger.textContent).toBe("1alert");
+    expect(trigger.textContent).toBe("1 alert");
     expect(trigger.className).toContain("bg-destructive");
     expect(trigger.className).toContain("text-destructive-foreground");
     expect(trigger.className).toContain("hover:bg-destructive/90");

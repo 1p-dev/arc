@@ -35,7 +35,7 @@ describe("SystemResourcesChip", () => {
 
   it("renders memory amount and memory percentage inside the compact button", async () => {
     const gateway = new MockGatewayClient();
-    const { getByText, getByLabelText, getByRole, getAllByRole, queryByText } = renderChip(gateway);
+    const { getByText, getByLabelText, getByRole, getAllByRole, queryByLabelText, queryByText } = renderChip(gateway);
 
     // 760,000,000 bytes -> "725M"; memory fraction 0.38 -> "38%".
     await waitFor(() => expect(getByText("725M")).toBeTruthy());
@@ -58,25 +58,12 @@ describe("SystemResourcesChip", () => {
     // finger gets about 44px around the 32px circle.
     expect(resourceButton.querySelector("[data-shell-touch-reach]")).not.toBeNull();
 
-    // The badge's 20px pill sits 6px inside its 32px hit area, 4px above the
-    // circle, and -right-3 keeps its overhang short of the next control.
-    const activeJobsButton = getByLabelText("Open 3 active jobs");
-    expect(activeJobsButton.className).toContain("-right-3");
-    expect(activeJobsButton.className).not.toContain("-right-3.5");
-    expect(activeJobsButton.className).toContain("-top-2.5");
-    // The badge's glow is the compositor-only ring, never the page-repainting
-    // automation-glow: this badge is lit on every page whenever a job runs.
-    const activeJobsRing = activeJobsButton.querySelector<HTMLElement>(".spin-glow-ring");
-    expect(activeJobsRing).toBeTruthy();
-    const activeJobsBadge = activeJobsRing?.parentElement ?? null;
-    expect(activeJobsBadge?.className).toContain("bg-primary");
-    expect(activeJobsBadge?.className).toContain("text-primary-foreground");
-    // A pill and a circle: round, not the global squircle.
-    expect(activeJobsBadge?.className).toContain("[corner-shape:round]");
-    expect(activeJobsBadge?.className).not.toContain("automation-glow");
-    expect(activeJobsBadge?.style.getPropertyValue("--spin-glow")).toBe("var(--primary)");
-    fireEvent.click(activeJobsButton);
-    expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
+    // No active-jobs badge on the circle, though 3 jobs run (B67): the running
+    // count is the jobs segment's value. The circle is the chip's only control,
+    // with no wrapper of its own, and nothing on it spins.
+    expect(queryByLabelText(/active job/i)).toBeNull();
+    expect(document.querySelector(".spin-glow-ring")).toBeNull();
+    expect(getAllByRole("button")).toEqual([resourceButton]);
 
     act(() => {
       gateway.emit("system.resources.pressure", {

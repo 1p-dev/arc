@@ -215,7 +215,7 @@ export default function NavMenu({
                     {badge > 0 && (
                       // The run count on an opaque fill (ruling 4: no
                       // translucent tint under text), the primary tone the
-                      // corner's active-jobs badge wears.
+                      // corner's running-jobs count wears (B67).
                       <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] bg-primary text-primary-foreground text-[10px] font-semibold tabular-nums">
                         {badge}
                       </span>

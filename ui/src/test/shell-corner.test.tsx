@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -91,7 +92,7 @@ import {
   subscribeCornerWidgets,
   type CornerWidget,
 } from "@/components/shell/corner-items";
-import { CORNER_PILL_CLASS, CORNER_SEGMENT_CLASS } from "@/components/shell/corner-segments";
+import { ActiveJobsCount, CORNER_PILL_CLASS, CORNER_SEGMENT_CLASS } from "@/components/shell/corner-segments";
 import {
   SHELL_CORNER_PREFS_KEY,
   SHELL_CORNER_STORAGE_KEY,
@@ -572,7 +573,7 @@ describe("ShellCorner", () => {
     // segment, the two status controls in their readout variant, then jobs
     // (running agents and jobs are active here: 4 running, 3 jobs).
     const segments = within(pill()!).getAllByRole("button");
-    expect(segments.map((segment) => segment.textContent)).toEqual(["4 running", "providers", "resources", "3jobs"]);
+    expect(segments.map((segment) => segment.textContent)).toEqual(["4 running", "providers", "resources", "3 active jobs"]);
     // Normal tracking, as the mock's buttons have it.
     for (const cls of ["gap-[7px]", "pl-[var(--seg-pl,11px)]", "pr-[var(--seg-pr,11px)]", "text-xs", "font-medium", "tabular-nums", "tracking-normal", "hover:bg-accent", "h-full"]) {
       expect(segments[0].className, cls).toContain(cls);
@@ -684,13 +685,20 @@ describe("ShellCorner", () => {
     await waitFor(() => expect(screen.queryByText("4 running")).toBeNull());
 
     const segments = within(pill()!).getAllByRole("button");
-    expect(segments.map((segment) => segment.textContent)).toEqual(["3jobs", "2scheduled"]);
+    expect(segments.map((segment) => segment.textContent)).toEqual(["3 active jobs", "2 scheduled"]);
     expect(segments[0].querySelector("svg")).not.toBeNull();
     expect(segments[1].querySelector("svg")).not.toBeNull();
     for (const suffix of ["jobs", "scheduled"]) {
       expect(screen.getByText(suffix).className).toContain("text-muted-foreground");
       expect(screen.getByText(suffix).className).toContain("font-normal");
+      // Under 900px the suffix leaves the pill's room but not the button's
+      // name: sr-only, never display: none, so the readout is "3 active jobs"
+      // and not a bare "3 active" (the 2026-10-13 audit).
+      expect(screen.getByText(suffix).className).toContain("max-[900px]:sr-only");
+      expect(screen.getByText(suffix).className).not.toContain("max-[900px]:hidden");
     }
+    expect(segments[0]).toHaveAccessibleName("3 active jobs");
+    expect(segments[1]).toHaveAccessibleName("2 scheduled");
     expect(screen.queryByTestId("item-notes")).toBeNull();
 
     fireEvent.click(segments[0]);
@@ -762,7 +770,7 @@ describe("ShellCorner", () => {
         </div>
       </Wrapper>,
     );
-    await waitFor(() => expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent)).toEqual(["2 running", "providers", "resources", "1job"]));
+    await waitFor(() => expect(within(pill()!).getAllByRole("button").map((segment) => segment.textContent)).toEqual(["2 running", "providers", "resources", "1 active job"]));
   });
 
   it("hangs the chevron's menu with the corner's nub, its corners round (B45)", async () => {
@@ -782,7 +790,71 @@ describe("ShellCorner", () => {
     renderCorner(gateway, { activeJobs: 1 });
     await settle(gateway);
     await waitFor(() => expect(screen.getByText("job")).toBeTruthy());
-    expect(within(pill()!).getByRole("button").textContent).toBe("1job");
+    expect(within(pill()!).getByRole("button").textContent).toBe("1 active job");
+    expect(within(pill()!).getByRole("button")).toHaveAccessibleName("1 active job");
+  });
+
+  it("the jobs segment's value is the spinning count the resources badge was (B67)", async () => {
+    const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: ["resources", "jobs"] } });
+    renderCorner(gateway, { activeJobs: 12, extra: <LocationProbe /> });
+    await settle(gateway);
+    await waitFor(() => expect(screen.getByText("jobs")).toBeTruthy());
+    const [resources, jobs] = within(pill()!).getAllByRole("button");
+    // The resources control still gets the stats, for its panel's Jobs row.
+    expect(resources.dataset.activeJobs).toBe("12");
+
+    // A plain segment, as tall as the others; the count is its value.
+    expect(jobs.className).toBe(CORNER_SEGMENT_CLASS);
+    expect(jobs).toHaveAccessibleName("12 active jobs");
+    expect(jobs.getAttribute("title")).toBe("Active jobs");
+    const count = jobs.querySelector<HTMLElement>("[data-active-jobs-count]")!;
+    expect(count).not.toBeNull();
+    // The badge's look: a 16px primary pill with 10px semibold digits, on
+    // the line of the segment's 12px text, round rather than squircle.
+    for (const cls of ["relative", "h-4", "min-w-4", "px-1", "text-[10px]", "font-semibold", "leading-4", "bg-primary", "text-primary-foreground", "rounded-full", "[corner-shape:round]", "shrink-0"]) {
+      expect(count.className, cls).toContain(cls);
+    }
+    // Opaque under the digits (ruling 4), and the same at every width: only
+    // the suffix leaves sight under 900px.
+    expect(count.className).not.toMatch(/bg-primary\/|opacity-|max-\[900px\]/);
+    // The exact count, no 9+ cap: inline, the pill grows with its digits.
+    expect(count.textContent).toBe("12");
+    // The compositor-only ring in the primary tone, hidden from the tree.
+    const ring = count.querySelector<HTMLElement>(".spin-glow-ring")!;
+    expect(ring).not.toBeNull();
+    expect(ring).toHaveAttribute("aria-hidden", "true");
+    expect(count.style.getPropertyValue("--spin-glow")).toBe("var(--primary)");
+    expect(count.style.getPropertyValue("--spin-glow-offset")).toBe("1.5px");
+    expect(count.style.getPropertyValue("--spin-glow-width")).toBe("1.5px");
+    expect(count.innerHTML).not.toContain("automation-glow");
+    // The digits are plain flow content in the pill, beneath the ring: lifted
+    // to z-[1] above the turning ring, Chrome gives them a layer of their own
+    // that is not opaque and draws them greyscale (ruling 4). The ring is the
+    // pill's only element child, and nothing in the pill is positioned or
+    // z-indexed but the ring.
+    expect(Array.from(count.children)).toEqual([ring]);
+    expect(count.lastChild?.nodeType).toBe(Node.TEXT_NODE);
+    expect(count.lastChild?.textContent).toBe("12");
+    expect(count.innerHTML).not.toMatch(/z-\[|relative|absolute/);
+    // The order the mock reads: the briefcase, the count, then the suffix.
+    const children = Array.from(jobs.children);
+    expect(children[0].tagName.toLowerCase()).toBe("svg");
+    expect(children[1]).toBe(count);
+    expect(children[children.length - 1]).toBe(screen.getByText("jobs"));
+    // The count is a value, not a control of its own.
+    expect(jobs.querySelectorAll("button")).toHaveLength(0);
+
+    fireEvent.click(jobs);
+    expect(`${probe.pathname}${probe.search}`).toBe(ACTIVE_JOBS_ROUTE);
+  });
+
+  it("the jobs count never turns at rest: no ring at zero, and the ring stands still under reduced motion (B50)", () => {
+    render(<ActiveJobsCount count={0} />);
+    const count = document.querySelector<HTMLElement>("[data-active-jobs-count]")!;
+    expect(count.textContent).toBe("0");
+    expect(count.querySelector(".spin-glow-ring")).toBeNull();
+    const css = readFileSync("src/index.css", "utf8");
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.spin-glow-ring::before \{ animation: none; \}/);
   });
 
   describe("the route rule (B33)", () => {
@@ -845,12 +917,17 @@ describe("ShellCorner", () => {
       expect(screen.queryByText("jobs")).toBeNull();
       expect(screen.queryByText("scheduled")).toBeNull();
       // Provider status and resources take their round form, so their panels
-      // and alerts stay within reach on a phone; the jobs figures they carry.
+      // and alerts stay within reach on a phone; the jobs figures they carry
+      // are for the resources panel's rows.
       expect(screen.getByTestId("item-providers").dataset.variant).toBe("corner");
       const resources = screen.getByTestId("item-resources");
       expect(resources.dataset.variant).toBe("corner");
       expect(resources.dataset.activeJobs).toBe("3");
       expect(resources.dataset.scheduledTasks).toBe("2");
+      // The jobs segment has no round form, so its count is not mounted on a
+      // phone (B67). That the resources circle carries no badge either is
+      // pinned in system-resources-chip.test.tsx, as this file mocks the chip.
+      expect(document.querySelector("[data-active-jobs-count]")).toBeNull();
       expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-notes", "item-bell"]);
       for (const testId of ["item-providers", "item-resources"]) {
         expect(screen.getByTestId(testId).parentElement).toBe(root());

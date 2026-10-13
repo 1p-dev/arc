@@ -8,12 +8,13 @@
  * The geometry is the mock's .seg and .pill. The pill is one h-8 stadium on
  * the raised tier; it owns the hairline between its children and the rounding
  * of its two ends, and it sets --seg-pl / --seg-pr on its first and last child
- * so the end segments take 13px where the others take 11px. A readout that has
- * to wrap its trigger (the resources readout, for its badge) is still a direct
- * child of the pill, so it gets the same edges, and its inner trigger inherits
- * the padding through the variables and the rounding through rounded-[inherit].
+ * so the end segments take 13px where the others take 11px. Each built-in
+ * segment's button is a direct child of the pill. A readout that has to wrap
+ * its trigger keeps the wrapper there, so it gets the same edges, and its
+ * inner trigger inherits the padding through the variables and the rounding
+ * through rounded-[inherit].
  */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Briefcase, Clock } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { CORNER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -106,10 +107,14 @@ export function ShellTouchReach({ className }: { className?: string }) {
 
 /**
  * A muted suffix ("tok", "ok", "34%"): regular weight in the muted tone, and
- * hidden under 900px as the mock's .dim is, where the pill needs the room.
+ * gone from sight under 900px as the mock's .dim is, where the pill needs the
+ * room. Visually hidden there (sr-only), never display: none, so the readout
+ * keeps its whole name ("3 jobs", not a bare "3"; dev-skills/accessibility).
+ * The leading space keeps the words apart in that name; on screen it is
+ * whitespace at the start of the suffix's own box, so it draws nothing.
  */
 export function SegmentDim({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn("font-normal text-muted-foreground max-[900px]:hidden", className)}>{children}</span>;
+  return <span className={cn("font-normal text-muted-foreground max-[900px]:sr-only", className)}>{" "}{children}</span>;
 }
 
 function CornerSegment({ to, title, children }: { to: string; title: string; children: ReactNode }) {
@@ -144,11 +149,56 @@ export function TokensSegment({ tokens }: { tokens: number }) {
   );
 }
 
+/** The count's ring: the primary tone, a 1.5px band standing 1.5px off the pill. */
+const ACTIVE_JOBS_GLOW = {
+  "--spin-glow": "var(--primary)",
+  "--spin-glow-offset": "1.5px",
+  "--spin-glow-width": "1.5px",
+} as CSSProperties;
+
+/**
+ * The running-jobs count (B67): a 16px primary pill with 10px semibold
+ * digits, ringed by the compositor-only .spin-glow-ring (index.css), which
+ * stands still under prefers-reduced-motion. It was the resources control's
+ * badge until the jobs segment took it as its value, so this is its one
+ * definition. 16px is the line of the segment's 12px text, so the segment
+ * keeps its height. The exact count, no 9+ cap: inline, the pill grows with
+ * its digits. The digits sit on the pill's opaque fill and the band stands
+ * outside it (ruling 4). The digits are plain flow content, so they paint in
+ * the base layer beneath the z-index 0 ring. Do not lift them to z-[1] as
+ * the .spin-glow-ring contract suggests: above the turning ring Chrome gives
+ * them a layer of their own, that layer is not opaque, and the digits go
+ * greyscale beside a sharp suffix. Nothing here has to cover the band's
+ * inner edge, as the mask keeps the band outside the pill. The ring is drawn
+ * only above zero, so nothing turns at rest (B50), though the jobs segment
+ * is not shown at zero anyway (B43).
+ * A pill and a circle, so round rather than squircle (dev-skills/ui-surfaces).
+ */
+export function ActiveJobsCount({ count }: { count: number }) {
+  return (
+    <span
+      data-active-jobs-count=""
+      className="relative flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground shadow-sm [corner-shape:round]"
+      style={ACTIVE_JOBS_GLOW}
+    >
+      {count > 0 ? <span aria-hidden="true" className="spin-glow-ring" /> : null}
+      {count}
+    </span>
+  );
+}
+
+/**
+ * The jobs readout: the briefcase, the spinning count (B67) and the muted
+ * "job"/"jobs". "active" is there for a screen reader only, so the segment's
+ * name is "3 active jobs" at every width; sr-only takes it out of the flex
+ * row, so it adds no gap.
+ */
 export function JobsSegment({ count }: { count: number }) {
   return (
     <CornerSegment to={ACTIVE_JOBS_ROUTE} title="Active jobs">
       <Briefcase className={SEGMENT_ICON_CLASS} strokeWidth={SEGMENT_ICON_STROKE} aria-hidden="true" />
-      {count}
+      <ActiveJobsCount count={count} />
+      <span className="sr-only"> active</span>
       <SegmentDim>{count === 1 ? "job" : "jobs"}</SegmentDim>
     </CornerSegment>
   );

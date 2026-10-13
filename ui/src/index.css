@@ -898,7 +898,7 @@
 /*
  * Rotating border glow that stays on the compositor: the drop-in for
  * .search-border-glow / .automation-glow on hosts that are on screen a lot
- * (the header's active-jobs badge and search bar, the site-assist launcher).
+ * (the corner jobs segment's running count, the search bar, the site-assist launcher).
  * Those classes animate the --border-angle custom property, which repaints
  * on the main thread and forces a compositor commit every frame, and that
  * commit walks the whole page: about 19ms a frame in a day-long transcript

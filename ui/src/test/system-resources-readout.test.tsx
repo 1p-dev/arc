@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
-import { LocationProbe, MockGatewayClient, resourceSnapshot } from "./system-resources-fixtures";
+import { MockGatewayClient, resourceSnapshot } from "./system-resources-fixtures";
 
 /**
  * The resources chip's `readout` variant (planning/ui-shell B16, B31): the
@@ -19,33 +19,28 @@ afterEach(() => {
 
 describe("SystemResourcesChip readout", () => {
   // The corner's segment (planning/ui-shell B16, B31): the cpu glyph, the
-  // memory amount and the muted percent in one row, the same panel below,
-  // and the active-jobs badge kept at the segment's top right as the mock's
-  // 16px badge inside a 24px hit area.
-  it("renders the glyph, the amount and the muted percent as a segment, with the badge and its hit area", async () => {
+  // memory amount and the muted percent in one row and the same panel below.
+  // No active-jobs badge (B67): the running count is the jobs segment's.
+  it("renders the glyph, the amount and the muted percent as a segment, with no badge", async () => {
     const gateway = new MockGatewayClient();
-    const { getByText, getByLabelText, findByText } = render(
+    const { getByText, getByLabelText, findByText, queryByLabelText } = render(
       <GatewayContext.Provider value={gateway as never}>
         <MemoryRouter>
           <div data-pill>
             <SystemResourcesChip variant="readout" activeJobs={3} scheduledTasks={7} />
           </div>
-          <LocationProbe />
         </MemoryRouter>
       </GatewayContext.Provider>,
     );
 
     await waitFor(() => expect(getByText("725 MB")).toBeTruthy());
-    const wrapper = document.querySelector<HTMLElement>("[data-shell-corner-readout='resources']")!;
-    expect(wrapper).not.toBeNull();
-    // The wrapper is the pill's child, for the pill's edges; the trigger
-    // inside inherits its rounding and takes the segment's padding.
-    expect(wrapper.parentElement?.hasAttribute("data-pill")).toBe(true);
-    expect(wrapper.className).toContain("relative");
-    expect(wrapper.className).toContain("h-full");
+    // The trigger is the pill's own child, as the providers segment is, so
+    // it takes the pill's hairline, end rounding and end padding itself: the
+    // wrapper it had held the badge.
     const trigger = getByLabelText("System resources");
-    expect(trigger.parentElement).toBe(wrapper);
-    for (const cls of ["h-full", "gap-[7px]", "pl-[var(--seg-pl,11px)]", "pr-[var(--seg-pr,11px)]", "text-xs", "font-medium", "tabular-nums", "hover:bg-accent", "rounded-[inherit]"]) {
+    expect(trigger.getAttribute("data-shell-corner-readout")).toBe("resources");
+    expect(trigger.parentElement?.hasAttribute("data-pill")).toBe(true);
+    for (const cls of ["h-full", "gap-[7px]", "pl-[var(--seg-pl,11px)]", "pr-[var(--seg-pr,11px)]", "text-xs", "font-medium", "tabular-nums", "hover:bg-accent", "relative", "shrink-0"]) {
       expect(trigger.className, cls).toContain(cls);
     }
     expect(trigger.className).not.toContain("topbar-frost");
@@ -57,19 +52,10 @@ describe("SystemResourcesChip readout", () => {
     expect(percent.className).toContain("text-muted-foreground");
     expect(percent.className).toContain("font-normal");
 
-    const activeJobsButton = getByLabelText("Open 3 active jobs");
-    expect(activeJobsButton.parentElement).toBe(wrapper);
-    for (const cls of ["-top-[7px]", "-right-[7px]", "h-6", "w-6"]) {
-      expect(activeJobsButton.className, cls).toContain(cls);
-    }
-    const badge = activeJobsButton.querySelector<HTMLElement>(".spin-glow-ring")?.parentElement ?? null;
-    expect(badge).not.toBeNull();
-    for (const cls of ["h-4", "min-w-4", "text-[10px]", "font-semibold", "leading-4", "bg-primary", "text-primary-foreground"]) {
-      expect(badge!.className, cls).toContain(cls);
-    }
-    expect(badge!.textContent).toBe("3");
-    fireEvent.click(activeJobsButton);
-    expect(getByLabelText("Current route").textContent).toBe("/jobs/view/active?scope=all");
+    // 3 jobs run, and the segment says nothing of them: no badge, no ring.
+    expect(queryByLabelText(/active job/i)).toBeNull();
+    expect(document.querySelector(".spin-glow-ring")).toBeNull();
+    expect(document.querySelector("[data-pill]")!.children).toHaveLength(1);
 
     // The same panel, hanging below the segment with its rounding kept and
     // the corner's nub (B45). The content is not a clipping scroller, which
