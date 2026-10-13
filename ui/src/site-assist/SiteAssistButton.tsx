@@ -3,9 +3,9 @@
 // ---------------------------------------------------------------------------
 
 import { useLocation } from "react-router-dom";
-import { ChevronLeft } from "lucide-react";
+import { PanelRight } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
+import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
 import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
@@ -30,24 +30,24 @@ export default function SiteAssistButton() {
   if (hasInlineChat(location.pathname)) return null;
   if (activeDefinition.hidden) return null;
 
-  // In Admin the panel reopens from a tab on the right border rather than the
-  // floating launcher, matching the preview pane's edge affordance. The panel
-  // auto-opens on arrival; this tab is how you get it back after closing it.
-  //
-  // It is the open half of the panel's own close tab -- same fill, same size,
-  // same offset (see edge-tab.ts) -- so closing and reopening is one control
-  // that stays put, rather than a button that vanishes and a launcher that
-  // appears somewhere else.
+  // In Admin the panel reopens from the side toggle at the top right rather
+  // than the floating launcher. The panel auto-opens on arrival; this is how
+  // you get it back after closing it. It is the open half of the toggle in the
+  // panel's own header (SiteAssistPanel), on the same spot: right-3, centred on
+  // the header's --subtab-height + 1px band, so closing and reopening is one
+  // control that stays put (planning/panels ruling 31).
   const isAdmin = isAdminPath(location.pathname);
   if (isAdmin) {
     return (
       <button
+        type="button"
         onClick={open}
         title={`Help: ${activeDefinition.title}`}
         aria-label="Open Help"
-        className={`fixed right-0 ${EDGE_TAB_OFFSET} z-40 rounded-l-lg rounded-r-none ${EDGE_TAB_BASE}`}
+        aria-expanded={false}
+        className={`${SIDE_TOGGLE_CLASS} !fixed right-3 top-[calc((var(--subtab-height)+1px-2rem)/2)] z-40`}
       >
-        <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />
+        <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
     );
   }

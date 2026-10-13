@@ -1,11 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
+import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "@/components/right-panel/preview-controls";
 import { generateIconSvg } from "@/lib/generate-icon";
 import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 import { CATEGORY_CHIP_CLASS } from "@/lib/templates";
-import { EDGE_TAB_BASE } from "@/site-assist/edge-tab";
 
 /**
  * The old colour scheme's leftovers (planning/ui-shell rulings 4 and 7, B24,
@@ -24,25 +23,13 @@ const read = (path: string) => readFileSync(path, "utf8");
 const RETIRED_PALETTE =
   /\b(?:bg|text|border|border-[ltrb]|ring|from|to|via|fill|stroke|outline|decoration)-(?:blue|indigo|violet|purple|sky|cyan|slate)-\d{2,3}\b/;
 
-const floatingSurface = ["bg-card", "text-muted-foreground", "shadow-raised", "hover:bg-accent", "hover:text-foreground"];
 
-describe("the edge tabs wear the floating surface", () => {
-  it("the assist panel's tab, open and closed, is opaque card on the raised tier", () => {
-    const classes = EDGE_TAB_BASE.split(/\s+/);
-    for (const cls of floatingSurface) expect(classes).toContain(cls);
-    // Keeps the bookmark geometry the two states share.
-    for (const cls of ["h-14", "w-6"]) expect(classes).toContain(cls);
-    // No filled primary slab, no old shadow, no translucent fill.
-    expect(EDGE_TAB_BASE).not.toMatch(/bg-primary|text-primary-foreground|shadow-lg|text-white|brand-icon|\/\d{2}\b/);
-    // `.shell-backed` sets position: relative from unlayered CSS and would
-    // beat the `fixed` and `absolute` the two callers position the tab with.
-    expect(EDGE_TAB_BASE).not.toContain("shell-backed");
-  });
-
-  it("the Admin sidebar's collapse tab drops the coloured ring and tint", () => {
-    const classes = SIDEBAR_TAB_CLASSES.split(/\s+/);
-    for (const cls of floatingSurface) expect(classes).toContain(cls);
-    expect(SIDEBAR_TAB_CLASSES).not.toMatch(/brand-icon|shadow-md|linear-gradient|\bborder\b/);
+describe("the side toggles wear the floating surface", () => {
+  it("the one toggle for the chat's tabs, the side chat and the Admin menu is the floating row's round item", () => {
+    // The edge tabs they replace are gone (planning/panels ruling 31); the shared look keeps the old checks.
+    const classes = SIDE_TOGGLE_CLASS.split(/\s+/);
+    for (const cls of ["shell-float", "text-muted-foreground", "hover:bg-accent", "hover:text-foreground"]) expect(classes).toContain(cls);
+    expect(SIDE_TOGGLE_CLASS).not.toMatch(/bg-primary|text-primary-foreground|shadow-lg|text-white|brand-icon|\/\d{2}\b/);
   });
 });
 

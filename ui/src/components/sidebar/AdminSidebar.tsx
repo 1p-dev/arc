@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, PanelLeft } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import NavMenu, { INACTIVE, RAIL_ROW, ROW_BASE, TOP_ROW } from "@/components/nav/NavMenu";
 import {
@@ -16,7 +16,7 @@ import {
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { SIDEBAR_RAIL_WIDTH, SIDEBAR_TAB_CLASSES } from "@/components/nav/sidebar-tab";
+import { SIDEBAR_RAIL_WIDTH } from "@/components/nav/sidebar-tab";
 import { useSidebarResize } from "@/hooks/useSidebarResize";
 import { EasySwoosh } from "@/components/EasySwoosh";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
@@ -145,35 +145,74 @@ export default function AdminSidebar({
           first menu row ended up against the head. Space that must not move
           belongs outside the thing that scrolls. */}
       <div
-        className={`shrink-0 h-[calc(var(--subtab-height)+20px)] flex items-center ${
+        className={`shrink-0 h-[calc(var(--subtab-height)+20px)] flex items-center gap-1 ${
           railed ? "justify-center px-0" : "pl-3"
         }`}
       >
-        <Link
-          // `/` restores a concrete project, which would silently drop the
-          // operator out of All projects on the way back from Admin.
-          to={projectsEnabled && allProjects ? "/dashboard" : "/"}
-          onClick={() => onNavigate?.()}
-          aria-label={railed ? "Back to site" : undefined}
-          title={railed ? "Back to site" : undefined}
-          className={`${railed ? RAIL_ROW : `${TOP_ROW} w-full`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
-        >
-          {/* The three swooshes alone, no bracket (operator ruling). Drawn a
-              size up from the row icons and pulled in by the difference, so
-              it centres on the icon column without widening it. */}
-          <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
-          {!railed && (
-            <span className="flex flex-1 items-center gap-1">
-              <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Back to site
-            </span>
-          )}
-        </Link>
+        {/* The menu's one toggle at the top left, as the main sidebar's icon is (planning/panels ruling 31): it
+            replaces the tab on the seam near the bottom, which sat over the page and moved as the menu narrowed.
+            Narrowed to the rail, the band holds the toggle and "Back to site" is the rail's first row. */}
+        {drawer ? null : (
+          <button
+            type="button"
+            onClick={() => setCollapsed(!collapsed)}
+            title={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-label={collapsed ? "Expand menu" : "Collapse menu"}
+            aria-expanded={!collapsed}
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[var(--radius-md)] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          >
+            <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        )}
+        {railed ? null : (
+          <Link
+            // `/` restores a concrete project, which would silently drop the
+            // operator out of All projects on the way back from Admin.
+            to={projectsEnabled && allProjects ? "/dashboard" : "/"}
+            onClick={() => onNavigate?.()}
+            aria-label={railed ? "Back to site" : undefined}
+            title={railed ? "Back to site" : undefined}
+            className={`${railed ? RAIL_ROW : `${TOP_ROW} min-w-0 flex-1`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
+          >
+            {/* The three swooshes alone, no bracket (operator ruling). Drawn a
+                size up from the row icons and pulled in by the difference, so
+                it centres on the icon column without widening it. */}
+            <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+            {!railed && (
+              <span className="flex flex-1 items-center gap-1">
+                <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Back to site
+              </span>
+            )}
+          </Link>
+        )}
       </div>
       {/* Solid sidebar colour on the scroller itself, as in SidebarRecentChats:
           text in a transparent scroller loses ClearType on Windows. */}
       <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none bg-sidebar">
         <nav className={`pb-3 space-y-1 ${railed ? "px-0" : "pl-3"}`}>
+          {railed ? (
+            <Link
+              // `/` restores a concrete project, which would silently drop the
+              // operator out of All projects on the way back from Admin.
+              to={projectsEnabled && allProjects ? "/dashboard" : "/"}
+              onClick={() => onNavigate?.()}
+              aria-label={railed ? "Back to site" : undefined}
+              title={railed ? "Back to site" : undefined}
+              className={`${railed ? RAIL_ROW : `${TOP_ROW} w-full`} ${ROW_BASE} ${INACTIVE} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring`}
+            >
+              {/* The three swooshes alone, no bracket (operator ruling). Drawn a
+                  size up from the row icons and pulled in by the difference, so
+                  it centres on the icon column without widening it. */}
+              <EasySwoosh className="h-6 w-6 -m-0.5 shrink-0" />
+              {!railed && (
+                <span className="flex flex-1 items-center gap-1">
+                  <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Back to site
+                </span>
+              )}
+            </Link>
+          ) : null}
           <NavMenu
             tree={tree}
             pathname={location.pathname}
@@ -227,23 +266,6 @@ export default function AdminSidebar({
           />
         )}
       </aside>
-
-      {/* Edge toggle tab, the same control the main sidebar uses. The `left` x
-          is the seam: expanded, the tab centres on it; collapsed, it nudges
-          right so about three quarters sits past the rail. */}
-      <button
-        onClick={() => setCollapsed(!collapsed)}
-        style={{ left: collapsed ? SIDEBAR_RAIL_WIDTH : width }}
-        className={`${SIDEBAR_TAB_CLASSES} bottom-20 ${
-          collapsed ? "-translate-x-1/4" : "-translate-x-1/2"
-        }`}
-        title={collapsed ? "Expand menu" : "Collapse menu"}
-        aria-label={collapsed ? "Expand menu" : "Collapse menu"}
-      >
-        {collapsed
-          ? <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-          : <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />}
-      </button>
     </>
   );
 }

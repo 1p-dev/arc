@@ -2,6 +2,7 @@ import { PanelRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePanelsToggle } from "@/lib/panels-toggle-store";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
+import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 
 const SHORTCUT_LABEL =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform) ? "⌘ \\" : "Ctrl + \\";
@@ -28,7 +29,7 @@ export function PanelsToggle() {
       aria-expanded={mode === "hide"}
       title={`${label} (${SHORTCUT_LABEL})`}
       className={cn(
-        "shell-float relative flex w-8 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [corner-shape:round]",
+        SIDE_TOGGLE_CLASS,
         mode === "hide" && "text-foreground",
         attention === "discover" && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
         attention === "activity" && "panel-activity-flash",

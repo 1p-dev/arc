@@ -10,7 +10,7 @@
 // across pages and reloads, and the same session is visible in the normal
 // chat list.
 
-import { ArrowUp, ChevronRight, Maximize2 } from "lucide-react";
+import { ArrowUp, Maximize2, PanelRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAui } from "@assistant-ui/store";
@@ -31,7 +31,7 @@ import { ensureSidebarChatInDefaultProject } from "./sidebarChatProject";
 import type { ToolEventInfo } from "@/hooks/useChatSync";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
 import { useAgentList } from "@/monitors/hooks";
-import { EDGE_TAB_BASE, EDGE_TAB_OFFSET } from "./edge-tab";
+import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { appendSiteMarker, buildSiteMarker } from "./site-marker";
 import { takeSiteAssistTurn, useSiteAssist } from "./SiteAssistContext";
 import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "./SiteAssistMobileTabs";
@@ -327,19 +327,6 @@ export default function SiteAssistPanel() {
         className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize z-20 hover:bg-primary/25 active:bg-primary/40 transition-colors touch-none"
         title="Drag to resize"
       />
-      {/* The close half of the open/close tab. Straddles the panel's left
-          border, so it reads as the panel's own pull-tab rather than a control
-          floating on the page. z-30 puts it over the resize handle, which runs
-          the full height underneath it -- the tab's 56px band is not draggable,
-          the rest of the border is. */}
-      <button
-        onClick={close}
-        title="Close Help"
-        aria-label="Close Help"
-        className={`absolute left-0 ${EDGE_TAB_OFFSET} z-30 -translate-x-1/2 rounded-lg ${EDGE_TAB_BASE}`}
-      >
-        <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
-      </button>
       {/* relative z-10: the title bar's shadow has to paint OVER the message
           list below it, and the list is a positioned sibling (it anchors the
           fade). Without a stacking order the shadow lands underneath.
@@ -374,6 +361,18 @@ export default function SiteAssistPanel() {
               <Maximize2 className="w-4 h-4 text-muted-foreground" />
             </button>
           )}
+          {/* The side chat's toggle at the top right, where Admin's reopens it (SiteAssistButton): one control in one
+              place (planning/panels ruling 31). It replaces the pull-tab that straddled the border halfway down. */}
+          <button
+            type="button"
+            onClick={close}
+            title="Close Help"
+            aria-label="Close Help"
+            aria-expanded={true}
+            className={`${SIDE_TOGGLE_CLASS} text-foreground`}
+          >
+            <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
