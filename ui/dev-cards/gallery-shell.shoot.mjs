@@ -1,12 +1,22 @@
 /**
- * Shots of the shell gallery (gallery-shell.tsx, planning/ui-shell Phase 3 and B14): the real desktop sidebar beside
- * the page column with the search pill and the status corner, at 1280 and 1440 wide, light and dark, in four states:
+ * Shots of the shell gallery (gallery-shell.tsx, planning/ui-shell Phase 3, Phase 4 and B14): the real desktop sidebar
+ * beside the page column with the search pill and the status corner, at 1280 and 1440 wide, light and dark. The Phase
+ * 4 set is two pages in their states, each shot named `<width>-<theme>-<page>-<state>.png`:
  *
- * - `pinned`: the single column in the flow, the one icon over its title row;
- * - `hidden`: only the icon left at the top left, the page column the full width;
- * - `peek`: hidden, with the sidebar shown over the page as a rest on the icon shows it (the pointer is parked inside
- *   the sidebar's box, so the real controller keeps it open);
- * - `account`: pinned, with the person's account menu open.
+ * - the landing (`/`, the greeting under the search pill and the full corner):
+ *   - `pinned`: the single column in the flow, the one icon over its title row;
+ *   - `hidden`: only the icon left at the top left, the page column the full width;
+ *   - `peek`: hidden, with the sidebar shown over the page as a rest on the icon shows it (the pointer is parked
+ *     inside the sidebar's box, so the real controller keeps it open);
+ *   - `account`: pinned, with the person's account menu open;
+ *   - `corner`: pinned, with the corner's chevron menu ("Show in this corner") open;
+ * - a chat (`/chat/...`, the real Thread at rest at its newest message, the full corner):
+ *   - `hidden`: the chat's controls right of the sidebar icon (B34);
+ *   - `pinned`: the baseline, the controls at the column's left inset;
+ *   - `peek`: the sidebar over the chat, its controls beneath it.
+ *
+ * Every page's console errors, warnings and uncaught exceptions are collected while it is shot and listed at the end
+ * (the run exits 0 either way; the list is for reading).
  *
  * Run vite from `ui/` on a free port first (`VITE_NO_HTTPS=1 npx vite --port 3474 --strictPort --host 127.0.0.1`; from a
  * lane worktree with a config of its own `cacheDir`, as dev-skills/testing-live says, so the main checkout's
@@ -35,7 +45,13 @@ const SIZES = [
   [1440, 900],
 ];
 const THEMES = ["light", "dark"];
-const STATES = ["pinned", "hidden", "peek", "account"];
+/** Each page and the states shot on it. */
+const SHOTS = [
+  ["landing", ["pinned", "hidden", "peek", "account", "corner"]],
+  ["chat", ["hidden", "pinned", "peek"]],
+];
+/** The states that open a menu, which the shot waits for. */
+const MENU_STATES = new Set(["account", "corner"]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Runs in the page: every line of text and every control and icon on screen, with its box to a hundredth of a pixel.
@@ -65,32 +81,48 @@ function drawn() {
 async function shoot(base, out) {
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined, args: ARGS });
+  /** Each distinct console message, with the shots it came from. */
+  const messages = new Map();
   try {
     for (const [width, height] of SIZES) {
       for (const theme of THEMES) {
-        for (const state of STATES) {
-          const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
-          const page = await context.newPage();
-          await page.goto(`${base}/dev-cards/gallery-shell.html?theme=${theme}&state=${state}&controls=0`);
-          await page.locator("aside[data-sidebar-navigation-scope] [data-sidebar-chat-list]").first().waitFor({ state: "attached" });
-          await page.evaluate(() => document.fonts.ready);
-          await sleep(1200);
-          if (state === "account") await page.getByRole("menu").waitFor();
-          // Park the pointer where no hover state shows: off the sidebar, or, for the peek, inside its box (the title
-          // row, right of the wordmark), where the controller keeps it open.
-          if (state === "peek") await page.mouse.move(150, 24);
-          else await page.mouse.move(width - 1, height - 1);
-          await sleep(300);
-          const file = path.join(out, `${width}-${theme}-${state}.png`);
-          await page.screenshot({ path: file, caret: "hide", animations: "disabled" });
-          writeFileSync(file.replace(/\.png$/, ".drawn.json"), `${JSON.stringify(await page.evaluate(drawn), null, 1)}\n`);
-          console.log(file);
-          await context.close();
+        for (const [pageName, states] of SHOTS) {
+          for (const state of states) {
+            const name = `${width}-${theme}-${pageName}-${state}`;
+            const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+            const page = await context.newPage();
+            const note = (text) => messages.set(text, [...(messages.get(text) ?? []), name]);
+            page.on("console", (message) => {
+              if (message.type() === "error" || message.type() === "warning") note(`${message.type()}: ${message.text()}`);
+            });
+            page.on("pageerror", (error) => note(`uncaught: ${error.message}`));
+            await page.goto(`${base}/dev-cards/gallery-shell.html?page=${pageName}&theme=${theme}&state=${state}&controls=0`);
+            await page.locator("aside[data-sidebar-navigation-scope] [data-sidebar-chat-list]").first().waitFor({ state: "attached" });
+            // The thread shows once it has settled at its newest message (B52); then its reveal runs.
+            if (pageName === "chat") await page.locator(".chat-thread-reveal").first().waitFor();
+            await page.evaluate(() => document.fonts.ready);
+            await sleep(pageName === "chat" ? 1500 : 1200);
+            if (MENU_STATES.has(state)) await page.getByRole("menu").waitFor();
+            // Park the pointer where no hover state shows: off the sidebar, or, for the peek, inside its box (the title
+            // row, right of the wordmark), where the controller keeps it open.
+            if (state === "peek") await page.mouse.move(150, 24);
+            else await page.mouse.move(width - 1, height - 1);
+            await sleep(300);
+            const file = path.join(out, `${name}.png`);
+            await page.screenshot({ path: file, caret: "hide", animations: "disabled" });
+            writeFileSync(file.replace(/\.png$/, ".drawn.json"), `${JSON.stringify(await page.evaluate(drawn), null, 1)}\n`);
+            console.log(file);
+            await context.close();
+          }
         }
       }
     }
   } finally {
     await browser.close();
+  }
+  console.log(messages.size === 0 ? "console: nothing" : `console: ${messages.size} distinct messages`);
+  for (const [text, shots] of messages) {
+    console.log(`  ${text.slice(0, 400)}\n    in ${shots.length} shot(s), first ${shots[0]}`);
   }
 }
 

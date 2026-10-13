@@ -11,11 +11,11 @@ disable-model-invocation: true
 
 # Memories (/manage/memories)
 
-The durable things agents remember, grouped into agent-owned and shared **Memory Spaces**. The list is scoped to the project selected in the global header, with audience filters, creation, rescan and recoverable trash; searching it is the top bar's box, not a field on the page. Three counts sit in a row under the title, and an **Explain more** button beside the title opens this panel with the question already asked. It updates live as memories and Spaces change. Talk to the operator about "what your assistant remembers", not registries and entries, unless they go technical.
+The durable things agents remember, grouped into agent-owned and shared **Memory Spaces**. The list is scoped to the project selected in the sidebar's project row, with audience filters, creation, rescan and recoverable trash; searching it is the search box in its header row. Three counts sit in a row under the title, and an **Explain more** button beside the title opens this panel with the question already asked. It updates live as memories and Spaces change. Talk to the operator about "what your assistant remembers", not registries and entries, unless they go technical.
 
 Memory Spaces are indexed by Fold, which embeds with its own models. The Admin **Embedding Models** page does not change how memories are found.
 
-**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, this page shows only that project's memory systems, and the empty state offers to add existing ones or switch back to Default Project. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
+**Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, this page shows only that project's memory systems, and the empty state offers to add existing ones or switch back to Default Project. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
 
 ## Acting on this page
 

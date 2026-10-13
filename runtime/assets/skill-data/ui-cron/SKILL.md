@@ -11,13 +11,13 @@ disable-model-invocation: true
 
 # Scheduled Jobs (/cron)
 
-Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly cleanup or hourly check, share this list with short timers created for a specific chat. The page lists when each will run. It lets the operator create, edit, run now and delete ordinary jobs. Searching the list is the top bar's box; the page has no search field of its own. Talk about "things that run on a schedule", not cron expressions, unless the operator goes technical.
+Ordinary jobs that run themselves on a schedule, such as a daily summary, weekly cleanup or hourly check, share this list with short timers created for a specific chat. The page lists when each will run. It lets the operator create, edit, run now and delete ordinary jobs. Searching the list is the search box in its header row. Talk about "things that run on a schedule", not cron expressions, unless the operator goes technical.
 
 Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** -- past fires with their outcome; the `/cron/<jobId>/<runTs>` route links straight to one specific run. Use these when the operator asks "did last night's job run" or "what happened on that run" -- point them at the exact run rather than the whole list.
 
 **When a task breaks, its owner is told without asking.** A **Scheduled task** notice appears in the chat the task is bound to, else the agent's main chat: "Daily summary did not finish", "... ran out of time at its 600s limit" or "... could not deliver its result", with "3 failures since it last worked." when it keeps failing. It does not come on every failed run, and "Daily summary is working again" follows once it recovers. It never quotes what the run produced, so open the run here to see why. Two rows look worse than they are: a run that started hours late after downtime drops its message on purpose and reads **not-delivered**, with no notice; and a run cut short by a restart reads "cron: job execution aborted before it finished", which nobody cancelled. The `cron-scheduling` skill has the rules, and how to turn the notice off.
 
-**Project scope.** The page follows the persisted scope in the global project dropdown. Choosing **All projects** there broadens jobs, run history and the read-only Flow triggers panel to the whole instance. A legacy `/cron?scope=all` link seeds that global selection once and remains the form used by the instance-wide header counter. Creating or changing project-owned schedules requires a concrete project; global mode disables those writes with the appropriate project-choice reason.
+**Project scope.** The page follows the persisted scope in the global project dropdown. Choosing **All projects** there broadens jobs, run history and the read-only Flow triggers panel to the whole instance. A legacy `/cron?scope=all` link seeds that global selection once and remains the form used by the status corner's instance-wide Scheduled counter. Creating or changing project-owned schedules requires a concrete project; global mode disables those writes with the appropriate project-choice reason.
 
 ## Current-chat timers
 

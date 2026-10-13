@@ -26,26 +26,24 @@
  * The composer is the real one: type into it (a focused field is the keyboard open, so the shell drops the tab bar, as
  * Layout.tsx does) and shrink the window by the keyboard's height to emulate a phone with its keyboard up.
  *
- * The chat controls are a copy of `ChatHeaderControls`' panel (its classes and its three triggers), because the real
- * one reads the session, project and folder stores; copied, so it can drift. The thread measures nothing of it but its
- * box, which is the same.
+ * The fixture thread, its runtime and the chat controls' stand-in (a copy of `ChatHeaderControls`' panel, because the
+ * real one reads the session, project and folder stores; copied, so it can drift) are shared with the desktop shell
+ * gallery's chat page (gallery-shell-thread.tsx). The thread measures nothing of the controls but their box, which is
+ * the same.
  */
 /* eslint-disable react-refresh/only-export-components */
 import { StrictMode, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { Activity, Bell, ChevronDown, Info, MoreVertical, PanelLeft, PanelRight } from "lucide-react";
+import { Activity, Bell, ChevronDown, PanelLeft } from "lucide-react";
 import "../src/index.css";
 import Thread from "../src/components/assistant-ui/thread";
-import { Button } from "../src/components/ui/button";
 import { useIsMobile } from "../src/hooks/use-mobile";
 import { useKeyboardOpen } from "../src/hooks/use-keyboard-open";
 import { SHELL_PHONE_ROW_CLEAR_PX, SHELL_PHONE_ROW_PX } from "../src/components/shell/usePhoneShellRow";
 import { PhoneLaneSlotContext, usePhoneLaneCornerLean } from "../src/components/shell/phone-lane";
 import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { SessionProvider } from "../src/contexts/SessionContext";
-import { AudioRecordingProvider } from "../src/contexts/AudioRecordingContext";
 import { ChatModelProvider } from "../src/contexts/ChatModelContext";
 import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -62,6 +60,7 @@ import { SidebarCollapseProvider } from "../src/contexts/SidebarCollapseContext"
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { INSTALLED_APP_CLASS } from "../src/lib/installed-app";
 import { createShellGateway } from "./gallery-shell-gateway";
+import { ControlsStandIn, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -72,148 +71,8 @@ const withDrawer = params.get("drawer") === "1";
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.classList.toggle(INSTALLED_APP_CLASS, params.get("app") === "installed");
 
-/** Five minutes ago at load, so every footer reads "5m ago" in every shot; or, with `when=old`, 9:41 three days ago. */
-const AT = params.get("when") === "old"
-  ? (() => {
-      const at = new Date(Date.now() - 3 * 86_400_000);
-      at.setHours(9, 41, 0, 0);
-      return at;
-    })()
-  : new Date(Date.now() - 5 * 60_000);
-
-/** `?model=` names another model, as a footer with a long model name needs. */
-const MODEL = params.get("model") ?? "anthropic/claude-opus-4-6";
-const USAGE = {
-  input: 1180,
-  output: 227,
-  cacheRead: 52_400,
-  cacheWrite: 820,
-  calls: 6,
-  last: { input: 210, output: 61, cacheRead: 10_200, cacheWrite: 140 },
-};
-const ACCOUNTING = { version: 1 as const, epoch: 1, sinceCompaction: { input: 9_400, output: 3_120, cacheRead: 402_000, cacheWrite: 6_100 } };
-
-function steps(prefix: string, count: number) {
-  return Array.from({ length: count }, (_, i) => ({
-    type: "tool-call" as const,
-    toolCallId: `${prefix}-${i}`,
-    toolName: i % 2 === 0 ? "web_search" : "web_fetch",
-    args: i % 2 === 0 ? { query: `pottery studio timetable ${i}` } : { url: `https://example.com/page-${i}` },
-    argsText: "{}",
-    result: "ok",
-  }));
-}
-
-let seq = 0;
-/** Transcript seqs and an entry locator, so each message carries its real actions menu (fork, rewind, delete, link). */
-function transcript(id: string) {
-  seq += 1;
-  return { transcriptSeqs: [seq], entryLocators: [{ entryId: `entry-${id}`, turnNo: seq }] };
-}
-
-function user(id: string, text: string): ThreadMessageLike {
-  return { id, role: "user", content: [{ type: "text", text }], createdAt: AT, metadata: { custom: transcript(id) } };
-}
-
-function reply(id: string, text: string, stepCount: number): ThreadMessageLike {
-  return {
-    id,
-    role: "assistant",
-    content: [...steps(id, stepCount), { type: "text", text }],
-    createdAt: AT,
-    status: { type: "complete", reason: "stop" },
-    metadata: { custom: { model: MODEL, provider: MODEL.split("/")[0], usage: USAGE, usageAccounting: ACCOUNTING, ...transcript(id) } },
-  };
-}
-
-const SLOTS = [
-  ["Mon 13 Oct", "18:00 to 19:30", "Pottery wheel taster", "90 minutes with Tamsin"],
-  ["Tue 14 Oct", null, "Fully booked", null],
-  ["Wed 15 Oct", "18:00 to 19:30", "Pottery wheel taster", "90 minutes with Tamsin"],
-  ["Thu 16 Oct", null, "Shop closed for kiln maintenance", null],
-  ["Fri 17 Oct", "17:00 to 18:30", "Pottery wheel taster", "90 minutes with Tamsin"],
-  ["Fri 17 Oct", "18:30 to 20:00", "Glazing evening", "Two hours, bring your fired pieces"],
-] as const;
-
-const TIMETABLE = [
-  "### Pottery wheel taster",
-  "",
-  "Here is what the studio has next week. Every taster is 90 minutes on the wheel with Tamsin, clay and firing included.",
-  "",
-  ...SLOTS.flatMap(([day, time, title, sub]) => [`**${day}**${time ? ` · ${time}` : ""}`, "", `${title}${sub ? `: ${sub}` : ""}`, ""]),
-  "The Wednesday slot has the most room left. Shall I hold a place for you?",
-].join("\n");
-
-const LONG_REPLY = [
-  "### Before you start",
-  "",
-  "1. Wear something you do not mind getting clay on; aprons are provided but the wheel throws slip further than you expect.",
-  "2. Short nails help. Long nails catch the clay as it turns and leave grooves in the wall of the pot.",
-  "3. Arrive ten minutes early so Tamsin can show you the wheel's pedal and the wedging table before the class starts.",
-  "",
-  "### What you take home",
-  "",
-  "Your pieces are trimmed, bisque fired and glazed by the studio over the following two weeks. You choose the glaze at the end of the session from the sample wall, and the studio texts you when the kiln is unloaded.",
-  "",
-  "### Cost and booking",
-  "",
-  "A taster is £38, payable when you book. Cancelling more than 48 hours ahead refunds in full; inside that, the studio offers another date instead.",
-  "",
-  "If you would like, I can book the Wednesday slot now and add it to your calendar with a reminder the day before.",
-].join("\n");
-
-const LONG: ThreadMessageLike[] = [
-  user("u1", "What's on at the pottery studio next week?"),
-  reply("a1", TIMETABLE, 8),
-  user("u2", "Is the Wednesday one good for a complete beginner?"),
-  reply("a2", "Yes. The taster is written for people who have never sat at a wheel: Tamsin starts with centring, and most people bring home two small bowls. The glazing evening is the one that needs fired pieces already.", 2),
-  user("u3", "Great. What should I know before I go?"),
-  reply("a3", LONG_REPLY, 8),
-];
-
-const SHORT: ThreadMessageLike[] = [
-  user("u1", "Is the studio open on Thursday?"),
-  reply("a1", "No, the shop is closed on Thursday 16 October for kiln maintenance. It opens again on Friday at 17:00.", 3),
-];
-
-function Chat({ children }: { children: ReactNode }) {
-  const [messages, setMessages] = useState<ThreadMessageLike[]>(threadKind === "short" ? SHORT : LONG);
-  const runtime = useExternalStoreRuntime({
-    messages,
-    isRunning: false,
-    convertMessage: (m: ThreadMessageLike) => m,
-    onNew: async (message) => {
-      setMessages((current) => [...current, { ...message, id: `u${current.length + 1}`, createdAt: new Date() } as ThreadMessageLike]);
-    },
-  });
-  return (
-    <AssistantRuntimeProvider runtime={runtime}>
-      {/* AgentRuntimeProvider's own provider, around the composer's recorder. */}
-      <AudioRecordingProvider onSendAudio={async () => {}} onSendAudioChunk={async () => {}}>
-        {children}
-      </AudioRecordingProvider>
-    </AssistantRuntimeProvider>
-  );
-}
-
-/** A copy of ChatHeaderControls' panel: its classes and its three triggers (preview, information, more). */
-function ControlsStandIn() {
-  const triggerClass =
-    "relative h-[26px] w-[26px] rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
-  return (
-    <div data-testid="chat-header-controls" className="shell-float pointer-events-auto flex items-center gap-1 px-1">
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Open preview panel">
-        <PanelRight className="h-4 w-4" strokeWidth={1.75} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat information">
-        <Info className="h-4 w-4" strokeWidth={1.75} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon" className={triggerClass} aria-label="Chat actions">
-        <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
-      </Button>
-    </div>
-  );
-}
+/** The fixture thread (gallery-shell-thread.tsx): `?model=` names the replies' model, `?when=old` dates them. */
+const THREADS = createGalleryThreads({ model: params.get("model"), when: params.get("when") });
 
 /**
  * The lane's status corner (ShellCorner on a phone): `rounds` round widgets, the bell and the chevron, giving way to
@@ -342,9 +201,9 @@ function Shell({ children }: { children: ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background text-xs text-muted-foreground"
           style={{ height: 64, display: "flex", alignItems: "center", justifyContent: "space-around" }}
         >
+          {/* BottomTabBar's three tabs: Automations folded into Dashboard, which Home lights (planning/ui-shell B65). */}
           <span>Chat</span>
           <span>Home</span>
-          <span>Automation</span>
           <span>Admin</span>
         </nav>
       ) : null}
@@ -370,7 +229,7 @@ function Page() {
         <SessionProvider>
           <ChatModelProvider agentId="main">
           <Shell>
-            <Chat>
+            <GalleryChat messages={threadKind === "short" ? THREADS.short : THREADS.long}>
               {/* ChatArtifactWorkspace's two mounts: `compact` on a phone, the plain desktop thread otherwise. */}
               <Thread
                 compact={isMobile}
@@ -380,7 +239,7 @@ function Page() {
                 onDeleteMessage={noop}
                 onRewindToMessage={noop}
               />
-            </Chat>
+            </GalleryChat>
           </Shell>
           </ChatModelProvider>
         </SessionProvider>

@@ -39,7 +39,7 @@ role lacks this surface — tell the operator, do not self-grant.
   node | other`). Sort by `totalTokens`, narrow with `activeMinutes`, filter by
   `kind`; `oc_sessions_history` opens a heavy one.
 - **Operator-visible too** (point them here): `/status`, `/usage`, `/usage cost`,
-  `/context list` in any chat; the topbar usage chips for provider quota windows.
+  `/context list` in any chat; the status corner's provider panel for provider quota windows.
 
 ## How to read it
 

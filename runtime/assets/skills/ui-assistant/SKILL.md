@@ -55,7 +55,7 @@ When the marker lists surface skills (`ui-models`, `ui-providers`, ...), load ea
 
 For an index of the site's main areas and which of them have dedicated coverage, load `ui-assistant-sitemap` — useful when the operator asks about a different part of the site than the one they are on, or you need to know whether a page has a skill before pointing them there.
 
-When the question is about the **chrome around the page** rather than the page itself — the header/topbar (search, usage chips, notes/inbox/tasks shortcuts), the sidebar, or anything else on screen that no page surface covers — search your skills for a site **layout** skill and load it if one exists. If there isn't one, say that part of the screen has no dedicated coverage yet and answer from what the operator describes.
+When the question is about the **chrome around the page** rather than the page itself (the status corner with its usage readouts, notes and notifications bell, search, the sidebar, or anything else on screen that no page surface covers), search your skills for a site **layout** skill and load it if one exists. If there isn't one, say that part of the screen has no dedicated coverage yet and answer from what the operator describes.
 
 ## Acting on pages
 

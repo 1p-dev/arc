@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Fold (/admin/fold)
 
-Fold keeps searchable memory and knowledge up to date. This Advanced page is the global overview across every Fold item the operator can access. It is not limited by the project selected in the header.
+Fold keeps searchable memory and knowledge up to date. This Advanced page is the global overview across every Fold item the operator can access. It is not limited by the project selected in the sidebar.
 
 Items are deduplicated, grouped by their Easy projects and connections, and identified to tools by an opaque `runtime_id`. Search filters the visible rows only. **Pause all** and **Resume all** still apply to the full accessible inventory, so state that scope clearly before confirming.
 

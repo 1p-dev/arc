@@ -22,8 +22,8 @@ Use the probe brief and verdict contract from `shakedown`. Blast radius: your ow
 | P.1 | `project_list`, `project_current`, `project_get` for this chat | all three agree on which project the chat is in |
 | P.2 | Create the scratch project, join an agent and a workspace with `project_membership` | both returned as members |
 | P.3 | Add a membership for an entity id that **does not exist** | rejected, rather than accepted and dangling |
-| P.4 | `operator_open_chat` for an agent in the scratch project | the chat opens **in that project**, not in whichever project the header currently shows |
-| P.5 | Switch this chat's project | the chat moves; the header's own selection is a separate thing and stays put |
+| P.4 | `operator_open_chat` for an agent in the scratch project | the chat opens **in that project**, not in whichever project the sidebar's project row currently shows |
+| P.5 | Switch this chat's project | the chat moves; the sidebar's own selection is a separate thing and stays put |
 | P.6 | `project_sessions` | exactly the chats in that project, no more |
 | P.7 | `chat_folders` create a folder, move a chat in, rename the chat | the new title shows inside the folder |
 | P.8 | `project_skills` for the scratch project | the project-scoped set differs from global where it should |

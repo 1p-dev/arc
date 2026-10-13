@@ -1,6 +1,6 @@
 ---
 name: easy-gateway-usage
-description: "Explain the top-bar Background services indicator, how outside tools use Easy's language models, why Fold indexing uses tokens, and the difference between its live gauge and persisted per-item Fold usage."
+description: "Explain the Background services tile in the status corner's provider panel, how outside tools use Easy's language models, why Fold indexing uses tokens, and the difference between its live gauge and persisted per-item Fold usage."
 metadata:
   easy:
     emoji: "🔌"
@@ -11,13 +11,13 @@ disable-model-invocation: true
 
 # Background services and usage
 
-The provider menu includes a **Background services** section. It answers "what is using my AI in the background?". Keep it distinct from the provider account rows:
+The provider panel, opened from the status corner, includes a **Background services** tile. It answers "what is using my AI in the background?". Keep it distinct from the provider account rows:
 
 - **Provider accounts** show where language-model use lands, including quotas and account faults.
 - **Background services** show which Easy services are calling those models.
 - The [Fold page](/admin/fold) shows persisted Fold usage for each searchable-memory item.
 
-The header is a live in-memory gauge. Its one-hour and 24-hour figures only reach back to the last runtime restart, so it is not an accounting ledger. The Fold page and the `fold_status` tool read persisted per-item Fold usage; the Usage page is the wider provider and agent accounting view.
+That tile is a live in-memory gauge. Its one-hour and 24-hour figures only reach back to the last runtime restart, so it is not an accounting ledger. The Fold page and the `fold_status` tool read persisted per-item Fold usage; the Usage page is the wider provider and agent accounting view.
 
 ## What the completions runtime is
 

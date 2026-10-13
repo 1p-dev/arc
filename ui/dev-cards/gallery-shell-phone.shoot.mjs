@@ -21,7 +21,8 @@
  * controls' backdrop blur over the page wash, text edges), none of them by more than 8 levels; a layout change moves
  * thousands. Each shot also writes `<name>.drawn.json`: every line of text and every control on screen with its box,
  * which `compare` diffs too, so a tree that only rewraps elements but draws the same things reads as the same.
- * Chrome is the keyring-free launch.
+ * Every page's console errors, warnings and uncaught exceptions are collected while it is shot and listed at the end
+ * (the run exits 0 either way; the list is for reading). Chrome is the keyring-free launch.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -81,6 +82,8 @@ function drawn() {
 async function shoot(base, out) {
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined, args: ARGS });
+  /** Each distinct console message, with the shots it came from. */
+  const messages = new Map();
   try {
     for (const [width, height] of SIZES) {
       const phone = width < 768;
@@ -89,6 +92,11 @@ async function shoot(base, out) {
         for (const state of states) {
           const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: phone, hasTouch: phone });
           const page = await context.newPage();
+          const note = (text) => messages.set(text, [...(messages.get(text) ?? []), `${width}-${theme}-${state}`]);
+          page.on("console", (message) => {
+            if (message.type() === "error" || message.type() === "warning") note(`${message.type()}: ${message.text()}`);
+          });
+          page.on("pageerror", (error) => note(`uncaught: ${error.message}`));
           await page.route("**/__avatars__/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: AVATAR }));
           const query = `theme=${theme}${state === "short" ? "&thread=short" : ""}`;
           await page.goto(`${base}/dev-cards/gallery-shell-phone.html?${query}`);
@@ -120,6 +128,10 @@ async function shoot(base, out) {
     }
   } finally {
     await browser.close();
+  }
+  console.log(messages.size === 0 ? "console: nothing" : `console: ${messages.size} distinct messages`);
+  for (const [text, shots] of messages) {
+    console.log(`  ${text.slice(0, 400)}\n    in ${shots.length} shot(s), first ${shots[0]}`);
   }
 }
 

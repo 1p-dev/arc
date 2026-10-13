@@ -1,39 +1,58 @@
 /**
- * The shell gallery (planning/ui-shell, Phase 3 and B14): the real desktop sidebar (`Sidebar.tsx`: the one top-left
- * icon, the title row, the project row, the nav, the real chat list, the person's card and its account menu) beside
- * the page column as `Layout.tsx` frames it (the floating search pill and the status corner over a stand-in landing),
- * over a fake gateway that answers every read with fixture data. Nothing here ships; it sits outside the app's entry
- * graph and is served by `vite` from `ui/` at `/dev-cards/gallery-shell.html`. `ui/e2e/shell-sidebar-peek.spec.ts`
- * drives it and `gallery-shell.shoot.mjs` shoots it.
+ * The shell gallery (planning/ui-shell, Phase 3, Phase 4 and B14): the real desktop sidebar (`Sidebar.tsx`: the one
+ * top-left icon, the title row, the project row, the nav, the real chat list, the person's card and its account menu)
+ * beside the page column as `Layout.tsx` frames it today (the floating search pill's layer and the status corner's
+ * layer with its anchor), over a fake gateway that answers every read with fixture data. Nothing here ships; it sits
+ * outside the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-shell.html`.
+ * `ui/e2e/shell-sidebar-peek.spec.ts` drives it and `gallery-shell.shoot.mjs` shoots it.
+ *
+ * Two pages, each at the route the app gives it, so the corner shows what it shows there:
+ * - the landing (`/`): a stand-in for the new-chat page's greeting, under the search pill, with the full corner (B33);
+ * - a chat (`/chat/agent/main/chat-2`, the fixture list's "Pottery studio timetable"): the real `Thread` with the
+ *   fixture thread (gallery-shell-thread.tsx, shared with the phone gallery) inside the page column, as
+ *   ChatArtifactWorkspace mounts it on the desktop, with the chat controls' stand-in in its top-left slot. The thread
+ *   reads the sidebar's state itself (`useSidebarCollapse`), so its controls stand 16px in while the sidebar is
+ *   pinned and right of the one sidebar icon while it is hidden or peeking (B34), exactly as in the app. No pill on a
+ *   chat (B6); the corner is full on a chat route (B33).
+ *
+ * The corner shows the B44 defaults over the fixtures: 3 running agents and 2 running jobs (both "whenActive", B43; the
+ * jobs segment carries the spinning count, B67), the provider status (three accounts, "3 ok") and the resources
+ * readout, then the bell and the chevron.
  *
  * Query parameters:
- * - `state=pinned|hidden|peek|account`: how the sidebar starts. `pinned` (the default) and `hidden` seed the browser's
- *   remembered choice (`aa:sidebarHidden`, B8); `peek` starts hidden and shows the sidebar over the page as a rest on
- *   the icon would (the real controller then owns it: a pointer leaving the sidebar's box closes it); `account` starts
- *   pinned with the account menu open.
+ * - `page=landing|chat`: which page the column shows (default `landing`).
+ * - `state=pinned|hidden|peek|account|corner`: how the shell starts. `pinned` (the default) and `hidden` seed the
+ *   browser's remembered choice (`aa:sidebarHidden`, B8); `peek` starts hidden and shows the sidebar over the page as
+ *   a rest on the icon would (the real controller then owns it: a pointer leaving the sidebar's box closes it);
+ *   `account` starts pinned with the account menu open; `corner` starts pinned with the corner's chevron menu ("Show in
+ *   this corner") open. Both menus are opened as a press opens them.
  * - `theme=dark`.
  * - `chats=0`: an empty chat list (the first-run look).
  * - `controls=0`: no control strip (for shots).
  *
- * The control strip at the bottom right sets the same four states live. "Peeking" lasts until the pointer moves off
- * the sidebar's box, as the real controller decides (the strip itself is off it).
+ * The control strip at the bottom right sets the same five states live and switches the page (a reload with
+ * `?page=`). "Peeking" lasts until the pointer moves off the sidebar's box, as the real controller decides (the strip
+ * itself is off it).
  *
  * The gateway is a stand-in (`createShellGateway` in gallery-shell-gateway.ts, shared with the phone gallery's
  * drawer): the agents, projects, project members, the chat pages, Trash's count, the operator's card, the site's
- * settings, today's usage and the resources snapshot are fixtures; everything else answers an empty object, which every
- * reader here treats as "nothing yet". The monitors the app starts elsewhere (agents in GatewayProvider, projects in
- * ProjectProvider) are started on this fake.
+ * settings, today's usage, the resources snapshot and the provider accounts are fixtures; everything else answers an
+ * empty object, which every reader here treats as "nothing yet". The monitors the app starts elsewhere (agents in
+ * GatewayProvider, projects in ProjectProvider) are started on this fake. The job counts are what Layout reads from
+ * its header stats; here they are constants.
  */
 /* eslint-disable react-refresh/only-export-components */
-import { StrictMode, useEffect, type ReactNode } from "react";
+import { StrictMode, useEffect, useMemo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
+import Thread from "../src/components/assistant-ui/thread";
 import Sidebar from "../src/components/sidebar/Sidebar";
 import { ShellSearch } from "../src/components/shell/ShellSearch";
 import { useShellSearch } from "../src/components/shell/useShellSearch";
 import { ShellCorner } from "../src/components/shell/ShellCorner";
+import { isFullCornerRoute } from "../src/components/shell/useShellCorner";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { GatewayContext } from "../src/gateway/store";
 import { agentsMonitor } from "../src/monitors/instances";
@@ -43,21 +62,29 @@ import { SiteSettingsProvider } from "../src/contexts/SiteSettingsContext";
 import { OperatorIdentityProvider } from "../src/contexts/OperatorIdentityContext";
 import { HeaderSearchProvider } from "../src/contexts/HeaderSearchContext";
 import { TrashActionProvider } from "../src/contexts/TrashActionContext";
+import { ChatModelProvider } from "../src/contexts/ChatModelContext";
+import { VoiceSettingsProvider } from "../src/contexts/VoiceSettingsContext";
 import {
   SIDEBAR_HIDDEN_STORAGE_KEY,
   SidebarCollapseProvider,
   useSidebarCollapse,
 } from "../src/contexts/SidebarCollapseContext";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
+import { chatPathForSessionKey } from "../src/lib/chat-routes";
+import { usePanelsOpen } from "../src/lib/panels-open-store";
 import { createShellGateway } from "./gallery-shell-gateway";
+import { ControlsStandIn, GalleryChat, createGalleryThreads } from "./gallery-shell-thread";
 
-type ShellState = "pinned" | "hidden" | "peek" | "account";
+type ShellState = "pinned" | "hidden" | "peek" | "account" | "corner";
+type ShellPage = "landing" | "chat";
+
+const STATES: readonly ShellState[] = ["pinned", "hidden", "peek", "account", "corner"];
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
 const requested = params.get("state");
-const initialState: ShellState =
-  requested === "hidden" || requested === "peek" || requested === "account" ? requested : "pinned";
+const initialState: ShellState = STATES.find((state) => state === requested) ?? "pinned";
+const page: ShellPage = params.get("page") === "chat" ? "chat" : "landing";
 const withChats = params.get("chats") !== "0";
 const withControls = params.get("controls") !== "0";
 document.documentElement.classList.toggle("dark", theme === "dark");
@@ -76,11 +103,26 @@ try {
 const gateway = createShellGateway({ chats: withChats });
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
+/** The chat page's chat: the fixture list's "Pottery studio timetable", the conversation the fixture thread is. */
+const CHAT_SESSION_KEY = "agent:main:chat-2";
+const INITIAL_ENTRY = page === "chat" ? chatPathForSessionKey(CHAT_SESSION_KEY) : "/";
+/** What Layout reads from its header stats (runsActive, scheduledTasksEnabled) for the corner. */
+const ACTIVE_JOBS = 2;
+const SCHEDULED_TASKS = 3;
+
 /* ---------- the shell ---------- */
 
-/** Layout.tsx's page column: the search pill's and the corner's zero-height rows, then the page. */
+/**
+ * Layout.tsx's page column as it is today: the search pill's zero-height row (wide screens; the landing only, B6),
+ * the corner's zero-height layer against the column's top with its anchor 10px down on a chat route without tabs and
+ * centred on the pages' header band elsewhere (B49), then `<main>`. The page's own wash (`page-backdrop`, as Index.tsx
+ * paints it) is inside.
+ */
 function PageColumn({ children }: { children: ReactNode }) {
   const shellSearch = useShellSearch();
+  const { pathname } = useLocation();
+  const panelsOpen = usePanelsOpen();
+  const fullCorner = isFullCornerRoute(pathname) && !panelsOpen;
   return (
     <div data-shell-page-column className="flex-1 flex flex-col min-w-0 relative">
       <div data-shell-search-layer className="pointer-events-none relative z-30 hidden h-0 shrink-0 lg:block">
@@ -88,12 +130,19 @@ function PageColumn({ children }: { children: ReactNode }) {
           <ShellSearch model={shellSearch} />
         </div>
       </div>
-      <div data-shell-corner-layer className="pointer-events-none relative z-30 hidden h-0 shrink-0 md:block">
-        <div className="absolute right-3 top-2.5">
-          <ShellCorner activeJobs={2} scheduledTasks={3} />
+      <div data-shell-corner-layer className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0">
+        <div
+          data-shell-corner-anchor={fullCorner ? "full" : "bell"}
+          className={
+            fullCorner
+              ? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"
+              : "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"
+          }
+        >
+          <ShellCorner activeJobs={ACTIVE_JOBS} scheduledTasks={SCHEDULED_TASKS} />
         </div>
       </div>
-      <main data-sidebar-page-surface className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10">
+      <main data-sidebar-page-surface className="flex-1 min-h-0 min-w-0 overflow-hidden relative z-10 outline-none">
         <div className="page-backdrop flex h-full w-full flex-col bg-background">{children}</div>
       </main>
     </div>
@@ -118,22 +167,61 @@ function Landing() {
   );
 }
 
+const THREADS = page === "chat" ? createGalleryThreads() : null;
+const noop = () => {};
+
 /**
- * Opens the account menu as a press on the person's card does: Radix opens a menu on the primary button's
- * pointerdown, and a pointer open (unlike Enter) leaves no row highlighted, as the mock draws it.
+ * The chat page: the real Thread with the fixture thread, as ChatArtifactWorkspace mounts it on the desktop with no
+ * tabs open (its panel group's relative box, then the panel's flex column), the composer's providers around it as
+ * Index.tsx and AgentRuntimeProvider give them. The controls in the top-left slot are ChatHeaderControls' stand-in.
  */
-function openAccountMenu() {
-  const card = document.querySelector<HTMLElement>('[data-sidebar-user-row] [title="Account menu"]');
-  card?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+function ChatPage() {
+  const controls = useMemo(() => <ControlsStandIn />, []);
+  if (!THREADS) return null;
+  return (
+    <VoiceSettingsProvider>
+      <ChatModelProvider agentId="main">
+        <GalleryChat messages={THREADS.long}>
+          <div className="relative h-full min-h-0 min-w-0 w-full overflow-hidden">
+            <div className="flex h-full min-h-0 flex-col">
+              <Thread
+                topLeft={controls}
+                placeholder="Write to Mai..."
+                agentName="main"
+                onForkAtMessage={noop}
+                onDeleteMessage={noop}
+                onRewindToMessage={noop}
+              />
+            </div>
+          </div>
+        </GalleryChat>
+      </ChatModelProvider>
+    </VoiceSettingsProvider>
+  );
 }
+
+/**
+ * Opens a Radix menu as a press on its trigger does: Radix opens a menu on the primary button's pointerdown, and a
+ * pointer open (unlike Enter) leaves no row highlighted, as the mock draws it.
+ */
+function pressOpen(selector: string) {
+  const trigger = document.querySelector<HTMLElement>(selector);
+  trigger?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+}
+
+/** The account menu, from the person's card. */
+const openAccountMenu = () => pressOpen('[data-sidebar-user-row] [title="Account menu"]');
+/** The corner's "Show in this corner" menu, from its chevron. */
+const openCornerMenu = () => pressOpen("[data-shell-corner-chevron]");
 
 /** Applies `?state=` once the shell is up, and the control strip's buttons after. */
 function StateControls() {
   const { hidden, peeking, setHidden, setPeeking } = useSidebarCollapse();
   useEffect(() => {
     if (initialState === "peek") setPeeking(true);
-    if (initialState === "account") {
-      const timer = window.setTimeout(openAccountMenu, 50);
+    const open = initialState === "account" ? openAccountMenu : initialState === "corner" ? openCornerMenu : null;
+    if (open) {
+      const timer = window.setTimeout(open, 50);
       return () => window.clearTimeout(timer);
     }
     return undefined;
@@ -157,11 +245,19 @@ function StateControls() {
       {label}
     </button>
   );
+  const goToPage = (next: ShellPage) => {
+    const search = new URLSearchParams(window.location.search);
+    search.set("page", next);
+    window.location.search = search.toString();
+  };
   return (
     <div
       data-gallery-controls
       style={{ position: "fixed", right: 12, bottom: 12, zIndex: 60, display: "flex", gap: 6 }}
     >
+      {button("Landing", page === "landing", () => goToPage("landing"))}
+      {button("Chat", page === "chat", () => goToPage("chat"))}
+      <span aria-hidden="true" style={{ width: 6 }} />
       {button("Pinned", !hidden, () => setHidden(false))}
       {button("Hidden", hidden && !peeking, () => setHidden(true))}
       {button("Peeking", hidden && peeking, () => {
@@ -171,6 +267,9 @@ function StateControls() {
       {button("Account menu", false, () => {
         setHidden(false);
         window.setTimeout(openAccountMenu, 0);
+      })}
+      {button("Corner menu", false, () => {
+        window.setTimeout(openCornerMenu, 0);
       })}
     </div>
   );
@@ -182,13 +281,12 @@ function Shell() {
     return () => agentsMonitor.stop();
   }, []);
   return (
-    <div className="flex flex-col bg-background text-foreground" style={{ height: "100dvh" }}>
-      {/* Layout.tsx's shell row: the box the hidden sidebar slides out of and the one icon floats over. */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col bg-background text-foreground overflow-clip" style={{ height: "100dvh" }}>
+      {/* Layout.tsx's shell row: the box the hidden sidebar slides out of and the one icon floats over. It clips and
+          never scrolls (B46). */}
+      <div className="relative flex flex-1 min-h-0 overflow-clip">
         <Sidebar />
-        <PageColumn>
-          <Landing />
-        </PageColumn>
+        <PageColumn>{page === "chat" ? <ChatPage /> : <Landing />}</PageColumn>
       </div>
       <StateControls />
     </div>
@@ -201,7 +299,7 @@ function Page() {
       <QueryClientProvider client={queryClient}>
         <SiteAssistProvider>
           <TooltipProvider>
-            <MemoryRouter initialEntries={["/"]}>
+            <MemoryRouter initialEntries={[INITIAL_ENTRY]}>
               <SiteSettingsProvider>
                 <OperatorIdentityProvider>
                   <ProjectProvider>

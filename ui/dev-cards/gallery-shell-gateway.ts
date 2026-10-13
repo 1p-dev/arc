@@ -1,8 +1,9 @@
 /**
- * The shell galleries' stand-in gateway (planning/ui-shell, Phase 3 and B14): the agents, projects, project members, the
- * chat pages, Trash's count, the operator's card, the site's settings, today's usage and the resources snapshot are
- * fixtures; everything else answers an empty object, which every reader of the shell treats as "nothing yet". Shared by
- * `gallery-shell.tsx` (the desktop sidebar) and `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
+ * The shell galleries' stand-in gateway (planning/ui-shell, Phase 3, Phase 4 and B14): the agents, projects, project
+ * members, the chat pages, Trash's count, the operator's card, the site's settings, today's usage, the resources
+ * snapshot and the provider accounts are fixtures; everything else answers an empty object, which every reader of the
+ * shell treats as "nothing yet". Shared by `gallery-shell.tsx` (the desktop sidebar, the corner and the chat page) and
+ * `gallery-shell-phone.tsx` (the phone drawer's sidebar, `?drawer=1`).
  * Nothing here ships; it sits outside the app's entry graph.
  */
 import type { GatewayClient } from "../src/gateway/client";
@@ -162,6 +163,27 @@ function answer(method: string, params: Record<string, unknown>, CHATS: ChatRow[
       return { prefs: {} };
     case "providers.health":
       return { updatedAt: Date.now(), issues: [] };
+    case "onboard.status":
+      // Two subscription accounts and a local model server, so the corner's provider segment reads "3 ok" as an
+      // instance with providers does, rather than a bare 0.
+      return {
+        providers: [
+          {
+            id: "anthropic:default",
+            provider: "anthropic",
+            type: "oauth",
+            account: { provider: "anthropic", profileSource: "oauth", email: "ada@example.com", planLabel: "Max", fetchedAt: Date.now() },
+          },
+          {
+            id: "openai-codex:default",
+            provider: "openai-codex",
+            type: "oauth",
+            account: { provider: "openai-codex", profileSource: "oauth", email: "ada@example.com", planLabel: "Pro", fetchedAt: Date.now() },
+          },
+          { id: "ollama:default", provider: "ollama", type: "api_key" },
+        ],
+        accountOrder: {},
+      };
     case "permission.request.list":
       return { requests: [] };
     case "debug.session.tokenUsage":
