@@ -339,7 +339,7 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
             No sessions in this run yet. Start the run to spawn the coordinator.
           </div>
         ) : (
-          <ul className="py-1">
+          <ul className="px-1.5 py-1">
             {ordered.map((session) => {
               const agent = agentMap.get(session.agentId);
               const avatarUrl = getAgentAvatarUrl(agent ?? { id: session.agentId });
@@ -352,12 +352,16 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
               const idleLabel = rowIdleLabel(session);
               return (
                 <li key={`${session.sessionKey}:${session.taskId ?? "_"}`}>
+                  {/* The selected session is the sidebar's Active row (planning/ui-shell B23): the Active tone, one
+                      step past hover. The old tint was 10% of a colour the shell made pale, so it vanished. */}
                   <button
+                    type="button"
                     onClick={() => onSelectSession(session)}
-                    className={`w-full flex items-start gap-2.5 px-3 py-2 text-left transition-colors ${
+                    aria-current={isSelected ? "true" : undefined}
+                    className={`w-full flex items-start gap-2.5 rounded-[9px] px-2.5 py-2 text-left transition-colors ${
                       isSelected
-                        ? "bg-sidebar-primary/10 border-l-2 border-sidebar-primary"
-                        : "hover:bg-accent border-l-2 border-transparent"
+                        ? "bg-sidebar-primary text-sidebar-primary-foreground"
+                        : "hover:bg-sidebar-accent"
                     }`}
                   >
                     <div className="relative shrink-0">
