@@ -290,7 +290,7 @@ export function BrandingSettingsForm({
                 onRemove={askRemoveLogo}
                 label="Display logo"
                 sizeClassName="h-28 w-56 sm:w-64"
-                hint="The sign-in screen, the dashboard's branding card and the link-preview image shared to chat and social. The sign-in screen shows it on a dark background, so a logo with light lettering reads best there. Proportions are preserved, so a wide wordmark stays wide."
+                hint="The sign-in screen and the link-preview image shared to chat and social. The sign-in screen shows it on a dark background, so a logo with light lettering reads best there. Proportions are preserved, so a wide wordmark stays wide."
               />
             </div>
             <div className="space-y-1.5">

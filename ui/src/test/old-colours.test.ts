@@ -137,7 +137,7 @@ describe("hard-coded old colours", () => {
     expect(read("src/index.css")).toMatch(/input,\s*progress \{\s*accent-color: hsl\(var\(--primary\)\);/);
   });
 
-  it("the dashboard wears the shared page wash, and its branding card has no grey glow", () => {
+  it("the dashboard wears the shared page wash, and its status cards have no grey glow", () => {
     const dashboard = read("src/pages/Dashboard.tsx");
     expect(dashboard).toContain("page-backdrop");
     expect(dashboard).not.toContain("--brand-icon");

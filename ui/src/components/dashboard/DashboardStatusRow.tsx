@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -9,7 +9,6 @@ import {
   Gauge,
 } from "lucide-react";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useProject } from "@/contexts/ProjectContext";
 import {
   useProviderHealth,
@@ -28,6 +27,8 @@ interface Metric {
   label: string;
   value: ReactNode;
   detail?: string;
+  /** Hover text, for a value whose parts need naming. */
+  title?: string;
   href?: string;
   ariaLabel?: string;
 }
@@ -82,12 +83,13 @@ function StatusCard({
             key={metric.label}
             to={metric.href}
             aria-label={metric.ariaLabel}
+            title={metric.title}
             className="min-w-0 rounded-lg -m-1 p-1 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {content}
           </Link>
         ) : (
-          <div key={metric.label} className="min-w-0">
+          <div key={metric.label} className="min-w-0" title={metric.title}>
             {content}
           </div>
         );
@@ -115,60 +117,6 @@ function StatusCard({
     <Link to={href} aria-label={ariaLabel} className={cn(STATUS_CARD_CLASS, className)}>
       {header}
       {metricsGrid}
-    </Link>
-  );
-}
-
-function BrandLogo({ candidates, name }: { candidates: string[]; name: string }) {
-  const [candidateIndex, setCandidateIndex] = useState(0);
-  const logoSrc = candidates[candidateIndex];
-
-  if (!logoSrc) {
-    return (
-      <div className="line-clamp-2 text-2xl font-semibold leading-tight text-foreground">
-        {name}
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={logoSrc}
-      alt={name}
-      className="h-auto w-full max-h-24 max-w-full object-contain object-left"
-      onError={() => setCandidateIndex((index) => index + 1)}
-    />
-  );
-}
-
-function BrandingCard() {
-  const { settings, siteLogoUrl } = useSiteSettings();
-  const logoCandidates = useMemo(
-    () => [...new Set([siteLogoUrl, settings.siteLogoDataUrl].filter(Boolean))] as string[],
-    [settings.siteLogoDataUrl, siteLogoUrl],
-  );
-  const candidateKey = logoCandidates.join("\u0000");
-  const tagline = settings.siteDescription.trim();
-
-  return (
-    <Link
-      to="/admin/branding"
-      aria-label="Open branding settings"
-      className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring 2xl:w-fit 2xl:max-w-[16rem]"
-    >
-      <div className="relative flex min-h-0 flex-1 items-center">
-        <BrandLogo
-          key={candidateKey}
-          candidates={logoCandidates}
-          name={settings.siteName}
-        />
-      </div>
-      <div className="relative mt-2 flex items-end gap-3">
-        <p className="min-w-0 flex-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-          {tagline || settings.siteName}
-        </p>
-        <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-      </div>
     </Link>
   );
 }
@@ -345,8 +293,7 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
 
   return (
     <section aria-label="Dashboard overview" className="w-full">
-      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[fit-content(16rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
-        <BrandingCard />
+      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.35fr)_minmax(15rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
         <CurrentProjectCard project={selectedProject} loading={projectLoading} />
         <StatusCard
           title="Live work"
@@ -368,8 +315,19 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
             },
             {
               label: "Commands",
-              value: resourceReady ? snapshot?.activity.activeTasks ?? 0 : "–",
-              detail: resourceReady ? `${snapshot?.activity.queuedTasks ?? 0} queued` : undefined,
+              // Running / queued on one line, so the three figures share a
+              // baseline instead of the queue adding a line under one of them.
+              value: resourceReady ? (
+                <>
+                  {snapshot?.activity.activeTasks ?? 0}
+                  <span className="ml-1 text-base font-medium text-muted-foreground">
+                    / {snapshot?.activity.queuedTasks ?? 0}
+                  </span>
+                </>
+              ) : "–",
+              title: resourceReady
+                ? `${snapshot?.activity.activeTasks ?? 0} running, ${snapshot?.activity.queuedTasks ?? 0} queued`
+                : undefined,
               href: "/manage/active-agents/by-project",
               ariaLabel: resourceReady
                 ? `Open commands: ${snapshot?.activity.activeTasks ?? 0} active, ${snapshot?.activity.queuedTasks ?? 0} queued`
@@ -417,7 +375,6 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
           ariaLabel="Open system resources"
           icon={<Gauge className="h-4 w-4" />}
           accentClass={resourceReady ? resourceAccent : "text-muted-foreground"}
-          className="sm:col-span-2 lg:col-span-2 2xl:col-span-1"
           metrics={[
             {
               label: "CPU",

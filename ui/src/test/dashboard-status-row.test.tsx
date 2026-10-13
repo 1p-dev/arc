@@ -8,14 +8,6 @@ import type { AutomationCard as AutomationCardModel } from "@/lib/automations";
 import type { ProviderHealthSummary, ProviderUsageSummary } from "@/gateway/providerUsage";
 
 const state = vi.hoisted(() => ({
-  site: {} as {
-    settings: {
-      siteName: string;
-      siteDescription: string;
-      siteLogoDataUrl?: string;
-    };
-    siteLogoUrl?: string;
-  },
   project: {} as Record<string, unknown>,
   feed: {} as AutomationsFeed,
   resources: {} as Record<string, unknown>,
@@ -29,9 +21,6 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/contexts/SiteSettingsContext", () => ({
-  useSiteSettings: () => state.site,
-}));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => state.project,
 }));
@@ -82,14 +71,6 @@ function automationCard(overrides: Partial<AutomationCardModel>): AutomationCard
 }
 
 beforeEach(() => {
-  state.site = {
-    settings: {
-      siteName: "Northstar",
-      siteDescription: "Move the work that matters",
-      siteLogoDataUrl: "data:image/png;base64,fallback",
-    },
-    siteLogoUrl: "https://example.test/wide-logo.png",
-  };
   state.project = {
     enabled: true,
     selectedProjectId: project.id,
@@ -163,19 +144,11 @@ function renderStatusRow() {
 }
 
 describe("DashboardStatusRow", () => {
-  it("shows wide branding and links every summary to its relevant surface", () => {
+  it("starts with the current project, with no instance card, and links every summary to its relevant surface", () => {
     renderStatusRow();
 
-    const branding = screen.getByRole("link", { name: "Open branding settings" });
-    expect(branding).toHaveAttribute("href", "/admin/branding");
-    expect(within(branding).getByRole("img", { name: "Northstar" })).toHaveClass(
-      "h-auto",
-      "w-full",
-      "max-h-24",
-      "max-w-full",
-      "object-contain",
-    );
-    expect(within(branding).getByText("Move the work that matters")).toBeInTheDocument();
+    // The instance's branding card left the row (operator, 2026-10-13).
+    expect(screen.queryByRole("link", { name: "Open branding settings" })).not.toBeInTheDocument();
 
     const overview = screen.getByRole("region", { name: "Dashboard overview" });
     const overviewLinks = within(overview).getAllByRole("link");
@@ -185,21 +158,14 @@ describe("DashboardStatusRow", () => {
       "justify-stretch",
       "grid-cols-1",
       "sm:grid-cols-2",
-      "lg:grid-cols-3",
     );
     expect(overview.firstElementChild).not.toHaveClass("px-1");
     expect(overview.firstElementChild).toHaveClass(
-      "2xl:grid-cols-[fit-content(16rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
+      "xl:grid-cols-[minmax(0,1.35fr)_minmax(15rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
     );
-    expect(overviewLinks[0]).toBe(branding);
-    expect(branding).toHaveClass("min-w-0");
-    expect(branding).toHaveClass("w-full");
-    expect(branding).toHaveClass("2xl:w-fit", "2xl:max-w-[16rem]");
-    expect(branding).toHaveClass("transition-[border-color,box-shadow]");
-    expect(branding).not.toHaveClass("hover:-translate-y-0.5");
 
     const currentProject = screen.getByRole("link", { name: "Open Client Launch project" });
-    expect(overviewLinks[1]).toBe(currentProject);
+    expect(overviewLinks[0]).toBe(currentProject);
     expect(currentProject).toHaveClass("min-w-0");
     expect(currentProject).toHaveClass("w-full");
     expect(currentProject).toHaveClass("transition-[border-color,box-shadow]");
@@ -220,7 +186,10 @@ describe("DashboardStatusRow", () => {
     expect(liveCard).not.toHaveClass("hover:-translate-y-0.5");
     expect(liveCard).toHaveTextContent("4Agents");
     expect(liveCard).toHaveTextContent("1Jobs");
-    expect(liveCard).toHaveTextContent("3Commands2 queued");
+    // Running / queued share one line, so the three figures share a baseline.
+    expect(liveCard).toHaveTextContent("3/ 2Commands");
+    expect(liveCard).not.toHaveTextContent("queued");
+    expect(screen.getByTitle("3 running, 2 queued")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open active agents" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
@@ -250,12 +219,8 @@ describe("DashboardStatusRow", () => {
     // Metric links make the card a wrapper around the title link, so the
     // card's own layout classes now sit on that wrapper.
     const system = systemTitle.parentElement as HTMLElement;
-    expect(system).toHaveClass(
-      "w-full",
-      "sm:col-span-2",
-      "lg:col-span-2",
-      "2xl:col-span-1",
-    );
+    expect(system).toHaveClass("w-full");
+    expect(system).not.toHaveClass("sm:col-span-2");
     expect(system).toHaveTextContent("13%CPU");
     expect(system).toHaveTextContent("45%Memory");
     expect(system).toHaveTextContent("OkState");
