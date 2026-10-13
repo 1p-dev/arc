@@ -28,9 +28,9 @@ No yes, no setup: answer their questions, and stop. A "yes" given with a questio
 
 ## The download
 
-The download page is **https://rider.host.example.com**. Give the person that address and nothing else; it carries the Windows installer and the Mac installer. The Windows one is signed by Smart Apps Limited; the Mac one is not signed yet. So macOS stops it once, Windows may still warn while the signature is new, and the way past is worth saying before they run it so the warning does not look like a fault:
+The download page is **https://rider.host.example.com**. Give the person that address and nothing else; it carries the Windows installer and the Mac installer. The Windows one is signed; the Mac one is not signed yet. So macOS stops it once, Windows may still warn while the signature is new, and the way past is worth saying before they run it so the warning does not look like a fault:
 
-- **Windows** may show "Windows protected your PC" with only a Don't run button: **More info**, which names the publisher as Smart Apps Limited, then **Run anyway**. It installs for their own account with no administrator prompt.
+- **Windows** may show "Windows protected your PC" with only a Don't run button: **More info**, which names the publisher that signed it, then **Run anyway**. It installs for their own account with no administrator prompt.
 - **macOS** says "Apple could not verify ... is free of malware" with **Done** and **Move to Trash**. They choose **Done**, then open **System Settings**, **Privacy & Security**, scroll to **Security**, and press **Open Anyway** on the line about the blocked installer, then their password and **Open**. Control-clicking the file and choosing Open no longer works on a current Mac; the Open Anyway button appears only after that first attempt, which is why Done comes first. The installer then offers **Install for me only** (their home folder, no password) or **Install for all users**; either works and updates itself in place.
 
 Never suggest turning Gatekeeper or SmartScreen off, and never send anyone to a download other than that page.

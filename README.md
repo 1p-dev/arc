@@ -87,7 +87,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Heritage and licence
 
-The Player One name and logo are trademarks of Smart Apps Limited and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
+The Player One name and logo are trademarks of Player One and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
 Easy began as its own project and adopted OpenClaw, the open-source agent harness, as the foundation of its runtime, then forked and diverged. It is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and a one-way migration tool is planned. [Heritage](docs/technical/heritage.md) tells the story.
 

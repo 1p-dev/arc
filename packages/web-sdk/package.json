@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Talk to an Easy agent through its public link, from a browser, Node, Deno or a worker.",
   "license": "MIT",
-  "author": "Smart Apps Limited, trading as 'Easy'",
+  "author": "Player One",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/agency-agent/agency-agent.git",

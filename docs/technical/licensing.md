@@ -21,7 +21,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | The `claw` coding CLI | `services/claw-code/` | None in this repository | A git submodule recorded in `.gitmodules`, pointing at `https://github.com/ultraworkers/claw-code.git`. Its licence is declared in that repository, not this one, and the licence audit does not cover it |
 | Test harness and repository tooling | `tests/`, `scripts/`, `plugin/` | None | No `LICENSE` file, and the manifests carry no `license` field |
 
-The repository root carries `LICENSE`, the MIT licence for Easy itself (copyright 2026 Easy), and `NOTICE`, which names the projects Easy is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
+The repository root carries `LICENSE`, the MIT licence for Player One itself (copyright 2026 Player One), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
 
 Two files in the pinned tree state different things and are best read together. `runtime/package.json` declares `"license": "MIT"` for the package that contains the fork and the platform's changes to it. The licence section of `runtime/README.md` states that the upstream project is MIT-licensed, that its licence and copyright notice are preserved in `runtime/LICENSE`, and that modifications made for the Easy platform are proprietary and not published under an open-source licence.
 
@@ -85,7 +85,7 @@ The audit predates the current tree, so read the files first where the two diffe
 
 - The audit names `@whiskeysockets/libsignal-node@2.0.1`. `runtime/pnpm-lock.yaml` resolves `libsignal@6.0.0`, a differently named package at a different major version, and no file in the repository declares its licence.
 - The audit records `duck@0.1.12` as BSD-2-Clause, confirmed from that package's own `LICENSE` file and missing from its `package.json`. The entry in `ui/package-lock.json` now carries `"license": "BSD"`.
-- The audit is written against the names in use in March 2026, so it uses the upstream project's name where this documentation says the runtime, and Easy plugin for code that has since moved into `runtime/src/`.
+- The audit is written against the names in use in March 2026, so it uses the upstream project's name where this documentation says the runtime, and Player One plugin for code that has since moved into `runtime/src/`.
 
 ## Raising a licensing question
 
@@ -102,4 +102,4 @@ Open an issue on the repository. No file in the tree names another route for lic
 
 ## Trademarks
 
-The Easy name, logo and wordmark are trademarks of Smart Apps Limited, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Easy name.
+The Player One name, logo and wordmark are trademarks of Player One, and the MIT licence does not grant them. The repository root's `TRADEMARKS.md` says what may be done without asking (truthful compatibility claims, unmodified redistribution, services described as such, writing and community events) and what needs written permission, chiefly shipping a modified build under the Easy name.

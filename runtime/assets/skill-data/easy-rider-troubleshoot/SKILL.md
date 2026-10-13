@@ -53,7 +53,7 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **Nothing appears in the chat after they say they connected.** The pairing did not complete. Start again at Add connection in the app.
 
-**Windows warns about the app.** The installer is signed by Smart Apps Limited, but SmartScreen can still show "Windows protected your PC" on first run while that signature is new; **More info** names the publisher as Smart Apps Limited, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
+**Windows warns about the app.** The installer is signed, but SmartScreen can still show "Windows protected your PC" on first run while that signature is new; **More info** names the publisher that signed it, then **Run anyway**. Say this only about the installer from rider.host.example.com, never about a file from anywhere else.
 
 **Windows: the app never opens, or setup said "Install Partially Succeeded".** Version 1.0.0 needed a Microsoft component that a new or freshly set up Windows PC may not have. On such a PC its setup ended with "Install Partially Succeeded", every start closed before any window or tray icon appeared, and it cannot update itself, because the updater is inside the app that will not start. Ask them to download the installer again from https://rider.host.example.com and run it: version 1.0.1 and later carry that component themselves and install over the broken copy, with nothing to remove first. An installer saved from before fails the same way, so it has to be a fresh download. A PC where 1.0.0 opened was never affected and updates itself as usual.
 
