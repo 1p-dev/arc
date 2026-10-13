@@ -55,6 +55,16 @@ export function rememberedHeight(uiId: string, width: number): number | undefine
   return usable(legacy) ? toStep(legacy) : undefined;
 }
 
+/**
+ * The height the card last drew at here at exactly this width, or null when it has only been seen at other widths
+ * (or never). The shell's reveal holds on a card whose reserve is a guess (planning/ui-cards/BUILD.md, "Read by the
+ * shell"): a nearest-width height can still be off when the card draws, as on a chat seen at 1440 and opened at 820.
+ */
+export function rememberedHeightExact(uiId: string, width: number): number | null {
+  const exact = read()[keyOf(uiId, width)];
+  return usable(exact) ? toStep(exact) : null;
+}
+
 /** Remembers the height a card drew at, at the mount's width; the oldest entries go once there are more than 200. */
 export function rememberHeight(uiId: string, width: number, height: number): void {
   if (!usable(height) || !(width > 0)) return;

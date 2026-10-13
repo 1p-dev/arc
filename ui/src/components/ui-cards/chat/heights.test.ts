@@ -4,7 +4,7 @@
  * breaks a card.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rememberedHeight, rememberHeight } from "./heights";
+import { rememberedHeight, rememberedHeightExact, rememberHeight } from "./heights";
 
 const KEY = "aa:ui-cards:heights";
 const stored = () => JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, number>;
@@ -41,6 +41,17 @@ describe("remembered card heights", () => {
     // A mount with no width (not laid out) is not remembered.
     rememberHeight("ui_c", 0, 300);
     expect(stored()).not.toHaveProperty("ui_c@0");
+  });
+
+  it("tells an exact reserve from a guess: only a height drawn at this width counts as exact (the shell's reveal)", () => {
+    rememberHeight("ui_a", 1440, 600);
+    expect(rememberedHeightExact("ui_a", 1440)).toBe(600);
+    // Seen only at 1440: at 820 the nearest-width height is a guess, which the shell holds on.
+    expect(rememberedHeight("ui_a", 820)).toBe(600);
+    expect(rememberedHeightExact("ui_a", 820)).toBeNull();
+    expect(rememberedHeightExact("ui_unseen", 820)).toBeNull();
+    rememberHeight("ui_a", 820, 621.5);
+    expect(rememberedHeightExact("ui_a", 820)).toBe(621.5);
   });
 
   it("reads an entry from before the widths, and drops it once the card is remembered at a width", () => {
