@@ -35,7 +35,7 @@ const MUST_BADGE: ReadonlyArray<[string, string]> = [
   ["pages/ActiveAgents.tsx", "the conversations somebody may stop"],
   ["pages/Index.tsx", "the two pickers on the home page"],
   ["components/AgentPicker.tsx", "the shared picker, reused by the chat filter"],
-  ["components/dashboard/AgentRow.tsx", "the home grid"],
+  ["components/dashboard/RunTable.tsx", "the dashboard's running and finished work"],
   ["components/chat/AgentSlider.tsx", "the strip's detail popup, shared with the team map"],
   ["components/assistant-ui/thread/ChatHeaderControls.tsx", "the chat's own facts panel"],
   ["components/assistant-ui/thread/AssistantMessage.tsx", "who wrote a reply"],

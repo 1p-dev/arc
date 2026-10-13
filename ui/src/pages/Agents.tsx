@@ -87,8 +87,7 @@ const AGENTS_ASSIST_DEF = defineAssist({
   ],
 });
 
-// Banner wash gradients, mirrored from the dashboard AgentRow so an agent's
-// card reads the same on both surfaces. Indexed by the agent's position.
+// Banner wash gradients for the agent cards. Indexed by the agent's position.
 const BANNER_GRADIENTS = [
   "from-sky-400/30 to-sky-600/40",
   "from-teal-400/30 to-teal-600/40",
@@ -714,12 +713,9 @@ function ResolvedAgents() {
       )}
 
       {/*
-       * Agents grid — same card language as the dashboard AgentRow
-       * (navy banner with a gradient wash, a circular avatar straddling
-       * the banner/body seam, centred name) so an agent looks identical
-       * wherever it appears. The grid card just carries more detail than
-       * the dashboard strip: session status, a description summary, and
-       * coloured tag chips.
+       * Agents grid -- navy banner with a gradient wash, a circular avatar
+       * straddling the banner/body seam, centred name, then session status,
+       * a description summary and coloured tag chips.
        *
        *   - PageShell uses `` so the grid spans edge to
        *     edge (sidebar to page right margin).

@@ -1,10 +1,10 @@
-import { AgentRow } from "./AgentRow";
+import { useMemo } from "react";
 import { DashboardStatusRow } from "./DashboardStatusRow";
-import { RecentChatsList } from "./RecentChatsList";
-import { RecentJobsList } from "./RecentJobsList";
 import { MemorySleepFaults } from "./MemorySleepFaults";
 import { EngramCoordinatorAlert } from "./EngramCoordinatorAlert";
 import { DeadProviderAlert } from "./DeadProviderAlert";
+import { RunningNow } from "./RunningNow";
+import { RecentRuns } from "./RecentRuns";
 import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
 import { useProject } from "@/contexts/ProjectContext";
 
@@ -15,24 +15,31 @@ import { useProject } from "@/contexts/ProjectContext";
  *   ┌─────────────────────────────────────────────────────────┐
  *   │  Branding + live project and system status              │
  *   ├─────────────────────────────────────────────────────────┤
- *   │  Agents (horizontal scrollable strip)                   │
- *   ├──────────────────────────┬──────────────────────────────┤
- *   │  Recent chats            │  Recent automations          │
- *   └──────────────────────────┴──────────────────────────────┘
+ *   │  Attention notices (providers, engram, memory sleep)    │
+ *   ├─────────────────────────────────────────────────────────┤
+ *   │  Running now: agents, jobs, flows, scheduled tasks      │
+ *   ├─────────────────────────────────────────────────────────┤
+ *   │  Last 24 hours: jobs, flows, scheduled tasks            │
+ *   └─────────────────────────────────────────────────────────┘
  *
- * Mounted by `Index.tsx` as the empty-home state so visiting `/`
- * shows operator-level overview rather than just an empty composer.
- *
- * Width is the full viewport width with side padding. Any fixed cap left a
- * dead band on the right on wide monitors.
+ * The two tables share one row design (`RunTable.tsx`) and one progress model
+ * (`run-rows.ts`). Width is the full viewport width with side padding. Any
+ * fixed cap left a dead band on the right on wide monitors.
  */
 export function DashboardHome() {
   const { enabled: projectsEnabled, ready, allProjects, scopeProjectId } = useProject();
-  const automations = useAutomationsFeed("overview", {
+  const scope = {
     ready,
     projectId: scopeProjectId,
     allProjects: projectsEnabled && allProjects,
-  });
+  };
+  const automations = useAutomationsFeed("active", scope);
+  // Scheduled runs are not on the event stream, so the history refreshes when
+  // the set of live automations changes (a run finishing leaves the set).
+  const liveKey = useMemo(
+    () => automations.cards.map((card) => card.id).sort().join("|"),
+    [automations.cards],
+  );
 
   return (
     <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">
@@ -40,11 +47,8 @@ export function DashboardHome() {
       <DeadProviderAlert />
       <EngramCoordinatorAlert />
       <MemorySleepFaults />
-      <AgentRow />
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <RecentChatsList limit={6} />
-        <RecentJobsList limit={6} feed={automations} />
-      </div>
+      <RunningNow feed={automations} projectId={scope.projectId} />
+      <RecentRuns scope={{ ...scope, refreshKey: liveKey }} />
     </div>
   );
 }

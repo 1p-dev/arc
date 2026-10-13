@@ -21,8 +21,6 @@ const PROJECT_SCOPE_READERS = [
   "components/OperatorInbox.tsx",
   "components/agent-memory/AgentMemoryAccess.tsx",
   "components/dashboard/DashboardHome.tsx",
-  "components/dashboard/RecentChatsList.tsx",
-  "components/dashboard/RecentMessagesList.tsx",
   "components/sessions/raw-sessions.tsx",
   "pages/Activity.tsx",
   "pages/AgentDetail.tsx",

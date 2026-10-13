@@ -26,17 +26,23 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "A launchpad whose Memory sleep warning can start a guided repair; its other actions live on their own pages and tools.",
+      "An overview whose Memory sleep warning can start a guided repair and whose rows can stop a running agent or job; everything else opens its own page.",
   },
   summary:
-    "The Dashboard is the operator's overview and starting point for active jobs, recently used agents, " +
-    "Memory Space health warnings and quick actions.",
+    "The Dashboard is the operator's overview: live status cards, health warnings such as Memory sleep, " +
+    "a Running now table of agents at work, jobs, flows and scheduled tasks with a progress bar each, " +
+    "and a Last 24 hours table of the jobs, flows and scheduled tasks that finished.",
   context:
-    "This is primarily a launchpad. When the operator wants to act on something they see here, do it with the " +
-    "tool for that thing or send them to the right page (the `web-ui-pages` skill has the routes). " +
-    "The Memory sleep warning can open this panel with the affected spaces and a request to use the " +
-    "`heal-engram` skill. The Agents figure under Live work opens the " +
-    "Active agents page, where each genuinely running conversation can be watched or stopped.",
+    "Each row's bar says how far along the work is from what its source reports: a job's tasks done over tasks " +
+    "planned, a scheduled task's elapsed time against its previous run (striped when it runs longer than usual), " +
+    "or a moving bar when there is no total, as for an agent at work or a flow's branching path. Amber means " +
+    "it is waiting on the operator; a hatched grey bar is queued for a free slot. In the history a failed or " +
+    "stopped bar ends where the work stopped, and a schedule that ran several times is one row with a segment " +
+    "per run. A row's stop button stops an agent's run or asks a job to stop (resumable); flows and scheduled " +
+    "tasks are stopped from their own pages. When the operator wants to act on something here, use the tool " +
+    "for that thing or send them to the right page (the `web-ui-pages` skill has the routes). The Memory sleep " +
+    "warning can open this panel with the affected spaces and a request to use the `heal-engram` skill. The " +
+    "Agents figure under Live work opens the Active agents page.",
   panel: {
     title: "Dashboard",
     placeholder: "Ask about anything on your dashboard…",

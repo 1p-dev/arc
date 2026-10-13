@@ -1983,7 +1983,9 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: hsl(var(--brand-icon) / 0.85);
+  /* --indeterminate-tone lets a surface colour the sweep by state (the
+     dashboard's run rows); everything else keeps the neutral primary. */
+  background: hsl(var(--indeterminate-tone, var(--brand-icon)) / 0.85);
   transform-origin: left center;
   animation: indeterminate-slide 1.7s ease-in-out infinite;
   will-change: transform;
@@ -1994,6 +1996,18 @@
     transform: scaleX(1);
     opacity: 0.5;
   }
+}
+
+/* A still, hatched bar for the dashboard's run rows (components/dashboard/
+   RunTable.tsx): past its usual time, held for the operator, or queued. The
+   row sets --run-bar-tone to the state's colour. Nothing moves, so a page
+   left open on a waiting job animates nothing. */
+.run-bar-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    hsl(var(--run-bar-tone) / 0.85) 0 4px,
+    hsl(var(--run-bar-tone) / 0.35) 4px 8px
+  );
 }
 
 /* A shine on the "ask the assistant" buttons as a page arrives: a quiet

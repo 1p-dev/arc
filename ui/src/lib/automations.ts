@@ -55,6 +55,30 @@ export interface AutomationCard {
   agentIds: string[];
   /** Where clicking the card navigates. */
   href: string;
+  /** The thing that ran: the job id, the flow's name, the scheduled task's id. */
+  sourceId?: string;
+  /** Ended because someone cancelled it, as opposed to failing. */
+  cancelled?: boolean;
+  /** What the source can say about how far along it is. */
+  progress?: AutomationProgress;
+}
+
+/**
+ * Facts a source reports about its progress. Facts only: the dashboard's run
+ * table decides how to draw them (`components/dashboard/run-rows.ts`).
+ */
+export interface AutomationProgress {
+  /** Units finished: a job's tasks done, a flow's completed steps. */
+  done?: number;
+  /** Units planned. Absent when the source cannot know, as with a flow's path. */
+  total?: number;
+  /** Units that failed. */
+  failed?: number;
+  unit?: "tasks" | "steps";
+  /** The step in hand, or why it is waiting, in the source's own words. */
+  current?: string;
+  /** How long the previous run took, for an estimate while this one runs. */
+  typicalMs?: number;
 }
 
 export const ACTIVE_STATE_KEYS: ReadonlySet<AutomationStateKey> = new Set([
@@ -134,6 +158,23 @@ export function fromJob(job: JobSummary): AutomationCard | null {
     runtimeMs: startedAtMs != null && endedAtMs != null ? endedAtMs - startedAtMs : undefined,
     agentIds: job.agents ?? [],
     href: `/jobs/${job.id}`,
+    sourceId: job.id,
+    cancelled: state.key === "cancelled" || undefined,
+    progress: jobProgress(job),
+  };
+}
+
+function jobProgress(job: JobSummary): AutomationProgress {
+  const orchestrator = job.orchestrator;
+  const current = orchestrator?.pendingReview?.summary
+    ?? orchestrator?.needsOperatorReason
+    ?? orchestrator?.needsResumeReason;
+  const counts = job.counts;
+  return {
+    ...(counts && counts.tasks > 0
+      ? { done: counts.tasksDone, total: counts.tasks, failed: counts.tasksFailed, unit: "tasks" as const }
+      : {}),
+    ...(current?.trim() ? { current: current.trim() } : {}),
   };
 }
 
@@ -184,6 +225,15 @@ export function fromFlowRun(run: FlowRun): AutomationCard {
     runtimeMs: startedAtMs != null && endedAtMs != null ? endedAtMs - startedAtMs : undefined,
     agentIds: run.agentId ? [run.agentId] : [],
     href: `/manage/flows/${run.id}`,
+    sourceId: run.flowName || run.flowPath || undefined,
+    cancelled: run.status === "cancelled" || undefined,
+    progress: {
+      // A flow's path depends on its branches, so it has no honest total;
+      // it can say how many steps it has finished and which one it is on.
+      done: Object.values(run.steps ?? {}).filter((step) => step.status === "completed").length,
+      unit: "steps",
+      ...(live && run.currentStep ? { current: run.currentStep } : {}),
+    },
   };
 }
 
@@ -203,6 +253,8 @@ export function fromCronRunningJob(job: CronJob): AutomationCard {
     startedAtMs,
     agentIds: job.agentId ? [job.agentId] : [],
     href: `/cron/${encodeURIComponent(job.id)}`,
+    sourceId: job.id,
+    progress: job.state.lastDurationMs ? { typicalMs: job.state.lastDurationMs } : undefined,
   };
 }
 
@@ -231,6 +283,7 @@ export function fromCronRunLog(entry: CronRunLogEntry): AutomationCard {
     runtimeMs: entry.durationMs ?? (endedAtMs - startedAtMs),
     agentIds: [],
     href: `/cron/${encodeURIComponent(entry.jobId)}/${entry.ts}`,
+    sourceId: entry.jobId,
   };
 }
 

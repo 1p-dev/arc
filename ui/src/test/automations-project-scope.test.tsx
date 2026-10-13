@@ -59,10 +59,8 @@ vi.mock("@/components/ui/responsive-tab-header", () => ({
   ),
 }));
 
-vi.mock("@/components/dashboard/AgentRow", () => ({ AgentRow: () => null }));
 vi.mock("@/components/dashboard/DashboardStatusRow", () => ({ DashboardStatusRow: () => null }));
-vi.mock("@/components/dashboard/RecentChatsList", () => ({ RecentChatsList: () => null }));
-vi.mock("@/components/dashboard/RecentJobsList", () => ({ RecentJobsList: () => null }));
+vi.mock("@/components/dashboard/RunningNow", () => ({ RunningNow: () => null }));
 vi.mock("@/components/dashboard/MemorySleepFaults", () => ({ MemorySleepFaults: () => null }));
 vi.mock("@/components/dashboard/EngramCoordinatorAlert", () => ({ EngramCoordinatorAlert: () => null }));
 
@@ -148,9 +146,11 @@ describe("Automations project scope", () => {
   it("makes the Dashboard feed global in All projects", async () => {
     state.allProjects = true;
     render(
-      <Wrapper>
-        <DashboardHome />
-      </Wrapper>,
+      <MemoryRouter>
+        <Wrapper>
+          <DashboardHome />
+        </Wrapper>
+      </MemoryRouter>,
     );
 
     await waitFor(() => expect(state.request).toHaveBeenCalled());
@@ -161,13 +161,37 @@ describe("Automations project scope", () => {
     }
   });
 
+  it("scopes the Dashboard's last 24 hours to the selected project", async () => {
+    render(
+      <MemoryRouter>
+        <Wrapper>
+          <DashboardHome />
+        </Wrapper>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(state.request).toHaveBeenCalledWith(
+      "cron.runs",
+      expect.objectContaining({ projectId: "project-a", limit: 200 }),
+    ));
+    for (const view of ["completed", "failed", "cancelled"]) {
+      expect(state.request).toHaveBeenCalledWith("job.list", expect.objectContaining({ view, projectId: "project-a" }));
+    }
+    expect(state.request).toHaveBeenCalledWith(
+      "flow.runs.list",
+      expect.objectContaining({ status: ["completed", "stopped", "failed", "cancelled"], projectId: "project-a" }),
+    );
+  });
+
   it("keeps the Dashboard feed global when Projects are unavailable", async () => {
     state.projectsEnabled = false;
     state.allProjects = true;
     render(
-      <Wrapper>
-        <DashboardHome />
-      </Wrapper>,
+      <MemoryRouter>
+        <Wrapper>
+          <DashboardHome />
+        </Wrapper>
+      </MemoryRouter>,
     );
 
     await waitFor(() => expect(state.request).toHaveBeenCalled());

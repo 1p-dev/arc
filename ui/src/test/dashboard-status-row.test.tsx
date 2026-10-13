@@ -19,7 +19,6 @@ const state = vi.hoisted(() => ({
   project: {} as Record<string, unknown>,
   feed: {} as AutomationsFeed,
   resources: {} as Record<string, unknown>,
-  agents: [] as Array<Record<string, unknown>>,
   providerHealth: { data: { updatedAt: Date.now(), issues: [] }, loading: false } as {
     data: ProviderHealthSummary | null;
     loading: boolean;
@@ -38,29 +37,12 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 vi.mock("@/monitors/hooks", () => ({
   useSystemResources: () => state.resources,
-  useAgentsMonitor: () => ({ data: { agents: state.agents }, loading: false, error: null }),
-}));
-vi.mock("@/hooks/useAgentUsage", () => ({
-  useAgentUsage: () => ({ usage: {} }),
-  rankAgentsByUsage: (agents: Array<Record<string, unknown>>) => agents,
-}));
-vi.mock("@/hooks/useProjectLinks", () => ({
-  useProjectScopedAgents: (agents: Array<Record<string, unknown>>) => agents,
-  useProjectScopedAgentsState: (agents: Array<Record<string, unknown>>) => ({
-    agents,
-    ready: true,
-  }),
 }));
 vi.mock("@/gateway/jobsApi", () => ({
   useProviderHealth: () => state.providerHealth,
   useProviderUsage: () => state.providerUsage,
 }));
-vi.mock("@/lib/agentAvatar", () => ({
-  getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`,
-  handleAvatarError: vi.fn(),
-}));
 
-import { AgentRow } from "@/components/dashboard/AgentRow";
 import { DashboardStatusRow } from "@/components/dashboard/DashboardStatusRow";
 
 const project = {
@@ -158,11 +140,6 @@ beforeEach(() => {
     loading: false,
     error: null,
   };
-  state.agents = [{
-    id: "writer",
-    name: "Writer",
-    profile: { description: "Writes launch copy" },
-  }];
   state.providerHealth = { data: { updatedAt: Date.now(), issues: [] }, loading: false };
   state.providerUsage = { data: { updatedAt: Date.now(), providers: [] }, loading: false };
   vi.stubGlobal(
@@ -385,33 +362,5 @@ describe("DashboardStatusRow", () => {
     const currentProject = screen.getByRole("link", { name: "Open Client Launch project" });
     expect(currentProject).not.toHaveTextContent("No project description");
     expect(currentProject.querySelector("p")).toBeNull();
-  });
-});
-
-describe("AgentRow", () => {
-  it("uses compact cards without the old View all header", () => {
-    render(
-      <MemoryRouter>
-        <AgentRow />
-      </MemoryRouter>,
-    );
-
-    expect(screen.queryByText("View all")).not.toBeInTheDocument();
-    const agentButton = screen.getByRole("button", { name: /Writer/i });
-    expect(agentButton.parentElement).toHaveClass("overflow-x-auto");
-    expect(agentButton.parentElement).not.toHaveClass("-mx-4", "px-4");
-    expect(agentButton).toHaveClass("min-w-40", "flex-1");
-    expect(agentButton.firstElementChild).toHaveClass("min-w-40", "w-full", "transition-shadow");
-    expect(agentButton.firstElementChild).not.toHaveClass("transition-all");
-    expect(screen.getByRole("button", { name: "Scroll agents left" })).toHaveClass(
-      "-left-[18px]",
-    );
-    expect(screen.getByRole("button", { name: "Scroll agents right" })).toHaveClass(
-      "-right-[18px]",
-    );
-    expect(within(agentButton).getByRole("img", { name: "Writer" })).toHaveClass(
-      "h-14",
-      "w-14",
-    );
   });
 });
