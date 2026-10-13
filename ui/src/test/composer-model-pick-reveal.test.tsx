@@ -274,3 +274,32 @@ describe("a pick in the open picker, inside the real composer", () => {
     expect(document.querySelector("[data-effort-shape]")).toHaveAttribute("data-effort-shape", "switch");
   });
 });
+
+describe("the trigger's room in the real composer (B63)", () => {
+  it("is the model controls' wrapper, the one size container between the trigger and the controls row", () => {
+    setCtx({ ...chatModel(ref(PICKED), ref(PICKED)) });
+    mocks.unsettled = new Set();
+    render(
+      <MemoryRouter>
+        <Composer started keyboardOpen={false} />
+      </MemoryRouter>,
+    );
+    const row = document.querySelector<HTMLElement>("[data-composer-controls]")!;
+    expect(row).toContainElement(trigger());
+    // Every box from the trigger up to the row: only the wrapper is a
+    // container, so the trigger's "narrow" is the room the row leaves it
+    // beside the avatar, not some inner box sized by the trigger itself.
+    const containers: HTMLElement[] = [];
+    for (let el = trigger().parentElement; el && el !== row; el = el.parentElement) {
+      if (/\[container-type:/.test(el.className)) containers.push(el);
+    }
+    expect(containers).toEqual([controls()]);
+    expect(controls()).toHaveClass("flex-1", "[container-name:model-picker-room]");
+    expect(row.className).not.toMatch(/\[container-type:/);
+    // The trigger reads the model, and its effort word is there for the
+    // handoff and the accessible name in any room.
+    expect(trigger().querySelector("[data-composer-effort-label]")).toHaveTextContent("High");
+    // (The spans are flex items, so jsdom and Chrome both read "Row , High".)
+    expect(trigger()).toHaveAccessibleName(/^Model and effort: Mini-1 Row\s*, High$/);
+  });
+});

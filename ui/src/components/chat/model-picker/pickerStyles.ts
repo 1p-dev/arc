@@ -107,3 +107,27 @@ export const SEARCH_FIELD =
  * kept inside any scroller around it so it never adds scroll overflow.
  */
 export const TOUCH_REACH = "absolute hidden [@media(pointer:coarse)]:block";
+
+/**
+ * The trigger's room (B63). The composer's model controls fill what its
+ * controls row leaves beside the agent's avatar, and that box is a size
+ * container the trigger reads, so "narrow" is the room the trigger has, not
+ * the screen's width: a composer squeezed anywhere else (the Easy Rider
+ * panel, a chat beside a tab) follows the same rule.
+ *
+ * Under 200px of room the trigger shows the model alone: its effort word and
+ * the dot before it go, and the name takes the room. That is every portrait
+ * phone (146px at 390px wide, 186px at 430px, where "Nemotron 3 Super · High"
+ * needs 182px). From 200px, about 444px wide on a phone and 231px in the
+ * narrowest desktop composer, it reads "<model> · <effort>". The effort stays
+ * in the panel's effort area, and the word is hidden visually only: it keeps
+ * its place in the trigger's accessible name and in the DOM, where the
+ * sidebar handoff reads it (lib/sidebar-navigation.ts).
+ */
+export const TRIGGER_ROOM = "[container-type:inline-size] [container-name:model-picker-room]";
+
+/** The effort word in a narrow room: out of sight, still read aloud. */
+export const NARROW_ROOM_SR_ONLY = "[@container_model-picker-room_(width<200px)]:sr-only";
+
+/** The dot before the effort word in a narrow room: gone. */
+export const NARROW_ROOM_HIDDEN = "[@container_model-picker-room_(width<200px)]:hidden";

@@ -54,7 +54,10 @@ vi.mock("@/lib/resolveModelRow", async (importOriginal) => {
   };
 });
 
+import postcss, { type AtRule } from "postcss";
+import tailwindcss from "tailwindcss";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { resolveProviderFamily } from "@/components/modelProviders";
 
 const spec = (levels: string[], def: string, extra: Partial<ModelEffortSpec> = {}): ModelEffortSpec => ({
@@ -230,6 +233,122 @@ describe("the trigger reads model and effort", () => {
     // The mock's trigger chevron points down open or closed; only the row
     // expanders turn (B56).
     expect(trigger().querySelector("svg.lucide-chevron-down")?.getAttribute("class")).not.toContain("rotate");
+  });
+});
+
+/**
+ * B63 (operator, 2026-10-13): where the composer leaves the trigger under
+ * 200px of room, every portrait phone, it shows the model alone; with more
+ * room it reads "<model> · <effort>". The room is a size container (the model
+ * controls' wrapper), so the rule is CSS: jsdom cannot lay it out, so these
+ * tests pin the classes on the real elements and compile those classes with
+ * Tailwind to pin the rule they make. The live check is the screenshots in
+ * .local/shell-shots/picker-narrow/.
+ */
+describe("a narrow room shows the model alone (B63)", () => {
+  function renderInRoom() {
+    return render(
+      <MemoryRouter>
+        <ComposerModelControlsReveal ready>
+          <ModelEffortPicker />
+        </ComposerModelControlsReveal>
+      </MemoryRouter>,
+    );
+  }
+  const room = () => document.querySelector<HTMLElement>("[data-composer-model-controls]")!;
+  const effortLabel = () => trigger().querySelector<HTMLElement>("[data-composer-effort-label]")!;
+  const dot = () => effortLabel().previousElementSibling!.previousElementSibling as HTMLElement;
+  const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+  const NARROW = "@container_model-picker-room_(width<200px)";
+  /** The trigger's accessible name. Its spans are flex items, so jsdom and
+   *  Chrome alike space their text apart ("Name , High"); either spacing
+   *  passes. */
+  const spoken = (text: string) =>
+    new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/, /g, "\\s*, ")}$`);
+
+  /** The CSS Tailwind makes from one element's classes: the declarations
+   *  under a container query, the ones under no query at all (they hold at
+   *  any width), and the container queries it wrote. */
+  async function compiled(el: Element) {
+    const raw = `<div class="${classes(el).join(" ")}"></div>`;
+    const result = await postcss([
+      tailwindcss({ content: [{ raw, extension: "html" }], corePlugins: { preflight: false } }),
+    ]).process("@tailwind utilities;", { from: undefined });
+    const narrow: Record<string, string> = {};
+    const always: Record<string, string> = {};
+    const queries = new Set<string>();
+    result.root.walkDecls((decl) => {
+      const parent = decl.parent?.parent;
+      const query = parent?.type === "atrule" ? (parent as AtRule) : null;
+      if (!query) always[decl.prop] = decl.value;
+      else if (query.name === "container") {
+        queries.add(`@container ${query.params}`);
+        narrow[decl.prop] = decl.value;
+      }
+    });
+    return { narrow, always, queries: [...queries] };
+  }
+
+  it("keeps the effort word in the DOM, the handoff's attribute and the accessible name, hidden only in a narrow room", () => {
+    mocks.ctx = chatModel({ activeEffort: "xhigh", activeEffortIsOverride: true });
+    renderInRoom();
+    expect(effortLabel()).toHaveTextContent("Extra");
+    expect(trigger()).toHaveAccessibleName(spoken(`Model and effort: ${FLAGSHIP.name}, Extra`));
+    // Visually hidden in the narrow room, never display:none, which would
+    // take it out of the accessible name.
+    expect(classes(effortLabel()).filter((c) => /sr-only|hidden|invisible/.test(c))).toEqual([`[${NARROW}]:sr-only`]);
+    expect(classes(dot())).toContain(`[${NARROW}]:hidden`);
+    // The model name never gives way to the rule.
+    expect(classes(trigger().querySelector("[data-composer-model-label]")!).join(" ")).not.toContain("@container");
+  });
+
+  it("holds the same in the fallback look (B62) and during a sidebar handoff", () => {
+    mocks.ctx = chatModel({ modelFallback: { selected: ref(FLAGSHIP), active: ref(MINI), reason: "rate limited" } });
+    const { unmount } = renderInRoom();
+    expect(trigger().className).toContain("tone-warning-fg");
+    expect(trigger()).toHaveAccessibleName(spoken(`Model and effort: ${MINI.name} (running on a fallback), High`));
+    expect(classes(effortLabel())).toContain(`[${NARROW}]:sr-only`);
+    unmount();
+
+    mocks.ctx = chatModel({ modelReady: false });
+    document.documentElement.dataset.sidebarChatControlsPreserved = "true";
+    document.documentElement.dataset.sidebarChatModelLabel = "Previous Model";
+    document.documentElement.dataset.sidebarChatEffortLabel = "Max";
+    renderInRoom();
+    expect(effortLabel()).toHaveTextContent("Max");
+    expect(classes(effortLabel())).toContain(`[${NARROW}]:sr-only`);
+  });
+
+  it("makes the model controls' wrapper the room the rule measures", async () => {
+    renderInRoom();
+    expect(room()).toContainElement(trigger());
+    const { always, queries } = await compiled(room());
+    expect(always["container-type"]).toBe("inline-size");
+    expect(always["container-name"]).toBe("model-picker-room");
+    expect(queries).toEqual([]);
+  });
+
+  it("compiles to a query on that room: under 200px the word is out of sight but still read, the dot gone", async () => {
+    renderInRoom();
+    const effort = await compiled(effortLabel());
+    expect(effort.queries).toEqual(["@container model-picker-room (width<200px)"]);
+    expect(effort.narrow).toMatchObject({ position: "absolute", width: "1px", height: "1px", clip: "rect(0, 0, 0, 0)" });
+    expect(effort.narrow.display).toBeUndefined();
+    const marker = await compiled(dot());
+    expect(marker.queries).toEqual(["@container model-picker-room (width<200px)"]);
+    expect(marker.narrow).toEqual({ display: "none" });
+  });
+
+  it("compiles nothing that hides the word or the dot in a wide room", async () => {
+    renderInRoom();
+    for (const el of [effortLabel(), dot(), trigger()]) {
+      const { always } = await compiled(el);
+      expect(Object.keys(always).length).toBeGreaterThan(0);
+      expect(always.display).not.toBe("none");
+      expect(always.position).not.toBe("absolute");
+      expect(always.clip).toBeUndefined();
+      expect(always.visibility).toBeUndefined();
+    }
   });
 });
 

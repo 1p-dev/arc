@@ -10,7 +10,7 @@ import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
 import { cn } from "@/lib/utils";
 import { ModelPickerPanel } from "./ModelPickerPanel";
-import { TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
+import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
 
 /**
  * The composer's one model-and-effort picker (planning/ui-shell B53, design A
@@ -171,7 +171,9 @@ export const ModelEffortPicker = memo(ModelEffortPickerImpl);
  * runs land on a fallback, an hourglass while a change waits for the next
  * turn. The name and effort spans carry the attributes the sidebar handoff
  * reads, so a chat-to-chat move holds the old labels until the new ones are
- * ready (lib/sidebar-navigation.ts).
+ * ready (lib/sidebar-navigation.ts). When the composer leaves it under 200px
+ * of room, every portrait phone, it shows the model alone (B63; the room is
+ * TRIGGER_ROOM in pickerStyles).
  */
 const PickerTrigger = forwardRef<
   HTMLButtonElement,
@@ -223,11 +225,17 @@ const PickerTrigger = forwardRef<
         {modelText}
       </span>
       {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
+      {/* In a narrow room (B63) the dot goes and the word is hidden visually
+          only: the name still reads "<model>, <effort>" and the handoff
+          still finds the word. */}
       {effortText && (
         <>
-          <span aria-hidden className="h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]" />
+          <span
+            aria-hidden
+            className={cn("h-[3px] w-[3px] shrink-0 rounded-full bg-muted-foreground [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+          />
           <span className="sr-only">, </span>
-          <span data-composer-effort-label className="shrink-0 font-normal text-muted-foreground">
+          <span data-composer-effort-label className={cn("shrink-0 font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}>
             {effortText}
           </span>
         </>

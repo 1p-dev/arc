@@ -49,8 +49,20 @@ describe("ComposerModelControlsReveal", () => {
       </ComposerModelControlsReveal>,
     );
     const controls = screen.getByText("Model").parentElement;
-    expect(controls).toHaveClass("min-w-0", "shrink");
+    // flex-1 grows and shrinks from a zero basis: the wrapper is the room
+    // the row leaves, never wider.
+    expect(controls).toHaveClass("min-w-0", "flex-1");
     expect(controls).not.toHaveClass("shrink-0");
+  });
+
+  it("is the room the picker's trigger measures (B63): a size container on its inline axis", () => {
+    render(
+      <ComposerModelControlsReveal ready>
+        <button>Model</button>
+      </ComposerModelControlsReveal>,
+    );
+    const controls = screen.getByText("Model").parentElement;
+    expect(controls).toHaveClass("[container-type:inline-size]", "[container-name:model-picker-room]");
   });
 
   it("keeps visible controls in place without a fade during a chat hand-off", () => {
