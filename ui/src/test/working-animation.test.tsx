@@ -3,6 +3,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SWARM_DRAWN_HALF_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
 import { ThreadRibbonBand } from "@/components/assistant-ui/thread/RibbonBand";
 import {
   WORKING_ANIMATION_HOVER_CLOSE_MS,
@@ -133,6 +134,16 @@ describe("the pop-up over the animation", () => {
     // Above the band, over the transcript.
     rest(screen.getByTestId("thread"), 100, 400);
     expect(popup()).toBeNull();
+  });
+
+  it("only counts the strip where the cubes draw, not the band's empty space above and below", () => {
+    renderThread();
+    // The band's top is at 640 and the swarm's axis 90 px below it, at 730.
+    rest(screen.getByTestId("thread"), 100, 730 - SWARM_DRAWN_HALF_PX - 6);
+    rest(screen.getByTestId("thread"), 100, 730 + SWARM_DRAWN_HALF_PX + 6);
+    expect(popup()).toBeNull();
+    rest(screen.getByTestId("thread"), 100, 730 + SWARM_DRAWN_HALF_PX - 6);
+    expect(popup()).not.toBeNull();
   });
 
   it("never opens while nothing is running", () => {

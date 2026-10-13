@@ -119,7 +119,7 @@ export function ThreadRibbonBand({ active, placement }: { active: boolean; place
       style={ribbonBandStyle(placement, measured ?? DESKTOP_CARD_DEFAULT)}
     >
       <CubeSwarm active={playing} streams={strands} axisY={SWARM_REACH_PX} />
-      <WorkingAnimationHover bandRef={bandRef} enabled={playing && !aboveComposer} />
+      <WorkingAnimationHover bandRef={bandRef} enabled={playing && !aboveComposer} axisY={SWARM_REACH_PX} />
     </div>
   );
 }

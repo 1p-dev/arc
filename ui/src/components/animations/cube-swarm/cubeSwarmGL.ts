@@ -51,6 +51,13 @@ const FRAME_H = 200;
  * The canvas must give it this much room, or its top edge cuts the cubes.
  */
 export const SWARM_REACH_PX = 90;
+/**
+ * How far the cubes usually reach either side of the axis: the four strands'
+ * swing, a school's girth and the biggest cube, without the rare peaks that
+ * SWARM_REACH_PX allows for. Where the swarm is, for anything that needs to
+ * know (the hover that offers to turn it off).
+ */
+export const SWARM_DRAWN_HALF_PX = 48;
 const ROPE = { y: 78, ay: 23, az: 125, wavelength: 720, twistSpeed: 45, breathe: 0.14 };
 
 /** Per school: cube density per px of length, the cross-section's half-height and half-depth, cube edge range in px. */

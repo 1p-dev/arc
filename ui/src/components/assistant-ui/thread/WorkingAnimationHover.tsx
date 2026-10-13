@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
+import { SWARM_DRAWN_HALF_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useWorkingAnimationOn } from "@/lib/working-animation";
@@ -25,10 +26,12 @@ const CONTROL_SELECTOR = "button, a, input, textarea, select, [role='button'], [
  *
  * The animation's band never takes the pointer (it sits under the transcript
  * and the composer), so the hover is read from the thread instead: the pointer
- * counts as over the animation inside the band's height and beside the
- * composer card, where the swarm shows, unless it is over a control. The
- * pop-up opens once the pointer has rested there for 400 ms, just above that
- * point and inside the thread, without taking focus from the input, and
+ * counts as over the animation within SWARM_DRAWN_HALF_PX of the swarm's axis
+ * and beside the composer card, where the cubes show, unless it is over a
+ * control. The
+ * pop-up opens once the pointer has rested there for 400 ms, over the swarm
+ * itself, centred where the pointer rests and on the swarm's axis, inside the
+ * thread, without taking focus from the input, and
  * closes a moment after the pointer has left both the animation and the
  * pop-up. Once the animation is off there is nothing to hover; Admin > User
  * turns it back on. Desktop only: a phone has no hover, and its switch is on
@@ -37,13 +40,19 @@ const CONTROL_SELECTOR = "button, a, input, textarea, select, [role='button'], [
 export function WorkingAnimationHover({
   bandRef,
   enabled,
+  axisY,
 }: {
   bandRef: RefObject<HTMLDivElement | null>;
   enabled: boolean;
+  /** The swarm's axis, in px down from the band's top edge: the pop-up centres on it. */
+  axisY: number;
 }) {
   const [on, setOn] = useWorkingAnimationOn();
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ x: number; y: number; align: "start" | "end" }>({ x: 0, y: 0, align: "end" });
+  const [anchorX, setAnchorX] = useState(0);
+  // Half the pop-up's height, measured once it shows: it is pulled down by this
+  // much so it sits centred on the swarm's axis rather than above it.
+  const [halfHeight, setHalfHeight] = useState(26);
   const [boundary, setBoundary] = useState<Element | null>(null);
   const overPopupRef = useRef(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -51,22 +60,23 @@ export function WorkingAnimationHover({
   // Where the pointer last was over the animation: the pop-up opens there.
   const lastPointRef = useRef({ x: 0, y: 0 });
 
-  const cancelClose = () => {
+  // Timer helpers touch only refs and a state setter, so they are made once.
+  const cancelClose = useCallback(() => {
     if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
     closeTimerRef.current = null;
-  };
-  const cancelOpen = () => {
+  }, []);
+  const cancelOpen = useCallback(() => {
     if (openTimerRef.current) clearTimeout(openTimerRef.current);
     openTimerRef.current = null;
-  };
-  const scheduleClose = () => {
+  }, []);
+  const scheduleClose = useCallback(() => {
     cancelOpen();
     if (closeTimerRef.current) return;
     closeTimerRef.current = setTimeout(() => {
       closeTimerRef.current = null;
       if (!overPopupRef.current) setOpen(false);
     }, WORKING_ANIMATION_HOVER_CLOSE_MS);
-  };
+  }, [cancelOpen]);
 
   useEffect(() => {
     const band = bandRef.current;
@@ -80,7 +90,12 @@ export function WorkingAnimationHover({
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(CONTROL_SELECTOR)) return false;
       const b = band.getBoundingClientRect();
-      if (event.clientY < b.top || event.clientY > b.bottom || event.clientX < b.left || event.clientX > b.right) return false;
+      if (event.clientX < b.left || event.clientX > b.right) return false;
+      // Only where the cubes draw: a strip either side of the swarm's axis, not
+      // the whole band, whose empty space above and below started the wait
+      // (operator, 2026-10-13: "only trigger over the actual animation").
+      const axis = b.top + axisY;
+      if (Math.abs(event.clientY - axis) > SWARM_DRAWN_HALF_PX || event.clientY > b.bottom) return false;
       const cards = thread.querySelectorAll(".composer-root");
       const card = cards.length ? cards[cards.length - 1].getBoundingClientRect() : null;
       if (card && event.clientX >= card.left - CARD_CLEARANCE_PX && event.clientX <= card.right + CARD_CLEARANCE_PX) return false;
@@ -88,15 +103,7 @@ export function WorkingAnimationHover({
     };
     const openAtLastPoint = () => {
       openTimerRef.current = null;
-      const { x, y } = lastPointRef.current;
-      const b = band.getBoundingClientRect();
-      // Open away from the input: leftwards in the left gutter, rightwards in the right.
-      const cards = thread.querySelectorAll(".composer-root");
-      const card = cards.length ? cards[cards.length - 1].getBoundingClientRect() : null;
-      const align = card && x > card.right ? "start" : "end";
-      // Never lower than the card's top edge, so the pop-up sits above the input rather than over it.
-      const top = Math.min(y, card ? card.top : y) - b.top;
-      setAnchor({ x: x - b.left, y: top, align });
+      setAnchorX(lastPointRef.current.x - band.getBoundingClientRect().left);
       setBoundary(thread);
       setOpen(true);
     };
@@ -117,29 +124,36 @@ export function WorkingAnimationHover({
       thread.removeEventListener("pointermove", onMove);
       thread.removeEventListener("pointerleave", onLeave);
     };
-  }, [bandRef, enabled, on, open]);
+  }, [bandRef, enabled, on, open, axisY, cancelClose, scheduleClose]);
 
   useEffect(
     () => () => {
       cancelClose();
       cancelOpen();
     },
-    [],
+    [cancelClose, cancelOpen],
   );
 
   if (!enabled || !on) return null;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <span aria-hidden className="absolute h-0 w-0" style={{ left: anchor.x, top: anchor.y }} />
+        <span aria-hidden className="absolute h-0 w-0" style={{ left: anchorX, top: axisY }} />
       </PopoverAnchor>
       <PopoverContent
         side="top"
-        align={anchor.align}
-        sideOffset={14}
-        // Just above where the pointer rests, kept inside the thread so it never covers the sidebar.
+        align="center"
+        // Over the swarm itself (operator, 2026-10-13: "put the working animation popup
+        // over the actual animation - not above it"): centred where the pointer rests and
+        // on the swarm's axis, kept inside the thread so it never covers the sidebar.
+        sideOffset={-halfHeight}
         collisionBoundary={boundary}
         collisionPadding={8}
+        ref={(node) => {
+          if (node && node.offsetHeight > 0 && Math.round(node.offsetHeight / 2) !== halfHeight) {
+            setHalfHeight(Math.round(node.offsetHeight / 2));
+          }
+        }}
         className="w-auto p-2"
         data-working-animation-popup
         // A hover pop-up must not take the caret out of the chat input.
