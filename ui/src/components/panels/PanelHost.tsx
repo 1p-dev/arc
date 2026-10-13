@@ -11,6 +11,7 @@ import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane"
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
+import { ScrollMemory } from "./scroll-memory";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelControlsSlotProvider } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
@@ -296,17 +297,22 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
   switch (tab.kind) {
     case "file":
       return workspaceId && path ? (
-        <FilePreviewPane
-          target={{ workspaceId, path }}
-          mode="wide"
-          onClose={onClose}
-          refreshNonce={refreshNonce}
-          onOpenPath={openFileInTab}
-          onRenamed={(renamed) => {
-            openFileInTab(renamed);
-            panels.close(tab.id);
-          }}
-        />
+        <ScrollMemory
+          saved={typeof tab.view?.scroll === "number" ? tab.view.scroll : undefined}
+          onSave={(scroll) => panels.saveView(tab.id, { scroll })}
+        >
+          <FilePreviewPane
+            target={{ workspaceId, path }}
+            mode="wide"
+            onClose={onClose}
+            refreshNonce={refreshNonce}
+            onOpenPath={openFileInTab}
+            onRenamed={(renamed) => {
+              openFileInTab(renamed);
+              panels.close(tab.id);
+            }}
+          />
+        </ScrollMemory>
       ) : (
         <Unsupported tab={tab} />
       );
@@ -314,7 +320,7 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
       return workspaceId ? <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} /> : <Unsupported tab={tab} />;
     case "url":
       return url ? (
-        <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} />
+        <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} panels={panels} />
       ) : (
         <Unsupported tab={tab} />
       );
@@ -351,7 +357,18 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
   const show = useCallback(
     (filePath: string | null) => {
       setOpenFile(filePath);
-      panels.saveView(tab.id, filePath ? { selected: filePath } : {});
+      panels.saveView(tab.id, { selected: filePath });
+    },
+    [panels, tab.id],
+  );
+  // The folder the listing shows, saved so a reload or the flap brings it back there, and told to the agent.
+  const [startFolder] = useState(() => (typeof tab.view?.folder === "string" ? tab.view.folder : (tab.source.path ?? "")));
+  const shownFolderRef = useRef(startFolder);
+  const onPathChange = useCallback(
+    (folder: string) => {
+      if (folder === shownFolderRef.current) return;
+      shownFolderRef.current = folder;
+      panels.saveView(tab.id, { folder });
     },
     [panels, tab.id],
   );
@@ -369,7 +386,8 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
         <WorkspaceExplorer
           ref={explorer}
           namedWorkspaceId={workspaceId}
-          initialPath={tab.source.path}
+          initialPath={startFolder || undefined}
+          onPathChange={onPathChange}
           mode="compact"
           className="h-full"
           onOpenFile={onOpenFile}
@@ -442,25 +460,79 @@ function PageTab({
   visible,
   refreshNonce,
   onClose,
+  panels,
 }: {
   url: string;
   tab: PanelTab;
   visible: boolean;
   refreshNonce: number;
   onClose: () => void;
+  panels: PanelsApi;
 }) {
   const ownSite = useOnEasysOwnSite(url);
-  return (
-    <UrlPreviewPane
-      url={url}
-      block={tab.source.blocked ?? null}
-      watchWorkspaceId={tab.source.workspaceId ?? null}
-      refreshNonce={refreshNonce}
-      onClose={onClose}
-      browserLogin={ownSite}
-      active={visible}
-    />
+  // A page on this site that the person moved on in (a hosted site's links):
+  // where it is now is saved and told to the agent, and a reload or the flap
+  // brings the tab back there (planning/panels phase 2). Only a page on this
+  // origin can be read; another site's location is the browser's secret.
+  const [shownUrl] = useState(() => restoredPageUrl(url, tab.view?.url));
+  const lastAtRef = useRef<string | null>(null);
+  const onFrameLoad = useCallback(
+    (event: React.SyntheticEvent<HTMLDivElement>) => {
+      const frame = event.target;
+      if (!(frame instanceof HTMLIFrameElement)) return;
+      let at: string;
+      try {
+        const location = frame.contentWindow?.location;
+        if (!location || location.origin !== window.location.origin) return;
+        at = `${location.pathname}${location.search}${location.hash}`;
+      } catch {
+        return;
+      }
+      if (at === lastAtRef.current) return;
+      const first = lastAtRef.current === null;
+      lastAtRef.current = at;
+      const start = sameOriginPath(url);
+      // The first load is where the tab was put; only a move from there is news.
+      if (first && (at === start || at === tab.view?.url)) return;
+      panels.saveView(tab.id, { url: at === start ? null : at });
+    },
+    [panels, tab.id, tab.view?.url, url],
   );
+  return (
+    <div className="h-full" onLoadCapture={onFrameLoad}>
+      <UrlPreviewPane
+        url={shownUrl}
+        block={tab.source.blocked ?? null}
+        watchWorkspaceId={tab.source.workspaceId ?? null}
+        refreshNonce={refreshNonce}
+        onClose={onClose}
+        browserLogin={ownSite}
+        active={visible}
+      />
+    </div>
+  );
+}
+
+/** A URL as a path on this origin, or null when it is on another. */
+function sameOriginPath(url: string): string | null {
+  try {
+    const parsed = new URL(url, window.location.href);
+    return parsed.origin === window.location.origin ? `${parsed.pathname}${parsed.search}${parsed.hash}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a page tab opens: the page the person last moved to, when it is on
+ * this site and inside the same hosted site (`/__files__/<site>/`) as the page
+ * the tab was opened with; otherwise the page it was opened with.
+ */
+function restoredPageUrl(url: string, saved: unknown): string {
+  const start = sameOriginPath(url);
+  if (typeof saved !== "string" || !start || !saved.startsWith("/")) return url;
+  const site = start.match(/^\/__files__\/[^/]+\//)?.[0];
+  return site && saved.startsWith(site) ? saved : url;
 }
 
 /** Whether a URL is on Easy's own site: the page's origin or the gateway's. Only there do the browser controls and the clipboard bridge apply. */

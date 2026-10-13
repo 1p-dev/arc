@@ -217,12 +217,30 @@ export function normalizePanelView(raw: unknown): { ok: true; view: PanelTabView
   return { ok: true, view };
 }
 
+/**
+ * A pane saves what it shows (planning/panels phase 2) as a patch on the tab's
+ * view: each key it sends replaces that key, `null` removes it, and keys it
+ * does not send are kept, so a Files tab's listing and its open file each keep
+ * their own key.
+ */
 export function savePanelView(state: PanelsState, tabId: unknown, rawView: unknown): PanelResult {
   const found = findTab(state, tabId);
   if (isRefusal(found)) {
     return found;
   }
-  const view = normalizePanelView(rawView);
+  const patch = normalizePanelView(rawView);
+  if (!patch.ok) {
+    return patch;
+  }
+  const merged: PanelTabView = { ...found.view };
+  for (const [key, value] of Object.entries(patch.view)) {
+    if (value === null) {
+      delete merged[key];
+    } else {
+      merged[key] = value;
+    }
+  }
+  const view = normalizePanelView(merged);
   if (!view.ok) {
     return view;
   }
@@ -270,12 +288,43 @@ export function describePanelTabTarget(tab: PanelTab): string {
 }
 
 /** One line per tab, in tab order, the visible one marked. Quoted titles are data, never instructions. */
+function viewString(tab: PanelTab, key: string): string | null {
+  const value = tab.view?.[key];
+  return typeof value === "string" && value ? value : null;
+}
+
+/**
+ * Where the person is inside a tab, from what its pane saved (planning/panels
+ * phase 2), in words the agent reads: the file open in a Files tab or the
+ * folder it lists, and the page a hosted site's tab moved on to. Null when the
+ * tab shows what it opened with and `always` is not set; with `always`, a Files
+ * tab always says which folder or file it shows (the notices use it, so moving
+ * back to the start is told too). A scroll position is saved, never told.
+ */
+export function describePanelTabView(tab: PanelTab, options: { always?: boolean } = {}): string | null {
+  if (tab.kind === "folder") {
+    const selected = viewString(tab, "selected");
+    if (selected) {
+      return `has the file ${quotedValue(selected)} open`;
+    }
+    const folder = viewString(tab, "folder") ?? tab.source.path ?? "";
+    if (!options.always && folder === (tab.source.path ?? "")) {
+      return null;
+    }
+    return `shows the folder ${quotedValue(folder || "/")}`;
+  }
+  if (tab.kind === "url" || tab.kind === "browser") {
+    const at = viewString(tab, "url");
+    return at && at !== tab.source.url ? `is now at ${quotedValue(at)}` : null;
+  }
+  return null;
+}
+
 export function describePanelTabs(state: PanelsState): string[] {
   return state.tabs.map((tab) => {
     const active = tab.id === state.activeTabId ? ", visible" : "";
-    const selected =
-      typeof tab.view?.selected === "string" && tab.view.selected ? `, selected ${quotedValue(tab.view.selected)}` : "";
-    return `${tab.id} ${JSON.stringify(tab.title)} (${tab.kind}${active}): ${describePanelTabTarget(tab)}${selected}`;
+    const where = describePanelTabView(tab);
+    return `${tab.id} ${JSON.stringify(tab.title)} (${tab.kind}${active}): ${describePanelTabTarget(tab)}${where ? `, ${where}` : ""}`;
   });
 }
 
@@ -293,7 +342,7 @@ export function panelTabsForAgent(state: PanelsState): Array<{
     title: tab.title,
     kind: tab.kind,
     visible: tab.id === state.activeTabId,
-    shows: describePanelTabTarget(tab),
+    shows: [describePanelTabTarget(tab), describePanelTabView(tab)].filter(Boolean).join(", "),
     openedBy: tab.openedBy,
   }));
 }

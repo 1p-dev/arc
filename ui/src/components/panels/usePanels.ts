@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useGateway } from "@/gateway/hooks";
 import { applyLocally, loadPanels, panelsLoaded, readPanels, subscribePanels, watchPanels } from "./panels-store";
 import { EMPTY_PANELS, type PanelsState, type PanelTab, type PanelTabView } from "./types";
@@ -14,8 +14,15 @@ export type PanelsApi = {
   open: (input: PanelOpenInput) => Promise<{ ok: boolean; message?: string; code?: string }>;
   focus: (tabId: string) => void;
   close: (tabId: string) => void;
+  /**
+   * Save part of what a tab shows (planning/panels phase 2): each key replaces
+   * that key, `null` removes it, and the rest is kept. Patches to one tab within
+   * a moment are sent as one, and anything pending is sent when the chat goes.
+   */
   saveView: (tabId: string, view: PanelTabView) => void;
 };
+
+const SAVE_VIEW_AFTER_MS = 400;
 
 const noopApi: PanelsApi = {
   state: EMPTY_PANELS,
@@ -88,13 +95,35 @@ export function usePanels(sessionKey: string | undefined | null): PanelsApi {
     [gateway, key],
   );
 
-  const saveView = useCallback(
-    (tabId: string, view: PanelTabView) => {
-      if (!key || !gateway) return;
-      void gateway.request("panels.saveView", { sessionKey: key, tabId, view }).catch(() => undefined);
+  const pendingViews = useRef(new Map<string, { patch: PanelTabView; timer: number }>());
+  const sendView = useCallback(
+    (tabId: string) => {
+      const pending = pendingViews.current.get(tabId);
+      if (!pending || !key || !gateway) return;
+      pendingViews.current.delete(tabId);
+      window.clearTimeout(pending.timer);
+      void gateway.request("panels.saveView", { sessionKey: key, tabId, view: pending.patch }).catch(() => undefined);
     },
     [gateway, key],
   );
+  const saveView = useCallback(
+    (tabId: string, view: PanelTabView) => {
+      if (!key || !gateway) return;
+      const pending = pendingViews.current.get(tabId) ?? { patch: {}, timer: 0 };
+      window.clearTimeout(pending.timer);
+      pending.patch = { ...pending.patch, ...view };
+      pending.timer = window.setTimeout(() => sendView(tabId), SAVE_VIEW_AFTER_MS);
+      pendingViews.current.set(tabId, pending);
+    },
+    [gateway, key, sendView],
+  );
+  // Leaving the chat, or collapsing the tabs, sends what is still waiting.
+  useEffect(() => {
+    const pending = pendingViews.current;
+    return () => {
+      for (const tabId of [...pending.keys()]) sendView(tabId);
+    };
+  }, [sendView]);
 
   const activeTab = useMemo(() => state.tabs.find((t) => t.id === state.activeTabId) ?? null, [state]);
   // Read with the state: the first answer always publishes a new state object, so this re-renders with it.

@@ -124,7 +124,8 @@ describe("the panels service", () => {
     service.focus({ sessionKey: KEY, tabId: "t1", opener: operator });
     service.saveView({ sessionKey: KEY, tabId: "t1", view: { selected: "docs/report.md" } });
     service.close({ sessionKey: KEY, tabId: "t2", opener: operator });
-    expect(recorded.map((r) => r.type)).toEqual(["opened", "focused", "closed"]);
+    // Where the person moves inside a tab is theirs too (planning/panels phase 2).
+    expect(recorded.map((r) => r.type)).toEqual(["opened", "focused", "view", "closed"]);
   });
 
   it("refuses a chat with no row instead of inventing one", async () => {

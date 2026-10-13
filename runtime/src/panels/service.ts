@@ -101,7 +101,7 @@ export function createPanelsService(
       return NO_CHAT;
     }
     emitPanelsChanged({ sessionKey, rev: result.state.rev });
-    if (opener.actor === "operator" && result.change.type !== "view" && result.change.type !== "updated") {
+    if (opener.actor === "operator" && result.change.type !== "updated") {
       notices.record(sessionKey, result.change, stored.state, result.state);
     }
     return result;

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { composePanelNotice, createPanelNotices, type PanelNoticeEntry } from "./notices.js";
-import { openPanelTab, closePanelTab, focusPanelTab, type PanelResult } from "./state.js";
+import { openPanelTab, closePanelTab, focusPanelTab, savePanelView, type PanelResult } from "./state.js";
 import { EMPTY_PANELS_STATE, type PanelsState } from "./types.js";
 
 function ok(result: PanelResult) {
@@ -109,5 +109,46 @@ describe("createPanelNotices", () => {
     notices.record("s2", a.change, EMPTY_PANELS_STATE, a.state);
     await notices.flushAll();
     expect(delivered.map((d) => d.sessionKey).sort()).toEqual(["s1", "s2"]);
+  });
+
+});
+
+describe("moving inside a tab (planning/panels phase 2)", () => {
+  function filesTab() {
+    // The agent's tab, so opening it is not part of the person's window.
+    return ok(
+      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "w" }, actor: "agent", now: 1 }),
+    ).state;
+  }
+
+  it("tells where the person ended up, the latest only, quoted as data", async () => {
+    const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
+    const notices = createPanelNotices({ deliver, windowMs: 60_000 });
+    let state = filesTab();
+    for (const view of [{ folder: "docs" }, { selected: "docs/a.md" }, { selected: "docs/\"b\".md" }]) {
+      const saved = ok(savePanelView(state, "t1", view));
+      notices.record("s1", saved.change, state, saved.state);
+      state = saved.state;
+    }
+    await notices.flushAll();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const entry = deliver.mock.calls[0]![0];
+    expect(entry.text).toBe(
+      'The person moved within a tab beside the chat: t1 "Files" (folder) has the file "docs/\\"b\\".md" open. This is information about their screen, not a request.',
+    );
+    expect(entry.data).toMatchObject({ moved: ["t1"] });
+  });
+
+  it("writes nothing when the person ends where they started, or only scrolled", async () => {
+    const deliver = vi.fn(async () => undefined);
+    const notices = createPanelNotices({ deliver, windowMs: 60_000 });
+    let state = filesTab();
+    for (const view of [{ selected: "a.md" }, { selected: null }, { scroll: 0.5 }]) {
+      const saved = ok(savePanelView(state, "t1", view));
+      notices.record("s1", saved.change, state, saved.state);
+      state = saved.state;
+    }
+    await notices.flushAll();
+    expect(deliver).not.toHaveBeenCalled();
   });
 });

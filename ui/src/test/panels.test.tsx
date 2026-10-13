@@ -20,14 +20,26 @@ vi.mock("@/components/workspace/WorkspaceExplorer", async () => {
   const react = await vi.importActual<typeof import("react")>("react");
   return {
     default: react.forwardRef(function Explorer(
-      { onOpenFile }: { onOpenFile?: (entry: { path: string }) => void },
+      {
+        onOpenFile,
+        onPathChange,
+        initialPath,
+      }: { onOpenFile?: (entry: { path: string }) => void; onPathChange?: (path: string) => void; initialPath?: string },
       ref: React.ForwardedRef<{ navigateTo: typeof explorerNavigateTo }>,
     ) {
       react.useImperativeHandle(ref, () => ({ navigateTo: explorerNavigateTo }));
+      // As the real explorer does: it reports the folder it starts in, then each one it moves to.
+      react.useEffect(() => onPathChange?.(initialPath ?? ""), [initialPath, onPathChange]);
       return (
-        <button type="button" onClick={() => onOpenFile?.({ path: "docs/report.md" })}>
-          the listing
-        </button>
+        <>
+          <span data-testid="listing-folder">{initialPath ?? ""}</span>
+          <button type="button" onClick={() => onOpenFile?.({ path: "docs/report.md" })}>
+            the listing
+          </button>
+          <button type="button" onClick={() => onPathChange?.("docs/2026")}>
+            into docs/2026
+          </button>
+        </>
       );
     }),
   };
@@ -256,7 +268,7 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(panels.open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Back to the files" }));
     expect(screen.queryByTestId("file-pane")).toBeNull();
-    expect(panels.saveView).toHaveBeenLastCalledWith("t1", {});
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { selected: null });
   });
 
   it("goes back to the listing at a folder of the open file's path when that folder is clicked", () => {
@@ -269,7 +281,30 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     fireEvent.click(screen.getByRole("button", { name: "v1.2" }));
     expect(explorerNavigateTo).toHaveBeenCalledWith("jobs/2026/v1.2", { directory: true });
     expect(screen.queryByTestId("file-pane")).toBeNull();
-    expect(panels.saveView).toHaveBeenLastCalledWith("t1", {});
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { selected: null });
+  });
+
+  it("opens a page tab at the page the person last moved to, only inside the same hosted site (phase 2)", () => {
+    urlPaneProps.length = 0;
+    const site: PanelTab = { id: "t1", kind: "url", title: "Site", source: { url: "/__files__/site/" }, openedBy: "agent", openedAt: 1 };
+    const view = render(<PanelHost panels={api({ tabs: [{ ...site, view: { url: "/__files__/site/about.html" } }], activeTabId: "t1", rev: 1 })} />);
+    expect(urlPaneProps.at(-1)?.url).toBe("/__files__/site/about.html");
+    view.unmount();
+    urlPaneProps.length = 0;
+    render(<PanelHost panels={api({ tabs: [{ ...site, view: { url: "/__files__/other/x.html" } }], activeTabId: "t1", rev: 1 })} />);
+    expect(urlPaneProps.at(-1)?.url).toBe("/__files__/site/");
+  });
+
+  it("saves the folder the listing moves to, not the one it starts in, and starts where it was saved (phase 2)", () => {
+    const panels = api({ tabs: [folder], activeTabId: "t1", rev: 1 });
+    const view = render(<PanelHost panels={panels} />);
+    expect(panels.saveView).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "into docs/2026" }));
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { folder: "docs/2026" });
+    view.unmount();
+
+    render(<PanelHost panels={api({ tabs: [{ ...folder, view: { folder: "docs/2026" } }], activeTabId: "t1", rev: 2 })} />);
+    expect(screen.getByTestId("listing-folder").textContent).toBe("docs/2026");
   });
 
   it("comes back to the file a reload restored from the tab's view", () => {

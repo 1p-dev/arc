@@ -1,4 +1,5 @@
 import type { PassiveEntryOutcome } from "../agents/session-input/passive-entry.js";
+import { describePanelTabView } from "./state.js";
 import type { PanelChange, PanelsState, PanelTab } from "./types.js";
 
 /**
@@ -9,7 +10,10 @@ import type { PanelChange, PanelsState, PanelTab } from "./types.js";
  * result. Changes are merged per chat over a short window, and only the net
  * result is written: a tab opened and closed inside the window is nothing,
  * switching back and forth ends as "now visible", and a burst of opens is one
- * entry. Nothing is written when nothing changed.
+ * entry. Nothing is written when nothing changed. Where the person moved
+ * inside a tab (the file they opened in a Files tab, the page a hosted site
+ * went to: planning/panels phase 2) is told the same way, the latest per tab,
+ * and only when it ends somewhere other than where the window found it.
  *
  * The entry is a `panel-event` system entry, hidden from the chat, delivered
  * by `deliverPassiveSystemEntry`: into the running turn when there is one,
@@ -28,6 +32,8 @@ type Pending = {
   visibleBefore: string | null;
   visibleAfter: string | null;
   visibleTitle: string | null;
+  /** Per tab moved inside: where it was when the window opened and where it is now. */
+  moved: Map<string, { tab: TabRef; before: string | null; after: string | null }>;
   timer: ReturnType<typeof setTimeout> | null;
   seq: number;
 };
@@ -56,12 +62,16 @@ function quoted(tab: TabRef): string {
 
 /** The entry's text and data for one window's net changes, or null when they cancel out. */
 export function composePanelNotice(
-  pending: Omit<Pending, "timer" | "seq">,
+  pending: Omit<Pending, "timer" | "seq" | "moved"> & { moved?: Pending["moved"] },
 ): { text: string; data: Record<string, unknown> } | null {
   const opened = [...pending.opened.values()];
   const closed = [...pending.closed.values()];
   const switched = pending.visibleAfter !== pending.visibleBefore;
-  if (opened.length === 0 && closed.length === 0 && !switched) {
+  // A tab opened or closed in this window is told as such; moving inside it adds nothing.
+  const moved = [...(pending.moved ?? new Map()).values()].filter(
+    (m) => m.after && m.after !== m.before && !pending.opened.has(m.tab.id) && !pending.closed.has(m.tab.id),
+  );
+  if (opened.length === 0 && closed.length === 0 && !switched && moved.length === 0) {
     return null;
   }
   const parts: string[] = [];
@@ -77,16 +87,21 @@ export function composePanelNotice(
       : pending.visibleAfter
         ? ""
         : " No tabs are open now.";
+  const where = moved.map((m) => `${quoted(m.tab)} ${m.after}`).join("; ");
   const lead =
     parts.length > 0
       ? `The person ${parts.join("; ")} in the tabs beside the chat.`
-      : "The person switched tabs beside the chat.";
+      : switched
+        ? "The person switched tabs beside the chat."
+        : `The person moved within a tab beside the chat: ${where}.`;
+  const alsoWhere = where && (parts.length > 0 || switched) ? ` In the tabs: ${where}.` : "";
   return {
-    text: `${lead}${visible} This is information about their screen, not a request.`,
+    text: `${lead}${switched || parts.length > 0 ? visible : ""}${alsoWhere} This is information about their screen, not a request.`,
     data: {
       opened: opened.map((t) => t.id),
       closed: closed.map((t) => t.id),
       visible: pending.visibleAfter,
+      ...(moved.length > 0 ? { moved: moved.map((m) => m.tab.id) } : {}),
     },
   };
 }
@@ -137,6 +152,7 @@ export function createPanelNotices(deps: {
           visibleBefore: before.activeTabId,
           visibleAfter: after.activeTabId,
           visibleTitle: null,
+          moved: new Map(),
           timer: null,
           seq,
         };
@@ -151,6 +167,16 @@ export function createPanelNotices(deps: {
         } else {
           p.closed.set(change.tab.id, ref(change.tab));
         }
+      }
+      if (change.type === "view") {
+        const was = before.tabs.find((t) => t.id === change.tab.id);
+        const entry = p.moved.get(change.tab.id) ?? {
+          tab: ref(change.tab),
+          before: was ? describePanelTabView(was, { always: true }) : null,
+          after: null,
+        };
+        entry.after = describePanelTabView(change.tab, { always: true });
+        p.moved.set(change.tab.id, entry);
       }
       p.visibleAfter = after.activeTabId;
       p.visibleTitle = after.tabs.find((t) => t.id === after.activeTabId)?.title ?? null;
