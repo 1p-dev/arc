@@ -1,7 +1,7 @@
 /**
  * Single source of truth for how the model pickers group and label providers.
  *
- * Both surfaces -- the chat composer popover (`ModelMenuPopover`) and the
+ * Both surfaces -- the chat composer picker (`ModelEffortPicker`) and the
  * full-screen picker (`ModelPickerModal`, shown on the providers/models
  * settings page) -- derive their provider groups from here. The rule that
  * keeps them in lock-step is the OPEN FALLBACK in `resolveProviderFamily`: a
@@ -444,7 +444,7 @@ export function compareOllamaModels(
  * read. A release date is a catalogue fact, and guessing one from the shape
  * of an id is model knowledge in code.
  *
- * Shared by the chat picker (`ModelMenuPopover`), the settings picker
+ * Shared by the chat picker (`ModelEffortPicker`), the settings picker
  * (`ModelPickerModal`) and the failure escape-hatch chips (`ErrorBubbleCard`)
  * so all three rank a family identically: the model at index 0 is the
  * family's newest row in each surface.

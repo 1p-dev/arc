@@ -3,7 +3,7 @@
  * catalogue entries (operator ruling 23: the choosing surfaces show WHY a
  * model is off, at the level the reason lives, and never hide it).
  *
- * Shared by the chat-input model picker (ModelMenuPopover) and the routing
+ * Shared by the chat-input model picker (ModelEffortPicker) and the routing
  * chain editor (ModelRoutingEditor) so both surfaces speak the same words for
  * the same state. Pure functions of the row plus `now`, deliberately -- the
  * runtime derives expiry at read time and fires NO event at the deadline, so

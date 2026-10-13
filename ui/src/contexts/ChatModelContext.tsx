@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef, us
 import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
+import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 
 /**
  * Provides model + effort selection for the chat composer.
@@ -67,6 +68,15 @@ function sameSessionOverrides(
   );
 }
 
+/** One chain entry's resolved level from `routing.test`, with the tier of
+ *  the ladder that set it: `entry` when the route's own entry carries the
+ *  level (`provider/model[high]`), else `agent-default`, `model-default`,
+ *  `global-default` or `catalogue` (null from a runtime that sends no source). */
+export interface RouteEntryEffort {
+  level: string;
+  source: string | null;
+}
+
 /** "Selected X, running on Y" — the runtime's transient-fallback notice
  *  (chat.activity `modelFallback` / lifecycle fallback frames). Both refs are
  *  "provider/model" strings. */
@@ -79,8 +89,17 @@ export interface ModelFallbackNotice {
 interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
+  /** The pin the gateway has confirmed for this session (a restore or a
+   *  patch reply), or null for none. Differs from `activeModel` while a pick
+   *  is optimistic or waiting for the turn boundary, which is how the picker
+   *  knows the session's resolved effort still describes the previous model. */
+  confirmedModel: string | null;
   /** Resolved model: session override > per-agent model > global default. */
   effectiveModel: string | null;
+  /** What this chat runs when it follows routing (no pin): the agent's routed
+   *  primary, else the legacy per-agent model, else the global default. The
+   *  picker's "Follow routing" row names it and its default star marks it. */
+  routingModel: string | null;
   /** The global default model (from config), regardless of session/agent override. */
   defaultModel: string | null;
   /** The agent's routed primary as `provider/model`, from `routing.test`, or
@@ -111,13 +130,20 @@ interface ChatModelContextValue {
    *  it until the gateway answers for the session: the route's "sonnet high"
    *  used to show as the model's catalogue default (operator, 2026-09-16). */
   routedEffort: string | null;
+  /** The level routing.test resolves for every entry of this chat's route
+   *  (agent route, else the default), keyed `provider/model`, with the tier
+   *  that set it: what a model in the chain lands on before the chat has a
+   *  session of its own. Only a `source: "entry"` level is the route's own;
+   *  the rest are the effort defaults resolved for that model. */
+  routedEntryEfforts: Record<string, RouteEntryEffort> | null;
   /** Session fast-mode flag (null = not set / unknown). */
   activeFast: boolean | null;
   /** True while a settings change awaits the next turn. Run params freeze at
    *  turn start, so the queue inserts a settings boundary and clears this when
    *  the first run with the new settings starts. */
   pendingApply: boolean;
-  /** Undo the local effect of a queued model change that has been retracted. */
+  /** Undo the local effect of a queued settings change that has been
+   *  retracted: the model, and an effort or fast pick that rode with it. */
   revertQueuedModel: () => void;
   /** Retract a waiting model change (row + display). False if none waited. */
   cancelQueuedModelChange: () => boolean;
@@ -129,8 +155,12 @@ interface ChatModelContextValue {
    *  and runtime agree. */
   modelFallback: ModelFallbackNotice | null;
   /** Select a model. Applies via sessions.patch on a live chat; on a not-yet-
-   *  started chat it only records the choice (the first message carries it). */
-  selectModel: (modelId: string | null) => void;
+   *  started chat it only records the choice (the first message carries it).
+   *  `effort` makes it one change with the level (B53): a level to send with
+   *  the switch, or null for "the new model takes its own level", which drops
+   *  a level this tab drafted or queued and has not sent, since the request
+   *  must match what the picker shows. Left out, a waiting level is kept. */
+  selectModel: (modelId: string | null, effort?: string | null) => void;
   /** Set the effort level. Patches live; defers on a new chat. */
   selectEffort: (level: string) => void;
   /** Toggle fast mode. Patches live; defers on a new chat. */
@@ -144,7 +174,14 @@ interface ChatModelContextValue {
   ) => Promise<boolean>;
   /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
-  /** Restore effort/fast from the server (chat.activity) without applying. */
+  /** Whether a model pick of this tab is drafted or queued and the server has
+   *  not answered for it, read when the server reports a pin
+   *  (lib/sessionPinSync.ts). */
+  isModelPickPending: () => boolean;
+  /** Restore effort/fast from the server (chat.activity) without applying.
+   *  An effort or fast pick of this tab still waiting for its reply stays on
+   *  screen, as the pin's does; the server's value becomes the one a failed
+   *  or retracted pick reverts to. */
   restoreSettings: (settings: {
     thinkingLevel?: string | null;
     thinkingLevelIsOverride?: boolean | null;
@@ -209,8 +246,9 @@ const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ 
 
 interface RoutingTestPayload {
   route?: { primary?: { provider?: string; model?: string } };
-  /** Per chain entry, primary first: the level the ladder resolves for it. */
-  effort?: Array<{ model?: string; level?: string | null }>;
+  /** Per chain entry, primary first: the level the ladder resolves for it
+   *  and the tier that set it. */
+  effort?: Array<{ model?: string; level?: string | null; source?: string | null }>;
 }
 
 function routePrimary(payload: unknown): string | null {
@@ -224,8 +262,36 @@ export function routePrimaryEffort(payload: unknown): string | null {
   return typeof level === "string" && level.length > 0 ? level : null;
 }
 
+/** The chain-entry reference without its account (`@profile`) or level
+ *  (`[high]`) suffix, so it keys like every other `provider/model` ref. */
+function bareEntryRef(raw: string): string {
+  return raw.replace(/\[[^\]]*\]$/, "").replace(/@[^/]*$/, "");
+}
+
+/** Every chain entry's resolved level and the tier that set it, keyed
+ *  `provider/model`; null when the payload carries none. The source is kept
+ *  because these rows are the whole ladder resolved, not only the route's own
+ *  levels: a level from the Effort tab or an agent default must not read as
+ *  "Set by your route". */
+export function routeEntryEfforts(payload: unknown): Record<string, RouteEntryEffort> | null {
+  const rows = (payload as RoutingTestPayload | undefined)?.effort;
+  if (!Array.isArray(rows)) return null;
+  const out: Record<string, RouteEntryEffort> = {};
+  for (const row of rows) {
+    if (typeof row?.model !== "string" || typeof row.level !== "string" || !row.level) continue;
+    const ref = bareEntryRef(row.model);
+    if (!(ref in out)) {
+      out[ref] = { level: row.level, source: typeof row.source === "string" ? row.source : null };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
   const [activeModel, setActiveModel] = useState<string | null>(null);
+  // Mirror of confirmedSettingsRef.current.model for render: see
+  // `confirmedModel` on the context value.
+  const [confirmedModel, setConfirmedModel] = useState<string | null>(null);
   const [activeEffort, setActiveEffort] = useState<string | null>(null);
   const [activeEffortIsOverride, setActiveEffortIsOverride] = useState<boolean | null>(null);
   const [activeEffortSource, setActiveEffortSource] = useState<string | null>(null);
@@ -233,6 +299,17 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Guards patch responses from overwriting a newer optimistic effort choice
   // that happens to use the same level but has different override provenance.
   const effortRevisionRef = useRef(0);
+  // The same guard for fast mode, so a reply settles only the newest pick.
+  const fastRevisionRef = useRef(0);
+  // Effort and fast picks of this tab the gateway has not answered for yet:
+  // drafted for a new chat's first message, queued for the turn boundary, or
+  // in flight. A settings read-back (chat.activity on open, on every
+  // model-choice revision, after a patch elsewhere) leaves them on screen, the
+  // rule the pin has (lib/sessionPinSync.ts); before, an Admin effort default
+  // or a route change put the inherited level over a queued pick and cleared
+  // its override flag, so a model switch then dropped it. Their reply, a
+  // retraction, or the first message carrying the draft settles them.
+  const unansweredPickRef = useRef({ effort: false, fast: false });
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [pendingApply, setPendingApply] = useState(false);
   /** The displayed model before a change was queued; `undefined` when nothing
@@ -262,8 +339,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     model: string | null;
     effort: string | null;
     effortIsOverride: boolean | null;
+    effortSource: string | null;
     fast: boolean | null;
-  }>({ model: null, effort: null, effortIsOverride: null, fast: null });
+  }>({ model: null, effort: null, effortIsOverride: null, effortSource: null, fast: null });
   // Runtime WebSocket handlers run concurrently. Serialise live picker patches
   // and expose the tail as a send barrier so a turn cannot overtake its model.
   const liveSettingsPatchTailRef = useRef<Promise<boolean>>(Promise.resolve(true));
@@ -273,6 +351,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [routedModel, setRoutedModel] = useState<string | null>(null);
   const [defaultEffort, setDefaultEffort] = useState<string | null>(null);
   const [routedAgentEffort, setRoutedAgentEffort] = useState<string | null>(null);
+  const [defaultEntryEfforts, setDefaultEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
+  const [agentEntryEfforts, setAgentEntryEfforts] = useState<Record<string, RouteEntryEffort> | null>(null);
   // Whether each routing.test has responded at least once. Used to gate the
   // picker's trigger label (see `modelReady`). One-way latches: once a route
   // has answered we never flip back to "loading", so a later refetch (config
@@ -282,46 +362,51 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   // Resolve the default + this agent's routed model via the Model Router
   // (routing.test is a pure simulation of the live resolution, so per-agent
-  // rules and the implicit default are both covered). Refetch on routing
-  // changes (routing.event), config hot-applies, and reconnect.
+  // rules and the implicit default are both covered). Re-resolve whenever the
+  // model-choice revision moves (gateway/modelCatalogRevision.ts): a reconnect,
+  // a config hot-apply (effort defaults included), a routing-table change or a
+  // cooldown. That list is decided once in gateway/store.ts; this context used
+  // to keep its own, which also refetched on every routing warning.
   useEffect(() => {
+    // Overlapping reads (a bump while one is in flight) must not let the older
+    // answer land last.
+    let defaultSeq = 0;
+    let agentSeq = 0;
     const fetchDefault = () => {
       if (gw.status !== "connected") return;
+      const mySeq = ++defaultSeq;
       gw.request("routing.test", { context: {} }).then((res) => {
+        if (mySeq !== defaultSeq) return;
         if (res.ok) {
           setDefaultModel(routePrimary(res.payload));
           setDefaultEffort(routePrimaryEffort(res.payload));
+          setDefaultEntryEfforts(routeEntryEfforts(res.payload));
         }
         setDefaultFetched(true);
       });
       if (agentId) {
+        const myAgentSeq = ++agentSeq;
         gw.request("routing.test", { context: { agentId } }).then((res) => {
+          if (myAgentSeq !== agentSeq) return;
           if (res.ok) {
             setRoutedModel(routePrimary(res.payload));
             setRoutedAgentEffort(routePrimaryEffort(res.payload));
+            setAgentEntryEfforts(routeEntryEfforts(res.payload));
           }
           setRoutedFetched(true);
         });
       } else {
         setRoutedModel(null);
         setRoutedAgentEffort(null);
+        setAgentEntryEfforts(null);
       }
     };
     fetchDefault();
-    const unsubConfig = gw.on("config.changed", fetchDefault);
-    const unsubRouting = gw.on("routing.event", (event: unknown) => {
-      // Only re-resolve on events that change resolution (not per-message
-      // route.resolved noise).
-      const type = (event as { type?: string } | undefined)?.type;
-      if (type && type !== "route.resolved") fetchDefault();
-    });
-    const unsubStatus = gw.onStatus((s) => {
-      if (s === "connected") fetchDefault();
-    });
+    const unsubRevision = subscribeModelCatalogRevision(fetchDefault);
     return () => {
-      unsubConfig();
-      unsubRouting();
-      unsubStatus();
+      defaultSeq += 1;
+      agentSeq += 1;
+      unsubRevision();
     };
   }, [gw, agentId]);
 
@@ -335,9 +420,11 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   // Resolution chain: session override > routed (agent rules) > legacy agent
   // field > global default.
-  const effectiveModel = activeModel ?? routedModel ?? agentModel ?? defaultModel;
+  const routingModel = routedModel ?? agentModel ?? defaultModel;
+  const effectiveModel = activeModel ?? routingModel;
   // The same order for the level the route lands on, agent route first.
   const routedEffort = (agentId ? routedAgentEffort : null) ?? defaultEffort;
+  const routedEntryEfforts = (agentId ? agentEntryEfforts : null) ?? defaultEntryEfforts;
 
   // The model is "ready" to show once nothing higher-priority can still arrive
   // and flip the label. An explicit session override is authoritative on its
@@ -361,6 +448,17 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       // server never accepted.
       const snapshot = { ...confirmedSettingsRef.current };
       const effortRevision = effortRevisionRef.current;
+      const fastRevision = fastRevisionRef.current;
+      // The reply, success or failure, answers the effort and fast picks this
+      // patch carried, unless a newer pick of the same setting came since.
+      const settlePicks = () => {
+        if ("thinkingLevel" in patch && effortRevisionRef.current === effortRevision) {
+          unansweredPickRef.current.effort = false;
+        }
+        if ("fastMode" in patch && fastRevisionRef.current === fastRevision) {
+          unansweredPickRef.current.fast = false;
+        }
+      };
       const expectedModel = "model" in patch
         ? (patch.model as string | null | undefined) ?? null
         : snapshot.model;
@@ -371,23 +469,28 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         ? (patch.fastMode as boolean | null | undefined) ?? null
         : snapshot.fast;
       const rejectPatch = (message: string): boolean => {
+        settlePicks();
         const stale = options.isSuperseded?.() ?? false;
         if (!stale) setApplyError(message);
         // Revert only the fields this patch touched, and only if they still
-        // hold the optimistic value (a newer user change must win).
+        // hold the optimistic value (a newer user change must win). They go
+        // back to the server's latest truth: a read-back while the patch was
+        // waiting may have moved it past the snapshot.
+        const truth = confirmedSettingsRef.current;
         if (!stale && "model" in patch) {
-          setActiveModel((cur) => (cur === expectedModel ? snapshot.model : cur));
+          setActiveModel((cur) => (cur === expectedModel ? truth.model : cur));
         }
         if (
           !stale &&
           "thinkingLevel" in patch &&
           effortRevisionRef.current === effortRevision
         ) {
-          setActiveEffort((cur) => (cur === expectedEffort ? snapshot.effort : cur));
-          setActiveEffortIsOverride(snapshot.effortIsOverride);
+          setActiveEffort((cur) => (cur === expectedEffort ? truth.effort : cur));
+          setActiveEffortIsOverride(truth.effortIsOverride);
+          setActiveEffortSource(truth.effortSource);
         }
-        if (!stale && "fastMode" in patch) {
-          setActiveFast((cur) => (cur === expectedFast ? snapshot.fast : cur));
+        if (!stale && "fastMode" in patch && fastRevisionRef.current === fastRevision) {
+          setActiveFast((cur) => (cur === expectedFast ? truth.fast : cur));
         }
         if (!stale) toast.error(message);
         return stale && options.treatSupersededFailureAsApplied === true;
@@ -404,6 +507,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           (res.error as { message?: string } | undefined)?.message ?? "settings change failed",
         );
       }
+      settlePicks();
       if (stale) return true;
       if (!options.preserveErrorOnSuccess) setApplyError(null);
       const payload = res.payload as
@@ -423,23 +527,26 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           ? `${entry.providerOverride}/${entry.modelOverride}`
           : null;
         confirmedSettingsRef.current.model = resolvedModel;
+        setConfirmedModel(resolvedModel);
         setActiveModel((cur) => (cur === expectedModel ? resolvedModel : cur));
         if (typeof payload?.resolved?.thinkingLevel === "string") {
           const resolvedEffort = payload.resolved.thinkingLevel;
           const resolvedIsOverride = payload.resolved.thinkingLevelIsOverride ??
             (entry.thinkingLevel !== undefined && entry.thinkingLevel !== null);
+          const resolvedSource =
+            payload.resolved.thinkingLevelSource ?? (resolvedIsOverride ? "session" : null);
           confirmedSettingsRef.current.effort = resolvedEffort;
           confirmedSettingsRef.current.effortIsOverride = resolvedIsOverride;
+          confirmedSettingsRef.current.effortSource = resolvedSource;
           if (effortRevisionRef.current === effortRevision) {
             setActiveEffort((cur) => (cur === expectedEffort ? resolvedEffort : cur));
             setActiveEffortIsOverride(resolvedIsOverride);
-            setActiveEffortSource(
-              payload.resolved.thinkingLevelSource ?? (resolvedIsOverride ? "session" : null),
-            );
+            setActiveEffortSource(resolvedSource);
           }
         } else if (entry.thinkingLevel !== undefined) {
           confirmedSettingsRef.current.effort = entry.thinkingLevel ?? null;
           confirmedSettingsRef.current.effortIsOverride = entry.thinkingLevel != null;
+          confirmedSettingsRef.current.effortSource = entry.thinkingLevel != null ? "session" : null;
           if (effortRevisionRef.current === effortRevision) {
             setActiveEffort((cur) =>
               cur === expectedEffort ? (entry.thinkingLevel ?? null) : cur,
@@ -450,7 +557,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         }
         if (entry.fastMode !== undefined) {
           confirmedSettingsRef.current.fast = entry.fastMode ?? null;
-          setActiveFast((cur) => (cur === expectedFast ? (entry.fastMode ?? null) : cur));
+          if (fastRevisionRef.current === fastRevision) {
+            setActiveFast((cur) => (cur === expectedFast ? (entry.fastMode ?? null) : cur));
+          }
         }
       }
       // A context-fit refusal is a successful patch response with the kept
@@ -509,17 +618,34 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   const queueOrApplyLivePatch = useCallback(
     (patch: SessionOverridesDraft) => {
+      // A field set to undefined takes that field off the waiting control
+      // (useChatSync's upsertSessionSettingsControl); a direct patch has
+      // nothing waiting to take it off, so it is left out.
       if (sessionSettingsQueueRef.current?.(patch)) {
         setPendingApply(true);
         return;
       }
-      queueLivePatch(patch);
+      const direct = Object.fromEntries(
+        Object.entries(patch).filter(([, value]) => value !== undefined),
+      );
+      if (Object.keys(direct).length > 0) queueLivePatch(direct);
     },
     [queueLivePatch],
   );
 
+  /** Put the effort the picker shows back to the server's, dropping a pick
+   *  of this tab that will now never be sent. */
+  const revertUnansweredEffort = useCallback(() => {
+    if (!unansweredPickRef.current.effort) return;
+    unansweredPickRef.current.effort = false;
+    const truth = confirmedSettingsRef.current;
+    setActiveEffort(truth.effort);
+    setActiveEffortIsOverride(truth.effortIsOverride);
+    setActiveEffortSource(truth.effortSource);
+  }, []);
+
   const selectModel = useCallback(
-    (modelId: string | null) => {
+    (modelId: string | null, effort?: string | null) => {
       // Remember what was showing BEFORE this choice queued, so retracting the
       // queued change can put the picker back. The optimistic setActiveModel
       // below is why the operator saw their discarded pick stay ticked: the
@@ -536,24 +662,44 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       // A manual switch resolves any fallback mismatch server-side (the patch
       // clears the notice fields); drop the local notice optimistically too.
       setModelFallback(null);
-      if (chatStartedRef.current && sessionKeyRef.current) {
+      // B53: the level goes in the same change as the model. A kept level is
+      // named in it; "takes its own level" takes off any level this tab chose
+      // and has not sent yet, because the runtime would otherwise clamp that
+      // level onto the new model while the picker shows the new model's own
+      // (a model-only switch clears a chosen level, ruling O3).
+      if (typeof effort === "string") {
+        effortRevisionRef.current += 1;
+        unansweredPickRef.current.effort = true;
+        setActiveEffort(effort);
+        setActiveEffortIsOverride(true);
+        setActiveEffortSource("session");
+      } else if (effort === null) {
+        revertUnansweredEffort();
+      }
+      const live = chatStartedRef.current && sessionKeyRef.current;
+      if (live) {
         // Every live-chat change gets the same visible turn-boundary control.
         // Repeated selections update that one row before the next message.
-        queueOrApplyLivePatch({ model: modelId ?? null });
-      } else if (modelId) {
-        // New chat with no session yet: record it; the first message carries it
-        // in the agent call's sessionOverrides so no command turn fires up front.
-        pendingRef.current.model = modelId;
-      } else {
-        delete pendingRef.current.model;
+        queueOrApplyLivePatch({
+          model: modelId ?? null,
+          ...(effort === undefined ? {} : { thinkingLevel: effort ?? undefined }),
+        });
+        return;
       }
+      // New chat with no session yet: record it; the first message carries it
+      // in the agent call's sessionOverrides so no command turn fires up front.
+      if (modelId) pendingRef.current.model = modelId;
+      else delete pendingRef.current.model;
+      if (typeof effort === "string") pendingRef.current.thinkingLevel = effort;
+      else if (effort === null) delete pendingRef.current.thinkingLevel;
     },
-    [queueOrApplyLivePatch],
+    [queueOrApplyLivePatch, revertUnansweredEffort],
   );
 
   const selectEffort = useCallback(
     (level: string) => {
       effortRevisionRef.current += 1;
+      unansweredPickRef.current.effort = true;
       setActiveEffort(level);
       setActiveEffortIsOverride(true);
       setActiveEffortSource("session");
@@ -568,6 +714,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
 
   const selectFast = useCallback(
     (on: boolean) => {
+      fastRevisionRef.current += 1;
+      unansweredPickRef.current.fast = true;
       setActiveFast(on);
       if (chatStartedRef.current && sessionKeyRef.current) {
         queueOrApplyLivePatch({ fastMode: on });
@@ -581,6 +729,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
     const drained = pendingRef.current;
     pendingRef.current = {};
+    // The draft rides the first message, which has no patch reply: the
+    // picks in it are sent, and the session's read-back is their answer. A
+    // sticky fallback promotion during that first run must then land on the
+    // picker (lib/sessionPinSync.ts), and the read-back's level must show.
+    preQueuedModelRef.current = undefined;
+    unansweredPickRef.current = { effort: false, fast: false };
     return drained;
   }, []);
 
@@ -652,18 +806,33 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   }, []);
 
   const revertQueuedModel = useCallback(() => {
+    // The chat keeps one settings control, so retracting it retracts every
+    // pick that rode in it: the model, and an effort or fast pick (before,
+    // an effort-only change left its level and the hourglass on screen).
     const previous = preQueuedModelRef.current;
-    if (previous === undefined) return;
-    preQueuedModelRef.current = undefined;
-    setActiveModel(previous);
+    const effortWaiting = unansweredPickRef.current.effort;
+    const fastWaiting = unansweredPickRef.current.fast;
+    if (previous === undefined && !effortWaiting && !fastWaiting) return;
+    if (previous !== undefined) {
+      preQueuedModelRef.current = undefined;
+      setActiveModel(previous);
+    }
+    revertUnansweredEffort();
+    if (fastWaiting) {
+      unansweredPickRef.current.fast = false;
+      setActiveFast(confirmedSettingsRef.current.fast);
+    }
     setPendingApply(false);
-  }, []);
+  }, [revertUnansweredEffort]);
   revertQueuedModelRef.current = revertQueuedModel;
 
   const restoreModel = useCallback((modelId: string | null) => {
     confirmedSettingsRef.current.model = modelId;
+    setConfirmedModel(modelId);
     setActiveModel(modelId);
   }, []);
+
+  const isModelPickPending = useCallback(() => preQueuedModelRef.current !== undefined, []);
 
   const restoreSettings = useCallback(
     (settings: {
@@ -673,29 +842,35 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
       routeThinking?: Record<string, string> | null;
       fastMode?: boolean | null;
     }) => {
+      // The server's values always become the truth a failed or retracted
+      // pick reverts to; they reach the screen unless a pick of this tab is
+      // still waiting for its reply (see unansweredPickRef).
+      const showEffort = !unansweredPickRef.current.effort;
+      const showFast = !unansweredPickRef.current.fast;
       if (
-        settings.thinkingLevel !== undefined ||
-        settings.thinkingLevelIsOverride !== undefined
+        showEffort &&
+        (settings.thinkingLevel !== undefined || settings.thinkingLevelIsOverride !== undefined)
       ) {
         effortRevisionRef.current += 1;
       }
       if (settings.thinkingLevel !== undefined) {
         confirmedSettingsRef.current.effort = settings.thinkingLevel;
-        setActiveEffort(settings.thinkingLevel);
+        if (showEffort) setActiveEffort(settings.thinkingLevel);
       }
       if (settings.thinkingLevelIsOverride !== undefined) {
         confirmedSettingsRef.current.effortIsOverride = settings.thinkingLevelIsOverride;
-        setActiveEffortIsOverride(settings.thinkingLevelIsOverride);
+        if (showEffort) setActiveEffortIsOverride(settings.thinkingLevelIsOverride);
       }
       if (settings.thinkingLevelSource !== undefined) {
-        setActiveEffortSource(settings.thinkingLevelSource);
+        confirmedSettingsRef.current.effortSource = settings.thinkingLevelSource;
+        if (showEffort) setActiveEffortSource(settings.thinkingLevelSource);
       }
       if (settings.routeThinking !== undefined) {
         setRouteThinking(settings.routeThinking);
       }
       if (settings.fastMode !== undefined) {
         confirmedSettingsRef.current.fast = settings.fastMode;
-        setActiveFast(settings.fastMode);
+        if (showFast) setActiveFast(settings.fastMode);
       }
     },
     [],
@@ -727,7 +902,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
             <ChatModelCtx.Provider
               value={{
                 activeModel,
+                confirmedModel,
                 effectiveModel,
+                routingModel,
                 defaultModel,
                 routedModel,
                 modelReady,
@@ -736,6 +913,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 activeEffortSource,
                 routeThinking,
                 routedEffort,
+                routedEntryEfforts,
                 activeFast,
                 pendingApply,
                 revertQueuedModel,
@@ -748,6 +926,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 awaitPendingSessionSettings,
                 applyQueuedSessionSettings,
                 restoreModel,
+                isModelPickPending,
                 restoreSettings,
                 restoreFallback,
                 notifyRunState,

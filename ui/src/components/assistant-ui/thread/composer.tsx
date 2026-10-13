@@ -30,8 +30,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { EffortMenu } from "@/components/chat/EffortMenu";
-import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
+import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { useModelEffortState } from "@/hooks/useModelEffortState";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurface } from "@/hooks/use-surface";
@@ -69,9 +69,8 @@ import {
   getContinueListeningReplyAction,
 } from "@/lib/continue-listening-lifecycle";
 import { useChatComposer, useChatIsCompacting, useChatRemoteReplyWaiting, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentList, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
+import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
-import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { CompactLayoutContext, HomeQuickActionsSlotContext } from "./contexts";
@@ -988,15 +987,15 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // `undefined`. The picker treats undefined as "no fit hint" and disables
   // nothing. Once the deployed hook fires for the next compaction or
   // llm_output, the column refreshes and we're back to honest data.
-  const chatModel = useChatModelOptional();
-  // Resolve just the active model (for its contextWindow) via the single-model
-  // lookup -- the composer doesn't need the whole catalogue, only the current
-  // model's window for the token-fit hint.
-  const [fitProvider, fitModelId] = splitModelRef(chatModel?.activeModel ?? chatModel?.effectiveModel ?? null);
-  const activeModelLookup = useSingleModelLookup(fitProvider, fitModelId);
-  const activeModelForFit = activeModelLookup.model;
-  const modelControlsReady =
-    chatModel?.modelReady === true && (!fitModelId || activeModelLookup.settled);
+  // The chat's current model and its readiness come from the picker's own
+  // derivation (useModelEffortState): one lookup of the effective model for
+  // the label, the effort, this fit window and the reveal gate, not one each.
+  // The composer doesn't need the whole catalogue, only the current model's
+  // window for the token-fit hint.
+  const modelState = useModelEffortState();
+  const [fitProvider, fitModelId] = splitModelRef(modelState?.effectiveModel ?? null);
+  const activeModelForFit = modelState?.current ?? null;
+  const modelControlsReady = modelState?.ready === true;
   const currentSessionTokens = useMemo(() => {
     if (!currentSessionRow) return undefined;
     // The stored prompt predates the reply it produced, so occupancy must add
@@ -1643,30 +1642,27 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                 {/* Left group: agent + model labels can shrink/truncate so the
                     rigid action buttons on the right stay on screen. min-w-0
                     is required for flex children to actually shrink below
-                    their intrinsic content width. */}
-                <div data-composer-controls className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden md:gap-1">
+                    their intrinsic content width. The row clips what
+                    overflows it, so it reaches 4px past its slot on each side
+                    and pads that back: a focus ring (3px outside its control)
+                    on the first or last control stays whole, with the
+                    controls where they were. */}
+                <div data-composer-controls className="-mx-1 flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden px-1 md:gap-1">
                   {extra}
-                  {/* Split chip (operator design 2026-07-05): the model-name zone
-                      opens the full picker; the adjoining effort zone opens a
-                      mini level menu. Thin divider between the zones; the effort
-                      zone renders nothing for models without a controllable
-                      effort surface.
+                  {/* One model-and-effort picker (planning/ui-shell B53): one
+                      trigger reading "GPT-6 Sol · High", one panel with the
+                      models and the effort control; a bottom sheet on a phone.
                       Hidden entirely for ACP coding-harness chats: the harness
                       owns its model, so a model/effort patch on the child
                       session row would only write a misleading override that
                       the harness never reads. */}
                   {!isAcpHarnessSession(composerSessionKey) ? (
                     <ComposerModelControlsReveal ready={modelControlsReady}>
-                      <div data-composer-model className="flex items-center shrink-0 min-w-0">
-                        <ModelMenuPopover
+                      <div data-composer-model className="flex min-w-0 shrink items-center">
+                        <ModelEffortPicker
                           currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
                           onCompactRequest={() => setCompactConfirmOpen(true)}
                         />
-                        {/* Divider lives inside EffortMenu so it renders only when the
-                            effort zone does -- a model with no controllable effort
-                            surface shows the model chip alone, not a dangling
-                            separator. */}
-                        {!isMobile ? <EffortMenu /> : null}
                       </div>
                       <div data-composer-gauge className={isMobile ? "hidden" : "contents"}>
                         <ContextUsageIndicator
@@ -1748,7 +1744,6 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                           className={cn("w-60 rounded-xl p-1 shadow-lg", inRiderPanel && "w-56")}
                         >
                           <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
-                            {!inRiderPanel && <EffortMenu variant="mobile-panel" />}
                             {!hideSpeakBack && (
                               <>
                                 <DropdownMenuCheckboxItem

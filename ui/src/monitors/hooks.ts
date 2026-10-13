@@ -11,7 +11,10 @@ import type { SystemResourcesState } from "./system-resources";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
-import { getModelCatalogRevision } from "../gateway/modelCatalogRevision";
+import {
+  getModelCatalogRevision,
+  subscribeModelCatalogRevision,
+} from "../gateway/modelCatalogRevision";
 import type { ModelAvailabilityInfo } from "../lib/modelAvailability";
 
 // ---------------------------------------------------------------------------
@@ -608,6 +611,16 @@ export interface ModelChoice {
   description?: string;
   /** The provider's default pick; routing leads with it when nothing is set. */
   recommended?: boolean;
+  /** Most tokens one reply can write, from the curated catalogue (the
+   *  picker's "N out"). Absent when the catalogue does not know it. */
+  maxTokens?: number;
+  /** Knowledge cutoff as the provider publishes it: YYYY-MM or YYYY-MM-DD. */
+  knowledgeCutoff?: string;
+  /** The provider's announced shutdown date, YYYY-MM-DD: the picker's
+   *  "Retires" chip and line. */
+  retiresOn?: string;
+  /** The model's own page (https): the picker's "Learn more". */
+  docs?: string;
   /** From models.list: the grades, 0 to 10 on ONE scale (10 = most capable,
    *  dearest, fastest), in two groups. `global` is the model itself across
    *  every provider; `provider` is the model on this provider (power at its
@@ -615,6 +628,9 @@ export interface ModelChoice {
    *  relative cost against the provider's other models). Absent on a model the
    *  catalogue does not grade. */
   grades?: ModelGrades;
+  /** List price from the curated catalogue, USD per million tokens. Zero on a
+   *  plan-billed surface, absent on an uncurated row. */
+  cost?: ModelCost;
   /** Tokeniser identity from the curated catalogue. Models sharing a family
    *  count tokens identically; across families a measurement taken on one says
    *  nothing about the other, so the picker cannot size-check the switch in
@@ -643,6 +659,14 @@ export interface ModelChoice {
    * absent = usable-as-today (older runtimes too) — show nothing. Rendering
    * rules live in `@/lib/modelAvailability`. */
   availability?: ModelAvailabilityInfo;
+}
+
+/** A row's list price as models.list carries it, USD per million tokens. */
+export interface ModelCost {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
 }
 
 /** The model on this provider, as models.list carries it (runtime ModelCatalogProviderGrades). */
@@ -892,25 +916,19 @@ export function useConnectedModels(opts: { autoFetch?: boolean } = {}): Connecte
     if (autoFetch && (connectedState.loading || stale) && gw.status === "connected") {
       void fetchConnectedModels(gw);
     }
-    const unsub = gw.onStatus((status) => {
-      // Only refresh on reconnect if the catalogue was ALREADY loaded; otherwise
-      // a reconnect would force the deferred (autoFetch:false) fetch we are
-      // trying to avoid. `loading` stays true until the first fetch completes.
-      if (status === "connected" && (connectedInflight || !connectedState.loading)) {
-        refreshConnectedModels(gw);
-      }
-    });
-    // Refetch when the runtime hot-applies a config change (provider add/remove,
-    // model order/fallbacks, auth) -- a hot change has no reconnect, so without
-    // this the model/provider lists go stale until a manual page reload. Gated on
-    // already-loaded for the same reason as the reconnect handler.
-    const unsubConfig = gw.on("config.changed", () => {
+    // Refetch while mounted whenever the catalogue revision moves: a reconnect,
+    // a hot config change (provider add/remove/disable, effort defaults), a
+    // routing-table change (`routed`, `availability`) or a cooldown starting or
+    // ending. Which events count is decided once, in gateway/store.ts. Gated on
+    // already-loaded so a mounted autoFetch:false consumer never forces the
+    // deferred catalogue load it exists to avoid; the in-flight dedupe in
+    // fetchConnectedModels keeps several mounted consumers to one request.
+    const unsubRevision = subscribeModelCatalogRevision(() => {
       if (connectedInflight || !connectedState.loading) refreshConnectedModels(gw);
     });
     return () => {
       connectedSubscribers.delete(cb);
-      unsub();
-      unsubConfig();
+      unsubRevision();
     };
   }, [gw, autoFetch]);
   return connectedState;
@@ -926,8 +944,14 @@ export function splitModelRef(ref: string | null | undefined): [string | null, s
   return i < 0 ? [null, ref] : [ref.slice(0, i), ref.slice(i + 1)];
 }
 
-const singleModelCache = new Map<string, ModelChoice | null>();
-const singleModelInflight = new Map<string, Promise<ModelChoice | null>>();
+/** One `models.get` answer and the catalogue revision it was read at. */
+interface SingleModelCacheEntry {
+  model: ModelChoice | null;
+  revision: number;
+}
+
+const singleModelCache = new Map<string, SingleModelCacheEntry>();
+const singleModelInflight = new Map<string, { revision: number; promise: Promise<ModelChoice | null> }>();
 
 interface SingleModelLookupState {
   key: string | null;
@@ -940,34 +964,49 @@ export interface SingleModelLookupResult {
   settled: boolean;
 }
 
+/** What the cache holds for a key, stale or not: a stale row keeps painting
+ *  while its refresh is in flight, so a catalogue change never blanks a label. */
 function readSingleModelLookup(key: string | null): SingleModelLookupState {
   if (!key) return { key, model: null, settled: true };
-  if (!singleModelCache.has(key)) return { key, model: null, settled: false };
-  return { key, model: singleModelCache.get(key) ?? null, settled: true };
+  const cached = singleModelCache.get(key);
+  if (!cached) return { key, model: null, settled: false };
+  return { key, model: cached.model, settled: true };
 }
 
 function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Promise<ModelChoice | null> {
   const key = `${provider}/${id}`;
-  if (singleModelCache.has(key)) return Promise.resolve(singleModelCache.get(key) ?? null);
+  const revision = getModelCatalogRevision();
+  const cached = singleModelCache.get(key);
+  if (cached && cached.revision === revision) return Promise.resolve(cached.model);
   const existing = singleModelInflight.get(key);
-  if (existing) return existing;
-  const p = gw.request("models.get", { provider, id }).then(
+  if (existing && existing.revision === revision) return existing.promise;
+  const promise = gw.request("models.get", { provider, id }).then(
     (res) => {
-      singleModelInflight.delete(key);
+      if (singleModelInflight.get(key)?.promise === promise) singleModelInflight.delete(key);
       const m = res.ok ? ((res.payload as { model: ModelChoice | null }).model ?? null) : null;
-      singleModelCache.set(key, m);
-      return m;
+      // A newer revision's answer may already be cached; never overwrite it
+      // with this older read.
+      const current = singleModelCache.get(key);
+      if (!current || current.revision <= revision) singleModelCache.set(key, { model: m, revision });
+      return singleModelCache.get(key)?.model ?? m;
     },
     () => {
-      singleModelInflight.delete(key);
-      return null;
+      if (singleModelInflight.get(key)?.promise === promise) singleModelInflight.delete(key);
+      return singleModelCache.get(key)?.model ?? null;
     },
   );
-  singleModelInflight.set(key, p);
-  return p;
+  singleModelInflight.set(key, { revision, promise });
+  return promise;
 }
 
-/** Resolve one model's metadata and expose whether the current key has settled. */
+/**
+ * Resolve one model's metadata and expose whether the current key has settled.
+ *
+ * Re-reads on every catalogue revision (gateway/modelCatalogRevision.ts): the
+ * row carries `configuredEffort` and the effort levels, which an Admin effort
+ * default or a catalogue refresh moves. The cache used to be kept for the life
+ * of the page, so the composer's effort label stayed on the old default.
+ */
 export function useSingleModelLookup(
   provider: string | null,
   modelId: string | null,
@@ -987,26 +1026,30 @@ export function useSingleModelLookup(
     let cancelled = false;
 
     const resolve = () => {
-      if (singleModelCache.has(key)) {
-        const model = singleModelCache.get(key) ?? null;
+      const cached = singleModelCache.get(key);
+      if (cached) {
         setLookup((current) =>
-          current.key === key ? { key, model, settled: true } : current,
+          current.key === key && (current.model !== cached.model || !current.settled)
+            ? { key, model: cached.model, settled: true }
+            : current,
         );
-        return;
+        if (cached.revision === getModelCatalogRevision()) return;
       }
       if (gw.status !== "connected") return;
       void fetchSingleModel(gw, provider, modelId).then((model) => {
         if (cancelled) return;
         setLookup((current) =>
-          current.key === key ? { key, model, settled: true } : current,
+          current.key === key && (current.model !== model || !current.settled)
+            ? { key, model, settled: true }
+            : current,
         );
       });
     };
 
     resolve();
-    const unsubscribe = gw.onStatus((status) => {
-      if (status === "connected") resolve();
-    });
+    // A reconnect bumps the revision too (gateway/store.ts), so this one
+    // subscription covers what a separate status listener used to.
+    const unsubscribe = subscribeModelCatalogRevision(resolve);
     return () => {
       cancelled = true;
       unsubscribe();

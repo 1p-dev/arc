@@ -26,7 +26,11 @@ export function ComposerModelControlsReveal({
       data-preserving-handoff={preservingHandoff}
       aria-hidden={!ready}
       className={cn(
-        "flex min-w-0 shrink-0 items-center gap-1",
+        // shrink, not shrink-0: on a phone the controls row is narrower than
+        // a long trigger, and the trigger must give way so its label
+        // truncates and the chevron stays, instead of the row's overflow
+        // cutting it off square.
+        "flex min-w-0 shrink items-center gap-1",
         preservingHandoff
           ? "pointer-events-none opacity-100 transition-none"
           : "transition-opacity duration-200 ease-out motion-reduce:transition-none",

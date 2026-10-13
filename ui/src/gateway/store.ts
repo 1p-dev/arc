@@ -4,10 +4,7 @@ import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, isConfigured, isDirectMode } from "./settings";
 import { refreshSession, startSessionRenewal } from "./sessionRefresh";
-import {
-  markModelCatalogChanged,
-  routingEventInvalidatesModelCatalog,
-} from "./modelCatalogRevision";
+import { wireModelChoiceEvents } from "./modelCatalogRevision";
 import { refreshProvidersAfterConfigChange } from "./providerChanges";
 import { agentsMonitor } from "../monitors/instances";
 import { probeUiBuild, uiBuildKnownStale, type UiBuildStatus } from "../lib/ui-build-check";
@@ -174,7 +171,6 @@ let lastGatewayBootMs: number | null = null;
 let reconnectEpoch = 0;
 gatewayClient.onStatus((status) => {
   if (status === "connected") {
-    markModelCatalogChanged();
     gatewayClient.request("sessions.subscribe").catch(() => {});
     // The hello-ok snapshot is already stored when status flips to connected.
     const bootMs = gatewayClient.snapshot?.bootedAtMs ?? null;
@@ -232,22 +228,20 @@ gatewayClient.onStatus((status) => {
 // useAgentList consumers (incl. the chat model picker's agentModel) reflect it
 // without a page reload.
 gatewayClient.on("config.changed", (event) => {
-  markModelCatalogChanged();
   refreshProvidersAfterConfigChange(event);
   void agentsMonitor.refresh().catch(() => {});
 });
 
-// A routing change moves `models.list`'s routing-derived fields (`routed`,
-// `availability`) without touching config, so the picker kept serving a
-// pre-change snapshot: an operator ignoring a model saw no chip until a
-// reload, while the routing page, which subscribes to this channel itself,
-// updated live. That asymmetry WAS the bug. Which events count (and why
-// per-message noise must not) is `routingEventInvalidatesModelCatalog`.
-gatewayClient.on("routing.event", (event) => {
-  if (routingEventInvalidatesModelCatalog(event)) {
-    markModelCatalogChanged();
-  }
-});
+// The model-choice revision: every event that can move a chat's model or
+// effort (reconnect, config, routing table, cooldowns) bumps it, and the model
+// picker's readers (the catalogue list, the single-model lookups, the route,
+// the chat's own settings) refetch on it. Which events count lives in one
+// place, `wireModelChoiceEvents`. Wired after the config handler above so the
+// provider projections are fresh when the readers refetch. A routing change
+// had to be on that list: it moves `models.list`'s routing-derived fields
+// (`routed`, `availability`) without touching config, and the picker kept a
+// pre-change snapshot while the routing page updated live.
+wireModelChoiceEvents(gatewayClient);
 
 // React context -- default value is the singleton
 export const GatewayContext = createContext<GatewayClient>(gatewayClient);

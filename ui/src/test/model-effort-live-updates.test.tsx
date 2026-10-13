@@ -1,0 +1,545 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The picker keeps every live update (planning/ui-shell B57). These drive the
+ * REAL ChatModelProvider, the real catalogue hooks and the real event wiring
+ * (`wireModelChoiceEvents`) with a fake gateway, open the picker, fire the
+ * gateway event, and assert the open panel and the trigger moved:
+ *
+ * - a route change (`routing.event` route.table_updated),
+ * - a catalogue revision (`config.changed` with a catalogue reason),
+ * - a provider switched off (`config.changed`, availability stamped),
+ * - an account cooling down (`cooldowns.changed`),
+ * - an effort default change (`config.changed`, new levels from routing.test
+ *   and models.get),
+ * - another tab or the agent switching the model, and a fallback starting and
+ *   ending, which reach the context through `useChatSync` (pinned in
+ *   useChatSync.test.tsx) and the restore calls driven here.
+ *
+ * The last block drives the chat's own session the same way: the server's pin
+ * through the real rule (`useServerPinSync`), its settings through
+ * `restoreSettings`, and a live chat's turn-boundary queue through a fake.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelChoice, ModelEffortSpec } from "@/monitors/hooks";
+import { fixtureModel } from "@/test/helpers/models";
+
+type Handler = (payload: unknown) => void;
+
+const state = vi.hoisted(() => {
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const statusListeners = new Set<(status: string) => void>();
+  const gateway = {
+    status: "connected",
+    request: vi.fn(),
+    on: (event: string, handler: (payload: unknown) => void) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(handler);
+      return () => listeners.get(event)?.delete(handler);
+    },
+    onStatus: (handler: (status: string) => void) => {
+      statusListeners.add(handler);
+      return () => statusListeners.delete(handler);
+    },
+  };
+  return {
+    gateway,
+    listeners,
+    statusListeners,
+    list: [] as unknown[],
+    /** routing.test answers: the primary and each entry's level, alone or
+     *  with the ladder tier that set it. */
+    defaultRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
+    agentRoute: { primary: "", efforts: {} as Record<string, string | { level: string; source: string }> },
+  };
+});
+
+vi.mock("@/gateway/store", async () => {
+  const { createContext } = await import("react");
+  return { GatewayContext: createContext(state.gateway) };
+});
+vi.mock("@/monitors/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/monitors/hooks")>()),
+  useAgentList: () => [],
+}));
+const routingApi = vi.hoisted(() => ({ getTable: async () => ({}) }));
+vi.mock("@/gateway/routing", () => ({ useRoutingApi: () => routingApi }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/components/ModelInfoModal", () => ({ ModelInfoModal: () => null }));
+
+import {
+  ChatModelProvider,
+  useChatModel,
+  useChatModelChatStartedRef,
+  useChatModelSessionKeyRef,
+  useChatModelSessionSettingsCancelRef,
+  useChatModelSessionSettingsQueueRef,
+} from "@/contexts/ChatModelContext";
+import { useServerPinSync } from "@/lib/sessionPinSync";
+import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
+import { markModelCatalogChanged, wireModelChoiceEvents } from "@/gateway/modelCatalogRevision";
+
+function emit(event: string, payload: unknown = {}) {
+  act(() => {
+    for (const handler of [...(state.listeners.get(event) ?? [])]) (handler as Handler)(payload);
+  });
+}
+
+const spec = (levels: string[], def: string): ModelEffortSpec => ({ levels, native: def, default: def });
+const ref = (m: ModelChoice) => `${m.provider}/${m.id}`;
+const row = (m: ModelChoice) => document.querySelector<HTMLElement>(`[data-model-row="${ref(m)}"]`);
+const trigger = () => document.querySelector<HTMLButtonElement>("[data-composer-model-trigger]")!;
+const modelLabel = () => trigger().querySelector("[data-composer-model-label]")?.textContent;
+const effortLabel = () => trigger().querySelector("[data-composer-effort-label]")?.textContent ?? null;
+
+let FLAGSHIP: ModelChoice;
+let THINKER: ModelChoice;
+let PLAN: ModelChoice;
+let context: ReturnType<typeof useChatModel> | null = null;
+
+function Probe() {
+  context = useChatModel();
+  return null;
+}
+
+function routePayload(route: { primary: string; efforts: Record<string, string | { level: string; source: string }> }) {
+  const [provider, model] = [route.primary.slice(0, route.primary.indexOf("/")), route.primary.slice(route.primary.indexOf("/") + 1)];
+  return {
+    route: { primary: { provider, model } },
+    effort: Object.entries(route.efforts).map(([m, level]) =>
+      typeof level === "string" ? { model: m, level } : { model: m, ...level },
+    ),
+  };
+}
+
+let unwire: () => void = () => {};
+
+beforeEach(() => {
+  FLAGSHIP = { ...fixtureModel("api-flagship"), connected: true, effort: spec(["low", "medium", "high", "xhigh", "max"], "high"), configuredEffort: "high" };
+  THINKER = { ...fixtureModel("api-thinker"), connected: true, effort: spec(["adaptive"], "adaptive") };
+  PLAN = { ...fixtureModel("plan-default"), connected: true, effort: spec(["off", "high"], "high") };
+  state.list = [FLAGSHIP, THINKER, PLAN];
+  state.defaultRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
+  state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "high" } };
+  state.gateway.request.mockReset();
+  state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+    const rows = state.list as ModelChoice[];
+    switch (method) {
+      case "routing.test": {
+        const agent = (params.context as { agentId?: string } | undefined)?.agentId;
+        return { ok: true, payload: routePayload(agent ? state.agentRoute : state.defaultRoute) };
+      }
+      case "models.list":
+        return { ok: true, payload: { models: rows } };
+      case "onboard.status":
+        return { ok: true, payload: { providers: [] } };
+      case "models.get":
+        return {
+          ok: true,
+          payload: { model: rows.find((m) => m.provider === params.provider && m.id === params.id) ?? null },
+        };
+      default:
+        return { ok: true, payload: {} };
+    }
+  });
+  context = null;
+  unwire = wireModelChoiceEvents(state.gateway);
+  // Every test starts from a stale snapshot, as a fresh page would.
+  markModelCatalogChanged();
+});
+
+afterEach(() => {
+  cleanup();
+  unwire();
+  state.listeners.clear();
+});
+
+async function renderOpenPicker() {
+  render(
+    <MemoryRouter>
+      <ChatModelProvider agentId="main">
+        <Probe />
+        <ModelEffortPicker />
+      </ChatModelProvider>
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+  fireEvent.click(trigger());
+  await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+}
+
+const routingTestCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "routing.test").length;
+const listCalls = () => state.gateway.request.mock.calls.filter(([method]) => method === "models.list").length;
+
+describe("the open picker follows the gateway", () => {
+  it("re-resolves the route on a routing-table change: trigger, Follow routing and the star move", async () => {
+    await renderOpenPicker();
+    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${FLAGSHIP.name}`);
+
+    state.agentRoute = { primary: ref(THINKER), efforts: { [ref(THINKER)]: "adaptive" } };
+    emit("routing.event", { type: "route.table_updated" });
+
+    await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
+    expect(document.querySelector("[data-follow-routing]")).toHaveTextContent(`Currently ${THINKER.name}`);
+    await waitFor(() => expect(within(row(THINKER)!).getByLabelText("routing default")).toBeInTheDocument());
+    expect(effortLabel()).toBe("Auto");
+  });
+
+  it("ignores per-message and warning routing events", async () => {
+    await renderOpenPicker();
+    const before = routingTestCalls();
+    emit("routing.event", { type: "route.resolved" });
+    emit("routing.event", { type: "route.capability_warning" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(routingTestCalls()).toBe(before);
+  });
+
+  it("shows a model the catalogue gained while the panel is open", async () => {
+    await renderOpenPicker();
+    const mini = { ...fixtureModel("api-mini"), connected: true } as ModelChoice;
+    state.list = [...(state.list as ModelChoice[]), mini];
+    const before = listCalls();
+    emit("config.changed", { reasons: ["catalog:flush"] });
+    await waitFor(() => expect(row(mini)).toBeTruthy());
+    expect(listCalls()).toBeGreaterThan(before);
+  });
+
+  it("greys the rows of a provider switched off while the panel is open", async () => {
+    await renderOpenPicker();
+    state.list = (state.list as ModelChoice[]).map((m) =>
+      m.provider === FLAGSHIP.provider && m.id !== FLAGSHIP.id
+        ? { ...m, availability: { state: "unavailable", level: "provider", reason: "provider_disabled", source: "operator" } }
+        : m,
+    );
+    emit("config.changed", { reasons: ["catalog:providers.setEnabled"] });
+    await waitFor(() =>
+      expect(row(THINKER)!.querySelector("[data-picker-item]")).toHaveAttribute("aria-disabled", "true"),
+    );
+  });
+
+  it("marks an account cooling down while the panel is open", async () => {
+    await renderOpenPicker();
+    const until = Date.now() + 60 * 60 * 1000;
+    state.list = (state.list as ModelChoice[]).map((m) =>
+      m.id === THINKER.id
+        ? { ...m, availability: { state: "cooled", level: "account", reason: "cooled", source: "automatic", until } }
+        : m,
+    );
+    emit("cooldowns.changed", { type: "set", provider: THINKER.provider, until });
+    await waitFor(() => {
+      const chips = row(THINKER)!.querySelectorAll("span[title]");
+      expect([...chips].some((chip) => /cool/i.test(chip.getAttribute("title") ?? ""))).toBe(true);
+    });
+    // Automatic states stay selectable (ruling 23).
+    expect(row(THINKER)!.querySelector("[data-picker-item]")).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("moves the effort when an effort default changes", async () => {
+    await renderOpenPicker();
+    expect(effortLabel()).toBe("High");
+    expect(within(document.querySelector("[role=radiogroup]") as HTMLElement).getByRole("radio", { name: "High (recommended)" })).toHaveAttribute("aria-checked", "true");
+
+    state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: "max" } };
+    state.list = (state.list as ModelChoice[]).map((m) => (m.id === FLAGSHIP.id ? { ...m, configuredEffort: "max" } : m));
+    emit("config.changed", { changedPaths: ["agents.defaults.models"] });
+
+    await waitFor(() => expect(effortLabel()).toBe("Max"));
+    expect(screen.getByRole("radio", { name: "Max" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("follows a model switch made in another tab or by the agent", async () => {
+    await renderOpenPicker();
+    act(() => context!.restoreModel(ref(PLAN)));
+    await waitFor(() => expect(modelLabel()).toBe(PLAN.name));
+    await waitFor(() => expect(row(PLAN)!.querySelector("[data-picker-item]")).toHaveAttribute("aria-current", "true"));
+    expect(document.querySelector("[data-follow-routing]")).not.toHaveAttribute("aria-current");
+    // The effort area now offers the switch PLAN has.
+    expect(screen.getByRole("switch", { name: "Thinking" })).toBeInTheDocument();
+
+    act(() => context!.restoreModel(null));
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    expect(document.querySelector("[data-follow-routing]")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows a fallback when it starts and clears it when it ends", async () => {
+    await renderOpenPicker();
+    act(() => context!.restoreFallback({ selected: ref(FLAGSHIP), active: ref(THINKER), reason: "rate limited" }));
+    await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
+    expect(trigger().className).toContain("tone-warning-fg");
+    const panel = document.querySelector<HTMLElement>("[data-model-picker-panel]")!;
+    expect(within(panel).getByRole("status")).toHaveTextContent(`Selected ${FLAGSHIP.name}, running on ${THINKER.name}`);
+
+    act(() => context!.restoreFallback(null));
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    expect(trigger().className).not.toContain("tone-warning-fg");
+    expect(within(panel).queryByRole("status")).toBeNull();
+  });
+
+  it("re-reads everything on a reconnect", async () => {
+    await renderOpenPicker();
+    const routes = routingTestCalls();
+    const lists = listCalls();
+    act(() => {
+      for (const handler of [...state.statusListeners]) handler("connected");
+    });
+    await waitFor(() => expect(routingTestCalls()).toBeGreaterThan(routes));
+    await waitFor(() => expect(listCalls()).toBeGreaterThan(lists));
+  });
+});
+
+describe("the closed picker", () => {
+  it("does not pull the model list at mount, only the one row it shows", async () => {
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    expect(listCalls()).toBe(0);
+    expect(state.gateway.request).toHaveBeenCalledWith("models.get", { provider: FLAGSHIP.provider, id: FLAGSHIP.id });
+  });
+
+  it("updates its label on a route change without being opened", async () => {
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    state.agentRoute = { primary: ref(PLAN), efforts: { [ref(PLAN)]: "off" } };
+    emit("routing.event", { type: "route.rule_pruned" });
+    await waitFor(() => expect(modelLabel()).toBe(PLAN.name));
+    expect(effortLabel()).toBe("Thinking off");
+    expect(listCalls()).toBe(0);
+  });
+});
+
+describe("the picker against the chat's own session", () => {
+  const SESSION = "agent:main:picker-session";
+  let OTHER: ModelChoice;
+  let NARROW: ModelChoice;
+  let queued: Array<Record<string, unknown>>;
+
+  beforeEach(() => {
+    // OTHER has every level FLAGSHIP has; NARROW stops at High.
+    OTHER = {
+      ...fixtureModel("api-snapshot-20260115"),
+      connected: true,
+      capabilities: { agentic: "native" },
+      effort: spec(["low", "medium", "high", "xhigh", "max"], "high"),
+      configuredEffort: "high",
+    } as ModelChoice;
+    NARROW = {
+      ...fixtureModel("api-mini"),
+      connected: true,
+      capabilities: { agentic: "native" },
+      effort: spec(["low", "medium", "high"], "medium"),
+      configuredEffort: "medium",
+    } as ModelChoice;
+    state.list = [...(state.list as ModelChoice[]), OTHER, NARROW];
+    queued = [];
+  });
+
+  /** A live chat: started, with a session key and a turn-boundary queue that
+   *  records each change it is handed. */
+  function LiveChat() {
+    const queueRef = useChatModelSessionSettingsQueueRef();
+    const cancelRef = useChatModelSessionSettingsCancelRef();
+    useChatModelChatStartedRef().current = true;
+    useChatModelSessionKeyRef().current = SESSION;
+    queueRef.current = (patch) => {
+      queued.push({ ...patch });
+      return true;
+    };
+    cancelRef.current = () => {
+      if (queued.length === 0) return false;
+      queued = [];
+      return true;
+    };
+    return null;
+  }
+
+  /** The server's pin for the chat, through the rule AgentRuntimeProvider runs. */
+  function PinSync({ serverPin }: { serverPin: string | null }) {
+    const chat = useChatModel();
+    useServerPinSync({
+      sessionKey: SESSION,
+      serverPin,
+      shown: chat.activeModel,
+      restoreModel: chat.restoreModel,
+      isPickPending: chat.isModelPickPending,
+    });
+    return null;
+  }
+
+  async function renderChat(options: { live?: boolean } = {}) {
+    const tree = (serverPin: string | null) => (
+      <MemoryRouter>
+        <ChatModelProvider agentId="main">
+          {options.live && <LiveChat />}
+          <PinSync serverPin={serverPin} />
+          <Probe />
+          <ModelEffortPicker />
+        </ChatModelProvider>
+      </MemoryRouter>
+    );
+    const view = render(tree(null));
+    await waitFor(() => expect(modelLabel()).toBe(FLAGSHIP.name));
+    return { setServerPin: (pin: string | null) => view.rerender(tree(pin)) };
+  }
+
+  async function openPanel() {
+    fireEvent.click(trigger());
+    await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
+  }
+
+  const pick = (m: ModelChoice) => fireEvent.click(row(m)!.querySelector<HTMLElement>("[data-picker-item]")!);
+
+  it("shows the session's own level after a new chat's first turn, once the pin read back is confirmed", async () => {
+    const { setServerPin } = await renderChat();
+    act(() => context!.selectModel(ref(OTHER)));
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    // Before the session answers: the model's own default.
+    expect(effortLabel()).toBe("High");
+
+    // The first message carries the pick; the session is born with it.
+    act(() => {
+      context!.consumePendingSessionSettings();
+    });
+    // After the turn the read-back names the pin and the level the session
+    // resolved for it (an agent default the route does not know about).
+    setServerPin(ref(OTHER));
+    act(() => context!.restoreSettings({ thinkingLevel: "low", thinkingLevelIsOverride: false, thinkingLevelSource: "agent-default" }));
+    await waitFor(() => expect(effortLabel()).toBe("Low"));
+    expect(context!.confirmedModel).toBe(ref(OTHER));
+  });
+
+  it("lands a sticky fallback promotion during a new chat's first run", async () => {
+    const { setServerPin } = await renderChat();
+    act(() => context!.selectModel(ref(OTHER)));
+    act(() => {
+      context!.consumePendingSessionSettings();
+    });
+    // No read-back yet; the first run falls back and the runtime pins it.
+    setServerPin(ref(THINKER));
+    await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
+    expect(context!.activeModel).toBe(ref(THINKER));
+  });
+
+  it("keeps a queued pick on screen when the server reports another pin before the turn boundary", async () => {
+    const { setServerPin } = await renderChat({ live: true });
+    setServerPin(ref(FLAGSHIP));
+    await waitFor(() => expect(context!.activeModel).toBe(ref(FLAGSHIP)));
+    act(() => context!.selectModel(ref(OTHER)));
+    setServerPin(ref(THINKER));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(modelLabel()).toBe(OTHER.name);
+  });
+
+  it("takes a chosen level off a new chat's draft when the new model lacks it, and keeps one it has (B53)", async () => {
+    await renderChat();
+    await openPanel();
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    pick(OTHER);
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    expect(effortLabel()).toBe("Extra");
+
+    pick(NARROW);
+    await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
+    // The trigger shows NARROW's own level, and the first message asks for
+    // exactly that: no Extra for the runtime to clamp onto NARROW.
+    expect(effortLabel()).toBe("Medium");
+    let draft: Record<string, unknown> = {};
+    act(() => {
+      draft = context!.consumePendingSessionSettings();
+    });
+    expect(draft).toStrictEqual({ model: ref(NARROW) });
+  });
+
+  it("takes a queued level off a live chat's waiting change when the new model lacks it", async () => {
+    await renderChat({ live: true });
+    act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default" }));
+    await openPanel();
+    fireEvent.click(screen.getByRole("radio", { name: "Extra" }));
+    expect(queued.at(-1)).toStrictEqual({ thinkingLevel: "xhigh" });
+
+    pick(NARROW);
+    await waitFor(() => expect(modelLabel()).toBe(NARROW.name));
+    const change = queued.at(-1)!;
+    // undefined takes the field off the waiting change (useChatSync merges).
+    expect(change.model).toBe(ref(NARROW));
+    expect(Object.keys(change)).toContain("thinkingLevel");
+    expect(change.thinkingLevel).toBeUndefined();
+    expect(effortLabel()).toBe("Medium");
+  });
+
+  it("keeps a queued effort and fast pick through a settings read-back, so a model switch still carries the level", async () => {
+    state.list = (state.list as ModelChoice[]).map((m) =>
+      m.id === FLAGSHIP.id ? { ...m, effort: { ...m.effort!, toggles: { fast: true } } } : m,
+    );
+    await renderChat({ live: true });
+    act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global-default", fastMode: false }));
+    await waitFor(() => expect(effortLabel()).toBe("Medium"));
+    await openPanel();
+    fireEvent.click(screen.getByRole("radio", { name: "Max" }));
+    fireEvent.click(screen.getByRole("switch", { name: /Fast mode/ }));
+    await waitFor(() => expect(effortLabel()).toBe("Max"));
+
+    // An Admin effort default moves the inherited level; the model-choice
+    // revision re-reads chat.activity while the pick still waits.
+    act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false, thinkingLevelSource: "model-default", fastMode: false }));
+    expect(effortLabel()).toBe("Max");
+    expect(context!.activeEffortIsOverride).toBe(true);
+    expect(context!.activeFast).toBe(true);
+
+    pick(OTHER);
+    await waitFor(() => expect(modelLabel()).toBe(OTHER.name));
+    expect(queued.at(-1)).toStrictEqual({ model: ref(OTHER), thinkingLevel: "max" });
+  });
+
+  it("puts the effort, fast mode and the hourglass back when a waiting change is retracted", async () => {
+    state.list = (state.list as ModelChoice[]).map((m) =>
+      m.id === FLAGSHIP.id ? { ...m, effort: { ...m.effort!, toggles: { fast: true } } } : m,
+    );
+    await renderChat({ live: true });
+    act(() => context!.restoreSettings({ thinkingLevel: "medium", thinkingLevelIsOverride: false, fastMode: false }));
+    await openPanel();
+    fireEvent.click(screen.getByRole("radio", { name: "Max" }));
+    fireEvent.click(screen.getByRole("switch", { name: /Fast mode/ }));
+    // The server's level moves while the change waits.
+    act(() => context!.restoreSettings({ thinkingLevel: "high", thinkingLevelIsOverride: false }));
+    expect(context!.pendingApply).toBe(true);
+
+    // Clicking the model in use retracts the waiting change.
+    pick(FLAGSHIP);
+    await waitFor(() => expect(effortLabel()).toBe("High"));
+    expect(context!.activeEffortIsOverride).toBe(false);
+    expect(context!.activeFast).toBe(false);
+    expect(context!.pendingApply).toBe(false);
+  });
+
+  it("credits the route only with an entry's own level, and keeps its tag over Recommended", async () => {
+    state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: { level: "xhigh", source: "model-default" } } };
+    await renderChat();
+    await openPanel();
+    // The model lands on its model default; nothing says the route set it.
+    await waitFor(() => expect(effortLabel()).toBe("Extra"));
+    const panel = document.querySelector<HTMLElement>("[data-model-picker-panel]")!;
+    expect(within(panel).queryByText("Set by your route")).toBeNull();
+    expect(panel.querySelector("[data-route-mark]")).toBeNull();
+
+    // The route's entry carries the catalogue default as its own level.
+    state.agentRoute = { primary: ref(FLAGSHIP), efforts: { [ref(FLAGSHIP)]: { level: "high", source: "entry" } } };
+    emit("routing.event", { type: "route.table_updated" });
+    await waitFor(() => expect(effortLabel()).toBe("High"));
+    await waitFor(() => expect(within(panel).getByText("Set by your route")).toBeInTheDocument());
+    expect(within(panel).queryByText("Recommended")).toBeNull();
+    expect(screen.getByRole("radio", { name: "High (recommended, set by your route)" })).toBeInTheDocument();
+  });
+});

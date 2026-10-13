@@ -125,13 +125,16 @@ vi.mock("@/contexts/ChatModelContext", () => ({
   useChatModel: () => ({ revertQueuedModel: vi.fn() }),
 }));
 vi.mock("@/hooks/useStartAgentChat", () => ({ useStartAgentChat: () => vi.fn() }));
-vi.mock("@/contexts/SidebarCollapseContext", () => ({
-  useSidebarCollapse: () => ({ overrideHidden: false }),
-}));
+vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
+  return {
+    ...actual,
+    useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, overrideHidden: false }),
+  };
+});
 
 vi.mock("@/components/chat/AudioRecorder", () => ({ AudioRecorder: () => null }));
-vi.mock("@/components/chat/ModelMenuPopover", () => ({ ModelMenuPopover: () => null }));
-vi.mock("@/components/chat/EffortMenu", () => ({ EffortMenu: () => null }));
+vi.mock("@/components/chat/model-picker/ModelEffortPicker", () => ({ ModelEffortPicker: () => null }));
 vi.mock("@/components/chat/SlashCommandPalette", () => ({ SlashCommandPalette: () => null }));
 vi.mock("@/components/chat/ContextUsageIndicator", () => ({
   ContextUsageGaugeIcon: () => null,

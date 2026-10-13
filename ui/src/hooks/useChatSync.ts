@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
+import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
 import { readTranscriptSeed, storeTranscriptSeed } from "@/gateway/transcriptSeedCache";
 import {
   CHAT_OPEN_HISTORY_LIMIT,
@@ -530,6 +531,21 @@ export interface SessionModelFallback {
   selected: string;
   active: string;
   reason: string | null;
+}
+
+function sameModelFallback(
+  left: SessionModelFallback | null,
+  right: SessionModelFallback | null,
+): boolean {
+  if (!left || !right) return left === right;
+  return left.selected === right.selected && left.active === right.active && left.reason === right.reason;
+}
+
+/** How a settings-only read of chat.activity treats the fallback notice. */
+interface SessionSettingsRefreshOptions {
+  /** The read follows a run that ended without falling back: the snapshot's
+   *  notice, none included, replaces the one on screen. */
+  replaceFallback?: boolean;
 }
 
 function normalizeModelFallback(value: unknown): SessionModelFallback | null {
@@ -1092,6 +1108,38 @@ type ChatActivityPayload = {
   activity?: unknown;
 };
 
+/** The chat's own model and effort settings as `chat.activity` reports them:
+ *  the pin, the resolved effort with its provenance and the route's per-entry
+ *  levels, fast mode, and the fallback notice. One reader for the full open
+ *  and for the settings-only refresh, so the two cannot drift. */
+export interface SessionSettingsSnapshot {
+  modelOverride: string | null;
+  thinkingLevel: string | null;
+  thinkingLevelIsOverride: boolean | null;
+  thinkingLevelSource: string | null;
+  routeThinking: Record<string, string> | null;
+  fastMode: boolean | null;
+  modelFallback: SessionModelFallback | null;
+}
+
+export function sessionSettingsFromActivity(payload: unknown): SessionSettingsSnapshot {
+  const act = (
+    payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null
+  ) as ChatActivityPayload | null;
+  const prov = typeof act?.providerOverride === "string" ? act.providerOverride : null;
+  const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
+  return {
+    modelOverride: prov && model ? `${prov}/${model}` : null,
+    thinkingLevel: typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null,
+    thinkingLevelIsOverride:
+      typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null,
+    thinkingLevelSource: typeof act?.thinkingLevelSource === "string" ? act.thinkingLevelSource : null,
+    routeThinking: normalizeRouteThinking(act?.routeThinking),
+    fastMode: typeof act?.fastMode === "boolean" ? act.fastMode : null,
+    modelFallback: normalizeModelFallback(act?.modelFallback),
+  };
+}
+
 /** The reply window off a session payload: a positive timestamp, or null. */
 function readA2aRepliesAllowedUntil(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
@@ -1117,17 +1165,16 @@ function historyResultFromPage(
   const status = typeof act?.status === "string" ? act.status : null;
   const activeRunId = typeof act?.activeRunId === "string" ? act.activeRunId : null;
   const queuedRunPending = act?.queuedRunPending === true;
-  const prov = typeof act?.providerOverride === "string" ? act.providerOverride : null;
-  const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
-  const modelOverride = prov && model ? `${prov}/${model}` : null;
-  const thinkingLevel = typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null;
-  const thinkingLevelIsOverride =
-    typeof act?.thinkingLevelIsOverride === "boolean" ? act.thinkingLevelIsOverride : null;
-  const thinkingLevelSource = typeof act?.thinkingLevelSource === "string" ? act.thinkingLevelSource : null;
-  const routeThinking = normalizeRouteThinking(act?.routeThinking);
-  const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
+  const {
+    modelOverride,
+    thinkingLevel,
+    thinkingLevelIsOverride,
+    thinkingLevelSource,
+    routeThinking,
+    fastMode,
+    modelFallback,
+  } = sessionSettingsFromActivity(act);
   const a2aRepliesAllowedUntil = readA2aRepliesAllowedUntil(act?.a2aRepliesAllowedUntil);
-  const modelFallback = normalizeModelFallback(act?.modelFallback);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
 
@@ -2293,7 +2340,10 @@ function sameSessionSettingsPatch(
 
 /** Keep one settings boundary per session and place it immediately before the
  *  first message that has not already entered the active turn. Later patches
- *  replace fields on that boundary, so the row always describes the next turn. */
+ *  replace fields on that boundary, so the row always describes the next turn.
+ *  A field set to undefined comes off the boundary: a model switch to a model
+ *  without the level queued earlier takes that level off (B53), and a
+ *  boundary left with no fields goes. */
 function upsertSessionSettingsControl(
   pending: PendingQueueItem[],
   sessionKey: string,
@@ -2309,6 +2359,14 @@ function upsertSessionSettingsControl(
     {},
   );
   Object.assign(mergedPatch, patch);
+  for (const [field, value] of Object.entries(mergedPatch)) {
+    if (value === undefined) delete mergedPatch[field];
+  }
+  const applying = controls.some((item) => item.status === "applying");
+  const withoutControls = pending.filter(
+    (item) => item.kind !== "session-settings" || item.sessionKey !== sessionKey,
+  );
+  if (Object.keys(mergedPatch).length === 0) return applying ? pending : withoutControls;
 
   const first = controls[0];
   const control: PendingSessionSettingsChange = {
@@ -2317,11 +2375,8 @@ function upsertSessionSettingsControl(
     createdAt: first?.createdAt ?? Date.now(),
     sessionKey,
     patch: mergedPatch,
-    status: controls.some((item) => item.status === "applying") ? "applying" : undefined,
+    status: applying ? "applying" : undefined,
   };
-  const withoutControls = pending.filter(
-    (item) => item.kind !== "session-settings" || item.sessionKey !== sessionKey,
-  );
   const nextTurnIndex = withoutControls.findIndex(
     (item) => item.sessionKey === sessionKey && !isPendingSendInFlight(item),
   );
@@ -2816,6 +2871,18 @@ export function useChatSync(
   const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
     null,
   );
+  // For the lifecycle handler, which is defined before the settings refresh
+  // below: the notice on screen, the run that last reported a fallback, and
+  // the refresh itself (wired once it exists).
+  const sessionModelFallbackRef = useRef<SessionModelFallback | null>(null);
+  sessionModelFallbackRef.current = sessionModelFallback;
+  const lastFallbackRunIdRef = useRef<string | null>(null);
+  const refreshSessionSettingsRef = useRef<
+    ((key: string, options?: SessionSettingsRefreshOptions) => Promise<void>) | null
+  >(null);
+  // An end-of-run read asked to replace the notice and no fallback frame has
+  // come since; a newer read that supersedes it inherits the request.
+  const replaceFallbackOnReadRef = useRef(false);
   // Live compaction flag. Set from the runtime's `compaction` stream and
   // cleared both on its end phase and whenever the run stops, so a missed end
   // event can never latch a permanent "compacting" indicator. Declared before
@@ -4937,6 +5004,8 @@ export function useChatSync(
         // Transient fallbacks (promoted=false) leave the selection alone but
         // surface a live "selected X, running on Y" notice for the chip.
         if (phase === "fallback") {
+          lastFallbackRunIdRef.current = typeof p.runId === "string" ? p.runId : null;
+          replaceFallbackOnReadRef.current = false;
           const prov = typeof p.data?.activeProvider === "string" ? p.data.activeProvider : "";
           const model = typeof p.data?.activeModel === "string" ? p.data.activeModel : "";
           if (p.data?.promoted === true) {
@@ -4959,6 +5028,25 @@ export function useChatSync(
                 reason: typeof p.data?.reasonSummary === "string" ? p.data.reasonSummary : null,
               });
             }
+          }
+        }
+        // The selected model answers again. The channel runner says so
+        // (`fallback_cleared`); the web chat's run says nothing and simply
+        // ends without a fallback frame, so a run that ends cleanly while a
+        // notice is up re-reads the session's own notice: still falling back
+        // keeps it (the channel runner reports only the transition), recovered
+        // clears it. Before this the amber chip stayed until a reload.
+        if (phase === "fallback_cleared") {
+          lastFallbackRunIdRef.current = null;
+          setSessionModelFallback(null);
+        } else if (
+          phase === "end" &&
+          sessionModelFallbackRef.current &&
+          (p.data as { aborted?: unknown } | undefined)?.aborted !== true &&
+          (typeof p.runId !== "string" || p.runId !== lastFallbackRunIdRef.current)
+        ) {
+          if (sessionKey) {
+            void refreshSessionSettingsRef.current?.(sessionKey, { replaceFallback: true });
           }
         }
         // Attempt-level failover error: the runtime's model-fallback loop still
@@ -5309,6 +5397,74 @@ export function useChatSync(
   }, [acknowledgePendingSendsFromMessages, gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
+  // The chat's model and effort settings, kept current between full syncs
+  // -------------------------------------------------------------------------
+  // The composer's picker shows this chat's pin, its resolved effort and where
+  // it came from, the route's per-entry levels, fast mode and the fallback
+  // notice. A full sync reads them all, but it runs only on open, reset or a
+  // delta failure, so a change made elsewhere used to wait for the next one:
+  // another tab or an agent's `models switch` moved the model (the
+  // sessions.changed broadcast carries the session's last RUN model, not its
+  // pin, so it cannot say), and an Admin effort default or a route change moved
+  // an inherited level. This re-reads the cheap chat.activity snapshot and
+  // applies only the settings half; run state is left to its own reconcile.
+  //
+  // The fallback notice is the exception. The web chat's run (agent RPC)
+  // sends the `fallback` frame live but never stores the notice, so its
+  // snapshot always reads none: only the end-of-run read, made because a run
+  // finished without falling back, may take the notice down from it. Any
+  // other read keeps the notice on screen unless the snapshot names another;
+  // a promotion, a `fallback_cleared` frame and a manual switch clear it on
+  // their own. Before, a config edit or a cooldown ending hid the amber
+  // trigger while runs were still landing on the fallback.
+  const sessionSettingsReadSeqRef = useRef(0);
+  const refreshSessionSettings = useCallback(async (
+    key: string,
+    options: SessionSettingsRefreshOptions = {},
+  ) => {
+    if (options.replaceFallback) replaceFallbackOnReadRef.current = true;
+    const seq = ++sessionSettingsReadSeqRef.current;
+    try {
+      const res = await gateway.request("chat.activity", { sessionKey: key });
+      if (
+        !res.ok ||
+        !isMountedRef.current ||
+        seq !== sessionSettingsReadSeqRef.current ||
+        sessionKeyRef.current !== key
+      ) return;
+      const settings = sessionSettingsFromActivity(res.payload);
+      setModelOverride(settings.modelOverride);
+      setSessionThinkingLevel(settings.thinkingLevel);
+      setSessionThinkingLevelIsOverride(settings.thinkingLevelIsOverride);
+      setSessionThinkingLevelSource(settings.thinkingLevelSource);
+      setSessionRouteThinking(settings.routeThinking);
+      setSessionFastMode(settings.fastMode);
+      const replaceFallback = replaceFallbackOnReadRef.current;
+      replaceFallbackOnReadRef.current = false;
+      if (replaceFallback || settings.modelFallback) {
+        setSessionModelFallback((current) =>
+          sameModelFallback(current, settings.modelFallback) ? current : settings.modelFallback,
+        );
+      }
+    } catch {
+      // A failed read costs nothing: the next trigger or full sync carries it.
+    }
+  }, [gateway]);
+  refreshSessionSettingsRef.current = refreshSessionSettings;
+
+  // Re-read on every model-choice revision (gateway/modelCatalogRevision.ts:
+  // reconnect, config hot-apply, routing-table change, cooldown), once the chat
+  // has a session to read. A chat with no session yet has nothing stored; its
+  // picker reads the route from ChatModelContext instead.
+  useEffect(() => {
+    if (!sessionKey) return;
+    return subscribeModelCatalogRevision(() => {
+      if (historyCursorRef.current === null || gateway.status !== "connected") return;
+      void refreshSessionSettings(sessionKey);
+    });
+  }, [gateway, refreshSessionSettings, sessionKey]);
+
+  // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
   // -------------------------------------------------------------------------
   // The runtime broadcasts these to clients that called sessions.subscribe
@@ -5361,6 +5517,11 @@ export function useChatSync(
         // switch resolves the mismatch); drop the local notice too and let the
         // next run/fetch re-assert it if the mismatch persists.
         setSessionModelFallback(null);
+        // The broadcast's `model` is the session's last run model, not its
+        // pin, and it carries no level source or route levels: read the rest
+        // back so a switch made in another tab or by the agent reaches the
+        // picker now rather than at the next full sync.
+        void refreshSessionSettings(sessionKey);
       }
 
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
@@ -5526,6 +5687,7 @@ export function useChatSync(
     doFetch,
     getActiveAutoContinuationPending,
     markAutoContinuationPending,
+    refreshSessionSettings,
     resetStreamState,
     scheduleActivityReconcile,
     setIsRunning,

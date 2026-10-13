@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CURATED, curatedModelGrades, recommendedModelForProvider } from "../catalog/curated-models.js";
+import { CURATED, curatedModelGrades, recommendedModelForProvider, toModelEntry } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";
@@ -268,6 +268,51 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     const { powerOff: _powerOff, onPlan: _onPlan, ...shown } = grades?.provider ?? { power: 0, speed: 0 };
     expect(flagship?.grades?.provider).toEqual(shown);
     expect(flagship?.grades?.global).toEqual(grades?.global ?? undefined);
+  });
+
+  it("carries every curated row's output limit, knowledge cutoff, retirement date and docs link", async () => {
+    // The picker's details card reads these four off models.list and
+    // models.get ("N out", "Knows up to", "Retires", "Learn more"). Every
+    // curated row goes in as a bare registry row, so a pass proves the overlay
+    // carries each field for the whole catalogue, whatever it holds today.
+    const rows = Object.values(CURATED).flat();
+    expect(rows.some((row) => typeof row.maxTokens === "number")).toBe(true);
+    expect(rows.some((row) => typeof row.knowledgeCutoff === "string")).toBe(true);
+    expect(rows.some((row) => typeof row.docs === "string")).toBe(true);
+    // Discovery fills an unknown output limit with a default (8192); the bare
+    // rows carry a different number so a registry value leaking through shows.
+    mockPiDiscoveryModels([
+      ...rows.map((row) => ({ id: row.id, provider: row.provider, name: row.id, maxTokens: 1 })),
+      { id: "uncurated-model", provider: "custom-endpoint", name: "Uncurated", maxTokens: 8192 },
+    ]);
+
+    const result = await loadModelCatalog({ config: {} as EasyConfig });
+
+    const fields = (
+      entry: { maxTokens?: number; knowledgeCutoff?: string; retiresOn?: string; docs?: string } | undefined,
+    ) => ({
+      maxTokens: entry?.maxTokens,
+      knowledgeCutoff: entry?.knowledgeCutoff,
+      retiresOn: entry?.retiresOn,
+      docs: entry?.docs,
+    });
+    const shown = rows.map((row) => ({
+      ref: `${row.provider}/${row.id}`,
+      ...fields(result.find((m) => m.provider === row.provider && m.id === row.id)),
+    }));
+    expect(shown).toEqual(rows.map((row) => ({ ref: `${row.provider}/${row.id}`, ...fields(row) })));
+    // A row the catalogue does not know shows no output limit, not the default.
+    const uncurated = result.find((m) => m.provider === "custom-endpoint" && m.id === "uncurated-model");
+    expect(uncurated).toBeTruthy();
+    expect(fields(uncurated)).toEqual(fields(undefined));
+    // The projection maps each field even when no current row has one (a
+    // retirement date is rare): a row given one keeps it.
+    const [first] = rows;
+    expect(
+      fields(
+        toModelEntry({ ...first, retiresOn: "2099-01-31", knowledgeCutoff: "2099-01", docs: "https://example.com/m" }),
+      ),
+    ).toMatchObject({ retiresOn: "2099-01-31", knowledgeCutoff: "2099-01", docs: "https://example.com/m" });
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {

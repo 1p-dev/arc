@@ -41,6 +41,12 @@ export const ModelChoiceSchema = Type.Object(
     description: Type.Optional(Type.String()),
     /** The provider's default pick; shown as "Recommended" and leads implicit routing. */
     recommended: Type.Optional(Type.Boolean()),
+    /** Knowledge cutoff as the provider publishes it: YYYY-MM or YYYY-MM-DD. */
+    knowledgeCutoff: Type.Optional(Type.String()),
+    /** The provider's announced shutdown date, YYYY-MM-DD. */
+    retiresOn: Type.Optional(Type.String()),
+    /** The model's own page (https): the picker's "Learn more". */
+    docs: Type.Optional(Type.String()),
     /**
      * The curated catalogue's grades, 0 to 10 on one scale, in two groups.
      * `global`: the model itself across every provider (overall, reasoning,

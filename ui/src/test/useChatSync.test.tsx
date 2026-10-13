@@ -16,6 +16,7 @@ import { convertToThreadMessages } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
+import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 
@@ -150,6 +151,12 @@ class MockGatewayClient {
       },
       providerOverride: this.historyPayload.providerOverride ?? null,
       modelOverride: this.historyPayload.modelOverride ?? null,
+      thinkingLevel: this.historyPayload.thinkingLevel ?? null,
+      thinkingLevelIsOverride: this.historyPayload.thinkingLevelIsOverride ?? null,
+      thinkingLevelSource: this.historyPayload.thinkingLevelSource ?? null,
+      routeThinking: this.historyPayload.routeThinking ?? null,
+      fastMode: this.historyPayload.fastMode ?? null,
+      modelFallback: this.historyPayload.modelFallback ?? null,
     };
   }
 
@@ -7164,6 +7171,32 @@ describe("useChatSync", () => {
     expect(order).toEqual(["settings", "message"]);
   });
 
+  it("takes a field off the waiting settings boundary when a change sets it to undefined (B53)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:settings-boundary-drops-level";
+    const applyQueuedSessionSettings = vi.fn(async () => true);
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", applyQueuedSessionSettings }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    // A level queued for one model, then a switch to a model without it: the
+    // switch must not carry the level for the runtime to clamp.
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ thinkingLevel: "xhigh" });
+      result.current.enqueueSessionSettingsChange({ model: "openai/gpt-5.4", thinkingLevel: undefined });
+    });
+    const controls = result.current.queuedMessages.filter((item) => item.kind === "session-settings");
+    expect(controls).toHaveLength(1);
+    expect(Object.keys((controls[0] as { patch: Record<string, unknown> }).patch)).toEqual(["model"]);
+
+    // A boundary left with nothing to change goes.
+    act(() => {
+      result.current.enqueueSessionSettingsChange({ model: undefined });
+    });
+    expect(result.current.queuedMessages.filter((item) => item.kind === "session-settings")).toEqual([]);
+  });
+
   it("reuses the settings boundary when the picker changes while it is applying", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:applying-session-settings-boundary";
@@ -7693,5 +7726,219 @@ describe("stuck reply notice (#778)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/**
+ * The chat's model and effort settings reach the composer's picker between
+ * full syncs (planning/ui-shell B57). A full sync reads them, but it runs only
+ * on open, reset or a delta failure; these pin the live paths.
+ */
+describe("useChatSync keeps the chat's model settings live", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  async function openChat(sessionKey: string, gateway: MockGatewayClient) {
+    const hook = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(hook.result.current.isLoadingHistory).toBe(false));
+    return hook;
+  }
+
+  it("reads back the pin when another tab or the agent switches the model (sessions.changed patch)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:model-switched-elsewhere";
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: "easy-fixture-api", modelOverride: "api-flagship" };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.modelOverride).toBe("easy-fixture-api/api-flagship");
+
+    // The agent's `models switch` lands on the server; the broadcast carries
+    // the last run model, not the pin, so the hook reads the pin back.
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      providerOverride: "easy-fixture-plan",
+      modelOverride: "plan-default",
+      thinkingLevel: "high",
+      thinkingLevelIsOverride: false,
+      thinkingLevelSource: "entry",
+      routeThinking: { "easy-fixture-plan/plan-default": "high" },
+    };
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch", effectiveThinkingLevel: "high", thinkingLevelIsOverride: false });
+    });
+    await waitFor(() => expect(result.current.modelOverride).toBe("easy-fixture-plan/plan-default"));
+    expect(result.current.sessionThinkingLevelSource).toBe("entry");
+    expect(result.current.sessionRouteThinking).toEqual({ "easy-fixture-plan/plan-default": "high" });
+
+    // An un-pin made elsewhere comes back as a clear.
+    gateway.historyPayload = { ...gateway.historyPayload, providerOverride: null, modelOverride: null };
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
+    });
+    await waitFor(() => expect(result.current.modelOverride).toBeNull());
+  });
+
+  it("re-reads an inherited level when a route or an effort default changes (model-choice revision)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:effort-default-moved";
+    gateway.historyPayload = { ...gateway.historyPayload, thinkingLevel: "medium", thinkingLevelIsOverride: false, thinkingLevelSource: "global" };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.sessionThinkingLevel).toBe("medium");
+
+    gateway.historyPayload = { ...gateway.historyPayload, thinkingLevel: "max", thinkingLevelSource: "model" };
+    act(() => markModelCatalogChanged());
+    await waitFor(() => expect(result.current.sessionThinkingLevel).toBe("max"));
+    expect(result.current.sessionThinkingLevelSource).toBe("model");
+  });
+
+  it("shows a fallback when it starts and drops it when the selected model answers again", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:fallback-start-end";
+    const { result } = await openChat(sessionKey, gateway);
+
+    // Frames count only for the run the chat follows, so each run starts.
+    const start = (runId: string) =>
+      act(() => {
+        gateway.emit("agent", { sessionKey, runId, stream: "lifecycle", data: { phase: "start" } });
+      });
+    start("run-fallback");
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-fallback",
+        stream: "lifecycle",
+        data: {
+          phase: "fallback",
+          selectedProvider: "easy-fixture-api",
+          selectedModel: "api-flagship",
+          activeProvider: "easy-fixture-plan",
+          activeModel: "plan-default",
+          promoted: false,
+          reasonSummary: "rate limited",
+        },
+      });
+    });
+    expect(result.current.sessionModelFallback).toEqual({
+      selected: "easy-fixture-api/api-flagship",
+      active: "easy-fixture-plan/plan-default",
+      reason: "rate limited",
+    });
+
+    // The run that fell back ends: the notice stays.
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-fallback", stream: "lifecycle", data: { phase: "end" } });
+    });
+    expect(result.current.sessionModelFallback).not.toBeNull();
+
+    // The channel runner says so outright.
+    start("run-recovered");
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-recovered", stream: "lifecycle", data: { phase: "fallback_cleared" } });
+    });
+    expect(result.current.sessionModelFallback).toBeNull();
+  });
+
+  it("drops the fallback when a later run ends without one (the web chat sends no clear)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:fallback-quiet-recovery";
+    const { result } = await openChat(sessionKey, gateway);
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-a", stream: "lifecycle", data: { phase: "start" } });
+    });
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-a",
+        stream: "lifecycle",
+        data: {
+          phase: "fallback",
+          selectedProvider: "easy-fixture-api",
+          selectedModel: "api-flagship",
+          activeProvider: "easy-fixture-plan",
+          activeModel: "plan-default",
+          promoted: false,
+        },
+      });
+    });
+    expect(result.current.sessionModelFallback).not.toBeNull();
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-a", stream: "lifecycle", data: { phase: "end" } });
+    });
+    expect(result.current.sessionModelFallback).not.toBeNull();
+
+    // The next run answers on the selected model and ends with no frame.
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-b", stream: "lifecycle", data: { phase: "start" } });
+    });
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-b", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() => expect(result.current.sessionModelFallback).toBeNull());
+  });
+
+  it("keeps a live fallback the web chat never stored through a model-choice revision", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:fallback-through-revision";
+    const { result } = await openChat(sessionKey, gateway);
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-a", stream: "lifecycle", data: { phase: "start" } });
+    });
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-a",
+        stream: "lifecycle",
+        data: {
+          phase: "fallback",
+          selectedProvider: "easy-fixture-api",
+          selectedModel: "api-flagship",
+          activeProvider: "easy-fixture-plan",
+          activeModel: "plan-default",
+          promoted: false,
+          reasonSummary: "rate limited",
+        },
+      });
+    });
+    const notice = {
+      selected: "easy-fixture-api/api-flagship",
+      active: "easy-fixture-plan/plan-default",
+      reason: "rate limited",
+    };
+    expect(result.current.sessionModelFallback).toEqual(notice);
+
+    // A config edit or a cooldown ending re-reads the settings; the web
+    // chat's snapshot carries no notice, but runs still land on the fallback.
+    gateway.historyPayload = { ...gateway.historyPayload, thinkingLevel: "max", modelFallback: null };
+    act(() => markModelCatalogChanged());
+    await waitFor(() => expect(result.current.sessionThinkingLevel).toBe("max"));
+    expect(result.current.sessionModelFallback).toEqual(notice);
+
+    // A snapshot that names another notice replaces it.
+    const other = { selected: "easy-fixture-api/api-flagship", active: "easy-fixture-api/api-mini", reason: "cooling" };
+    gateway.historyPayload = { ...gateway.historyPayload, thinkingLevel: "high", modelFallback: other };
+    act(() => markModelCatalogChanged());
+    await waitFor(() => expect(result.current.sessionModelFallback).toEqual(other));
+  });
+
+  it("keeps a fallback the session still holds when a later run ends (the channel runner reports only transitions)", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:fallback-persisted";
+    const notice = { selected: "easy-fixture-api/api-flagship", active: "easy-fixture-plan/plan-default", reason: "cooling" };
+    gateway.historyPayload = { ...gateway.historyPayload, modelFallback: notice };
+    const { result } = await openChat(sessionKey, gateway);
+    expect(result.current.sessionModelFallback).toEqual(notice);
+
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-c", stream: "lifecycle", data: { phase: "start" } });
+    });
+    act(() => {
+      gateway.emit("agent", { sessionKey, runId: "run-c", stream: "lifecycle", data: { phase: "end" } });
+    });
+    await waitFor(() =>
+      expect(gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length).toBeGreaterThan(0),
+    );
+    expect(result.current.sessionModelFallback).toEqual(notice);
   });
 });

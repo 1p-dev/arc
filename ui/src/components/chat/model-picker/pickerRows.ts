@@ -1,0 +1,326 @@
+import type { ModelChoice } from "@/monitors/hooks";
+import type { AccountKind } from "@/lib/accountKind";
+import { ACCOUNT_KIND_LABELS } from "@/lib/accountKind";
+import {
+  compareModelsByRelease,
+  compareOllamaModels,
+  displayModelName,
+  formatReleaseDate,
+  groupModelsByFamily,
+  NON_REASONING_AGENTIC_WARNING,
+} from "@/components/modelProviders";
+import { formatContextWindow, getModelFitStatus, isModelFresh } from "@/components/ModelPickerModal";
+import { availabilityPresentation, type AvailabilityPresentation } from "@/lib/modelAvailability";
+import { effortName, effortShape, topEffortLevel } from "@/lib/effort";
+import { matchesModelRef } from "@/hooks/useModelEffortState";
+
+/** One provider in the picker's left column: a display family (ChatGPT,
+ *  Claude, Gemini...), its models, and the kind of account they share. */
+export interface PickerFamily {
+  id: string;
+  label: string;
+  logo?: string;
+  models: ModelChoice[];
+  /** Shared by every provider in the family; undefined when they differ. */
+  accountKind?: AccountKind;
+}
+
+/**
+ * The chat picker's families, exactly as the full-screen picker groups them:
+ * the same freshness filter, chat specialists (image, translate) left out, the
+ * operator's provider order with subscriptions ranked first, newest first
+ * within a family (Ollama by window first).
+ */
+export function buildPickerFamilies(params: {
+  models: ModelChoice[];
+  providerOrder: readonly string[];
+  isSubscriptionProvider: (provider: string) => boolean;
+  accountKindOf: (provider: string) => AccountKind | undefined;
+}): PickerFamily[] {
+  const fresh = params.models.filter(
+    (m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported",
+  );
+  return groupModelsByFamily(fresh, {
+    providerOrder: params.providerOrder,
+    isSubscriptionProvider: params.isSubscriptionProvider,
+  }).map(({ family, models }) => {
+    const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
+    const [only] = [...kinds];
+    return {
+      id: family.id,
+      label: family.label,
+      logo: family.logo,
+      models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
+      accountKind: kinds.size === 1 ? only : undefined,
+    };
+  });
+}
+
+/** Display name or raw id contains the query; an empty query matches all. */
+export function modelMatchesQuery(model: ModelChoice, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return (
+    displayModelName(model).toLowerCase().includes(needle) ||
+    model.id.toLowerCase().includes(needle)
+  );
+}
+
+/**
+ * Agentic models first, then the ones graded limited or unsupported for
+ * agent loops ("Not agentic", so a specialised model is not picked by
+ * accident). The routing model leads whichever list holds it.
+ */
+export function splitByAgentic(
+  models: ModelChoice[],
+  routingModel: string | null,
+): { agentic: ModelChoice[]; nonAgentic: ModelChoice[] } {
+  const agentic: ModelChoice[] = [];
+  const nonAgentic: ModelChoice[] = [];
+  for (const m of models) {
+    const grade = m.capabilities?.agentic;
+    if (grade === "limited" || grade === "unsupported") nonAgentic.push(m);
+    else agentic.push(m);
+  }
+  for (const list of [agentic, nonAgentic]) {
+    const i = list.findIndex((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel));
+    if (i > 0) list.unshift(...list.splice(i, 1));
+  }
+  return { agentic, nonAgentic };
+}
+
+/** Everything a model row shows and does, decided outside the JSX. */
+export interface ModelRowFacts {
+  fullId: string;
+  name: string;
+  /** The row the chat is pinned to: green tick, current tone. While the chat
+   *  follows routing no model row is current, only Follow routing is, and the
+   *  routed model carries the default star alone (design A: a model row is
+   *  current only when picked). */
+  isSelected: boolean;
+  /** The chat's stored pin (chosen, not inherited). */
+  isPinned: boolean;
+  /** What following routing gives the chat: the default star. */
+  isDefault: boolean;
+  /** The thread no longer fits this model's window: "Compaction needed",
+   *  and a click offers to compact instead of switching. */
+  tooSmall: boolean;
+  /** Ruling 23: why the row is off, and whether the operator's choice makes
+   *  it unusable. */
+  availability: AvailabilityPresentation | null;
+  /** Cannot be picked: an operator turned it off. */
+  disabled: boolean;
+  /** Says what a click will do (operator: name the gesture). */
+  title: string;
+  /** "872k · High": the window and the highest effort. */
+  spec: string;
+  /** Amber warning for a model weak at agent loops. */
+  warn: string | null;
+  /** The provider's announced shutdown: the amber "Retires" chip. */
+  retirement: { date: string; past: boolean } | null;
+}
+
+export function modelRowFacts(
+  m: ModelChoice,
+  params: {
+    effectiveModel: string | null;
+    activeModel: string | null;
+    routingModel: string | null;
+    currentRow: ModelChoice | null;
+    currentSessionTokens?: number;
+    now: number;
+  },
+): ModelRowFacts {
+  const fullId = `${m.provider}/${m.id}`;
+  const name = displayModelName(m);
+  const isPinned = matchesModelRef(fullId, params.activeModel);
+  const isSelected = isPinned;
+  const isDefault = matchesModelRef(fullId, params.routingModel);
+  const inUse = matchesModelRef(fullId, params.effectiveModel);
+  const current = params.currentRow;
+  // The row in use (pinned or routed) is never blocked: a thread that outgrew
+  // its window after the pick still has to be able to stay or move away. A
+  // model of another tokeniser family resolves to "cross-family", never
+  // "too-small": a size comparison across families means nothing.
+  const tooSmall =
+    !inUse &&
+    getModelFitStatus(
+      m,
+      params.currentSessionTokens,
+      current?.contextWindow,
+      current?.tokenizerFamily ?? current?.provider,
+    ) === "too-small";
+  const availability = availabilityPresentation(m.availability, params.now);
+  const disabled = !!availability?.unusable && !tooSmall;
+  const effectiveTokens =
+    params.currentSessionTokens && current?.contextWindow
+      ? Math.min(params.currentSessionTokens, current.contextWindow)
+      : params.currentSessionTokens;
+  const title = tooSmall
+    ? `Compaction needed: this thread is about ${formatContextWindow(effectiveTokens)} and ${name}'s window is ${formatContextWindow(m.contextWindow)}. Click to compact this thread.`
+    : availability?.chip?.title ??
+      (isPinned ? "Un-pin: this chat follows routing again" : `Pin ${name} to this chat`);
+  const top = topEffortLevel(m.effort);
+  const ctx = formatContextWindow(m.contextWindow);
+  const grade = m.capabilities?.agentic;
+  const warn =
+    grade === "limited" || grade === "unsupported"
+      ? "Not agentic: it may not drive tool-using agent loops; for specialised or single-shot tasks"
+      : m.reasoning === false && grade === undefined
+        ? NON_REASONING_AGENTIC_WARNING
+        : null;
+  return {
+    fullId,
+    name,
+    isSelected,
+    isPinned,
+    isDefault,
+    tooSmall,
+    availability,
+    disabled,
+    title,
+    spec: top ? `${ctx} · ${effortName(top)}` : ctx,
+    warn,
+    retirement: modelRetirement(m, params.now),
+  };
+}
+
+/** The capability chips a row carries, in the mock's order after any
+ *  availability chip (availability tags first: modelAvailability.ts). */
+export function capabilityChips(
+  m: ModelChoice,
+  accountKind: AccountKind | undefined,
+): { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" }[] {
+  const chips: { key: string; label: string; title: string; tone: "neutral" | "agentic" | "fast" }[] = [];
+  if (accountKind) {
+    chips.push({
+      key: "account",
+      label: ACCOUNT_KIND_LABELS[accountKind],
+      title: accountKind === "api" ? "Billed per token by the provider" : accountKind === "subscription" ? "On a plan or sign-in" : "Provided with Easy",
+      tone: "neutral",
+    });
+  }
+  if (m.capabilities?.agentic === "native") {
+    chips.push({ key: "agentic", label: "Agentic", title: "Can drive autonomous, tool-using work", tone: "agentic" });
+  }
+  if (m.capabilities?.coding === "native") {
+    chips.push({ key: "coding", label: "Coding", title: "Specialised for coding", tone: "neutral" });
+  }
+  if (m.input?.includes("image")) {
+    chips.push({ key: "vision", label: "Vision", title: "Reads images", tone: "neutral" });
+  }
+  if (m.effort?.toggles?.fast === true) {
+    chips.push({ key: "fast", label: "Fast", title: "Has a fast mode", tone: "fast" });
+  }
+  return chips;
+}
+
+/** One line of the expanded details card. */
+export interface DetailLine {
+  term: string;
+  value: string;
+  /** Mock `.warnc`: the retirement line. */
+  tone?: "warn";
+}
+
+/** A catalogue date as the mock writes it: "Mar 2026" for a month
+ *  (YYYY-MM), "30 Nov 2026" for a day (YYYY-MM-DD); "" for anything else. */
+export function formatCatalogueDate(iso: string | undefined): string {
+  if (!iso) return "";
+  return /^\d{4}-\d{2}$/.test(iso) ? formatReleaseDate(`${iso}-01`, "short") : formatReleaseDate(iso, "long");
+}
+
+/** The provider's announced shutdown, when the catalogue has one: its date
+ *  as shown, and whether that day has already passed (a catalogue this old
+ *  still lists the row). */
+export function modelRetirement(m: ModelChoice, now: number): { date: string; past: boolean } | null {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(m.retiresOn ?? "") ? formatCatalogueDate(m.retiresOn) : "";
+  if (!date || !m.retiresOn) return null;
+  const d = new Date(now);
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return { date, past: m.retiresOn < today };
+}
+
+/** The model's own page for "Learn more": an https link only. */
+export function modelDocsLink(m: ModelChoice): string | null {
+  return typeof m.docs === "string" && /^https:\/\//i.test(m.docs) ? m.docs : null;
+}
+
+/**
+ * The details card (B53), from the catalogue fields that reach the UI, in the
+ * mock's order. A line whose field is missing is left out rather than
+ * guessed: no "out" without the catalogue's output limit, no "Knows up to"
+ * without its cutoff, no "Retires" without an announced date.
+ */
+export function modelDetailLines(
+  m: ModelChoice,
+  accountKind: AccountKind | undefined,
+  now: number = Date.now(),
+): DetailLine[] {
+  const lines: DetailLine[] = [];
+  const hasWindow = typeof m.contextWindow === "number" && m.contextWindow > 0;
+  const out = typeof m.maxTokens === "number" && m.maxTokens > 0 ? `${formatContextWindow(m.maxTokens)} out` : null;
+  if (hasWindow) {
+    const tokensIn = `${formatContextWindow(m.contextWindow)} tokens`;
+    lines.push({ term: "Context", value: out ? `${tokensIn} in, ${out}` : tokensIn });
+  } else if (out) {
+    lines.push({ term: "Context", value: out });
+  }
+  const shape = effortShape(m.effort);
+  if (shape === "none") {
+    lines.push({ term: "Effort", value: "None: it answers without a thinking step" });
+  } else if (shape !== "unknown" && m.effort) {
+    const spec = m.effort;
+    lines.push({
+      term: "Effort",
+      value: spec.levels
+        .map((l) => `${l === "off" ? "Off" : effortName(l)}${l === spec.default && spec.levels.length > 1 ? " (recommended)" : ""}`)
+        .join(", "),
+    });
+  }
+  const cost = modelCostLine(m, accountKind);
+  if (cost) lines.push({ term: "Cost", value: cost });
+  const strengths = modelStrengths(m);
+  if (strengths) lines.push({ term: "Good at", value: strengths });
+  const cutoff = formatCatalogueDate(m.knowledgeCutoff);
+  if (cutoff) lines.push({ term: "Knows up to", value: cutoff });
+  const released = formatReleaseDate(m.releasedAt, "long");
+  if (released) lines.push({ term: "Released", value: released });
+  const retirement = modelRetirement(m, now);
+  if (retirement) {
+    lines.push(
+      retirement.past
+        ? { term: "Retired", value: `${retirement.date}: pick a newer model`, tone: "warn" }
+        : { term: "Retires", value: `${retirement.date}: pick a newer model before then`, tone: "warn" },
+    );
+  }
+  return lines;
+}
+
+function money(n: number): string {
+  return `$${n.toFixed(2)}`;
+}
+
+/** "Included in your subscription" from the account kind, never from a zero
+ *  price; a list price only on a per-token account that has one. */
+export function modelCostLine(m: ModelChoice, accountKind: AccountKind | undefined): string | null {
+  if (accountKind === "subscription") return "Included in your subscription";
+  if (accountKind === "included") return "Included with Easy";
+  const input = m.cost?.input;
+  const output = m.cost?.output;
+  if (typeof input !== "number" || typeof output !== "number" || (input <= 0 && output <= 0)) return null;
+  return `${money(input)} in · ${money(output)} out per 1M tokens`;
+}
+
+export function modelStrengths(m: ModelChoice): string | null {
+  const parts: string[] = [];
+  const agentic = m.capabilities?.agentic;
+  if (agentic === "native") parts.push("running agents and tools");
+  else if (agentic === "limited" || agentic === "unsupported") parts.push("single answers (limited with tools)");
+  if (m.capabilities?.coding === "native") parts.push("coding");
+  if (m.input?.includes("image")) parts.push("reading images");
+  else if (Array.isArray(m.input) && m.input.length > 0) parts.push("text only");
+  if (parts.length === 0) return null;
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

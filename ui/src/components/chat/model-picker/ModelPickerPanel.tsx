@@ -1,0 +1,563 @@
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle, Check, Plus, Route as RouteIcon, Search } from "lucide-react";
+import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
+import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import {
+  matchesModelRef,
+  useModelCatalogRevision,
+  type ModelEffortState,
+} from "@/hooks/useModelEffortState";
+import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow } from "@/components/modelProviders";
+import { accountKindFor } from "@/lib/providerAccountKind";
+import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
+import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
+import { resolveModelRow } from "@/lib/resolveModelRow";
+import { splitModelRef } from "@/monitors/hooks";
+import { cn } from "@/lib/utils";
+import { EffortControl } from "./EffortControl";
+import { ModelRow } from "./ModelRow";
+import { ProviderLogo } from "./ProviderLogo";
+import {
+  buildPickerFamilies,
+  modelMatchesQuery,
+  modelRowFacts,
+  splitByAgentic,
+  type PickerFamily,
+} from "./pickerRows";
+import {
+  CHIP_BASE,
+  CHIP_NEUTRAL,
+  FAINT_SCROLL,
+  GROUP_LABEL,
+  OK_TEXT,
+  ROW_BASE,
+  ROW_CURRENT,
+  ROW_HOVER,
+  SEARCH_FIELD,
+  TEXT_11,
+  TOUCH_REACH,
+  WARN_LINE,
+} from "./pickerStyles";
+
+const ACCOUNT_SHORT: Record<AccountKind, string> = { api: "API", subscription: "Sub", included: "Included" };
+
+/** A provider in the stacked layout's strip (mock under 700px): a 34px pill
+ *  with the row's 9px corners, as wide as its name. */
+const PILL = "relative h-[34px] w-auto shrink-0";
+
+/** The pill's touch reach: into the strip's 4px padding above and below and
+ *  half of the 4px gap either side, about 42px tall in all. */
+const pillReach = <span aria-hidden className={cn(TOUCH_REACH, "-inset-x-0.5 -inset-y-1")} />;
+
+/** Focus moves within one list with the arrow keys (one tab stop per list). */
+function focusSibling(container: HTMLElement | null, from: Element | null, delta: number | "first" | "last"): boolean {
+  if (!container) return false;
+  const items = [...container.querySelectorAll<HTMLElement>("[data-picker-item]")];
+  if (items.length === 0) return false;
+  const at = from ? items.indexOf(from as HTMLElement) : -1;
+  const next =
+    delta === "first" ? 0 : delta === "last" ? items.length - 1 : Math.min(items.length - 1, Math.max(0, at + delta));
+  items[next]?.focus();
+  items[next]?.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+
+/**
+ * Scrolls `list` just enough that `item` shows in full (block and inline
+ * "nearest"), and nothing else: `scrollIntoView` would also scroll the page
+ * under a panel that the room above the composer caps.
+ *
+ * The panel opens with a zoom (scale 0.95 to 1), so the measured boxes are
+ * scaled while it runs; distances are turned back into the list's own pixels
+ * by the ratio of its drawn size to its layout size.
+ */
+function revealWithin(list: HTMLElement, item: HTMLElement): void {
+  const box = list.getBoundingClientRect();
+  const at = item.getBoundingClientRect();
+  const scaleY = list.offsetHeight > 0 ? box.height / list.offsetHeight : 1;
+  const scaleX = list.offsetWidth > 0 ? box.width / list.offsetWidth : 1;
+  // The item's edges in the list's own pixels, from its visible padding edge.
+  const top = (at.top - box.top) / scaleY - list.clientTop;
+  const bottom = (at.bottom - box.top) / scaleY - list.clientTop;
+  const left = (at.left - box.left) / scaleX - list.clientLeft;
+  const right = (at.right - box.left) / scaleX - list.clientLeft;
+  if (top < 0) list.scrollTop += top;
+  else if (bottom > list.clientHeight) list.scrollTop += bottom - list.clientHeight;
+  if (left < 0) list.scrollLeft += left;
+  else if (right > list.clientWidth) list.scrollLeft += right - list.clientWidth;
+}
+
+function focusTabStop(container: HTMLElement | null): boolean {
+  if (!container) return false;
+  const stop =
+    container.querySelector<HTMLElement>('[data-picker-item][tabindex="0"]') ??
+    container.querySelector<HTMLElement>("[data-picker-item]");
+  stop?.focus();
+  return !!stop;
+}
+
+/**
+ * The picker's content (design A of model-picker-mock.html): search across
+ * providers, Follow routing naming the routed model, the provider column and
+ * the chosen provider's models, and the effort area for the model in use.
+ * `columns` lays the providers and the models side by side; `stacked` (a
+ * phone, the Easy Rider panel) turns the providers into a row of pills over
+ * the list, as the mock does under 700px. Both sit in the same floating panel.
+ *
+ * Every line inherits the mock's 1.45 line height from the root; an 11px line
+ * inside a 14px row sets it itself (TEXT_11), since the row's 20px would win.
+ *
+ * Mounted only while the picker is open: the ~120 KB catalogue loads on the
+ * first open, not at composer mount, and while it is open it refetches on
+ * every model-choice revision (useConnectedModels), so a route change, a
+ * provider switched off or a cooldown shows without reopening.
+ */
+export function ModelPickerPanel({
+  layout,
+  state,
+  currentSessionTokens,
+  onCompactRequest,
+  onClose,
+  onMoreDetails,
+  searchRef,
+  providersRef,
+  modelsRef,
+}: {
+  layout: "columns" | "stacked";
+  state: ModelEffortState;
+  currentSessionTokens?: number;
+  onCompactRequest?: () => void;
+  onClose: () => void;
+  onMoreDetails: (model: ModelChoice, accountKind: AccountKind | undefined) => void;
+  searchRef: RefObject<HTMLInputElement>;
+  providersRef: RefObject<HTMLDivElement>;
+  modelsRef: RefObject<HTMLDivElement>;
+}) {
+  const stacked = layout === "stacked";
+  const { models, providers, loading, error } = useConnectedModels();
+  const revision = useModelCatalogRevision();
+  const providerOrder = useOperatorProviderOrder(revision);
+  const providerRows = useMemo(() => collapseProviderRows(providers), [providers]);
+  const accountKindOf = useMemo(
+    () => (provider: string) => accountKindFor(providerRow(providerRows, provider)),
+    [providerRows],
+  );
+  const families = useMemo(
+    () =>
+      buildPickerFamilies({
+        models,
+        providerOrder,
+        isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
+        accountKindOf,
+      }),
+    [accountKindOf, models, providerOrder, providerRows],
+  );
+
+  const [query, setQuery] = useState("");
+  const [chosenFamily, setChosenFamily] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [providerStop, setProviderStop] = useState<string | null>(null);
+  const [modelStop, setModelStop] = useState<string | null>(null);
+
+  // Availability windows (cooldowns, timed disables) end without an event:
+  // arm one timer on the nearest deadline so a lapsed window un-greys its row
+  // while the panel is open, and re-arm for the next.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const deadline = nearestAvailabilityDeadline(models.map((m) => m.availability), Date.now());
+    if (deadline === null) return;
+    const timer = window.setTimeout(() => setTick((t) => t + 1), Math.max(250, deadline - Date.now() + 50));
+    return () => window.clearTimeout(timer);
+  });
+
+  const { effectiveModel, activeModel, routingModel } = state;
+  // The row in use, resolved like every other surface resolves a ref (#573):
+  // exact provider/id, else a unique bare match, else the routed provider's.
+  const currentRow =
+    resolveModelRow(models, effectiveModel, { servingProvider: splitModelRef(routingModel)[0] }) ??
+    state.current;
+  const holderFamilyId =
+    families.find((f) => f.models.some((m) => matchesModelRef(`${m.provider}/${m.id}`, effectiveModel)))?.id ?? null;
+  const shownFamily: PickerFamily | undefined =
+    families.find((f) => f.id === (chosenFamily ?? holderFamilyId)) ?? families[0];
+
+  const q = query.trim();
+  const matches = useMemo(() => {
+    if (!q) return null;
+    return families.flatMap((family) =>
+      family.models.filter((m) => modelMatchesQuery(m, q)).map((m) => ({ family, model: m })),
+    );
+  }, [families, q]);
+  const visibleFamilies = matches ? families.filter((f) => matches.some((r) => r.family.id === f.id)) : families;
+
+  const rowOf = (ref: string) => models.find((m) => `${m.provider}/${m.id}` === ref);
+  const routingRow = routingModel
+    ? models.find((m) => matchesModelRef(`${m.provider}/${m.id}`, routingModel))
+    : undefined;
+  const routingLabel = routingRow
+    ? displayModelName(routingRow)
+    : routingModel === effectiveModel
+      ? state.label
+      : routingModel
+        ? displayModelName({ id: splitModelRef(routingModel)[1] ?? routingModel, provider: splitModelRef(routingModel)[0] ?? undefined })
+        : null;
+  const following = activeModel === null;
+
+  const now = Date.now();
+  const factsFor = (m: ModelChoice) =>
+    modelRowFacts(m, {
+      effectiveModel,
+      activeModel,
+      routingModel,
+      currentRow,
+      currentSessionTokens,
+      now,
+    });
+
+  const rowsFor = (list: { family: PickerFamily; model: ModelChoice }[], showProvider: boolean) => {
+    const defaultStop =
+      list.find(({ model }) => matchesModelRef(`${model.provider}/${model.id}`, effectiveModel))?.model ?? list[0]?.model;
+    const stopKey = list.some(({ model }) => `${model.provider}/${model.id}` === modelStop)
+      ? modelStop
+      : defaultStop
+        ? `${defaultStop.provider}/${defaultStop.id}`
+        : null;
+    return list.map(({ family, model }) => {
+      const facts = factsFor(model);
+      return (
+        <ModelRow
+          key={facts.fullId}
+          model={model}
+          facts={facts}
+          accountKind={accountKindOf(model.provider)}
+          expanded={expanded === facts.fullId}
+          onToggleExpanded={() => setExpanded((cur) => (cur === facts.fullId ? null : facts.fullId))}
+          onPick={() => state.pickModel(facts.fullId, rowOf)}
+          onCompact={
+            onCompactRequest
+              ? () => {
+                  onClose();
+                  onCompactRequest();
+                }
+              : undefined
+          }
+          onMoreDetails={() => onMoreDetails(model, accountKindOf(model.provider))}
+          tabStop={facts.fullId === stopKey}
+          onFocusItem={() => setModelStop(facts.fullId)}
+          providerLogo={
+            showProvider ? { logo: family.logo, providerId: family.id, label: family.label } : undefined
+          }
+        />
+      );
+    });
+  };
+
+  let modelsBody;
+  if (matches) {
+    modelsBody = (
+      <>
+        <div className={GROUP_LABEL}>
+          {matches.length} matching
+        </div>
+        {rowsFor(matches, true)}
+        {matches.length === 0 && <p className={cn("px-2 py-2 text-muted-foreground", TEXT_11)}>No model matches.</p>}
+      </>
+    );
+  } else if (shownFamily) {
+    const { agentic, nonAgentic } = splitByAgentic(shownFamily.models, routingModel);
+    const kind = shownFamily.accountKind;
+    modelsBody = (
+      <>
+        <div className={GROUP_LABEL}>
+          {shownFamily.label}
+          {kind ? ` · ${ACCOUNT_KIND_LABELS[kind]}` : ""}
+        </div>
+        {rowsFor(
+          agentic.map((model) => ({ family: shownFamily, model })),
+          false,
+        )}
+        {nonAgentic.length > 0 && (
+          <>
+            <div className={cn(GROUP_LABEL, agentic.length > 0 && "mt-1")}>Not agentic</div>
+            {rowsFor(
+              nonAgentic.map((model) => ({ family: shownFamily, model })),
+              false,
+            )}
+          </>
+        )}
+      </>
+    );
+  } else {
+    modelsBody = (
+      <p className={cn("px-2 py-2 text-muted-foreground", TEXT_11)}>
+        {loading ? "Loading models…" : error ? "The models could not be loaded." : "No connected models."}
+      </p>
+    );
+  }
+
+  const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape" && query) {
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+    } else if (e.key === "ArrowDown") {
+      if (focusTabStop(modelsRef.current)) e.preventDefault();
+    }
+  };
+  const onProvidersKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const vertical = !stacked;
+    const prev = vertical ? "ArrowUp" : "ArrowLeft";
+    const next = vertical ? "ArrowDown" : "ArrowRight";
+    let handled = false;
+    if (e.key === next) handled = focusSibling(providersRef.current, document.activeElement, 1);
+    else if (e.key === prev) handled = focusSibling(providersRef.current, document.activeElement, -1);
+    else if (e.key === "Home") handled = focusSibling(providersRef.current, null, "first");
+    else if (e.key === "End") handled = focusSibling(providersRef.current, null, "last");
+    else if (vertical && e.key === "ArrowRight") handled = focusTabStop(modelsRef.current);
+    else if (!vertical && e.key === "ArrowDown") handled = focusTabStop(modelsRef.current);
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  const onModelsKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    let handled = false;
+    if (e.key === "ArrowDown") handled = focusSibling(modelsRef.current, document.activeElement, 1);
+    else if (e.key === "ArrowUp") handled = focusSibling(modelsRef.current, document.activeElement, -1);
+    else if (e.key === "Home") handled = focusSibling(modelsRef.current, null, "first");
+    else if (e.key === "End") handled = focusSibling(modelsRef.current, null, "last");
+    else if (e.key === "ArrowLeft" && !stacked) handled = focusTabStop(providersRef.current);
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  const shownId = matches ? null : shownFamily?.id ?? null;
+  // The current provider (in search results, the one holding the model in
+  // use) and, outside a search, the row of the model in use, kept in view: on
+  // open, after a pick, and whenever a list changes size. The last matters on
+  // open, since Radix caps the panel to the room above the composer only
+  // after its first layout (a ResizeObserver reports the first size when it
+  // starts observing, and each change after). Without it a provider past the
+  // fourth pill, or low in a capped column, opened out of view while the list
+  // was headed with its name.
+  const revealId = shownId ?? holderFamilyId;
+  const revealModel = shownId !== null;
+  useLayoutEffect(() => {
+    const providerList = providersRef.current;
+    const modelList = modelsRef.current;
+    const reveal = () => {
+      const provider = [...(providerList?.querySelectorAll<HTMLElement>("[data-provider]") ?? [])].find(
+        (item) => item.dataset.provider === revealId,
+      );
+      if (providerList && provider) revealWithin(providerList, provider);
+      const model = revealModel ? modelList?.querySelector<HTMLElement>("[data-model-row][data-selected]") : null;
+      if (modelList && model) revealWithin(modelList, model);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    if (providerList) observer.observe(providerList);
+    if (modelList) observer.observe(modelList);
+    return () => observer.disconnect();
+  }, [effectiveModel, modelsRef, providersRef, revealId, revealModel]);
+  const providerTabStop = providerStop && visibleFamilies.some((f) => f.id === providerStop) ? providerStop : shownId ?? visibleFamilies[0]?.id;
+  const providerItems = visibleFamilies.map((family) => {
+    const holds = family.id === holderFamilyId;
+    const current = family.id === shownId;
+    return (
+      <button
+        key={family.id}
+        type="button"
+        data-picker-item
+        data-provider={family.id}
+        aria-current={current ? "true" : undefined}
+        tabIndex={family.id === providerTabStop ? 0 : -1}
+        onFocus={() => {
+          setProviderStop(family.id);
+          if (!q) setChosenFamily(family.id);
+        }}
+        onMouseEnter={() => {
+          if (!q && !stacked) setChosenFamily(family.id);
+        }}
+        onClick={() => {
+          setChosenFamily(family.id);
+          setQuery("");
+        }}
+        className={cn(ROW_BASE, "gap-[9px]", stacked && PILL, current ? ROW_CURRENT : ROW_HOVER)}
+      >
+        {stacked && pillReach}
+        <ProviderLogo logo={family.logo} providerId={family.id} label={family.label} />
+        <span className="min-w-0 flex-1 truncate">{family.label}</span>
+        {!stacked && family.accountKind && (
+          <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
+            {ACCOUNT_SHORT[family.accountKind]}
+          </span>
+        )}
+        {holds && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="holds the model in use" />}
+      </button>
+    );
+  });
+
+  const warn = state.fallback ? (
+    <div className={cn(WARN_LINE, "mx-0.5 mb-1.5 mt-0.5")} role="status">
+      <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+      <span>
+        Selected <b className="font-semibold">{state.fallback.selectedLabel}</b>, running on{" "}
+        <b className="font-semibold">{state.fallback.activeLabel}</b>
+        {state.fallback.reason ? `: ${state.fallback.reason}` : ""}. Pick a model to switch for good.
+      </span>
+    </div>
+  ) : null;
+
+  const search = (
+    <label className={SEARCH_FIELD}>
+      <span aria-hidden className={cn(TOUCH_REACH, "inset-x-0 -inset-y-1.5")} />
+      <Search className="h-4 w-4 shrink-0" aria-hidden />
+      <input
+        ref={searchRef}
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={onSearchKeyDown}
+        placeholder="Search all models"
+        aria-label="Search all models"
+        // Positioned, so it paints over the touch reach and a tap still
+        // places the caret.
+        className="relative min-w-0 flex-1 border-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+      />
+    </label>
+  );
+
+  const followRow = (
+    <button
+      type="button"
+      data-follow-routing
+      aria-current={following ? "true" : undefined}
+      onClick={() => {
+        state.pickModel(null, rowOf);
+      }}
+      title={[
+        following
+          ? "This chat follows routing. Pick a model to pin it instead."
+          : "Stop pinning and follow routing again.",
+        routingModel ? `Currently ${routingModel}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")}
+      // shrink-0: ROW_BASE's 32px min-height would otherwise let a panel
+      // capped by the room above the composer squash the two-line row.
+      className={cn(ROW_BASE, "shrink-0", following ? ROW_CURRENT : ROW_HOVER)}
+    >
+      <RouteIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block">Follow routing</span>
+        <span className={cn("block truncate text-muted-foreground", TEXT_11)}>
+          {routingLabel ? `Currently ${routingLabel}, chosen by your routing` : "Routing has not answered yet"}
+        </span>
+      </span>
+      {following && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="following routing" />}
+    </button>
+  );
+
+  const effort = (
+    <EffortControl
+      modelName={state.label}
+      spec={state.spec}
+      level={state.level}
+      routeLevel={state.routeLevel}
+      fast={state.fast}
+      pendingApply={state.pendingApply}
+      onPick={state.pickEffort}
+      onFast={state.setFast}
+    />
+  );
+
+  const addProvider = !q ? (
+    <Link
+      to="/admin/providers"
+      onClick={onClose}
+      title="Admin, Providers: connect another model provider"
+      className={cn(
+        ROW_BASE,
+        ROW_HOVER,
+        "gap-[9px] text-muted-foreground hover:text-foreground",
+        stacked ? PILL : "mt-0.5",
+      )}
+    >
+      {stacked && pillReach}
+      <Plus className="h-4 w-4 shrink-0" aria-hidden />
+      <span className="truncate">Add provider</span>
+    </Link>
+  ) : null;
+
+  if (stacked) {
+    // Mock under 700px: the same panel, the providers a row of 34px pills
+    // over the list, the two together 340px tall. The strip's 4px top
+    // padding stands in for the divider's bottom margin, so a pill's touch
+    // reach stays inside the scroller without moving anything.
+    return (
+      <div data-model-picker-panel="stacked" className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]">
+        {warn}
+        <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
+        {followRow}
+        <div aria-hidden className="mx-1.5 mt-1 h-px shrink-0 bg-input" />
+        <div className="grid h-[344px] min-h-[124px] shrink grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5">
+          <div
+            ref={providersRef}
+            role="group"
+            aria-label="Providers"
+            onKeyDown={onProvidersKeyDown}
+            className={cn("flex gap-1 overflow-x-auto pb-1 pr-0.5 pt-1", FAINT_SCROLL)}
+          >
+            {providerItems}
+            {addProvider}
+          </div>
+          <div
+            ref={modelsRef}
+            role="group"
+            aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
+            onKeyDown={onModelsKeyDown}
+            className={cn("min-h-0 overflow-y-auto", FAINT_SCROLL)}
+          >
+            {modelsBody}
+          </div>
+        </div>
+        {effort}
+      </div>
+    );
+  }
+
+  return (
+    <div data-model-picker-panel="columns" className="flex min-h-0 w-full flex-1 flex-col leading-[1.45]">
+      {warn}
+      <div className="flex items-center gap-2 px-1 pb-1.5 pt-1">{search}</div>
+      {followRow}
+      <div aria-hidden className="mx-1.5 my-1 h-px shrink-0 bg-input" />
+      <div className="grid h-[300px] min-h-[120px] shrink grid-cols-[196px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5">
+        <div
+          ref={providersRef}
+          role="group"
+          aria-label="Providers"
+          onKeyDown={onProvidersKeyDown}
+          className={cn("min-h-0 overflow-y-auto pr-0.5", FAINT_SCROLL)}
+        >
+          <div className={GROUP_LABEL}>Providers</div>
+          {providerItems}
+          {addProvider}
+        </div>
+        <div
+          ref={modelsRef}
+          role="group"
+          aria-label={matches ? "Matching models" : `${shownFamily?.label ?? ""} models`}
+          onKeyDown={onModelsKeyDown}
+          className={cn("min-h-0 overflow-auto border-l border-input pl-1.5", FAINT_SCROLL)}
+        >
+          {modelsBody}
+        </div>
+      </div>
+      {effort}
+    </div>
+  );
+}

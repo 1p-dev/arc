@@ -1,0 +1,305 @@
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { getModelCatalogRevision, subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
+import { useChatModelOptional, type ModelFallbackNotice } from "@/contexts/ChatModelContext";
+import {
+  splitModelRef,
+  useSingleModelLookup,
+  type ModelChoice,
+  type ModelEffortSpec,
+} from "@/monitors/hooks";
+import { displayModelName } from "@/components/modelProviders";
+import {
+  chatEffortFor,
+  effortOnSwitch,
+  effortShape,
+  triggerEffortText,
+  type EffortShape,
+} from "@/lib/effort";
+
+/**
+ * Everything the composer's model and effort picker shows about the chat's
+ * current choice, derived in ONE place from `ChatModelContext` plus one
+ * catalogue lookup of the effective model.
+ *
+ * The two old pickers each did this for themselves: two lookups of the same
+ * model (the model chip keyed on its draft, the effort chip on the effective
+ * model), two readiness gates, two formulas for the level (the rows snapped
+ * the chat's level, the chip guessed from the route's primary even for a
+ * pinned model). The composer's own readiness gate and fit window read from
+ * here too.
+ *
+ * Live updates arrive through the inputs: the context re-resolves the route
+ * on every model-choice revision and takes the chat's settings from
+ * `useChatSync` (patch replies, `sessions.changed`, fallback frames), and the
+ * lookup re-reads on every revision (gateway/modelCatalogRevision.ts). Nothing
+ * here subscribes to a gateway event itself.
+ */
+export interface ModelEffortState {
+  /** `provider/model` the chat runs (pin, else what routing gives it). */
+  effectiveModel: string | null;
+  /** The chat's stored pin, or null when it follows routing. */
+  activeModel: string | null;
+  /** What following routing gives this chat. */
+  routingModel: string | null;
+  /** The effective model's catalogue row (`models.get`), once known. */
+  current: ModelChoice | null;
+  /** The route has answered and the row lookup has settled: the label is
+   *  final and the controls can show. */
+  ready: boolean;
+  /** The effective model's display name. */
+  label: string;
+  spec: ModelEffortSpec | undefined;
+  shape: EffortShape;
+  /** The level the chat runs at on the effective model, or null. */
+  level: string | null;
+  /** The trigger's effort words (B55), or null to show the name alone. */
+  effortText: string | null;
+  /** The level this chat's route sets for the effective model, if any: a
+   *  chain entry's own level (`provider/model[high]`), never a level an
+   *  effort default gives it. Tagged "Set by your route" and marked on the
+   *  bar. */
+  routeLevel: string | null;
+  /** Fast mode is on AND the effective model has it. */
+  fast: boolean;
+  /** A settings change waits for the next turn. */
+  pendingApply: boolean;
+  /** "Selected X, running on Y", with display names, or null. */
+  fallback: (ModelFallbackNotice & { selectedLabel: string; activeLabel: string }) | null;
+  /** The level the route sets for any model (entry levels only), for rows
+   *  and the effort area. */
+  routeLevelFor: (ref: string) => string | null;
+  /** The level the chat would run at on another model (B53 keep rule). */
+  levelOn: (ref: string, row: ModelChoice | undefined) => string | null;
+  /**
+   * Pick a model, or null to follow routing. Keeps the operator's gestures:
+   * picking the model a queued change already shows retracts the change,
+   * re-picking the pinned model un-pins it, and a level the chat chose rides
+   * along when the new model has it, while a model without it takes its own
+   * and the chosen level comes off the draft or the waiting change (B53).
+   * `rowOf` finds a model's row in the caller's list; its name and effort
+   * spec stand in until the new model's own lookup answers. Returns what
+   * happened.
+   */
+  pickModel: (
+    ref: string | null,
+    rowOf: (ref: string) => ModelChoice | undefined,
+  ) => "retracted" | "unpinned" | "pinned" | "unchanged";
+  pickEffort: (level: string) => void;
+  setFast: (on: boolean) => void;
+}
+
+/** The model-choice revision as React state, for a reader that keys a
+ *  re-read on it (the picker's provider order). */
+export function useModelCatalogRevision(): number {
+  return useSyncExternalStore(subscribeModelCatalogRevision, getModelCatalogRevision, getModelCatalogRevision);
+}
+
+/** A row's `provider/id` matched against a ref that may be bare. */
+export function matchesModelRef(fullId: string, ref: string | null): boolean {
+  if (!ref) return false;
+  if (fullId === ref) return true;
+  return !ref.includes("/") && fullId.slice(fullId.indexOf("/") + 1) === ref;
+}
+
+/** The bare id off a `provider/model` ref, for compact display. */
+export function bareModelId(ref: string): string {
+  const idx = ref.indexOf("/");
+  return idx >= 0 ? ref.slice(idx + 1) : ref;
+}
+
+/**
+ * The model just picked from the picker's list: its ref, display name and
+ * effort spec. The panel stays open after a pick, and until the new model's
+ * own `models.get` answers, this stands in for its row, so the controls stay
+ * revealed (not hidden and inert under the open popover), the trigger names
+ * the row as the list does, and the effort area keeps its shape instead of
+ * reading "no effort settings" for a round trip.
+ *
+ * It is module state, not hook state, because the composer runs its own
+ * `useModelEffortState` for the reveal gate and the fit window beside the
+ * picker's: both must see the pick in the same commit. A row's name and spec
+ * belong to the model, not the chat, so one slot matched by ref serves every
+ * chat; it is read only while that ref's lookup has not settled.
+ */
+interface PickedModel {
+  ref: string;
+  label: string;
+  spec: ModelEffortSpec | undefined;
+}
+
+let pickedModel: PickedModel | null = null;
+const pickedModelListeners = new Set<() => void>();
+
+function rememberPickedModel(next: PickedModel | null): void {
+  pickedModel = next;
+  for (const listener of pickedModelListeners) listener();
+}
+
+function subscribePickedModel(listener: () => void): () => void {
+  pickedModelListeners.add(listener);
+  return () => {
+    pickedModelListeners.delete(listener);
+  };
+}
+
+function getPickedModel(): PickedModel | null {
+  return pickedModel;
+}
+
+function labelFor(row: ModelChoice | null, ref: string | null): string {
+  if (row) return displayModelName(row);
+  if (!ref) return "Model";
+  const [provider, id] = splitModelRef(ref);
+  return displayModelName({ id: id ?? ref, provider: provider ?? undefined });
+}
+
+export function useModelEffortState(): ModelEffortState | null {
+  const ctx = useChatModelOptional();
+  const effectiveModel = ctx?.effectiveModel ?? null;
+  const [provider, modelId] = splitModelRef(effectiveModel);
+  const lookup = useSingleModelLookup(provider, modelId);
+  const fallbackNotice = ctx?.modelFallback ?? null;
+  const [fbProvider, fbModelId] = splitModelRef(fallbackNotice?.active ?? null);
+  const fallbackLookup = useSingleModelLookup(fbProvider, fbModelId);
+
+  const routeThinking = ctx?.routeThinking ?? null;
+  const routedEntryEfforts = ctx?.routedEntryEfforts ?? null;
+  // The level the route's own chain entry sets for a model: the session's
+  // route first (`routeThinking` holds entry levels only), else routing.test's
+  // rows, but only those the entry tier set. The other rows are the effort
+  // defaults resolved for the model, and an Effort tab or agent default must
+  // not read as "Set by your route".
+  const routeLevelFor = useCallback(
+    (ref: string): string | null => {
+      const sessionLevel = routeThinking?.[ref];
+      if (sessionLevel) return sessionLevel;
+      const row = routedEntryEfforts?.[ref];
+      return row?.source === "entry" ? row.level : null;
+    },
+    [routeThinking, routedEntryEfforts],
+  );
+  // Where a model lands before the gateway answers for it: the route's own
+  // level, else whatever the ladder resolves for it with no chat input,
+  // defaults included (#721: a pinned model's agent default, not a guess).
+  const landingLevelFor = useCallback(
+    (ref: string): string | null => routeThinking?.[ref] ?? routedEntryEfforts?.[ref]?.level ?? null,
+    [routeThinking, routedEntryEfforts],
+  );
+
+  const activeEffort = ctx?.activeEffort ?? null;
+  const activeEffortIsOverride = ctx?.activeEffortIsOverride ?? null;
+  // The session's resolved level describes the model the gateway has
+  // confirmed; while a pick of this tab waits (optimistic, or queued for the
+  // turn boundary) it describes the previous one.
+  const effortDescribesEffective = (ctx?.activeModel ?? null) === (ctx?.confirmedModel ?? null);
+  const levelFor = useCallback(
+    (ref: string, spec: ModelEffortSpec | undefined, configuredEffort: string | null | undefined): string | null =>
+      chatEffortFor({
+        spec,
+        activeEffort,
+        activeEffortIsOverride,
+        effortDescribesModel: effortDescribesEffective && ref === effectiveModel,
+        routeLevel: landingLevelFor(ref),
+        configuredEffort,
+      }),
+    [activeEffort, activeEffortIsOverride, effectiveModel, effortDescribesEffective, landingLevelFor],
+  );
+  const levelOn = useCallback(
+    (ref: string, row: ModelChoice | undefined): string | null =>
+      levelFor(ref, row?.effort, row?.configuredEffort),
+    [levelFor],
+  );
+
+  // The model just picked from the list stands in for its row until the new
+  // model's own lookup answers (PickedModel above).
+  const picked = useSyncExternalStore(subscribePickedModel, getPickedModel, getPickedModel);
+  const current = lookup.model;
+  const interim = !current && !lookup.settled && picked && picked.ref === effectiveModel ? picked : null;
+  const label = current ? labelFor(current, effectiveModel) : interim ? interim.label : labelFor(null, effectiveModel);
+  const spec = current?.effort ?? interim?.spec;
+  const level = effectiveModel
+    ? levelFor(effectiveModel, spec, current?.configuredEffort)
+    : null;
+
+  const selectModel = ctx?.selectModel;
+  const selectEffort = ctx?.selectEffort;
+  const selectFast = ctx?.selectFast;
+  const cancelQueuedModelChange = ctx?.cancelQueuedModelChange;
+  const activeModel = ctx?.activeModel ?? null;
+  const routingModel = ctx?.routingModel ?? null;
+  const pickModel = useCallback<ModelEffortState["pickModel"]>(
+    (ref, rowOf) => {
+      if (!selectModel) return "unchanged";
+      // The model and its level go as one change (B53): the chosen level
+      // when the new model has it, else none, so a chosen level still waiting
+      // comes off the request rather than being clamped onto the new model.
+      const switchTo = (next: string | null, nextRef: string | null) => {
+        const nextRow = nextRef ? rowOf(nextRef) : undefined;
+        // Before the switch, so the render that moves the chat to the new
+        // model already finds its row, in every instance.
+        rememberPickedModel(
+          nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
+        );
+        selectModel(next, effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort));
+      };
+      const follow = (): "unpinned" | "unchanged" => {
+        if (activeModel === null) return "unchanged";
+        switchTo(null, routingModel);
+        return "unpinned";
+      };
+      if (ref === null) return follow();
+      // Clicking the model a queued change shows means "forget it", not
+      // "queue a second change": retract the row and put the picker back.
+      if (matchesModelRef(ref, effectiveModel) && cancelQueuedModelChange?.()) return "retracted";
+      // Re-clicking the pinned row un-pins it (operator ruling, shared with
+      // the full-screen picker): the only way back to following routing
+      // from the list itself.
+      if (ref === activeModel) return follow();
+      switchTo(ref, ref);
+      return "pinned";
+    },
+    [
+      activeEffort,
+      activeEffortIsOverride,
+      activeModel,
+      cancelQueuedModelChange,
+      effectiveModel,
+      routingModel,
+      selectModel,
+    ],
+  );
+
+  const fallback = useMemo(() => {
+    if (!fallbackNotice) return null;
+    return {
+      ...fallbackNotice,
+      selectedLabel:
+        fallbackNotice.selected === effectiveModel ? label : labelFor(null, fallbackNotice.selected),
+      activeLabel: labelFor(fallbackLookup.model, fallbackNotice.active),
+    };
+  }, [effectiveModel, fallbackLookup.model, fallbackNotice, label]);
+
+  if (!ctx) return null;
+  const shape = effortShape(spec);
+  return {
+    effectiveModel,
+    activeModel,
+    routingModel,
+    current,
+    ready: ctx.modelReady && (!modelId || lookup.settled || interim !== null),
+    label,
+    spec,
+    shape,
+    level,
+    effortText: triggerEffortText(spec, level),
+    routeLevel: effectiveModel ? routeLevelFor(effectiveModel) : null,
+    fast: ctx.activeFast === true && spec?.toggles?.fast === true,
+    pendingApply: ctx.pendingApply,
+    fallback,
+    routeLevelFor,
+    levelOn,
+    pickModel,
+    pickEffort: (next) => selectEffort?.(next),
+    setFast: (on) => selectFast?.(on),
+  };
+}

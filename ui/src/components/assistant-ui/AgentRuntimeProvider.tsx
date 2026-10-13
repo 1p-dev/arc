@@ -61,6 +61,7 @@ import {
   useChatModelSessionSettingsQueueRef,
   useChatModelSessionKeyRef,
 } from "@/contexts/ChatModelContext";
+import { useServerPinSync } from "@/lib/sessionPinSync";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -529,6 +530,7 @@ export function AgentRuntimeProvider({
   const chatSessionKeyRef = useChatModelSessionKeyRef();
   const {
     restoreModel,
+    isModelPickPending,
     restoreSettings,
     restoreFallback,
     notifyRunState,
@@ -815,23 +817,24 @@ export function AgentRuntimeProvider({
   // Sync the session-level model override from the server into the picker.
   // First observation for a session keeps the old no-clobber rule (don't
   // overwrite a model the user already picked before history loaded). After
-  // that, any CHANGE in the server value is authoritative -- it means the
-  // session selection moved server-side (sticky fallback promotion, a switch
-  // from another device) and the picker must follow.
-  const lastServerOverrideRef = useRef<{ key: string | null; value: string | null } | null>(null);
-  useEffect(() => {
-    const last = lastServerOverrideRef.current;
-    const firstForKey = !last || last.key !== effectiveKey;
-    lastServerOverrideRef.current = { key: effectiveKey, value: modelOverride };
-    if (!modelOverride) return;
-    if (firstForKey) {
-      if (!activeModel) restoreModel(modelOverride);
-      return;
-    }
-    if (modelOverride !== last.value && modelOverride !== activeModel) {
-      restoreModel(modelOverride);
-    }
-  }, [modelOverride, activeModel, effectiveKey, restoreModel]);
+  // that, any CHANGE in the server value is authoritative -- the session
+  // selection moved server-side (sticky fallback promotion, a switch from
+  // another tab or device, an agent's own `models switch`, an un-pin made
+  // elsewhere) and the picker must follow, a clear included: the old
+  // `if (!modelOverride) return` meant an un-pin from another tab never
+  // reached this one. One exception: while this tab shows a pick of its own
+  // that the server has not answered for yet (drafted, or waiting for the
+  // turn boundary), that pick stays on screen; its own reply settles it. And
+  // a report of the pin the picker already shows confirms it: a new chat's
+  // first-message pick gets no other confirmation. The rule and its tests
+  // live in lib/sessionPinSync.ts.
+  useServerPinSync({
+    sessionKey: effectiveKey,
+    serverPin: modelOverride,
+    shown: activeModel,
+    restoreModel,
+    isPickPending: isModelPickPending,
+  });
 
   // Sync the session's effective effort/fast state from the server into the
   // picker (chat.activity now returns them). Server value is authoritative;

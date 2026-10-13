@@ -549,6 +549,9 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
+    knowledgeCutoff: m.knowledgeCutoff,
+    retiresOn: m.retiresOn,
+    docs: m.docs,
     grades: gradesOf(m),
     tokenizerFamily: m.tokenizerFamily,
   };

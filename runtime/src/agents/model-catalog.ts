@@ -68,6 +68,17 @@ export type ModelCatalogEntry = {
   description?: string;
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
+  /** Most tokens one reply can write, from the curated catalogue; display
+   *  only (the picker's "N out"). Never the registry's discovery default. */
+  maxTokens?: number;
+  /** Knowledge cutoff as the provider publishes it (YYYY-MM or YYYY-MM-DD),
+   *  from the curated catalogue; display only. */
+  knowledgeCutoff?: string;
+  /** The provider's announced shutdown date (ISO YYYY-MM-DD), from the
+   *  curated catalogue; the picker warns from it. */
+  retiresOn?: string;
+  /** The model's own page (https), from the curated catalogue: "Learn more". */
+  docs?: string;
   /**
    * The curated catalogue's grades, in two groups, each a whole number from 0
    * to 10 on ONE scale (10 = most capable, dearest, fastest). `global`: the
@@ -457,6 +468,10 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
+            maxTokens: projected.maxTokens,
+            knowledgeCutoff: projected.knowledgeCutoff,
+            retiresOn: projected.retiresOn,
+            docs: projected.docs,
             grades: catalogGrades(projected.grades),
             cost: projected.cost,
             tokenizerFamily: projected.tokenizerFamily,
@@ -510,6 +525,12 @@ export async function loadModelCatalog(params?: {
           tagline: curated?.tagline,
           description: curated?.description,
           recommended: curated?.recommended,
+          // From the catalogue, not the registry row: discovery fills an
+          // unknown output limit with a default, which is not the model's.
+          maxTokens: curated?.maxTokens,
+          knowledgeCutoff: curated?.knowledgeCutoff,
+          retiresOn: curated?.retiresOn,
+          docs: curated?.docs,
           grades: curated?.grades,
           cost: curated?.cost,
           tokenizerFamily: curated?.tokenizerFamily,

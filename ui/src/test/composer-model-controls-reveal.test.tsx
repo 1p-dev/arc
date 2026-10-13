@@ -42,6 +42,17 @@ describe("ComposerModelControlsReveal", () => {
     expect(controls).toHaveClass("visible", "opacity-100", "transition-opacity");
   });
 
+  it("gives way on a narrow row, so the trigger's label truncates instead of the row cutting it off", () => {
+    render(
+      <ComposerModelControlsReveal ready>
+        <button>Model</button>
+      </ComposerModelControlsReveal>,
+    );
+    const controls = screen.getByText("Model").parentElement;
+    expect(controls).toHaveClass("min-w-0", "shrink");
+    expect(controls).not.toHaveClass("shrink-0");
+  });
+
   it("keeps visible controls in place without a fade during a chat hand-off", () => {
     document.documentElement.dataset.sidebarChatControlsPreserved = "true";
 

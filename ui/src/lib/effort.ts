@@ -65,32 +65,139 @@ export function hasAdjustableEffort(spec: ModelEffortSpec | undefined): spec is 
   return !!spec && spec.levels.length > 1;
 }
 
+/* -------------------------------------------------------------------------- */
+/* The composer picker's effort control (planning/ui-shell B53, B55)          */
+/* -------------------------------------------------------------------------- */
+
 /**
- * The effort a session at `currentLevel` would LAND ON if switched to a model
- * with `spec` — the passive per-row hint in the model picker. Null when the
- * model has nothing to control.
+ * The four shapes of the effort control, read off the catalogue row's levels
+ * (B55), plus `unknown` for a row with no effort spec at all (an uncurated
+ * model), which shows no control either.
+ *
+ * - `none`: no thinking step (`[]` or `["off"]`). No control, one line saying
+ *   so, and the trigger shows the model name alone.
+ * - `fixed`: one level that is not off (`["adaptive"]`, `["high"]`). The level
+ *   and the row's note.
+ * - `switch`: off plus one level (`["off", "high"]`, `["off", "adaptive"]`). A
+ *   Thinking switch; on is the other level, "Auto" when it is adaptive.
+ * - `bar`: everything else, three or more levels, or two without off (GLM's
+ *   `high`/`max`). Off is the first stop when the model allows it, and an
+ *   `adaptive` level sits last as "Auto".
  */
-export function landingEffort(
-  currentLevel: string | null | undefined,
-  spec: ModelEffortSpec | undefined,
-  configuredDefault?: string | null,
-): string | null {
-  if (!hasAdjustableEffort(spec)) return null;
-  return clampEffortToSpec(currentLevel ?? configuredDefault ?? spec.default, spec);
+export type EffortShape = "none" | "fixed" | "switch" | "bar" | "unknown";
+
+export function effortShape(spec: ModelEffortSpec | undefined): EffortShape {
+  if (!spec || !Array.isArray(spec.levels)) return "unknown";
+  const { levels } = spec;
+  if (levels.length === 0 || (levels.length === 1 && levels[0] === "off")) return "none";
+  if (levels.length === 1) return "fixed";
+  if (levels.length === 2 && levels.includes("off")) return "switch";
+  return "bar";
 }
 
-/** Resolve the effort shown for a model. Only an explicit session override is
- * sticky across model changes; inherited sessions use each model's configured
- * instance default. */
-export function displayedModelEffort(
-  activeLevel: string | null | undefined,
-  activeLevelIsOverride: boolean | null | undefined,
+/** The picker's word for a level, as the B53 mock writes it: "Extra" for
+ *  xhigh and "Auto" for adaptive, the shared full label otherwise. */
+export function effortName(level: string): string {
+  if (level === "adaptive") return "Auto";
+  if (level === "xhigh") return "Extra";
+  return EFFORT_LABELS[level]?.full ?? level;
+}
+
+/** The highest level a row offers, for its "context · top effort" hint: the
+ *  last level that is neither off nor adaptive, else adaptive itself; null for
+ *  a model without a thinking step. */
+export function topEffortLevel(spec: ModelEffortSpec | undefined): string | null {
+  const levels = spec?.levels ?? [];
+  const ordinal = levels.filter((l) => l !== "off" && l !== "adaptive");
+  if (ordinal.length > 0) return ordinal[ordinal.length - 1];
+  return levels.includes("adaptive") ? "adaptive" : null;
+}
+
+/** The effort half of the trigger ("GPT-6 Sol · High"), per B55: nothing for a
+ *  model without levels, "Thinking off" or the on level ("Auto") for the
+ *  switch, the level otherwise. */
+export function triggerEffortText(
   spec: ModelEffortSpec | undefined,
-  configuredDefault?: string | null,
+  level: string | null,
 ): string | null {
-  return landingEffort(
-    activeLevelIsOverride === true ? activeLevel : null,
-    spec,
-    configuredDefault,
-  );
+  const shape = effortShape(spec);
+  if (shape === "none" || shape === "unknown" || !spec) return null;
+  if (shape === "fixed") return effortName(spec.levels[0]);
+  if (!level) return null;
+  if (shape === "switch" && level === "off") return "Thinking off";
+  return effortName(level);
+}
+
+/**
+ * The level a chat runs at on `spec`'s model, as the picker shows it.
+ *
+ * - While the session's resolved level describes this model (no unconfirmed
+ *   model change), it is the gateway's answer, snapped to the model (#721).
+ * - After a switch the gateway has not answered for yet, a level the chat
+ *   chose itself stays when this model has it; otherwise the model lands on
+ *   its own: the route's level for it, then its configured default, then the
+ *   catalogue's (the runtime clears a chosen level on a model-only switch).
+ * - A one-level model is that level; a model without levels has none.
+ */
+export function chatEffortFor(params: {
+  spec: ModelEffortSpec | undefined;
+  activeEffort: string | null;
+  activeEffortIsOverride: boolean | null;
+  /** True when `activeEffort` was resolved for this very model. */
+  effortDescribesModel: boolean;
+  /** Where this model lands on the chat's route before the gateway answers
+   *  for it: the route's own level for it, else the level routing.test's
+   *  ladder resolves for it (an agent or model default included). */
+  routeLevel?: string | null;
+  /** The model's configured instance default (`configuredEffort`). */
+  configuredEffort?: string | null;
+}): string | null {
+  const { spec } = params;
+  const shape = effortShape(spec);
+  if (!spec || shape === "none" || shape === "unknown") return null;
+  if (shape === "fixed") return spec.levels[0];
+  const active = params.activeEffort;
+  if (active != null) {
+    if (params.effortDescribesModel) return clampEffortToSpec(active, spec);
+    if (params.activeEffortIsOverride === true && spec.levels.includes(active)) return active;
+  }
+  return clampEffortToSpec(params.routeLevel ?? params.configuredEffort ?? spec.default, spec);
+}
+
+/**
+ * B53: switching models keeps the effort when the new model has it, else the
+ * new model takes its own level. Only a level the chat CHOSE is kept (an
+ * inherited one already follows each model's default), and keeping it means
+ * naming it in the same change, because the runtime clears a chosen level on a
+ * model-only switch. Returns the level to send with the switch, or null.
+ */
+export function effortKeptOnSwitch(
+  activeEffort: string | null,
+  activeEffortIsOverride: boolean | null,
+  nextSpec: ModelEffortSpec | undefined,
+): string | null {
+  if (activeEffortIsOverride !== true || !activeEffort) return null;
+  if (effortShape(nextSpec) !== "bar" && effortShape(nextSpec) !== "switch") return null;
+  return nextSpec!.levels.includes(activeEffort) ? activeEffort : null;
+}
+
+/**
+ * The level argument of a model switch (`selectModel(ref, effort)`), so the
+ * request matches what the picker shows (B53):
+ *
+ * - the chosen level, when the new model has it: sent with the switch;
+ * - null, when the new model takes its own level (it lacks the chosen one, or
+ *   the chat chose none): a chosen level still drafted or queued comes off
+ *   the request, which would otherwise carry it and have the runtime clamp it
+ *   onto the new model while the picker shows the new model's own;
+ * - undefined, when the new model's levels are not known: the request is left
+ *   as it is.
+ */
+export function effortOnSwitch(
+  activeEffort: string | null,
+  activeEffortIsOverride: boolean | null,
+  nextSpec: ModelEffortSpec | undefined,
+): string | null | undefined {
+  if (!nextSpec) return undefined;
+  return effortKeptOnSwitch(activeEffort, activeEffortIsOverride, nextSpec);
 }
