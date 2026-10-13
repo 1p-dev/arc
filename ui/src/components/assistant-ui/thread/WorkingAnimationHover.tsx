@@ -8,9 +8,9 @@ import { useWorkingAnimationOn } from "@/lib/working-animation";
  * How long the pointer must rest on the animation before the pop-up opens, so
  * passing over it on the way somewhere else shows nothing (operator,
  * 2026-10-13: "only show after 200ms ... so it doesn't pop up when moving past
- * it with the mouse").
+ * it with the mouse", then "make the hover delay 400ms, not 200ms").
  */
-export const WORKING_ANIMATION_HOVER_OPEN_MS = 200;
+export const WORKING_ANIMATION_HOVER_OPEN_MS = 400;
 /** How long the pop-up waits after the pointer leaves the animation and the pop-up before it closes. */
 export const WORKING_ANIMATION_HOVER_CLOSE_MS = 300;
 /** Clearance kept beside the composer card: the pop-up is for the animation, not the input. */
@@ -27,7 +27,7 @@ const CONTROL_SELECTOR = "button, a, input, textarea, select, [role='button'], [
  * and the composer), so the hover is read from the thread instead: the pointer
  * counts as over the animation inside the band's height and beside the
  * composer card, where the swarm shows, unless it is over a control. The
- * pop-up opens once the pointer has rested there for 200 ms, just above that
+ * pop-up opens once the pointer has rested there for 400 ms, just above that
  * point and inside the thread, without taking focus from the input, and
  * closes a moment after the pointer has left both the animation and the
  * pop-up. Once the animation is off there is nothing to hover; Admin > User

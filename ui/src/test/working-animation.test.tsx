@@ -96,7 +96,7 @@ describe("the working-animation setting", () => {
 });
 
 describe("the pop-up over the animation", () => {
-  it("opens when the pointer has rested on the animation beside the chat input for 200 ms", () => {
+  it("opens when the pointer has rested on the animation beside the chat input for 400 ms", () => {
     renderThread();
     move(screen.getByTestId("thread"), 100, 720);
     act(() => {
@@ -117,7 +117,7 @@ describe("the pop-up over the animation", () => {
     act(() => {
       vi.advanceTimersByTime(WORKING_ANIMATION_HOVER_OPEN_MS / 2);
     });
-    // On over the input before the 200 ms are up.
+    // On over the input before the 400 ms are up.
     move(screen.getByTestId("composer"), 500, 720);
     act(() => {
       vi.advanceTimersByTime(WORKING_ANIMATION_HOVER_OPEN_MS * 3);
