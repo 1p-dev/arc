@@ -1,7 +1,9 @@
 import {
   AudioLines,
+  Code,
   Copy,
   Download,
+  Eye,
   GripVertical,
   Loader2,
   MoreVertical,
@@ -31,6 +33,7 @@ import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { encodeTextToBase64 } from "@/lib/file-edit";
+import { cn } from "@/lib/utils";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
@@ -157,6 +160,10 @@ export default function FilePreviewPane({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [editorMode, setEditorMode] = useState<FileTabEditorMode>("rich");
+  // An HTML file's switch (operator, 2026-10-13: "a switch on html files to be able to edit them and view them, like
+  // md"): View runs the page, Source is its text in the code editor. Viewed while editing, the page runs the draft, so
+  // a change can be seen before it is saved.
+  const [htmlView, setHtmlView] = useState<"view" | "source">("view");
   const [saving, setSaving] = useState(false);
   const [changedOnDisk, setChangedOnDisk] = useState(false);
   const editingRef = useRef(false);
@@ -205,6 +212,7 @@ export default function FilePreviewPane({
   }, [target.path]);
 
   const inferredMime = useMemo(() => inferMimeType(fileName), [fileName]);
+  const isHtmlFile = mimeType === "text/html" || /\.html?$/i.test(fileName);
   const usePowerPointPreview = isPowerPointMime(inferredMime);
   const useDirectStream = canStreamDirect(inferredMime) || usePowerPointPreview;
 
@@ -334,15 +342,31 @@ export default function FilePreviewPane({
   const startEditing = useCallback(() => {
     setDraft(content);
     setEditorMode("rich");
+    setHtmlView("source");
     setChangedOnDisk(false);
     setEditing(true);
   }, [content]);
-  const cancelEditing = useCallback(() => {
-    if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
+  /** Leave the editor with nothing kept: what is on disk shows again, read afresh if it changed meanwhile. */
+  const endEditing = useCallback(() => {
     setEditing(false);
+    setHtmlView("view");
     if (changedOnDisk) setRevision((r) => r + 1);
     setChangedOnDisk(false);
-  }, [draft, content, changedOnDisk]);
+  }, [changedOnDisk]);
+  const cancelEditing = useCallback(() => {
+    if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
+    endEditing();
+  }, [draft, content, endEditing]);
+  // The HTML switch. View with nothing changed simply leaves the editor; with changes, the page runs the draft.
+  const showHtmlPage = useCallback(() => {
+    if (!editing) return;
+    if (draft === content) endEditing();
+    else setHtmlView("view");
+  }, [editing, draft, content, endEditing]);
+  const showHtmlSource = useCallback(() => {
+    if (editing) setHtmlView("source");
+    else startEditing();
+  }, [editing, startEditing]);
   const saveEditing = useCallback(async () => {
     if (saving) return;
     if (
@@ -356,6 +380,7 @@ export default function FilePreviewPane({
       await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextToBase64(draft));
       setContent(draft);
       setEditing(false);
+      setHtmlView("view");
       setChangedOnDisk(false);
       onSaved?.(target.path);
       toast.success(`Saved ${fileName}`);
@@ -579,6 +604,33 @@ export default function FilePreviewPane({
     savePillPos(next);
   }, [setPillPos]);
 
+  const htmlPreviewing = editing && isHtmlFile && htmlView === "view";
+  const htmlSwitch =
+    inBand && isHtmlFile && (editing || canEdit) ? (
+      <div role="group" aria-label="View the page or edit its source" className="flex items-center gap-0.5 rounded-full bg-muted p-0.5 [corner-shape:round]">
+        {(
+          [
+            { key: "view", label: "View", Icon: Eye, active: !editing || htmlView === "view", onClick: showHtmlPage },
+            { key: "source", label: "Source", Icon: Code, active: editing && htmlView === "source", onClick: showHtmlSource },
+          ] as const
+        ).map(({ key, label, Icon, active, onClick }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={onClick}
+            aria-pressed={active}
+            className={cn(
+              "inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors [corner-shape:round]",
+              active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+    ) : null;
+
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
       {/* Floating controls, on the floating surface (preview-controls.ts). Hidden on mobile -- there the chat/preview
@@ -586,6 +638,12 @@ export default function FilePreviewPane({
           so the floating pill is just clutter. */}
       {inBand && editing ? (
         <PanelBandControls slot={bandSlot}>
+          {htmlSwitch}
+          {htmlPreviewing && draft !== content ? (
+            <span className="px-1 text-xs text-muted-foreground" role="status">
+              Not saved yet
+            </span>
+          ) : null}
           {changedOnDisk ? (
             <span className="px-1 text-xs text-muted-foreground" role="status">
               Changed on disk
@@ -607,7 +665,9 @@ export default function FilePreviewPane({
         </PanelBandControls>
       ) : inBand ? (
         <PanelBandControls slot={bandSlot}>
-          {canEdit ? (
+          {isHtmlFile ? (
+            htmlSwitch
+          ) : canEdit ? (
             <button type="button" onClick={startEditing} className={PANEL_BAND_BUTTON} title="Edit" aria-label={`Edit ${fileName}`}>
               <Pencil className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -707,7 +767,7 @@ export default function FilePreviewPane({
 
       {/* Content */}
       <div className="flex-1 min-h-0" onKeyDown={onEditKeyDown}>
-        {editing ? (
+        {editing && !htmlPreviewing ? (
           <FileTabEditor
             value={draft}
             onChange={setDraft}
@@ -727,13 +787,14 @@ export default function FilePreviewPane({
               <p className="text-sm text-destructive">{error}</p>
             </div>
           </MissingFileOr>
-        ) : line && lineKey !== lineCleared && isTextMime(mimeType) ? (
+        ) : line && lineKey !== lineCleared && isTextMime(mimeType) && !editing ? (
           <div className="h-full overflow-y-auto">
             <LineHighlightView content={content} start={line.start} end={line.end} onDismiss={() => setLineCleared(lineKey)} />
           </div>
         ) : (
           <FileViewer
-            content={content}
+            // An HTML page viewed while its source is being edited runs the draft (the switch above).
+            content={htmlPreviewing ? draft : content}
             mimeType={mimeType}
             fileName={fileName}
             directUrl={signedUrl}

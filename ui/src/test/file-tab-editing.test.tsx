@@ -33,13 +33,13 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
 
-function renderInTab(onSaved = vi.fn()) {
+function renderInTab(onSaved = vi.fn(), path = "notes/todo.txt") {
   const slot = document.createElement("div");
   slot.setAttribute("data-testid", "band");
   document.body.appendChild(slot);
   render(
     <PanelControlsSlotProvider slot={slot}>
-      <FilePreviewPane target={{ workspaceId: "ws1", path: "notes/todo.txt" }} mode="wide" onClose={vi.fn()} onOpenPath={vi.fn()} onSaved={onSaved} />
+      <FilePreviewPane target={{ workspaceId: "ws1", path }} mode="wide" onClose={vi.fn()} onOpenPath={vi.fn()} onSaved={onSaved} />
     </PanelControlsSlotProvider>,
   );
   return { band: () => within(slot), onSaved };
@@ -81,5 +81,50 @@ describe("editing a file in its tab", () => {
     });
     expect(confirm).toHaveBeenCalled();
     expect(mocks.jobsApi.uploadNamedWorkspaceFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("an HTML file's View and Source switch (operator, 2026-10-13)", () => {
+  const page = "<h1>Hello</h1>";
+  beforeEach(() => {
+    mocks.jobsApi.downloadNamedWorkspaceFile.mockResolvedValue({ contentBase64: btoa(page), mimeType: "text/html" });
+  });
+
+  it("runs the page in View, edits it in Source, shows the unsaved draft running, and saves telling the tab", async () => {
+    const { band, onSaved } = renderInTab(vi.fn(), "site/index.html");
+    await screen.findByTestId("file-viewer");
+    // No bare pencil for a page: the switch says what each side is.
+    expect(band().queryByRole("button", { name: "Edit index.html" })).toBeNull();
+    expect(band().getByRole("button", { name: "View" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(band().getByRole("button", { name: "Source" }));
+    expect(band().getByRole("button", { name: "Source" }).getAttribute("aria-pressed")).toBe("true");
+    const field = screen.getByRole("textbox");
+    fireEvent.change(field, { target: { value: "<h1>Hello world</h1>" } });
+
+    // View before saving: the page runs the draft, and the band says it is not saved.
+    fireEvent.click(band().getByRole("button", { name: "View" }));
+    expect(screen.getByTestId("file-viewer").textContent).toBe("<h1>Hello world</h1>");
+    expect(band().getByText("Not saved yet")).toBeTruthy();
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(band().getByRole("button", { name: /^Save/ }));
+    });
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", "site/index.html", btoa("<h1>Hello world</h1>"));
+    expect(onSaved).toHaveBeenCalledWith("site/index.html");
+    expect(screen.getByTestId("file-viewer").textContent).toBe("<h1>Hello world</h1>");
+    expect(band().getByRole("button", { name: "View" }).getAttribute("aria-pressed")).toBe("true");
+    expect(band().queryByRole("button", { name: /^Save/ })).toBeNull();
+  });
+
+  it("leaves the editor when View is chosen with nothing changed", async () => {
+    const { band } = renderInTab(vi.fn(), "site/index.html");
+    await screen.findByTestId("file-viewer");
+    fireEvent.click(band().getByRole("button", { name: "Source" }));
+    expect(band().getByRole("button", { name: /^Save/ })).toBeTruthy();
+    fireEvent.click(band().getByRole("button", { name: "View" }));
+    expect(band().queryByRole("button", { name: /^Save/ })).toBeNull();
+    expect(screen.getByTestId("file-viewer").textContent).toBe(page);
   });
 });
