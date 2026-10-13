@@ -218,3 +218,19 @@ describe("a fresh open (the band's +)", () => {
   });
 });
 
+describe("opening an open tab again", () => {
+  it("keeps the tab's name when the person reopens it from a link, and takes the agent's new one", () => {
+    const named = applied(
+      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "Local logo PDF", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "agent", now: 1 }),
+    ).state;
+    const byLink = applied(
+      openPanelTab(named, { kind: "file", title: "Local_Logo.pdf", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "operator", now: 2 }),
+    ).state;
+    expect(byLink.tabs[0]?.title).toBe("Local logo PDF");
+    const byAgent = applied(
+      openPanelTab(named, { kind: "file", title: "Logo", source: { workspaceId: "ws1", path: "Local_Logo.pdf" }, actor: "agent", now: 2 }),
+    ).state;
+    expect(byAgent.tabs[0]?.title).toBe("Logo");
+  });
+});
+

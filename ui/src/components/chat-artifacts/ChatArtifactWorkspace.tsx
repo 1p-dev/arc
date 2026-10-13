@@ -877,6 +877,16 @@ function ChatArtifactWorkspaceView({
   }, [previewsInWindow, panels.activeTab, openRiderPreview]);
 
   // Workspace link click: the file, flow or folder opens as a tab.
+  // Every way the person opens a tab brings the tabs into view: a collapsed
+  // stack comes back and a phone moves to its Preview tab. A link to a tab
+  // already open only focuses it, and with the stack collapsed nothing showed,
+  // so the click seemed to do nothing (the 2026-10-13 "Colour Playground"
+  // report, traced by the shell session).
+  const revealTabs = useCallback(() => {
+    setPanelsCollapsed(false);
+    if (isMobile) setMobileTab("canvas");
+  }, [setPanelsCollapsed, isMobile]);
+
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     // The Easy Rider side panel has no pane beside the chat, so a file opens in
     // a window of its own instead. Every way in arrives here -- a
@@ -885,8 +895,15 @@ function ChatArtifactWorkspaceView({
     // surface that draws the file differs. A kind none of the site's viewers
     // can show has no preview to give, so it leaves for the default browser as
     // it always did (SIDEBAR.md, "Previews").
-    if (previewsInWindow && target.workspaceId && target.path) {
-      openRiderPreview({ kind: "workspace", workspaceId: target.workspaceId, path: target.path });
+    if (previewsInWindow && target.workspaceId) {
+      // A file opens in the viewer window; a folder, or the workspace itself, has no viewer and opens on the
+      // Workspaces page in a window of its own (the panel draws no tabs).
+      if (target.path && (target.preview || looksLikeFilePath(target.path))) {
+        openRiderPreview({ kind: "workspace", workspaceId: target.workspaceId, path: target.path });
+      } else {
+        const query = target.path ? `?path=${encodeURIComponent(target.path)}` : "";
+        window.open(`/workspaces/${encodeURIComponent(target.workspaceId)}${query}`, "_blank");
+      }
       return;
     }
 
@@ -907,6 +924,7 @@ function ChatArtifactWorkspaceView({
           source: { workspaceId, ...(path ? { path } : {}) },
         });
       const first = path && (target.preview || looksLikeFilePath(path)) ? fileKind(path) : "folder";
+      revealTabs();
       void open(first)
         .then((result) => {
           if (result.ok || !path) return result;
@@ -917,9 +935,8 @@ function ChatArtifactWorkspaceView({
         .then((result) => {
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });
-      if (isMobile) setMobileTab("canvas");
     }
-  }, [isMobile, previewsInWindow, openRiderPreview, sessionKey, panels]);
+  }, [previewsInWindow, openRiderPreview, sessionKey, panels, revealTabs]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -943,6 +960,7 @@ function ChatArtifactWorkspaceView({
         return;
       }
       if (!sessionKey) return;
+      revealTabs();
       // A link the agent wrote for the managed browser asks for a fresh viewer
       // (cacheBust): that is the browser tab; anything else is a page tab.
       void panels
@@ -954,9 +972,8 @@ function ChatArtifactWorkspaceView({
         .then((result) => {
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });
-      if (isMobile) setMobileTab("canvas");
     },
-    [isMobile, previewsInWindow, openRiderPreview, sessionKey, panels],
+    [previewsInWindow, openRiderPreview, sessionKey, panels, revealTabs],
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {

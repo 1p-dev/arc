@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import {
   Bot,
   ClipboardCopy,
@@ -537,6 +538,9 @@ export default function UrlPreviewPane({
           signal: controller.signal,
         });
         if (!cancelled && response.status === 410) {
+          // The browser session behind this view has ended. Say so, or the tab that closes itself a moment after a
+          // click reads as a link that does nothing (the 2026-10-13 report).
+          toast.info("That browser session has ended, so its tab was closed. Ask the agent to open a new one.");
           onCloseRef.current?.();
           return;
         }

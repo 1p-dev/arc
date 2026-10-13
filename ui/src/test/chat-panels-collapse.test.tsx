@@ -241,4 +241,31 @@ describe("the flap that collapses the tabs", () => {
     expect(screen.getByTestId("panel-host")).toBeTruthy();
     expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
   });
+
+  it("brings a collapsed stack back when a link opens a tab, even one already open (the 2026-10-13 report)", async () => {
+    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    mocks.panelsState = {
+      tabs: [{ ...tab("t1", "Colour Playground"), kind: "file", source: { workspaceId: "ws-1", path: "demos/colour-playground.html" } }],
+      activeTabId: "t1",
+      rev: 1,
+    };
+    render(workspace());
+    await act(async () => {});
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+    const onWorkspaceOpen = mocks.threadProps.at(-1)?.onWorkspaceOpen as (target: { workspaceId: string; path?: string }) => void;
+    await act(async () => onWorkspaceOpen({ workspaceId: "ws-1", path: "demos/colour-playground.html" }));
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+  });
+
+  it("brings a collapsed stack back when a page link opens a tab", async () => {
+    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    render(workspace());
+    await act(async () => {});
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+    const onPreviewUrlOpen = mocks.threadProps.at(-1)?.onPreviewUrlOpen as (target: { url: string }) => void;
+    await act(async () => onPreviewUrlOpen({ url: "https://example.com/" }));
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+  });
 });
+

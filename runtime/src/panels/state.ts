@@ -100,8 +100,11 @@ export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelRe
     ? undefined
     : state.tabs.find((tab) => tab.kind === input.kind && panelSourceKey(tab.kind, tab.source) === key);
   if (existing) {
-    // The same thing opened again: one tab, renamed and refreshed to the newest call.
-    const tab = { ...existing, title: title.title, source: input.source } as PanelTab;
+    // The same thing opened again: one tab, refreshed to the newest call. The agent may rename it so; the person
+    // reopening it from a link keeps the name it has, since the link only knows a path (the 2026-10-13 report:
+    // "Local logo PDF" became "Local_Logo.pdf").
+    const keepTitle = input.actor === "operator";
+    const tab = { ...existing, title: keepTitle ? existing.title : title.title, source: input.source } as PanelTab;
     const tabs = state.tabs.map((t) => (t.id === existing.id ? tab : t));
     return {
       ok: true,
