@@ -1,0 +1,25 @@
+{
+  "name": "bar-chart",
+  "hint": "a few values to compare: spending, votes",
+  "when": "A few values to compare at a glance (spending by category, votes in a poll, scores by topic): a bar each, the one the story is about highlighted. A trend over time, line-chart; the exact figures in rows, table-rows; headline figures with a change each, figures.",
+  "vary": "Fill: data shaped like the sample (points: label, value; unit, highlight, caption): a short label and a plain number a bar, the unit in unit (£, %, votes), never in the value; highlight names one label, or leave it out.",
+  "title": "September's spending",
+  "summary": "£2,070.50 across six categories",
+  "components": [
+    {"id":"root","component":"Column","children":["chart"]},
+    {"id":"chart","component":"Chart","kind":"bar","points":{"path":"/points"},"unit":{"path":"/unit"},"highlight":{"path":"/highlight"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "points": [
+      {"label": "Rent", "value": 1100},
+      {"label": "Groceries", "value": 412.5},
+      {"label": "Eating out", "value": 186},
+      {"label": "Bills", "value": 158},
+      {"label": "Fun", "value": 120},
+      {"label": "Transport", "value": 94}
+    ],
+    "unit": "£",
+    "highlight": "Groceries",
+    "caption": "From the current account, 1 to 30 September"
+  }
+}

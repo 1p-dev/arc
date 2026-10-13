@@ -60,13 +60,16 @@ const builder = createCardBuilder({
  * The set: the first twenty, the approved, demo-matched shapes (ruling 60) and the accommodation card (ruling 58),
  * then products (lane cards-products, after chat 0e3ee21c's desktops), each named by the shape of its card since
  * DECISIONS 75 (lane cards-recipe-shapes), in name order; the fanned cards retired (DECISIONS 84, lane
- * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list.
+ * cards-retire-fan); then the quiz skill's three (DECISIONS 88, lane cards-quiz), which the nano does not list; then
+ * the Table's and the Chart's (lane cards-table-recipes, rulings 86 and 92), named by their shape from the start.
  */
 const RECIPE_SET = [
+  "bar-chart",
   "checklist",
   "fields",
   "figures",
   "flip-cards",
+  "line-chart",
   "linked-rows",
   "method-card",
   "one-tap",
@@ -84,6 +87,7 @@ const RECIPE_SET = [
   "sections",
   "spec-table",
   "tabbed-detail",
+  "table-rows",
   "time-slots",
   "yes-or-no",
 ];
@@ -93,6 +97,8 @@ const SKILL_RECIPES: Readonly<Record<string, readonly string[]>> = { quiz: ["fli
 const OWNED = new Set(Object.values(SKILL_RECIPES).flat());
 /** What the nano lists: every recipe no skill owns. */
 const NANO_SET = RECIPE_SET.filter((name) => !OWNED.has(name));
+/** The recipes added after DECISIONS 75 renamed the set, so with no old name in `renames.json` (lane cards-table-recipes). */
+const BORN_SHAPED = new Set(["table-rows", "bar-chart", "line-chart"]);
 
 /** The recipes a channel cannot answer with buttons: a form (its fields and secrets are the web card's), a checklist to tick, ideas to keep. */
 // time-slots' pick is a ChoiceCards a template draws per day, its options bound under the day: the projection reads a
@@ -237,8 +243,8 @@ describe("what each recipe is for", () => {
     expect(RECIPE_SHAPE_GROUPS).toEqual([
       ["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"],
       ["route-rows"],
-      ["spec-table"],
-      ["figures"],
+      ["spec-table", "table-rows"],
+      ["figures", "bar-chart", "line-chart"],
       ["progress"],
       ["checklist", "method-card", "sections"],
       ["time-slots"],
@@ -277,9 +283,17 @@ describe("what each recipe is for", () => {
   });
 
   it("is named by the shape of its card, its old kind name read through the one table", () => {
-    // The skill's recipes were named by their shape from the start, so they have no old name (DECISIONS 88).
-    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(NANO_SET.length);
-    expect(Object.values(RECIPE_RENAMES).toSorted()).toEqual(NANO_SET);
+    // The skill's recipes were named by their shape from the start, so they have no old name (DECISIONS 88), and so
+    // were the Table's and the Chart's (lane cards-table-recipes).
+    const renamed = NANO_SET.filter((name) => !BORN_SHAPED.has(name));
+    expect(Object.keys(RECIPE_RENAMES)).toHaveLength(renamed.length);
+    expect(Object.values(RECIPE_RENAMES).toSorted()).toEqual(renamed);
+    for (const name of BORN_SHAPED) {
+      // A new name never takes an old one's or a retired one's place, so a stored card or an agent's memory never meets it.
+      expect(Object.keys(RECIPE_RENAMES), name).not.toContain(name);
+      expect(Object.keys(RETIRED_RECIPES), name).not.toContain(name);
+      expect(NANO_SET, name).toContain(name);
+    }
     for (const old of Object.keys(RECIPE_RENAMES)) {
       expect(RECIPE_SET, old).not.toContain(old);
       // The set knows a recipe only by its name now; an old name is read through renames.ts where one can arrive.
@@ -679,6 +693,8 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
     "plan-to-approve": { weeks: 2 },
     "time-slots": { weeks: 3 },
   };
+  /** The lists laid under another list's labels, by recipe: a line's second series under its points (lanes/chart.md). */
+  const ALIGNED: Readonly<Record<string, Readonly<Record<string, string>>>> = { "line-chart": { points: "compare", compare: "points" } };
   const isBinding = (value: unknown) => Boolean(value) && typeof value === "object" && typeof (value as { path?: unknown }).path === "string";
   const builds = (name: string, data: unknown) => {
     const recipe = getRecipe(name) as NonNullable<ReturnType<typeof getRecipe>>;
@@ -720,6 +736,15 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
               ["Rating", "value"],
               // A row's disclosure says what the data opens, else Details (DECISIONS 79), never a fixed "Fare rules".
               ["Disclosure", "summary"],
+              // A table's rows and a chart's figures are the data's; a Table's headings stay written (the canon refuses
+              // a binding in a column), a chart's kind and its legend's names too (lane cards-table-recipes).
+              ["Table", "rows"],
+              ["Table", "caption"],
+              ["Chart", "points"],
+              ["Chart", "compare"],
+              ["Chart", "unit"],
+              ["Chart", "highlight"],
+              ["Chart", "caption"],
             ]) {
               if (component.component === name) {
                 expect(literal(prop as string), `${where}.${prop}`).toBe(false);
@@ -763,10 +788,24 @@ describe("every recipe used as it is, filled with data shaped like its sample (D
           it(`takes any number of ${key}: one, and one more than the sample`, () => {
             // A question's one option is the one its reveal names, which a reveal must find among them (DECISIONS 88).
             const answer = (recipe.data?.reveal as { answer?: unknown } | undefined)?.answer;
-            const first = items.find((item) => item.value === answer) ?? items[0];
-            const more = { ...first, ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}) };
-            expect(builds(recipe.name, { ...recipe.data, [key]: [first] })).toEqual([]);
-            expect(builds(recipe.name, { ...recipe.data, [key]: [...items, more] })).toEqual([]);
+            const firstOf = (list: Array<Record<string, unknown>>) => list.find((item) => item.value === answer) ?? list[0];
+            // The one more is told apart where an item is known by its value or, a bar, by its label (DECISIONS 92).
+            const moreOf = (list: Array<Record<string, unknown>>) => {
+              const first = firstOf(list);
+              return [
+                ...list,
+                { ...first, ...(typeof first?.value === "string" ? { value: `${first.value}-more` } : {}), ...(typeof first?.label === "string" ? { label: `${first.label} more` } : {}) },
+              ];
+            };
+            // A list laid under another's labels (a line's second series under its points) shrinks and grows with it.
+            const partner = ALIGNED[recipe.name]?.[key];
+            const both = (count: typeof moreOf) => ({
+              ...recipe.data,
+              [key]: count(items),
+              ...(partner ? { [partner]: count(recipe.data?.[partner] as Array<Record<string, unknown>>) } : {}),
+            });
+            expect(builds(recipe.name, both((list) => [firstOf(list)]))).toEqual([]);
+            expect(builds(recipe.name, both(moreOf))).toEqual([]);
           });
         }
       }
@@ -878,6 +917,216 @@ describe("spec-table: its rows come from the data (lane cards-compare-rows)", ()
     ]);
     const listed = sample().rows.map((row, index) => (index === 0 ? { ...row, label: ["Price"] } : row));
     expect(show({ ...sample(), rows: listed }).errors).toEqual([expect.objectContaining({ path: "/data/rows/0/label", message: "must be a text or a number, as in the sample" })]);
+  });
+});
+
+/**
+ * The Table's and the Chart's recipes (lane cards-table-recipes). Rulings 86 and 92 added the components and no recipe
+ * drew them, so an agent picking from the Recipes line never met them: a league table came out as strings (steering
+ * round 32), and figures, sections or spec-table were the nearest names for a trend or a statement. Each is a display
+ * (no final actions), its figures bound so a fill draws any number of rows or points, and refused as the canon refuses
+ * them written or bound, at a pointer into the data.
+ */
+describe("the Table's and the Chart's recipes (lane cards-table-recipes)", () => {
+  const recipeOf = (name: string) => getRecipe(name) as NonNullable<ReturnType<typeof getRecipe>>;
+  const byId = (name: string) => new Map(recipeOf(name).components.map((component) => [component.id, component]));
+  /** The card a fill stores, or the fill's or the build's refusals. */
+  const show = (name: string, args: Record<string, unknown>) => {
+    const filled = fillRecipe(recipeOf(name), { recipe: name, ...args });
+    if (!filled.ok) {
+      return { errors: filled.errors };
+    }
+    const built = builder.build(filled.show, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-14T00:00:00.000Z" });
+    return built.ok ? { record: built.record } : { errors: built.errors };
+  };
+  const lines = (name: string, args: Record<string, unknown>) => {
+    const { record, errors } = show(name, args);
+    if (!record) {
+      throw new Error(JSON.stringify(errors));
+    }
+    return projectCard(record).text.split("\n");
+  };
+
+  describe("table-rows", () => {
+    const rows = () => structuredClone(recipeOf("table-rows").data?.rows) as Array<Record<string, unknown>>;
+
+    it("is one Table under the root, a written heading and key per column, its rows and caption bound, and a display", () => {
+      const components = byId("table-rows");
+      expect(components.get("root")?.children).toEqual(["table"]);
+      const table = components.get("table");
+      expect(table).toMatchObject({ component: "Table", rows: { path: "/rows" }, caption: { path: "/caption" } });
+      const columns = table?.columns as Array<{ label: string; key: string; width?: string }>;
+      expect(columns.map((column) => column.key)).toEqual(["pos", "team", "played", "won", "drawn", "lost", "gd", "points"]);
+      // The row's name takes the room left, so a long club name wraps there and nowhere else.
+      expect(columns.find((column) => column.key === "team")?.width).toBe("fill");
+      expect(recipeOf("table-rows").finalActions).toBeUndefined();
+      // Every row carries every column, so no column is drawn empty and the canon refuses none.
+      for (const row of rows()) {
+        expect(Object.keys(row).toSorted()).toEqual(columns.map((column) => column.key).toSorted());
+      }
+    });
+
+    it("carries a league that adds up: a full table in order, the zones as pills on their places, a caption", () => {
+      const league = rows();
+      expect(league).toHaveLength(10);
+      const place = (row: Record<string, unknown>) => (typeof row.pos === "object" ? (row.pos as { value: number }).value : row.pos);
+      expect(league.map(place)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      let goals = 0;
+      for (const row of league) {
+        const [played, won, drawn, lost, points] = [row.played, row.won, row.drawn, row.lost, row.points] as number[];
+        expect(won + drawn + lost, String(row.team)).toBe(played);
+        expect(3 * won + drawn, String(row.team)).toBe(points);
+        goals += Number(row.gd);
+      }
+      // Every win is someone's loss and every goal someone's concession.
+      expect(league.reduce((sum, row) => sum + (row.won as number), 0)).toBe(league.reduce((sum, row) => sum + (row.lost as number), 0));
+      expect(goals).toBe(0);
+      const points = league.map((row) => row.points as number);
+      expect(points).toEqual(points.toSorted((a, b) => b - a));
+      expect(league.filter((row) => typeof row.pos === "object").map((row) => row.pos)).toEqual([
+        { value: 1, tone: "success" },
+        { value: 2, tone: "success" },
+        { value: 10, tone: "danger" },
+      ]);
+      expect(recipeOf("table-rows").data?.caption).toMatch(/^The top two go up and the bottom one goes down/);
+    });
+
+    it("fills with any league, its own rows and pills, a display under finalActions: [] with nothing to wait for", () => {
+      const four = rows()
+        .slice(0, 4)
+        .map((row, index) => ({ ...row, pos: index === 0 ? { value: 1, tone: "info" } : index + 1, team: `Club ${index + 1}` }));
+      for (const finalActions of [undefined, []]) {
+        const { record, errors } = show("table-rows", { title: "Five-a-side, autumn", data: { rows: four }, ...(finalActions ? { finalActions } : {}) });
+        expect(errors).toBeUndefined();
+        expect([record?.title, record?.summary, record?.finalActions, record?.wait]).toEqual(["Five-a-side, autumn", undefined, [], false]);
+        expect(record?.data).toEqual({ rows: four });
+        expect(record?.spec.components.find((component) => component.component === "Table")).toMatchObject({ rows: { path: "/rows" } });
+      }
+    });
+
+    it("reads on a channel as a row a line under its team, every column after its heading", () => {
+      const text = lines("table-rows", { data: recipeOf("table-rows").data });
+      expect(text).toContain("**1 Harbour Rovers**");
+      expect(text).toContain("P: 18 · W: 12 · D: 4 · L: 2 · GD: +26 · Pts: 40");
+      expect(text).toContain("**10 Hillside Rangers**");
+    });
+
+    it("refuses a row's slip at its pointer: a key no column reads, a column no row carries, a sentence, a list, more rows than a Table takes", () => {
+      const league = rows();
+      const at = (data: unknown) => (show("table-rows", { data }).errors ?? []).map((error) => error.path);
+      expect(at({ rows: [{ ...league[0], club: "Harbour Rovers" }] })).toEqual(["/data/rows/0/club"]);
+      expect(at({ rows: league.map(({ gd: _gd, ...row }) => row) })).toEqual(["/data/rows"]);
+      expect(show("table-rows", { data: { rows: league.map(({ gd: _gd, ...row }) => row) } }).errors?.[0]?.message).toBe("no row has the key gd, so its column would be empty");
+      const sentence = { rows: [{ ...league[0], team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it" }] };
+      expect(sentence.rows[0].team.length).toBeGreaterThan(LIMITS.maxLabelChars);
+      expect(show("table-rows", { data: sentence }).errors?.[0]).toMatchObject({ path: "/data/rows/0/team", hint: expect.stringContaining("a sentence goes in a list of rows, never a table") });
+      expect(at({ rows: [{ ...league[0], team: ["Harbour", "Rovers"] }] })).toEqual(["/data/rows/0/team"]);
+      const hundredAndOne = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => ({ ...league[3], pos: index + 1 }));
+      expect(show("table-rows", { data: { rows: hundredAndOne } }).errors?.[0]).toMatchObject({ path: "/data/rows", hint: expect.stringContaining("a Table under each heading") });
+    });
+  });
+
+  describe("bar-chart", () => {
+    const points = () => structuredClone(recipeOf("bar-chart").data?.points) as Array<{ label: string; value: number }>;
+
+    it("is one bar Chart under the root, its points, unit, highlight and caption bound, and a display", () => {
+      const components = byId("bar-chart");
+      expect(components.get("root")?.children).toEqual(["chart"]);
+      expect(components.get("chart")).toEqual({
+        id: "chart",
+        component: "Chart",
+        kind: "bar",
+        points: { path: "/points" },
+        unit: { path: "/unit" },
+        highlight: { path: "/highlight" },
+        caption: { path: "/caption" },
+      });
+      expect(recipeOf("bar-chart").finalActions).toBeUndefined();
+      // A plain number a bar, the unit beside them, the highlight one of the labels, each label its own.
+      const sample = recipeOf("bar-chart").data as { points: Array<{ label: string; value: unknown }>; unit: string; highlight: string };
+      expect(sample.points.every((point) => typeof point.value === "number")).toBe(true);
+      expect(sample.unit).toBe("£");
+      expect(sample.points.map((point) => point.label)).toContain(sample.highlight);
+      expect(new Set(sample.points.map((point) => point.label)).size).toBe(sample.points.length);
+    });
+
+    it("fills with a poll in votes and no highlight, a display under finalActions: [], read on a channel as a value a line", () => {
+      const poll = { points: [{ label: "Thai place", value: 7 }, { label: "Pizza", value: 5 }, { label: "Sushi", value: 2 }], unit: "votes" };
+      const { record, errors } = show("bar-chart", { title: "Friday's lunch", data: poll, finalActions: [] });
+      expect(errors).toBeUndefined();
+      expect([record?.finalActions, record?.wait, record?.data]).toEqual([[], false, poll]);
+      expect(lines("bar-chart", { title: "Friday's lunch", data: poll })).toEqual(["**Friday's lunch**", "", "**Thai place: 7 votes**", "Pizza: 5 votes", "Sushi: 2 votes"]);
+    });
+
+    it("refuses at its pointer what a bar chart cannot draw: a value with its unit, a label twice, more bars than it takes", () => {
+      const first = (data: unknown) => show("bar-chart", { data }).errors?.[0];
+      expect(first({ points: [{ label: "Rent", value: 1100 }, { label: "Groceries", value: "£412.50" }] })).toMatchObject({ path: "/data/points/1/value", message: "a point's value is a number" });
+      expect(first({ points: [{ label: "Rent", value: 1100 }, { label: "Rent", value: 5 }] })).toMatchObject({ path: "/data/points/1/label" });
+      const thirteen = Array.from({ length: 13 }, (_, index) => ({ label: `Category ${index + 1}`, value: index }));
+      expect(first({ points: thirteen })).toMatchObject({ path: "/data/points", hint: expect.stringContaining("sum the rest into one, or show every row in a Table") });
+      expect(first({ ...recipeOf("bar-chart").data, bars: points() })).toMatchObject({ path: "/data/bars" });
+    });
+  });
+
+  describe("line-chart", () => {
+    const sample = () => structuredClone(recipeOf("line-chart").data) as { points: Array<{ label: string; value: number }>; compare: Array<{ label: string; value: number }> };
+
+    it("is one line Chart under the root, a second series bound under the same labels and named in its legend, and a display", () => {
+      const components = byId("line-chart");
+      expect(components.get("root")?.children).toEqual(["chart"]);
+      expect(components.get("chart")).toEqual({
+        id: "chart",
+        component: "Chart",
+        kind: "line",
+        points: { path: "/points" },
+        compare: { path: "/compare" },
+        series: ["This year", "Last year"],
+        unit: { path: "/unit" },
+        highlight: { path: "/highlight" },
+        caption: { path: "/caption" },
+      });
+      expect(recipeOf("line-chart").finalActions).toBeUndefined();
+      const { points, compare } = sample();
+      expect(compare.map((point) => point.label)).toEqual(points.map((point) => point.label));
+      // The vary line says the legend's names, since a fill keeps them.
+      expect(recipeOf("line-chart").vary).toMatch(/compare is the line its legend calls Last year, so for another pair send the components with series renamed\.$/);
+      expect(recipeOf("line-chart").vary).toMatch(/for one line leave compare out/);
+    });
+
+    it("draws both lines as the sample has them, read on a channel point by point with both values", () => {
+      const text = lines("line-chart", { data: recipeOf("line-chart").data });
+      expect(text).toContain("**Jan: This year 412 kWh, Last year 448 kWh**");
+      expect(text).toContain("Sep: This year 236 kWh, Last year 258 kWh");
+    });
+
+    it("fills one line with compare left out: no second line and no legend, and a display under finalActions: []", () => {
+      const { points } = sample();
+      const weeks = points.slice(0, 6).map((point, index) => ({ label: `W${index + 1}`, value: point.value }));
+      const { record, errors } = show("line-chart", { title: "Price per week", data: { points: weeks, unit: "£" }, finalActions: [] });
+      expect(errors).toBeUndefined();
+      expect([record?.finalActions, record?.wait]).toEqual([[], false]);
+      expect(record?.data).not.toHaveProperty("compare");
+      const text = lines("line-chart", { title: "Price per week", data: { points: weeks, unit: "£" } });
+      // The highest in bold, as a channel reads any chart.
+      expect(text).toEqual(["**Price per week**", "", ...weeks.map((week, index) => (index === 0 ? `**W1: £${week.value}**` : `${week.label}: £${week.value}`))]);
+      expect(text.join("\n")).not.toMatch(/This year|Last year/);
+    });
+
+    it("takes a second line with gaps, a label it has no value for left out", () => {
+      const { points, compare } = sample();
+      const text = lines("line-chart", { data: { points, compare: compare.slice(0, 4), unit: "kWh" } });
+      expect(text).toContain("Apr: This year 270 kWh, Last year 296 kWh");
+      expect(text).toContain("May: This year 225 kWh");
+    });
+
+    it("refuses at its pointer a second line that is not under the first's labels, in order, and more points than a line takes", () => {
+      const { points } = sample();
+      const first = (data: unknown) => show("line-chart", { data }).errors?.[0];
+      expect(first({ points, compare: [{ label: "Okt", value: 1 }] })).toMatchObject({ path: "/data/compare/0/label", message: "points has no point labelled Okt" });
+      expect(first({ points, compare: [{ label: "Mar", value: 1 }, { label: "Feb", value: 2 }] })).toMatchObject({ path: "/data/compare/1/label", message: "Feb is out of points' order, or taken twice" });
+      const sixtyOne = Array.from({ length: 61 }, (_, index) => ({ label: `D${index + 1}`, value: index }));
+      expect(first({ points: sixtyOne })).toMatchObject({ path: "/data/points", hint: expect.stringContaining("take a coarser step") });
+    });
   });
 });
 

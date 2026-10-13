@@ -234,15 +234,17 @@ export const PICK_ACTION = "choose";
  * progress; an ordered method, a method card and sections; days with timed slots; pictures and one thing in depth;
  * the recipes that ask last. The grouping is the one lane cards-steering tried under the old names in round 23; the
  * fanned cards beside the pictures were retired (DECISIONS 84: no call in four rounds while every photo ask went to
- * pictures). The one owner of the order: a recipe in the set and in no group is listed after them all, in a group
- * of its own, so a new one still reaches the list; `recipes.test.ts` pins that every recipe has its place. A skill's
- * recipes are in no group: the nano does not list them (DECISIONS 88).
+ * pictures). The Table's and the Chart's recipes (lane cards-table-recipes, after DECISIONS 86 and 92 added the
+ * components with no recipe to reach them by) join the shapes they are kin to: rows of records beside the rows of
+ * specs, the bar and line charts beside the figures. The one owner of the order: a recipe in the set and in no group
+ * is listed after them all, in a group of its own, so a new one still reaches the list; `recipes.test.ts` pins that
+ * every recipe has its place. A skill's recipes are in no group: the nano does not list them (DECISIONS 88).
  */
 export const RECIPE_SHAPE_GROUPS: readonly (readonly string[])[] = Object.freeze([
   Object.freeze(["picture-tiles", "tabbed-detail", "rows-that-open", "product-tiles", "linked-rows"]),
   Object.freeze(["route-rows"]),
-  Object.freeze(["spec-table"]),
-  Object.freeze(["figures"]),
+  Object.freeze(["spec-table", "table-rows"]),
+  Object.freeze(["figures", "bar-chart", "line-chart"]),
   Object.freeze(["progress"]),
   Object.freeze(["checklist", "method-card", "sections"]),
   Object.freeze(["time-slots"]),

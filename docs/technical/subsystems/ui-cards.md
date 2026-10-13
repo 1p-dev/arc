@@ -75,7 +75,7 @@ An agent that holds `ui_show` in any tier gets a `## Cards` section in its syste
 
 The section is the nano layer (`UI_CARDS_NANO`: when a reply should be a card and when words serve better, then the three layout paragraphs of `UI_CARDS_LAYOUT_LINE`, then how to start from a recipe) followed by one `Recipes:` line naming each recipe with its hint, grouped by the shape of the data in the order `RECIPE_SHAPE_GROUPS` gives. A sandboxed agent gets `UI_CARDS_NANO_SANDBOXED`, two short lines, and only the recipes that ask. Nothing is snapshotted per session: the recipes are bundled assets that change only with a release, so the same bytes ride every turn and the prompt cache holds. If the recipe files cannot be read the section falls back to the nano layer alone and logs a warning.
 
-The bytes are pinned by `ui-cards-section.test.ts`: the full section is 3,712 bytes against a ceiling of 4,150, the `Recipes:` line 801 bytes, the layout paragraphs 1,123 bytes, and the sandboxed section 422 bytes. Any change to the wording or to a recipe's name or hint moves a pin, which is the point.
+The bytes are pinned by `ui-cards-section.test.ts`: the full section is 3,891 bytes, held under 4,000, the `Recipes:` line 980 bytes, the layout paragraphs 1,123 bytes, and the sandboxed section 422 bytes. Any change to the wording or to a recipe's name or hint moves a pin, which is the point.
 
 ### Who holds the tools
 
@@ -136,8 +136,11 @@ A recipe is a finished card to start from: one JSON file per recipe under `runti
 | | `product-tiles` (products to look over, a picture each) | display |
 | | `linked-rows` (a row per page: web results, articles) | display |
 | Fares | `route-rows` (route, times, price) | `choose` |
-| A row per spec | `spec-table` (two to four compared, a row per spec) | `choose` |
-| Figures | `figures` (numbers by category) | display |
+| Rows of figures | `spec-table` (two to four compared, a row per spec) | `choose` |
+| | `table-rows` (a row per record: standings, a statement, scores) | display |
+| Figures and charts | `figures` (numbers by category) | display |
+| | `bar-chart` (a few values to compare: spending, votes) | display |
+| | `line-chart` (a trend over time: prices, scores, year on year) | display |
 | Phases | `progress` (phases, states, figures) | display |
 | Methods and sections | `checklist` (an ordered method) | `submit` |
 | | `method-card` (a dish to cook) | display |
@@ -151,6 +154,8 @@ A recipe is a finished card to start from: one JSON file per recipe under `runti
 | | `fields` (several answers or a secret) | `submit` |
 | | `plan-to-approve` (a plan by week) | `approve`, `revise` |
 | The quiz skill's | `flip-cards`, `pick-and-reveal`, `score-review` | `done`; `answer`; `retry`, `more` |
+
+`table-rows` draws a `Table` and `bar-chart` and `line-chart` a `Chart`, so an agent picking from the `Recipes:` line meets the two components. A Table's headings are written in its `columns` (the canon refuses a binding there), so a fill keeps the sample's columns: a league fills as it is, its places as pills where the sample has them, and other records (a statement, scores) send the components with the columns changed. `line-chart` binds a second series (`compare`) under the first's labels, and its legend's names (`series`, "This year" and "Last year") are written too: a fill leaves `compare` out for one line, and another pair of names changes `series` in the components.
 
 A sandboxed agent may start only from `fields`, `one-tap`, `pick-one` and `yes-or-no` (`SANDBOX_RECIPES`). A recipe with a `skill` belongs to that skill: it is left out of the `Recipes:` line and listed in the skill's own text instead, and `ui_show` fetches and fills it like any other. The three quiz recipes are the only ones today.
 
@@ -337,7 +342,7 @@ and the UI's with `npx vitest run --maxWorkers=2 src/components/ui-cards src/tes
 
 **Galleries and shooters.** Visual work is checked on gallery pages in `ui/dev-cards/`, outside the app's entry graph: `gallery-<lane>.html` with its `.tsx`, served by vite from `ui/` on a port of its own, and a `gallery-<lane>.shoot.mjs` that drives a keyring-free Chrome through Playwright to shoot and measure each section at a desktop and a phone width, light and dark, usually beside the approved demo (`planning/ui-cards/demo/easy-cards-v2.html`). Shots go under the gitignored `.local/cards-shots/<lane>/`. `vite.gallery.config.ts` builds one gallery in production mode when a motion has to be measured at the app's real cost.
 
-**The fluency harness.** `scripts/probes/ui-cards-fluency/` asks real models to build cards and judges each reply the way Player One would: the official schemas for the bare A2UI set, `ui_show`'s own builder wired as boot wires it for the Player One sets, the fill first for the recipe and quiz sets, plus a fit verdict per task (the expected components, the picture layout, links, whole text). It reads the skill sections, the nano layer and the recipes from where they ship, so a teaching change shows up as a new prompt hash. It runs against mai's model passthrough only, read-only; `run.mjs --smoke` runs one task per set per model, and the full matrix is 240 cells. Its README has the flags, the costs and the exit codes.
+**The fluency harness.** `scripts/probes/ui-cards-fluency/` asks real models to build cards and judges each reply the way Player One would: the official schemas for the bare A2UI set, `ui_show`'s own builder wired as boot wires it for the Player One sets, the fill first for the recipe and quiz sets, plus a fit verdict per task (the expected components, the picture layout, links, whole text). It reads the skill sections, the nano layer and the recipes from where they ship, so a teaching change shows up as a new prompt hash. It runs against mai's model passthrough only, read-only; `run.mjs --smoke` runs one task per set per model, and the full matrix is 249 cells. Its README has the flags, the costs and the exit codes.
 
 **A live check on mai.** mai is the development instance the card build is deployed to and checked on; a check never deploys, and no other instance is touched. A live check drives real chats in mai's dedicated live-test project through a Playwright driver kept in the gitignored `.local/cards-shots/live-check/` (`lc.mjs`): it starts a new chat whose first message begins "Live check:", sends asks, waits for the reply, shoots each card at a width and theme, presses and types, records frame traces and reads the card records through the page's own gateway client. It answers any approval card No and never Always, and writes only inside the repository. Each group of checks is run by its own agent with the driver, a second agent re-reads every group's evidence as a skeptic, and the results go into `planning/ui-cards/live-check-<date>.md` with a pass, fail or unproven verdict per check.
 

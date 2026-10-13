@@ -1,0 +1,39 @@
+{
+  "name": "line-chart",
+  "hint": "a trend over time: prices, scores, year on year",
+  "when": "A trend over ordered points, oldest first (a price over weeks, scores over sessions, this year against last): one line, or a second dashed one under the same labels, the latest or the point the story is about highlighted. A few values to compare, bar-chart.",
+  "vary": "Fill: data shaped like the sample (points: label, value; compare: label, value; unit, highlight, caption); for one line leave compare out; compare is the line its legend calls Last year, so for another pair send the components with series renamed.",
+  "title": "Electricity, this year and last",
+  "summary": "2,431 kWh since January, 200 less than by September last year",
+  "components": [
+    {"id":"root","component":"Column","children":["chart"]},
+    {"id":"chart","component":"Chart","kind":"line","points":{"path":"/points"},"compare":{"path":"/compare"},"series":["This year","Last year"],"unit":{"path":"/unit"},"highlight":{"path":"/highlight"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "points": [
+      {"label": "Jan", "value": 412},
+      {"label": "Feb", "value": 365},
+      {"label": "Mar", "value": 330},
+      {"label": "Apr", "value": 270},
+      {"label": "May", "value": 225},
+      {"label": "Jun", "value": 198},
+      {"label": "Jul", "value": 190},
+      {"label": "Aug", "value": 205},
+      {"label": "Sep", "value": 236}
+    ],
+    "compare": [
+      {"label": "Jan", "value": 448},
+      {"label": "Feb", "value": 402},
+      {"label": "Mar", "value": 351},
+      {"label": "Apr", "value": 296},
+      {"label": "May", "value": 241},
+      {"label": "Jun", "value": 214},
+      {"label": "Jul", "value": 202},
+      {"label": "Aug", "value": 219},
+      {"label": "Sep", "value": 258}
+    ],
+    "unit": "kWh",
+    "highlight": "Sep",
+    "caption": "From the smart meter's monthly readings"
+  }
+}

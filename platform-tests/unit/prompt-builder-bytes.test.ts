@@ -2297,7 +2297,7 @@ describe("cards: the nano layer and the recipe names", () => {
     "Start from the closest recipe: `ui_show` with only `recipe` returns it; to use it as it is, call `ui_show` with `recipe` and `data` shaped like its sample (the quickest, and it draws as designed); to change the layout, send its components adapted. When a listed recipe fits the kind, fill it even without its pick (`finalActions: []`) or what you lack; never load the `ui-cards` skill to compose a card a recipe already draws. If none fits, fetch a closer one or load the `ui-cards` skill before composing. To teach, test, practise or revise, load the `quiz` skill. `ui_update` changes a shown card.",
   ].join("\n");
   const RECIPES =
-    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+    "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (numbers by category), bar-chart (a few values to compare: spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
   const CARDS = `${CARDS_NANO}\n${RECIPES}`;
   // A sandboxed agent's two lines: no ui_update, no ui-cards skill; the recipes that ask.
   const CARDS_SANDBOXED = [
@@ -2385,8 +2385,10 @@ describe("cards: the nano layer and the recipe names", () => {
     // ruling 85's single or simple result said with no card takes 109 off; the fanned-cards recipe retired takes 66
     // out (ruling 84, lane cards-retire-fan); the components line leaving the nano takes 321 off (ruling 91, lane
     // cards-table); the routing sentence to the quiz skill adds 59, its recipes listed in the skill and not here
-    // (ruling 88, lane cards-quiz).
-    expect(Buffer.byteLength(CARDS)).toBe(3712);
+    // (ruling 88, lane cards-quiz); the Table's and the Chart's recipes, table-rows beside spec-table and bar-chart and
+    // line-chart beside figures, add 179, under the 4,000 ruling 75 allowed (lane cards-table-recipes, rulings 86 and 92).
+    expect(Buffer.byteLength(CARDS)).toBe(3891);
+    expect(Buffer.byteLength(CARDS)).toBeLessThan(4000);
     expect(Buffer.byteLength(CARDS)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(CARDS_SANDBOXED)).toBe(422);
     expect(result.appendTrailingModelContext).toBe(

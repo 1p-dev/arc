@@ -1,0 +1,27 @@
+{
+  "name": "table-rows",
+  "hint": "a row per record: standings, a statement, scores",
+  "when": "Records with a figure per column (a league's standings, a bank statement, scores, a timetable by row): a short heading per column, a row per record, figures to the end, a caption for the source. Two to four things spec by spec, spec-table; a few headline figures, figures.",
+  "vary": "Fill: data shaped like the sample (rows: pos, team, played, won, drawn, lost, gd, points; caption), every row, a cell { value, tone } for a pill as pos has; other records (a statement, scores): send the components with the columns changed, a heading and key each.",
+  "title": "Sunday League, Division One",
+  "summary": "After 18 games · 4 to play",
+  "components": [
+    {"id":"root","component":"Column","children":["table"]},
+    {"id":"table","component":"Table","columns":[{"label":"Pos","key":"pos"},{"label":"Team","key":"team","width":"fill"},{"label":"P","key":"played"},{"label":"W","key":"won"},{"label":"D","key":"drawn"},{"label":"L","key":"lost"},{"label":"GD","key":"gd","align":"end"},{"label":"Pts","key":"points"}],"rows":{"path":"/rows"},"caption":{"path":"/caption"}}
+  ],
+  "data": {
+    "rows": [
+      {"pos": {"value": 1, "tone": "success"}, "team": "Harbour Rovers", "played": 18, "won": 12, "drawn": 4, "lost": 2, "gd": "+26", "points": 40},
+      {"pos": {"value": 2, "tone": "success"}, "team": "Millbrook Athletic", "played": 18, "won": 11, "drawn": 3, "lost": 4, "gd": "+18", "points": 36},
+      {"pos": 3, "team": "St Anne's", "played": 18, "won": 10, "drawn": 4, "lost": 4, "gd": "+15", "points": 34},
+      {"pos": 4, "team": "Eastgate United", "played": 18, "won": 9, "drawn": 3, "lost": 6, "gd": "+7", "points": 30},
+      {"pos": 5, "team": "Riverside", "played": 18, "won": 8, "drawn": 4, "lost": 6, "gd": "+5", "points": 28},
+      {"pos": 6, "team": "Kingsway Wanderers", "played": 18, "won": 7, "drawn": 3, "lost": 8, "gd": "-2", "points": 24},
+      {"pos": 7, "team": "Old Quarry", "played": 18, "won": 6, "drawn": 2, "lost": 10, "gd": "-9", "points": 20},
+      {"pos": 8, "team": "Northfield Town", "played": 18, "won": 6, "drawn": 1, "lost": 11, "gd": "-11", "points": 19},
+      {"pos": 9, "team": "Canal Street", "played": 18, "won": 5, "drawn": 1, "lost": 12, "gd": "-19", "points": 16},
+      {"pos": {"value": 10, "tone": "danger"}, "team": "Hillside Rangers", "played": 18, "won": 3, "drawn": 1, "lost": 14, "gd": "-30", "points": 10}
+    ],
+    "caption": "The top two go up and the bottom one goes down; goal difference splits teams level on points."
+  }
+}

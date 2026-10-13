@@ -42,7 +42,7 @@ const NANO_SANDBOXED = [
 
 /** The names and hints spelled out, grouped by shape: the expectation must not move with the set. */
 const RECIPES_LINE =
-  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec); figures (numbers by category); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
+  "Recipes: picture-tiles (two to six to pick, a picture each), tabbed-detail (a tab each, in depth: hotels, venues), rows-that-open (detail under a picked row), product-tiles (products to look over, a picture each), linked-rows (a row per page: web results, articles); route-rows (route, times, price); spec-table (two to four compared, a row per spec), table-rows (a row per record: standings, a statement, scores); figures (numbers by category), bar-chart (a few values to compare: spending, votes), line-chart (a trend over time: prices, scores, year on year); progress (phases, states, figures); checklist (an ordered method), method-card (a dish to cook), sections (rows under headings); time-slots (days of timed entries, to show or pick); pictures (photos), one-thing (picture, facts, link); pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret), plan-to-approve (a plan by week).";
 const SANDBOX_LINE =
   "Recipes: pick-one (a few plain choices), one-tap (a single pick, no footer), yes-or-no (before you send, pay or delete), fields (several answers or a secret).";
 
@@ -213,6 +213,22 @@ describe("the recipe list", () => {
       expect(namesIn(RECIPES_LINE), old).not.toContain(old);
     }
   });
+
+  it("gives the Table and the Chart a recipe beside their kin, each hint naming kinds and never prose (lane cards-table-recipes)", () => {
+    // Rulings 86 and 92 added the components and no recipe drew them, so a model matching the list for a league table
+    // or a trend found spec-table, sections or figures and never met them (lanes/table.md and chart.md, open items).
+    const groups = RECIPES_LINE.slice("Recipes: ".length, -1).split("; ").map((group) => namesIn(`Recipes: ${group}.`));
+    expect(groups).toContainEqual(["spec-table", "table-rows"]);
+    expect(groups).toContainEqual(["figures", "bar-chart", "line-chart"]);
+    expect(RECIPES_LINE).toContain("table-rows (a row per record: standings, a statement, scores)");
+    expect(RECIPES_LINE).toContain("bar-chart (a few values to compare: spending, votes)");
+    expect(RECIPES_LINE).toContain("line-chart (a trend over time: prices, scores, year on year)");
+    // Not the recipes that ask: none of the three waits for an answer.
+    for (const name of ["table-rows", "bar-chart", "line-chart"]) {
+      expect(groups.at(-1), name).not.toContain(name);
+      expect(SANDBOX_RECIPES, name).not.toContain(name);
+    }
+  });
 });
 
 describe("who holds ui_show", () => {
@@ -258,10 +274,14 @@ describe("buildUiCardsSection", () => {
     // clauses go and the words exception becomes the operator's sentence (109 less). The fanned-cards recipe retired
     // (ruling 84, lane cards-retire-fan) takes its 66 bytes out of the list (801). Ruling 91 (lane cards-table) takes
     // the components line out of the nano (321 less). Ruling 88 (lane cards-quiz) adds the operator's routing sentence
-    // to the quiz skill (59 with its space); the skill's three recipes are its own, so the list is unchanged.
+    // to the quiz skill (59 with its space); the skill's three recipes are its own, so the list is unchanged. The
+    // Table's and the Chart's recipes (lane cards-table-recipes, after rulings 86 and 92 added the components with no
+    // recipe to reach them by) add 179 to the list (980): table-rows 63 beside spec-table, bar-chart 54 and line-chart
+    // 62 beside figures, the section held under the 4,000 bytes ruling 75 allowed the recipes.
     const section = await build();
-    expect(Buffer.byteLength(RECIPES_LINE)).toBe(801);
-    expect(Buffer.byteLength(section)).toBe(3712);
+    expect(Buffer.byteLength(RECIPES_LINE)).toBe(980);
+    expect(Buffer.byteLength(section)).toBe(3891);
+    expect(Buffer.byteLength(section)).toBeLessThan(4000);
     expect(Buffer.byteLength(section)).toBeLessThanOrEqual(4150);
     expect(Buffer.byteLength(UI_CARDS_LAYOUT_LINE)).toBe(1123);
   });

@@ -529,6 +529,97 @@ describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () =
   });
 });
 
+describe("ui_show with the Table's and the Chart's recipes (lane cards-table-recipes)", () => {
+  /** The boot's own build, as the fill tests above wire it. */
+  const real = () =>
+    tools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: CANON_LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+    });
+  const ctx = { sessionKey: SESSION, agentId: "main", messageChannel: "webchat" };
+  const NAMES = ["table-rows", "bar-chart", "line-chart"] as const;
+  const DRAWS = { "table-rows": "Table", "bar-chart": "Chart", "line-chart": "Chart" } as const;
+
+  it("returns each to adapt, its when and vary first, a display with no final actions, and shows and stores nothing", async () => {
+    const uiShow = real().uiShow(ctx);
+    for (const name of NAMES) {
+      const recipe = getRecipe(name)!;
+      const text = (await uiShow.execute("c", { recipe: name })).content[0].text;
+      expect(text.split("\n")[0], name).toBe(`Recipe ${name}, when: ${recipe.when}`);
+      expect(text.split("\n")[1], name).toBe(`Vary: ${recipe.vary}`);
+      const card = readRecipeCard(text);
+      expect(card, name).toEqual({ status: "recipe", recipe: name, title: recipe.title, summary: recipe.summary, components: recipe.components, data: recipe.data });
+      expect(((card?.components ?? []) as Array<{ component: string }>).map((component) => component.component), name).toContain(DRAWS[name]);
+    }
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("fills each with its own sample, and with finalActions: [], into a shown card that waits for nothing, its recipe named", async () => {
+    let made = 0;
+    const uiShow = tools({
+      validate: validateCardStructure,
+      validateDataModel,
+      limits: CANON_LIMITS,
+      catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+      schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+      newId: () => `ui_figures${String((made += 1)).padStart(11, "0")}`,
+    }).uiShow(ctx);
+    for (const name of NAMES) {
+      for (const finalActions of [undefined, []]) {
+        const recipe = getRecipe(name)!;
+        const out = result(await uiShow.execute("c", { recipe: name, data: recipe.data, ...(finalActions ? { finalActions } : {}) }));
+        expect(out, name).toMatchObject({ status: "shown", actions: [], final: [], message: UI_SHOW_SHOWN_MESSAGE });
+        const stored = store.get(out.uiId as string);
+        expect([stored?.recipe, stored?.title, stored?.finalActions, stored?.wait], name).toEqual([{ name, filled: true }, recipe.title, [], false]);
+        expect(stored?.data, name).toEqual(recipe.data);
+      }
+    }
+  });
+
+  it("fills a league of the agent's own and one line with no second series, the data stored as given", async () => {
+    const uiShow = real().uiShow(ctx);
+    const rows = (getRecipe("table-rows")!.data!.rows as Array<Record<string, unknown>>).slice(0, 3).map((row, index) => ({ ...row, pos: index + 1, team: `Club ${index + 1}` }));
+    const league = result(await uiShow.execute("c1", { recipe: "table-rows", title: "Five-a-side", summary: "After 6 games", data: { rows } }));
+    expect(store.get(league.uiId as string)?.data).toEqual({ rows });
+    const weeks = [180, 172, 176, 169].map((value, index) => ({ label: `W${index + 1}`, value }));
+    const line = result(await uiShow.execute("c2", { recipe: "line-chart", title: "Price per week", data: { points: weeks, unit: "£" } }));
+    const stored = store.get(line.uiId as string);
+    expect(stored?.data).toEqual({ points: weeks, unit: "£" });
+    // The legend's names stay written in the card; with no second line there is nothing for them to name.
+    expect(projectCard(stored!).text).not.toMatch(/This year|Last year/);
+  });
+
+  it("refuses what a Table or a Chart cannot draw at a pointer into data, and stores nothing", async () => {
+    const uiShow = real().uiShow(ctx);
+    const rows = getRecipe("table-rows")!.data!.rows as Array<Record<string, unknown>>;
+    // A key the sample lacks is the fill's own check; the rest are the canon's, held to the data as ui_update holds it.
+    const club = result(await uiShow.execute("c", { recipe: "table-rows", title: "x", data: { rows: rows.map((row, index) => (index === 0 ? { ...row, club: "x" } : row)) } }));
+    expect(club).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/rows/0/club" }], hint: UI_FILL_INVALID_HINT });
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ["table-rows", { rows: rows.map(({ gd: _gd, ...row }) => row) }, "/data/rows"],
+      ["bar-chart", { points: Array.from({ length: 13 }, (_, index) => ({ label: `Bar ${index + 1}`, value: index })) }, "/data/points"],
+      ["bar-chart", { points: [{ label: "Rent", value: "£1,100" }] }, "/data/points/0/value"],
+      ["line-chart", { points: [{ label: "Jan", value: 1 }], compare: [{ label: "Feb", value: 2 }] }, "/data/compare/0/label"],
+    ];
+    for (const [name, data, path] of cases) {
+      const out = result(await uiShow.execute("c", { recipe: name, title: "x", data }));
+      expect(out, path).toMatchObject({ error: "ui_invalid" });
+      expect((out.errors as LocatedError[])[0]?.path, `${name} ${path}`).toBe(path);
+    }
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("is not offered to a sandboxed agent, which asks rather than lays out", async () => {
+    const jailed = real().uiShow({ ...ctx, agentId: "support", sandboxed: true });
+    for (const name of NAMES) {
+      expect(result(await jailed.execute("c", { recipe: name })), name).toMatchObject({ error: "ui_invalid", errors: [{ path: "/recipe", message: `no recipe "${name}"` }] });
+    }
+  });
+});
+
 describe("ui_show with a recipe's old name (DECISIONS 75)", () => {
   /** The boot's own build, as the fill's tests use it. */
   const real = () =>
