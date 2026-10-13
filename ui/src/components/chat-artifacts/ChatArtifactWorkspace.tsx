@@ -35,6 +35,7 @@ import { resolveToolInvocationPayload } from "./tool-result-payload";
 import { RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
+import { setPanelsToggle } from "@/lib/panels-toggle-store";
 import PanelHost from "@/components/panels/PanelHost";
 import { usePanels } from "@/components/panels/usePanels";
 import { loadPanels } from "@/components/panels/panels-store";
@@ -1218,6 +1219,17 @@ function ChatArtifactWorkspaceView({
     try { return window.localStorage.getItem(RIGHT_PANEL_OPENED_KEY) === "1"; } catch { return true; }
   });
 
+  // One press for the tabs, from the corner's toggle or the shortcut: hide
+  // the whole stack, bring it back, or open the Files tab when there are no
+  // tabs. It stamps the discovery flag so the toggle's first-time ring stops.
+  const togglePanels = useCallback(() => {
+    try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
+    setHasOpenedPanel(true);
+    if (hasTabs) setPanelsCollapsed(true);
+    else if (tabsExist && panelsCollapsed) setPanelsCollapsed(false);
+    else openFolderTab();
+  }, [hasTabs, tabsExist, panelsCollapsed, setPanelsCollapsed, openFolderTab]);
+
   // Cmd/Ctrl + \ toggles the right panel. Matches VS Code's binding
   // for the same gesture so power users guess it without prompting.
   // We also stamp the discovery flag so the pulse stops if they
@@ -1238,17 +1250,27 @@ function ChatArtifactWorkspaceView({
         if (tag === "INPUT" || tag === "TEXTAREA" || target.isContentEditable) return;
       }
       e.preventDefault();
-      try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
-      setHasOpenedPanel(true);
-      // The shortcut does what the flap does: hides and shows the whole stack,
-      // or opens the Files tab when there are no tabs.
-      if (hasTabs) setPanelsCollapsed(true);
-      else if (tabsExist && panelsCollapsed) setPanelsCollapsed(false);
-      else openFolderTab();
+      togglePanels();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobile, hideRightPanel, hasTabs, tabsExist, panelsCollapsed, setPanelsCollapsed, openFolderTab]);
+  }, [isMobile, hideRightPanel, togglePanels]);
+
+  // The tabs' toggle in the status corner, the mirror of the sidebar icon
+  // (planning/panels ruling 31), with what a press does now. Nothing to do
+  // (no tabs and no workspace), a phone (its Chat and Preview tabs) and the
+  // Easy Rider panel have none.
+  const toggleMode: "hide" | "show" | "files" | null =
+    isMobile || hideRightPanel ? null : hasTabs ? "hide" : tabsExist && panelsCollapsed ? "show" : hasWorkspace ? "files" : null;
+  const toggleAttention =
+    toggleMode === "hide" ? null : !hasOpenedPanel ? "discover" : workspaceActivityAttention ? "activity" : null;
+  const toggleCount = panels.state.tabs.length;
+  useEffect(() => {
+    setPanelsToggle(
+      toggleMode ? { mode: toggleMode, count: toggleCount, attention: toggleAttention, onToggle: togglePanels } : null,
+    );
+  }, [toggleMode, toggleCount, toggleAttention, togglePanels]);
+  useEffect(() => () => setPanelsToggle(null), []);
 
   // The person's own way into the panel. Until now the workspace browser only
   // ever opened because the agent called `workspace_show`: on desktop the
@@ -1497,64 +1519,6 @@ function ChatArtifactWorkspaceView({
                           !rightPanelVisible && "pointer-events-none",
                         )}
                       />
-                      {(rightPanelVisible || tabsExist || hasWorkspace) && (
-                      <button
-                      type="button"
-                      onClick={() => {
-                        // First-discovery: mark the toggle as "found" so the
-                        // attention-grabbing pulse stops on subsequent reloads.
-                        try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
-                        setHasOpenedPanel(true);
-                        // The flap collapses the whole stack, brings it back from the
-                        // screen's edge, and with no tabs opens the Files tab. With no
-                        // tabs and no workspace there is nothing to open and no flap.
-                        if (hasTabs) setPanelsCollapsed(true);
-                        else if (tabsExist && panelsCollapsed) setPanelsCollapsed(false);
-                        else openFolderTab();
-                      }}
-                      className={cn(
-                        // Brand-accent fill so the toggle reads clearly
-                        // against the white chat background. Bookmark-tab
-                        // geometry: when collapsed we sit flush against
-                        // the right edge with only LEFT corners rounded
-                        // (poking into the chat area). When expanded we
-                        // straddle the resize handle so all four corners
-                        // round.
-                        "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-colors cursor-pointer",
-                        rightPanelVisible
-                          ? "left-1/2 -translate-x-1/2 rounded-lg"
-                          : "right-0 rounded-l-lg rounded-r-none",
-                        // Pulse + idle nudge for first-time users only.
-                        // Gone the moment the operator opens the panel
-                        // (or has opened it in any previous session per
-                        // the persisted flag) so it doesn't keep yelling
-                        // at returning users. Each time it appears it
-                        // breathes three times and then rests on its ring
-                        // (B50); `pulse-soft` in ui/src/index.css.
-                        !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
-                        !rightPanelVisible && hasOpenedPanel && workspaceActivityAttention && "panel-activity-flash",
-                      )}
-                      title={
-                        hasTabs
-                          ? `Hide the tabs (${PANEL_SHORTCUT_LABEL})`
-                          : tabsExist && panelsCollapsed
-                            ? `Show the tabs (${panels.state.tabs.length}) (${PANEL_SHORTCUT_LABEL})`
-                            : `Open the files (${PANEL_SHORTCUT_LABEL})`
-                      }
-                      aria-expanded={hasTabs}
-                      aria-label={
-                        hasTabs
-                          ? "Hide the tabs"
-                          : tabsExist && panelsCollapsed
-                            ? `Show the tabs (${panels.state.tabs.length})`
-                            : "Open the files"
-                      }
-                    >
-                      {rightPanelVisible
-                        ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
-                        : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
-                      </button>
-                      )}
                     </div>
 
                     <ResizablePanel

@@ -14,6 +14,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { PanelsToggle } from "@/components/panels/PanelsToggle";
 import type { WorkspaceRef } from "@/gateway/jobsApi";
 
 const SESSION_KEY = "agent:main:chat-preview";
@@ -181,6 +182,7 @@ function renderChat({
         jobId={jobId}
         workspaces={workspaces}
       />
+      <PanelsToggle />
     </MemoryRouter>,
   );
 }

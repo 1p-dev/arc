@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { PanelsToggle } from "@/components/panels/PanelsToggle";
 
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
@@ -148,9 +149,11 @@ function tab(id: string, title: string) {
 }
 
 function workspace() {
+  // The tabs' toggle is drawn by the status corner from what the chat publishes (ruling 31).
   return (
     <MemoryRouter>
       <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} />
+      <PanelsToggle />
     </MemoryRouter>
   );
 }

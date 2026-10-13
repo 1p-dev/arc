@@ -47,6 +47,7 @@ import { useSystemResources } from "@/monitors/hooks";
 import { SHOWS_WHILE_ACTIVE_HINT, isCornerWidgetDormant, type CornerWidget, type CornerWidgetContext } from "./corner-items";
 import { usePhoneLaneCornerLean } from "./phone-lane";
 import { CORNER_PILL_CLASS, CORNER_POPUP_PLACEMENT, SEGMENT_ICON_STROKE, ShellTouchReach } from "./corner-segments";
+import { PanelsToggle } from "@/components/panels/PanelsToggle";
 import { usePanelsOpen } from "@/lib/panels-open-store";
 import { isFullCornerRoute, useCornerWidgets, useShellCorner } from "./useShellCorner";
 
@@ -267,6 +268,9 @@ export function ShellCorner({ activeJobs, scheduledTasks }: ShellCornerProps) {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
+      {/* The tabs' toggle, at the very top right in every state: the mirror of the sidebar icon at the top left
+          (planning/panels ruling 31). Drawn only while the chat on screen has something for it to do. */}
+      <PanelsToggle />
     </div>
   );
 }
