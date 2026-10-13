@@ -2,7 +2,8 @@
  * Recipes filled as the agents of steering round 24 filled them (lane cards-recipe-fixes), through `ui_show`'s own
  * fill and build, for `make-recipe-cases.mts --extra`: time-slots as one week to read, sections as a changelog with
  * no prices or pictures, progress as a live job beside the recipe's own snapshot, and the tiles and rows used for the
- * kind they were not drawn for, their links with no words of their own. Ids start `fill-`. Nothing here ships.
+ * kind they were not drawn for, their links with no words of their own; then the Table's and the Chart's recipes filled
+ * for other kinds (lane cards-table-recipes). Ids start `fill-`. Nothing here ships.
  *
  *   cd runtime && node --import tsx ../ui/dev-cards/make-fill-cases.mts <out.json>
  *   cd runtime && node --import tsx ../ui/dev-cards/make-recipe-cases.mts --extra <out.json>
@@ -143,6 +144,69 @@ fill(
   },
   "Three hotels near the station. Tap one for details.",
   "The Lindenhof is on the quietest street.",
+);
+
+// The Table's and the Chart's recipes filled for other kinds (lane cards-table-recipes): a short league with its own
+// pill and no caption, a poll whose long labels lay its bars along rows, and one line with no second series, so no
+// legend, under finalActions: [] as a display.
+fill(
+  "fill-table-rows-five-a-side",
+  "table-rows",
+  {
+    title: "Five-a-side, Thursday league",
+    summary: "After 10 games · the top one goes up",
+    finalActions: [],
+    data: {
+      rows: [
+        ["Late Tackles", 8, 1, 1, "+21", 25],
+        ["Back of the Net", 6, 2, 2, "+9", 20],
+        ["Nutmeg United", 5, 1, 4, "+3", 16],
+        ["Offside Trap", 4, 1, 5, "-4", 13],
+        ["Sunday Legs", 3, 0, 7, "-11", 9],
+        ["Real Ale Madrid", 1, 1, 8, "-18", 4],
+      ].map(([team, won, drawn, lost, gd, points], index) => ({ pos: index === 0 ? { value: 1, tone: "success" } : index + 1, team, played: 10, won, drawn, lost, gd, points })),
+    },
+  },
+  "The table after Thursday:",
+  "Late Tackles are five clear with two to play.",
+);
+fill(
+  "fill-bar-chart-poll",
+  "bar-chart",
+  {
+    title: "Where for Friday's lunch",
+    summary: "15 of 18 voted",
+    finalActions: [],
+    data: {
+      points: [
+        { label: "Thai place on Merchant Street", value: 7 },
+        { label: "Pizza by the harbour", value: 5 },
+        { label: "Sushi bar in the square", value: 2 },
+        { label: "Bring something from home", value: 1 },
+      ],
+      unit: "votes",
+      highlight: "Thai place on Merchant Street",
+    },
+  },
+  "The votes so far:",
+  "The Thai place is ahead by two; voting closes at noon.",
+);
+fill(
+  "fill-line-chart-one-line",
+  "line-chart",
+  {
+    title: "Flat white at the corner café",
+    summary: "Eight weeks of the price you paid",
+    finalActions: [],
+    data: {
+      points: [3.2, 3.2, 3.3, 3.3, 3.35, 3.4, 3.4, 3.5].map((value, index) => ({ label: `W${index + 1}`, value })),
+      unit: "£",
+      highlight: "W5",
+      caption: "From your card payments there",
+    },
+  },
+  "It has crept up:",
+  "Up 30p in eight weeks, most of it since week 4.",
 );
 
 const out = path.resolve(process.argv[2] ?? path.join(root, "ui/dev-cards/fill-cases.json"));

@@ -38,6 +38,10 @@ const REPLY: Record<string, [string, string]> = {
   "time-slots": ["Ella's Stage 3 lessons for the next three weeks. Tap a time to book it.", "Next week has the most spaces."],
   "plan-to-approve": ["Next week's ideas are ready. The week cards switch instantly; all three weeks came with the card.", "Approve and I'll write the posts."],
   progress: ["Here is where the move stood when you copied the log.", "The photos were about a third of the way."],
+  // The Table's and the Chart's recipes (lane cards-table-recipes): no demo section, so lines of their own.
+  "table-rows": ["Here's the table after Saturday's games.", "Harbour Rovers are four clear; Hillside Rangers need a run to stay up."],
+  "bar-chart": ["Here's where September's money went.", "Groceries came in about £60 under August; rent is most of it, as ever."],
+  "line-chart": ["Month by month against last year:", "Every month is down on last year; January saved the most."],
 };
 
 const builder = createCardBuilder({

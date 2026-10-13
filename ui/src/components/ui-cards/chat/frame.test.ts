@@ -194,6 +194,20 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([confirm]), finalActions: ["approve"] })).toBe("frame");
   });
 
+  it("leaves the Table's and the Chart's recipes in the reply, as the displays they are (lane cards-table-recipes)", () => {
+    for (const name of ["table-rows", "bar-chart", "line-chart"]) {
+      const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, `../../../../../runtime/assets/ui-cards/recipes/${name}.json`), "utf8")) as {
+        components: Array<Record<string, unknown>>;
+        data: Record<string, unknown>;
+        finalActions?: string[];
+      };
+      expect(recipe.finalActions, name).toBeUndefined();
+      expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: [], data: recipe.data }), name).toBe("bare");
+      // Filled, the record names its recipe: none of the three is one the chat frames by name.
+      expect(cardFrame({ spec: { components: recipe.components } as never, finalActions: [], data: recipe.data, recipe: { name } }), name).toBe("bare");
+    }
+  });
+
   it("restates the canon's input and collection lists exactly: the eager graph carries no catalogue", () => {
     expect([...FRAME_COMPONENT_LISTS.inputs].sort()).toEqual([...INPUT_COMPONENT_NAMES].sort());
     expect([...FRAME_COMPONENT_LISTS.collections].sort()).toEqual([...COLLECTION_COMPONENT_NAMES].sort());
