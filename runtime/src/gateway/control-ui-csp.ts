@@ -90,10 +90,15 @@ export function buildControlUiCspHeader(opts?: {
     frameAncestors.length ? `frame-ancestors ${frameAncestors.join(" ")}` : "frame-ancestors 'none'",
     // What the UI may frame: its own origin, blob: for documents built from
     // bytes in the page, such as a PDF preview (FileViewer's PdfViewer), and
-    // the Vimeo player for the "Watch: adding a provider" video
-    // (ProviderHelpVideo). Without it, frames fell back to default-src 'self'
-    // and those showed nothing. No other origins, by the operator's ruling.
-    "frame-src 'self' blob: https://player.vimeo.com",
+    // any https page, because a tab beside the chat shows the page the agent
+    // or the person opened there in a frame (planning/panels; operator ruling
+    // 2026-10-13, which replaced the 2026-09-26 "no other origins" that had
+    // left every outside page saying "This content is blocked"). https: also
+    // covers the Vimeo player (ProviderHelpVideo). Not http:: an https page
+    // may not frame one anyway (mixed content). This says what the UI may
+    // frame, not what may frame the UI: frame-ancestors below is unchanged,
+    // and a framed page is its own origin with no reach into Easy's.
+    "frame-src 'self' blob: https:",
     // blob: AudioWorklet processors are loaded with
     // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on
     // its own (ui/src/components/voice/wsClient.ts).
