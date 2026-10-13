@@ -1145,6 +1145,8 @@ function readA2aRepliesAllowedUntil(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
+/** The recent window (the open page, or a reset's page read back from the
+ *  tail) and the activity snapshot as one history result. */
 function historyResultFromPage(
   pagePayload: HistoryPagePayload,
   activityPayload: unknown,
@@ -1155,6 +1157,14 @@ function historyResultFromPage(
           Boolean(message) && typeof message === "object" && !Array.isArray(message),
       )
     : [];
+  const mapped = mapRawChatMessages(raw);
+  // A recent window with hasMore false has nothing that renders below it: at
+  // most the session-open markers the server suppresses (readSeqRange in the
+  // runtime's chat-history-index.ts). Cover those seqs here, the way an empty
+  // older page does, so the chat knows it holds the start of its history
+  // without a load-older round trip that returns nothing.
+  const floor = pagePayload.hasMore === false ? minTranscriptSeq(mapped) : null;
+  const messages = floor != null ? coverSeqsBelow(mapped, floor) : mapped;
   const act = (
     activityPayload &&
     typeof activityPayload === "object" &&
@@ -1179,7 +1189,7 @@ function historyResultFromPage(
   const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
 
   return {
-    messages: mapRawChatMessages(raw),
+    messages,
     cursor: transcriptCursorFromPage(pagePayload),
     status,
     activeRunId,
@@ -1458,6 +1468,18 @@ function minTranscriptSeq(msgs: RawChatMessage[]): number | null {
     for (const s of m.coveredSeqs ?? []) if (min == null || s < min) min = s;
   }
   return min;
+}
+
+/** Covers every transcript seq below `floor` on the first message, once the
+ *  server has said nothing that renders lies below it (the session-open
+ *  markers and other suppressed rows). minTranscriptSeq then reaches 1, so
+ *  hasMoreOlder goes false and nothing asks for an older page that could only
+ *  come back empty. */
+function coverSeqsBelow(messages: RawChatMessage[], floor: number): RawChatMessage[] {
+  if (messages.length === 0 || floor <= 1) return messages;
+  const [first, ...rest] = messages;
+  const below = Array.from({ length: floor - 1 }, (_, i) => i + 1);
+  return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...below] }, ...rest];
 }
 
 /** Combine on-demand older pages with the polled set, dropping any older entry
@@ -7636,18 +7658,10 @@ export function useChatSync(
         // model/effort markers — so minTranscriptSeq drops to 1, hasMoreOlder
         // goes false, and the spinner clears instead of re-requesting the same
         // all-suppressed prefix forever.
-        const coveredSeqs = Array.from({ length: oldest - 1 }, (_, i) => i + 1);
-        if (coveredSeqs.length > 0) {
-          const foldOntoFirst = (list: RawChatMessage[]): RawChatMessage[] => {
-            if (list.length === 0) return list;
-            const [first, ...rest] = list;
-            return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...coveredSeqs] }, ...rest];
-          };
-          if (olderMessagesRef.current.length > 0) {
-            setOlderMessages((prev) => foldOntoFirst(prev));
-          } else {
-            setServerMessages((prev) => foldOntoFirst(prev));
-          }
+        if (olderMessagesRef.current.length > 0) {
+          setOlderMessages((prev) => coverSeqsBelow(prev, oldest));
+        } else {
+          setServerMessages((prev) => coverSeqsBelow(prev, oldest));
         }
         return 0;
       }
@@ -7678,7 +7692,15 @@ export function useChatSync(
             (message) => !message.messageId || !currentIds.has(message.messageId),
           );
           if (stillFresh.length === 0) return prev;
-          const next = [...stillFresh, ...prev];
+          const joined = [...stillFresh, ...prev];
+          // hasMore false: nothing older renders (chat-history-index.ts walks
+          // past the suppressed rows). Cover the seqs below this page in the
+          // same commit, as an empty page does, so the floor reaches 1 now and
+          // the sentinel does not ask for a page that can only come back empty
+          // (`before:3` after 3004777e's last page, the review of 2026-10-13).
+          const next = payload.hasMore === false
+            ? coverSeqsBelow(joined, minTranscriptSeq(joined) ?? 1)
+            : joined;
           olderMessagesRef.current = next;
           return next;
         });

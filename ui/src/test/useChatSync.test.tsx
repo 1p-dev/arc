@@ -57,6 +57,13 @@ class MockGatewayClient {
   historyPageRequestsInFlight = 0;
   maxHistoryPageRequestsInFlight = 0;
   historyPageSupported = true;
+  /** Answer a backward page's hasMore the way the runtime does once it has
+   *  checked the rows below the window: true only when a listed row lies
+   *  below it. The listed rows stand for what the runtime renders, so seqs a
+   *  history skips are suppressed rows such as the session-open markers. Off,
+   *  hasMore is true whenever the window starts above seq 1, which is also the
+   *  runtime's answer when it cannot rule out a row below. */
+  backwardHasMoreFromListedRows = false;
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
   deliveryStatusPayloads = new Map<string, Record<string, unknown>>();
@@ -100,7 +107,9 @@ class MockGatewayClient {
     const firstSelectedSeq = selected.at(0)?.seq;
     const hasMore = after != null
       ? (lastSelectedSeq ?? after) < latestSeq
-      : firstSelectedSeq != null && firstSelectedSeq > 1;
+      : this.backwardHasMoreFromListedRows
+        ? firstSelectedSeq != null && rows.some((row) => row.seq < firstSelectedSeq)
+        : firstSelectedSeq != null && firstSelectedSeq > 1;
 
     return {
       sessionId,
@@ -6193,6 +6202,118 @@ describe("useChatSync", () => {
     const ids = result.current.messages.map((message) => message.messageId);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids.every((id) => id?.startsWith("chat-b-"))).toBe(true);
+  });
+
+  // Seqs 1-4 are the session-open markers (model and thinking switches), which
+  // the runtime suppresses, so a chat's first prompt is seq 5.
+  const promptAfterOpenMarkers = () => [
+    { role: "user", content: "The first prompt.", __openclaw: { id: "first-prompt", seq: 5 } },
+    { role: "assistant", content: "Its reply.", __openclaw: { id: "first-reply", seq: 6 } },
+  ];
+  const olderPageCalls = (gateway: MockGatewayClient) =>
+    gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" && "before" in (params as Record<string, unknown>),
+    );
+
+  it.each([
+    ["the atomic open", true],
+    ["a recent-window page", false],
+  ])("knows %s holds the start of history when nothing renders below it", async (_label, atomicOpen) => {
+    const gateway = new MockGatewayClient();
+    if (atomicOpen) gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.backwardHasMoreFromListedRows = true;
+    gateway.historyPayload = { messages: promptAfterOpenMarkers(), status: null, activeRunId: null };
+    const { result } = renderHook(
+      () => useChatSync(`agent:test:aa:nothing-below-${atomicOpen ? "open" : "page"}`, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => {
+      expect(result.current.isLoadingHistory).toBe(false);
+      expect(result.current.messages).toHaveLength(2);
+    });
+    expect(gateway.request.mock.calls.some(([method]) =>
+      method === (atomicOpen ? "sessions.messages.open" : "chat.history.page"),
+    )).toBe(true);
+
+    // hasMore false says seqs 1-4 render nothing, so there is no older page
+    // to wait for: Thread's prefill hold never arms, and nothing is fetched.
+    expect(result.current.hasMoreOlder).toBe(false);
+    let loaded = -1;
+    await act(async () => {
+      loaded = await result.current.loadOlder();
+    });
+    expect(loaded).toBe(0);
+    expect(olderPageCalls(gateway)).toHaveLength(0);
+  });
+
+  it("stops at an older page with rows that says nothing older renders, without an empty page after it", async () => {
+    // 3004777e and 8885b3a2, the review of 2026-10-13: the last real page came
+    // back with rows and hasMore false, and the client still sent `before:3`
+    // and got nothing. Seqs 1-4 are the session-open markers here.
+    const gateway = new MockGatewayClient();
+    gateway.backwardHasMoreFromListedRows = true;
+    gateway.historyPayload = {
+      messages: Array.from({ length: 250 }, (_, index) => ({
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: `row ${index + 5}`,
+        __openclaw: { id: `row-${index + 5}`, seq: index + 5 },
+      })),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync("agent:test:aa:last-page-has-rows", { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.hasMoreOlder).toBe(true);
+    const openingFirst = result.current.messages[0]?.messageId;
+
+    let loaded = -1;
+    await act(async () => {
+      loaded = await result.current.loadOlder();
+    });
+    expect(loaded).toBeGreaterThan(0);
+    expect(result.current.messages[0]?.messageId).toBe("row-5");
+    expect(result.current.messages).toHaveLength(250);
+    expect(result.current.messages.some((message) => message.messageId === openingFirst)).toBe(true);
+    // The floor reached 1 in the commit that brought the page.
+    expect(result.current.hasMoreOlder).toBe(false);
+
+    await act(async () => {
+      loaded = await result.current.loadOlder();
+    });
+    expect(loaded).toBe(0);
+    expect(olderPageCalls(gateway)).toHaveLength(1);
+  });
+
+  it("still asks for the older page when the server cannot rule out a row below the window", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["sessions.messages.open"], events: [] };
+    gateway.historyPayload = { messages: promptAfterOpenMarkers(), status: null, activeRunId: null };
+    const { result } = renderHook(
+      () => useChatSync("agent:test:aa:maybe-below", { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => {
+      expect(result.current.isLoadingHistory).toBe(false);
+      expect(result.current.messages).toHaveLength(2);
+    });
+    expect(result.current.hasMoreOlder).toBe(true);
+
+    // The page below comes back empty, which proves the start of history the
+    // slower way: the floor drops to 1 and the chat stops asking.
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(olderPageCalls(gateway)).toEqual([
+      ["chat.history.page", expect.objectContaining({ before: 5 })],
+    ]);
+    await waitFor(() => expect(result.current.hasMoreOlder).toBe(false));
+    expect(result.current.messages.map((message) => message.messageId)).toEqual([
+      "first-prompt",
+      "first-reply",
+    ]);
   });
 
   it("keeps the terminal sync promise pending until a third queued repair drains", async () => {
