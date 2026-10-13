@@ -17,7 +17,13 @@ export const PANEL_TABS_MAX = 12;
 /** A tab's saved view is a small bag of primitives; anything larger is refused. */
 export const PANEL_VIEW_MAX_BYTES = 2048;
 
-export type PanelFileSource = { workspaceId: string; path: string };
+export type PanelFileSource = {
+  workspaceId: string;
+  path: string;
+  /** Lines to highlight and scroll to, 1-based (a text file): what the agent wants the person to look at. */
+  line?: number;
+  lineEnd?: number;
+};
 export type PanelFolderSource = { workspaceId: string; path?: string };
 export type PanelUrlSource = {
   url: string;

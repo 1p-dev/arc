@@ -281,7 +281,12 @@ export function quotedValue(value: string | undefined): string {
 /** What a tab shows, in a few words, for the agent: a path, a page, a provider. Every value is quoted. */
 export function describePanelTabTarget(tab: PanelTab): string {
   switch (tab.kind) {
-    case "file":
+    case "file": {
+      const at = tab.source.line
+        ? `, lines ${tab.source.line}${tab.source.lineEnd && tab.source.lineEnd !== tab.source.line ? `-${tab.source.lineEnd}` : ""} highlighted`
+        : "";
+      return `${quotedValue(tab.source.path)} in workspace ${quotedValue(tab.source.workspaceId)}${at}`;
+    }
     case "flow":
       return `${quotedValue(tab.source.path)} in workspace ${quotedValue(tab.source.workspaceId)}`;
     case "folder":

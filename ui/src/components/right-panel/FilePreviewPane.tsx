@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   Copy,
   Download,
   GripVertical,
@@ -27,6 +28,8 @@ import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-cont
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
+import LineHighlightView from "@/components/workspace/LineHighlightView";
+import { MissingFileOr } from "@/components/MissingFileNotice";
 import { encodeTextToBase64 } from "@/lib/file-edit";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
@@ -123,6 +126,8 @@ interface FilePreviewPaneProps {
   onRenamed?: (path: string) => void;
   /** The person edited and saved the file in its tab; the tab tells the agent (planning/panels ruling 33). */
   onSaved?: (path: string) => void;
+  /** Lines to highlight and scroll to: a search hit, or a line the agent opened the file at. */
+  line?: { start: number; end?: number } | null;
 }
 
 const EVENT_DEBOUNCE_MS = 250;
@@ -135,6 +140,7 @@ export default function FilePreviewPane({
   onOpenPath,
   onRenamed,
   onSaved,
+  line = null,
 }: FilePreviewPaneProps) {
   // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
   const bandSlot = usePanelControlsSlot();
@@ -155,6 +161,27 @@ export default function FilePreviewPane({
   const [changedOnDisk, setChangedOnDisk] = useState(false);
   const editingRef = useRef(false);
   editingRef.current = editing;
+  // The highlighted lines, until the person clears them (the workspace pop-up's behaviour, now the tab's).
+  const lineKey = line ? `${target.path}:${line.start}-${line.end ?? ""}` : null;
+  const [lineCleared, setLineCleared] = useState<string | null>(null);
+  // Audio's visualiser, on or off, one choice across the site (the pop-up's switch, now on the band).
+  const [visualiserEnabled, setVisualiserEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("oc:visualiser") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const toggleVisualiser = useCallback(() => {
+    setVisualiserEnabled((on) => {
+      try {
+        window.localStorage.setItem("oc:visualiser", on ? "0" : "1");
+      } catch {
+        // Storage unavailable: the choice lasts the page.
+      }
+      return !on;
+    });
+  }, []);
   const [mimeType, setMimeType] = useState("application/octet-stream");
   const [signedUrl, setSignedUrl] = useState<string | undefined>(undefined);
 
@@ -585,6 +612,18 @@ export default function FilePreviewPane({
               <Pencil className="h-4 w-4" aria-hidden="true" />
             </button>
           ) : null}
+          {mimeType.startsWith("audio/") ? (
+            <button
+              type="button"
+              onClick={toggleVisualiser}
+              className={PANEL_BAND_BUTTON}
+              title={visualiserEnabled ? "Hide the visualiser" : "Show the visualiser"}
+              aria-label="Visualiser"
+              aria-pressed={visualiserEnabled}
+            >
+              <AudioLines className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" onClick={handleRefresh} className={PANEL_BAND_BUTTON} title="Refresh" aria-label="Refresh preview">
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -682,8 +721,14 @@ export default function FilePreviewPane({
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         ) : error ? (
-          <div className="flex h-full items-center justify-center px-6 text-center">
-            <p className="text-sm text-destructive">{error}</p>
+          <MissingFileOr error={error} noun="file" className="h-full">
+            <div className="flex h-full items-center justify-center px-6 text-center">
+              <p className="text-sm text-destructive">{error}</p>
+            </div>
+          </MissingFileOr>
+        ) : line && lineKey !== lineCleared && isTextMime(mimeType) ? (
+          <div className="h-full overflow-y-auto">
+            <LineHighlightView content={content} start={line.start} end={line.end} onDismiss={() => setLineCleared(lineKey)} />
           </div>
         ) : (
           <FileViewer
@@ -694,6 +739,7 @@ export default function FilePreviewPane({
             className="h-full"
             wideMode={mode === "wide"}
             mdLinkResolver={mdLinkResolver}
+            visualiserEnabled={visualiserEnabled}
           />
         )}
       </div>

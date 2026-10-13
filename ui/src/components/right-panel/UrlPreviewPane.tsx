@@ -219,6 +219,20 @@ interface UrlPreviewPaneProps {
   active?: boolean;
 }
 
+/** A video service's player (the runtime turns YouTube and Vimeo pages into these, planning/panels). */
+function isVideoPlayerUrl(url: string): boolean {
+  try {
+    const { hostname, pathname } = new URL(url, window.location.href);
+    const host = hostname.replace(/^www\./, "");
+    return (
+      ((host === "youtube-nocookie.com" || host === "youtube.com") && pathname.startsWith("/embed/")) ||
+      (host === "player.vimeo.com" && pathname.startsWith("/video/"))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default function UrlPreviewPane({
   url,
   onClose,
@@ -261,6 +275,7 @@ export default function UrlPreviewPane({
       ? browserLoginEndpointUrl(url, "request-control")
       : null;
   const browserFrameOrigin = browserLoginStatusUrl ? browserLoginOrigin(url) : null;
+  const videoPlayer = isVideoPlayerUrl(url);
   // Paste INTO the remote browser is input, so it needs control. Copy OUT does
   // not: watching already shows the text (#640).
   const clipboardPasteOrigin = handBackUrl ? browserFrameOrigin : null;
@@ -919,7 +934,18 @@ export default function UrlPreviewPane({
             sandbox={`allow-scripts allow-same-origin allow-forms allow-popups${
               browserLoginStatusUrl ? " allow-downloads" : ""
             }`}
-            allow={browserFrameOrigin ? "clipboard-read; clipboard-write" : undefined}
+            allow={
+              browserFrameOrigin
+                ? "clipboard-read; clipboard-write"
+                : videoPlayer
+                  ? "autoplay; encrypted-media; fullscreen; picture-in-picture"
+                  : undefined
+            }
+            // The site sends no Referer (Referrer-Policy: no-referrer). A video player needs one, or YouTube's answers
+            // Error 153 (operator, 2026-10-13), so a player's frame sends this site's origin and nothing more; every
+            // other page keeps the site's policy.
+            referrerPolicy={videoPlayer ? "strict-origin-when-cross-origin" : undefined}
+            allowFullScreen={videoPlayer || undefined}
             title="URL Preview"
           />
           {!isMobile && browserLoginStatusUrl && browserViewOnly ? (

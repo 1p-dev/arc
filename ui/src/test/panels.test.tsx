@@ -2,8 +2,12 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // The panes draw a tab's content with their own data; the band is what these test.
 vi.mock("@/components/right-panel/FlowdownPane", () => ({ default: () => null }));
+const filePaneProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/components/right-panel/FilePreviewPane", () => ({
-  default: ({ target }: { target: { path: string } }) => <div data-testid="file-pane">{target.path}</div>,
+  default: (props: { target: { path: string } } & Record<string, unknown>) => {
+    filePaneProps.push(props);
+    return <div data-testid="file-pane">{props.target.path}</div>;
+  },
 }));
 const urlPaneProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
@@ -25,9 +29,18 @@ vi.mock("@/components/workspace/WorkspaceExplorer", async () => {
         onPathChange,
         initialPath,
       }: { onOpenFile?: (entry: { path: string }) => void; onPathChange?: (path: string) => void; initialPath?: string },
-      ref: React.ForwardedRef<{ navigateTo: typeof explorerNavigateTo }>,
+      ref: React.ForwardedRef<{ navigateTo: typeof explorerNavigateTo; fileNeighbours: (path: string) => unknown }>,
     ) {
-      react.useImperativeHandle(ref, () => ({ navigateTo: explorerNavigateTo }));
+      react.useImperativeHandle(ref, () => ({
+        navigateTo: explorerNavigateTo,
+        // Three files in the folder listed, so a file open in the tab has neighbours to step to.
+        fileNeighbours: (path: string) => {
+          const files = ["docs/a.md", "docs/report.md", "docs/z.md"];
+          const index = files.indexOf(path);
+          const at = (i: number) => (i >= 0 && i < files.length ? { path: files[i], name: files[i], kind: "file" } : null);
+          return { prev: index > 0 ? at(index - 1) : null, next: index >= 0 ? at(index + 1) : null, index, count: files.length };
+        },
+      }));
       // As the real explorer does: it reports the folder it starts in, then each one it moves to.
       react.useEffect(() => onPathChange?.(initialPath ?? ""), [initialPath, onPathChange]);
       return (
@@ -333,6 +346,25 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
 
     render(<PanelHost panels={api({ tabs: [{ ...folder, view: { folder: "docs/2026" } }], activeTabId: "t1", rev: 2 })} />);
     expect(screen.getByTestId("listing-folder").textContent).toBe("docs/2026");
+  });
+
+  it("opens a file tab at the lines the agent pointed at", () => {
+    const fileTab: PanelTab = { id: "t1", kind: "file", title: "a.ts", source: { workspaceId: "ws1", path: "src/a.ts", line: 12, lineEnd: 14 }, openedBy: "agent", openedAt: 1 };
+    render(<PanelHost panels={api({ tabs: [fileTab], activeTabId: "t1", rev: 1 })} />);
+    expect(filePaneProps.at(-1)?.line).toEqual({ start: 12, end: 14 });
+  });
+
+  it("steps to the previous and next file in the folder, on the band and with the arrow keys (the pop-up's, now the tab's)", () => {
+    const panels = api({ tabs: [{ ...folder, view: { selected: "docs/report.md" } }], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    // The neighbours are read once the listing's handle is there; a click re-renders with them.
+    fireEvent.click(screen.getByRole("button", { name: "Back to the files" }));
+    fireEvent.click(screen.getByRole("button", { name: "the listing" }));
+    expect(screen.getByText("2 / 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    expect(screen.getByTestId("file-pane").textContent).toBe("docs/z.md");
+    fireEvent.keyDown(screen.getByTestId("file-pane"), { key: "ArrowLeft" });
+    expect(screen.getByTestId("file-pane").textContent).toBe("docs/report.md");
   });
 
   it("comes back to the file a reload restored from the tab's view", () => {

@@ -25,7 +25,7 @@ export const PANELS_TOOL_NAME = "panels";
 
 export const PANELS_TOOL_DESCRIPTION =
   "Show things to the person in tabs beside the chat, and manage those tabs. " +
-  "A tab can show a workspace file (documents, Markdown, PDF, Word, Excel, images, video, code), a workspace folder, a hosted site or any web page, the managed browser's live view, a flow, the agent templates, or a provider approval. " +
+  "A tab can show a workspace file (documents, Markdown, PDF, Word, Excel, images, audio, video, code; a text file can open at highlighted lines), a workspace folder, a hosted site or any web page (a YouTube or Vimeo link plays in its player), the managed browser's live view, a flow, the agent templates, or a provider approval. " +
   "The person sees one tab at a time under a strip of tab names; while any tab is open the sidebar hides and the chat narrows beside it. " +
   "Every tab needs a short title (at most 24 characters) naming the thing shown. Opening something already open focuses its tab instead of adding another. " +
   "Each result lists every open tab with its id; the person can switch and close tabs too, and you are told what they did. " +
@@ -35,7 +35,7 @@ export type PanelsToolContext = WorkspaceCallerContext & { messageChannel?: stri
 
 function sourceFrom(params: Record<string, unknown>): Record<string, unknown> {
   const source: Record<string, unknown> = {};
-  for (const key of ["workspaceId", "path", "url", "templateId", "providerId"]) {
+  for (const key of ["workspaceId", "path", "url", "templateId", "providerId", "line", "lineEnd"]) {
     if (params[key] !== undefined) {
       source[key] = params[key];
     }

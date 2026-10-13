@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, Expand, ExternalLink, Plus, Shrink, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Expand, ExternalLink, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
@@ -13,7 +13,7 @@ import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { ScrollMemory } from "./scroll-memory";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
-import { PANEL_BAND_BUTTON, PanelControlsSlotProvider } from "./panel-controls-slot";
+import { PANEL_BAND_BUTTON, PanelBandControls, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 
@@ -369,6 +369,7 @@ function PanelTabContent({
               panels.close(tab.id);
             }}
             onSaved={(saved) => panels.fileSaved(tab.id, saved)}
+            line={typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
           />
         </ScrollMemory>
       ) : (
@@ -442,8 +443,36 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
     },
     [panels, tab.id],
   );
-  const onOpenFile = useCallback((entry: { path: string }) => show(entry.path), [show]);
+  // A search hit opens its file at the lines it matched (the workspace pop-up's behaviour, now the tab's).
+  const [openLine, setOpenLine] = useState<{ start: number; end?: number } | null>(null);
+  const onOpenFile = useCallback(
+    (entry: { path: string }, line?: { start: number; end?: number } | null) => {
+      setOpenLine(line ?? null);
+      show(entry.path);
+    },
+    [show],
+  );
   const explorer = useRef<WorkspaceExplorerHandle>(null);
+  // Previous and next file in the folder listed, on the band and with the arrow keys (the pop-up's, now the tab's).
+  const slot = usePanelControlsSlot();
+  const neighbours = openFile ? explorer.current?.fileNeighbours?.(openFile) : undefined;
+  const step = useCallback(
+    (to: { path: string } | null | undefined) => {
+      if (!to) return;
+      setOpenLine(null);
+      show(to.path);
+    },
+    [show],
+  );
+  const onFileKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const el = event.target as HTMLElement;
+    // Arrow keys in a field, an editor or a menu are theirs.
+    if (el.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='slider']")) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    step(event.key === "ArrowLeft" ? neighbours?.prev : neighbours?.next);
+  };
   const crumbs = openFile ? openFile.split("/") : [];
   // A folder in the open file's path goes back to the listing at that folder (operator, 2026-10-13).
   const showFolder = (index: number) => {
@@ -470,7 +499,20 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
         />
       </div>
       {openFile ? (
-        <div className="absolute inset-0 flex flex-col">
+        <div className="absolute inset-0 flex flex-col" onKeyDown={onFileKeyDown}>
+          {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
+            <PanelBandControls slot={slot}>
+              <button type="button" onClick={() => step(neighbours.prev)} disabled={!neighbours.prev} className={PANEL_BAND_BUTTON} title="Previous file (←)" aria-label="Previous file">
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {neighbours.index + 1} / {neighbours.count}
+              </span>
+              <button type="button" onClick={() => step(neighbours.next)} disabled={!neighbours.next} className={PANEL_BAND_BUTTON} title="Next file (→)" aria-label="Next file">
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </PanelBandControls>
+          ) : null}
           <div data-panels-file-crumbs="" className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-xs text-muted-foreground">
             <button
               ref={backRef}
@@ -507,6 +549,7 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
               onClose={() => show(null)}
               onOpenPath={(next) => show(next)}
               onSaved={(saved) => panels.fileSaved(tab.id, saved)}
+              line={openLine}
             />
           </div>
         </div>

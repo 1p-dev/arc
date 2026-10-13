@@ -1121,10 +1121,20 @@ export const PanelsInput = {
       type: "string",
       description: "file and flow: the file's path inside the workspace. folder: optional, the folder to open.",
     },
+    line: {
+      type: "integer",
+      minimum: 1,
+      description: "file only, optional: a 1-based line to highlight and scroll to in a text file, to point the person at it.",
+    },
+    lineEnd: {
+      type: "integer",
+      minimum: 1,
+      description: "file only, optional, with line: the last line of the highlighted range.",
+    },
     url: {
       type: "string",
       description:
-        "url and browser: an http(s) address the person's browser can reach, or a path on this site such as a hosting mount's /__files__/... address.",
+        "url and browser: an http(s) address the person's browser can reach, or a path on this site such as a hosting mount's /__files__/... address. A YouTube or Vimeo link opens in its player, which plays in the tab.",
     },
     templateId: { type: "string", description: "forge: optional, the agent template to show." },
     providerId: { type: "string", description: "provider-approval: the provider waiting for approval." },

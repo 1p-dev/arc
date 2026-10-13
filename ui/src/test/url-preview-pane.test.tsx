@@ -44,6 +44,16 @@ describe("UrlPreviewPane", () => {
     return screen.getByTitle("URL Preview") as HTMLIFrameElement;
   }
 
+  it("lets a video player's frame send this site's origin as Referer, and nothing else does (YouTube Error 153)", () => {
+    render(<UrlPreviewPane url="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" onClose={vi.fn()} />);
+    const player = screen.getByTitle("URL Preview");
+    expect(player.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
+    expect(player.getAttribute("allow")).toContain("fullscreen");
+    cleanup();
+    render(<UrlPreviewPane url="https://example.com/" onClose={vi.fn()} />);
+    expect(screen.getByTitle("URL Preview").getAttribute("referrerpolicy")).toBeNull();
+  });
+
   it("does not reload a hosted site for pathless agent-turn noise", () => {
     const originalFrame = renderSite();
 

@@ -10,7 +10,7 @@ import {
 } from "../workspaces/access.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import type { PanelRefusal } from "./state.js";
-import { PANEL_TAB_KINDS, type PanelSourceByKind, type PanelTabKind, type PanelUrlSource } from "./types.js";
+import { PANEL_TAB_KINDS, type PanelFileSource, type PanelSourceByKind, type PanelTabKind, type PanelUrlSource } from "./types.js";
 
 /**
  * What a tab may point at, checked by whoever opens it (planning/panels,
@@ -47,6 +47,54 @@ export function isPanelTabKind(value: unknown): value is PanelTabKind {
 // C0 controls and DEL: a newline in a path or a URL would start a new line in the agent's [Open tabs] context.
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+
+/** A 1-based line number, or null when it is not one. */
+function lineNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 10_000_000 ? value : null;
+}
+
+/** "90", "1m30s" or "1h2m3s" as seconds; 0 when it is none of those. */
+function startSeconds(raw: string | null): number {
+  if (!raw) return 0;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  const m = raw.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  return m ? Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0) : 0;
+}
+
+/**
+ * A video page's player, which plays inside a tab: YouTube's watch pages and
+ * Vimeo's refuse to be framed, their players are made to be (operator,
+ * 2026-10-13: "play a video easily in a tab ... a remote youtube video").
+ * YouTube goes to its no-cookie player, keeping a start time. Null for any
+ * other address, which is shown as it is.
+ */
+export function videoPlayerUrl(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^(?:www|m)\./, "");
+  let id: string | null = null;
+  if (host === "youtube.com" || host === "music.youtube.com") {
+    if (u.pathname === "/watch") {
+      id = u.searchParams.get("v");
+    } else {
+      id = u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/)?.[1] ?? null;
+    }
+  } else if (host === "youtu.be") {
+    id = u.pathname.slice(1).split("/")[0] || null;
+  } else if (host === "vimeo.com") {
+    const vimeo = u.pathname.match(/^\/(\d+)(?:\/|$)/)?.[1];
+    return vimeo ? `https://player.vimeo.com/video/${vimeo}` : null;
+  }
+  if (!id || !/^[\w-]{6,20}$/.test(id)) {
+    return null;
+  }
+  const start = startSeconds(u.searchParams.get("t") ?? u.searchParams.get("start"));
+  return `https://www.youtube-nocookie.com/embed/${id}${start ? `?start=${start}` : ""}`;
+}
 
 function boundedString(value: unknown, max: number): string | null {
   if (typeof value !== "string") {
@@ -113,6 +161,14 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
           `A ${kind} tab needs workspaceId (an id from workspace_list) and path (the file inside that workspace).`,
         );
       }
+      if (kind === "file" && raw.line !== undefined) {
+        const line = lineNumber(raw.line);
+        const lineEnd = raw.lineEnd === undefined ? undefined : lineNumber(raw.lineEnd);
+        if (line === null || lineEnd === null || (lineEnd !== undefined && lineEnd < line)) {
+          return refuse("invalid_source", "line (and lineEnd) must be 1-based line numbers, lineEnd not before line.");
+        }
+        return { ok: true, source: { workspaceId, path: filePath, line, ...(lineEnd ? { lineEnd } : {}) } };
+      }
       return { ok: true, source: { workspaceId, path: filePath } };
     }
     case "folder": {
@@ -143,11 +199,12 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
       if (kind === "browser") {
         return { ok: true, source: { url } };
       }
+      const playable = videoPlayerUrl(url) ?? url;
       const workspaceId = raw.workspaceId === undefined ? undefined : boundedString(raw.workspaceId, MAX_ID);
       if (workspaceId === null) {
         return refuse("invalid_source", "workspaceId must be an id from workspace_list.");
       }
-      return { ok: true, source: workspaceId ? { url, workspaceId } : { url } };
+      return { ok: true, source: workspaceId ? { url: playable, workspaceId } : { url: playable } };
     }
     case "forge": {
       const templateId = raw.templateId === undefined ? undefined : boundedString(raw.templateId, MAX_ID);
@@ -355,7 +412,16 @@ export async function resolvePanelSource(
             : { workspaceId: resolved.workspaceId },
         };
       }
-      return { ok: true, source: { workspaceId: resolved.workspaceId, path: resolved.path } };
+      const lines = kind === "file" ? (source as PanelFileSource) : null;
+      return {
+        ok: true,
+        source: {
+          workspaceId: resolved.workspaceId,
+          path: resolved.path,
+          ...(lines?.line ? { line: lines.line } : {}),
+          ...(lines?.lineEnd ? { lineEnd: lines.lineEnd } : {}),
+        },
+      };
     }
     case "url": {
       const s = source as PanelUrlSource;

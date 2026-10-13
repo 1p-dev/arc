@@ -38,6 +38,8 @@ export interface WorkspaceExplorerHandle {
    *  `lineEnd` is set) -- used by search-hit deep links. `opts.directory` says
    *  the path is a folder, so a dotted folder name is not taken for a file. */
   navigateTo: (path: string, opts?: { line?: number; lineEnd?: number; directory?: boolean }) => void;
+  /** The files listed beside `path` in the folder on screen, in the listing's order: previous and next to step to. */
+  fileNeighbours: (path: string) => { prev: WorkspaceDirEntry | null; next: WorkspaceDirEntry | null; index: number; count: number };
 }
 
 interface WorkspaceExplorerProps {
@@ -68,7 +70,7 @@ interface WorkspaceExplorerProps {
    * modal. The Files tab beside the chat shows it in place of the listing
    * (planning/panels); everywhere else the modal opens as before.
    */
-  onOpenFile?: (entry: WorkspaceDirEntry) => void;
+  onOpenFile?: (entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => void;
   // Actions to render on the right side of the breadcrumb header bar
   headerActions?: React.ReactNode;
   // Workspace name shown before the path breadcrumb (e.g. "Default / folder")
@@ -207,7 +209,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const openPreviewEntry = useCallback((entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => {
     // A host that shows files itself (the Files tab beside the chat) gets the file instead of the modal.
     if (onOpenFile && entry.kind === "file") {
-      onOpenFile(entry);
+      onOpenFile(entry, line ?? null);
       return;
     }
     modalBack.push(entry);
@@ -1024,6 +1026,16 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       void guardDirDownload(currentPath, label, () => { void downloadCurrentDirAsZip(); });
     },
     navigateTo: navigateToPath,
+    fileNeighbours: (path: string) => {
+      const files = sortedEntries.filter((e) => e.kind === "file");
+      const index = files.findIndex((f) => f.path === path);
+      return {
+        prev: index > 0 ? files[index - 1] : null,
+        next: index >= 0 && index < files.length - 1 ? files[index + 1] : null,
+        index,
+        count: files.length,
+      };
+    },
   }));
 
   return (

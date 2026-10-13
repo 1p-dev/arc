@@ -21,6 +21,9 @@ export type PanelTab = {
     templateId?: string;
     providerId?: string;
     blocked?: { reason: string; header?: string };
+    /** A file tab's highlighted lines, 1-based: what the agent pointed the person at. */
+    line?: number;
+    lineEnd?: number;
   };
   view?: PanelTabView;
   reloadAt?: number;

@@ -19,6 +19,8 @@ Show what you make. Open a tab without being asked for a draft, report, page, fl
 
 - **`file`** (`workspaceId`, `path`): one workspace file. Documents, Markdown, PDF, Word, Excel, images, video, code, and an HTML page that is self-contained in one file. The tab follows the file: your later writes and edits refresh it, so do not open it again after each change. An HTML file renders alone, so its relative CSS, scripts and images fail; host the folder instead (`hosting-router`).
 - **`folder`** (`workspaceId`, optional `path`): the workspace's file browser, for the person to look around in.
+- A **`file`** tab can point at lines: pass `line` (and `lineEnd`) to open a text file with those lines highlighted and scrolled to, when you want the person to look at a particular place. Audio and video files play in a file tab.
+- A YouTube or Vimeo address opened as a **`url`** tab plays in its player inside the tab; give the page's normal address, the tab turns it into the player.
 - **`url`** (`url`, optional `workspaceId`): a hosted site, a running dev server or app, or any web page. `url` is an http(s) address or a path on this site, such as a hosting mount's `/__files__/<id>/`. For a hosting mount pass its `workspaceId`, and the tab reloads whenever a file in that workspace changes.
 - **`browser`** (`url`): the managed browser's live view, opened with the `url` that `oc_browser` `start_login` or `observe` returns, titled "Browser". When a `browser-control-request` upgrades a View only tab that is already open, call only `start_login`; the open tab upgrades itself. The handoff is in `browser-login`.
 - **`flow`** (`workspaceId`, `path` to `flows/<name>/FLOW.md`): the flow visualiser. `panel_command`'s `flowdown.*` commands then steer it.
