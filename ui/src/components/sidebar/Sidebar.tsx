@@ -426,15 +426,20 @@ export default function Sidebar({
     node: NavNode,
     destination: string,
   ) => {
-    // A section that is also a page (Dashboard) opens on its click, as a pure
-    // section (Manage) does: the route effect below only opens it when the
-    // route changes, so a click on the page you are on, or after closing the
-    // section by hand, left it shut (operator, 2026-10-13). Opens, never
-    // toggles: the chevron zone is the way to close it.
+    // A section that is also a page (Dashboard) is one press (operator,
+    // 2026-10-13: "when clicking on dashboard anywhere, it should always go to
+    // the dashboard page", and "if clicked again while on the page it should
+    // contract the menu"). Away from its page the press goes there and opens
+    // the section; on its page, where the route does not change, it opens or
+    // closes the section.
     if (node.children?.length) {
-      setMenuPulse((p) => p + 1);
-      setOpenMenu(node.key);
-      if (!drawer) localStorage.setItem(OPEN_MENU_KEY, node.key);
+      if (node.to !== undefined && location.pathname === node.to) {
+        toggleMenu(node.key);
+      } else {
+        setMenuPulse((p) => p + 1);
+        setOpenMenu(node.key);
+        if (!drawer) localStorage.setItem(OPEN_MENU_KEY, node.key);
+      }
     }
     handleSidebarRouteClick(event, destination, node.to === "/" ? "chat" : "page", () => {
       if (node.to === "/") resetChat(scopedAgentId ?? undefined);
@@ -445,7 +450,7 @@ export default function Sidebar({
       const topLevel = navTree.some((candidate) => candidate.key === node.key);
       if (topLevel && !node.children) collapseMenus();
     });
-  }, [collapseMenus, drawer, handleSidebarRouteClick, navTree, resetChat, scopedAgentId]);
+  }, [collapseMenus, drawer, handleSidebarRouteClick, location.pathname, navTree, resetChat, scopedAgentId, toggleMenu]);
 
   // The nav block, passed into SidebarRecentChats as topContent so the whole
   // sidebar body (nav + agent scope + chats) shares one scroller. The mock's

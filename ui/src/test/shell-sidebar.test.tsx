@@ -571,66 +571,50 @@ describe("the nav", () => {
       ["/manage/active-agents/by-project/p1", "Active Agents"],
     ]) {
       render(<Harness path={path} />);
-      expect(screen.getByRole("button", { name: "Collapse Dashboard" }), path).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: "Dashboard" }), path).toHaveAttribute("aria-expanded", "true");
       expect(screen.getByRole("link", { name: current }), path).toHaveAttribute("data-sidebar-navigation-current", "true");
       cleanup();
     }
   });
 
-  it("toggles the Dashboard section from its chevron zone without navigating (B65)", () => {
+  // One press (operator, 2026-10-13: "when clicking on dashboard anywhere, it
+  // should always go to the dashboard page", "if clicked again while on the
+  // page it should contract the menu"): away from its page the row goes there
+  // and opens the section; on its page it opens and closes the section.
+  it("closes and reopens the Dashboard section from its row on its own page, without navigating", () => {
     render(<Harness path="/dashboard" />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Dashboard" }));
+    const row = screen.getByRole("link", { name: "Dashboard" });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(row);
     expect(state()).toContain("/dashboard|");
+    expect(row).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Expand Dashboard" }));
+    fireEvent.click(row);
     expect(state()).toContain("/dashboard|");
+    expect(row).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
   });
 
-  it("opens the Dashboard section on a click of its row, as Manage opens, even on its own page (operator 2026-10-13)", () => {
-    render(<Harness path="/dashboard" />);
-    fireEvent.click(screen.getByRole("button", { name: "Collapse Dashboard" }));
-    expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
-    // The route does not change, so only the click can open it.
-    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
-    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
-    // A second click keeps it open: the row opens, the chevron zone closes.
-    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
-    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
-  });
-
-  it("makes the whole row right of the Dashboard label its open-close press (operator 2026-10-13)", () => {
-    // The zone is measured from the label's own text: it starts 8px after the
-    // word and runs to the row's right edge. Layout is stubbed, jsdom has none.
-    const rect = (left: number, width: number) =>
-      ({ left, right: left + width, width, top: 0, bottom: 36, height: 36, x: left, y: 0, toJSON: () => ({}) }) as DOMRect;
-    const original = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      if (this.hasAttribute("data-nav-label-text")) return rect(44, 72);
-      if (this.querySelector?.(":scope > [data-nav-section-toggle]")) return rect(8, 240);
-      return original.call(this);
-    };
-    try {
-      render(
-        <MemoryRouter initialEntries={["/dashboard"]}>
-          <NavMenu tree={MAIN_NAV} pathname="/dashboard" openKey="dashboard" onToggle={() => undefined} onNavigate={() => undefined} shape="row" />
-        </MemoryRouter>,
-      );
-      const zone = screen.getByRole("button", { name: "Collapse Dashboard" });
-      // 44 + 72 - 8 (the row's left) + 8 (the gap) = 116px in.
-      expect(zone.style.left).toBe("116px");
-      expect(zone.className).not.toContain("w-1/4");
-      expect(zone.className).toContain("right-0");
-    } finally {
-      Element.prototype.getBoundingClientRect = original;
-    }
-  });
-
-  it("opens the Dashboard section when its row is clicked from elsewhere", () => {
+  it("goes to the Dashboard and opens its section from another page", async () => {
     render(<Harness path="/manage/memories" />);
     expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    // The sidebar's navigation runs after its press feedback, so it lands a moment later.
+    await waitFor(() => expect(state()).toContain("/dashboard|"));
     expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+  });
+
+  it("goes to the Dashboard from a child's page and keeps the section open", async () => {
+    render(<Harness path="/jobs" />);
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    await waitFor(() => expect(state()).toContain("/dashboard|"));
+    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("has no separate open-close press on the Dashboard row: the whole row is the link", () => {
+    render(<Harness path="/dashboard" />);
+    expect(screen.queryByRole("button", { name: /^(Collapse|Expand) Dashboard$/ })).toBeNull();
   });
 
   it("keeps the Admin menu's pills: the shape is opt-in", () => {
@@ -708,6 +692,8 @@ describe("the footer", () => {
     expect(head).toHaveTextContent("Head of AI");
     expect(within(menu).getByText("Often used")).toBeInTheDocument();
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      // The person at the top: their initials, name and line (it opens Admin > User).
+      "AEAda ExampleHead of AI",
       "AdminOverview",
       "Runtime",
       "Providers",
@@ -717,7 +703,7 @@ describe("the footer", () => {
       "Help",
       "Log out",
     ]);
-    for (const item of within(menu).getAllByRole("menuitem")) {
+    for (const item of within(menu).getAllByRole("menuitem").filter((row) => !row.hasAttribute("data-account-menu-head"))) {
       expect(item.className).toContain("h-8");
       expect(item.className).toContain("text-sm");
     }
@@ -729,6 +715,29 @@ describe("the footer", () => {
 
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Runtime" }));
     await waitFor(() => expect(state()).toContain("/admin/gateway|"));
+  });
+
+  it("opens the person's own page, Admin > User, from their name at the top of the menu (operator 2026-10-13)", async () => {
+    render(<Harness />);
+    fireEvent.keyDown(screen.getByRole("button", { name: /Ada Example/ }), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    const head = menu.querySelector("[data-account-menu-head]")!;
+    expect(head).toHaveAttribute("role", "menuitem");
+    fireEvent.click(head);
+    await waitFor(() => expect(state()).toContain("/admin/user|"));
+  });
+
+  it("turns the card's chevron over while the menu is open, by transform only (operator 2026-10-13)", async () => {
+    render(<Harness />);
+    const card = screen.getByRole("button", { name: /Ada Example/ });
+    const chevron = card.querySelector("svg.lucide-chevron-down")!;
+    expect(card.className).toContain("group");
+    expect(chevron.getAttribute("class")).toContain("group-data-[state=open]:rotate-180");
+    expect(chevron.getAttribute("class")).toContain("motion-reduce:transition-none");
+    expect(card).toHaveAttribute("data-state", "closed");
+    fireEvent.keyDown(card, { key: "Enter" });
+    await screen.findByRole("menu");
+    expect(card).toHaveAttribute("data-state", "open");
   });
 
   it("opens Admin's overview from its row", async () => {

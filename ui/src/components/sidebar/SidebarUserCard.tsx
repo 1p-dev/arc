@@ -58,7 +58,7 @@ export function SidebarUserCard({
             type="button"
             data-sidebar-touch-target
             title="Account menu"
-            className="flex min-w-0 flex-1 items-center gap-[9px] rounded-[10px] px-2 py-[7px] text-left transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+            className="group flex min-w-0 flex-1 items-center gap-[9px] rounded-[10px] px-2 py-[7px] text-left transition-colors hover:bg-sidebar-accent data-[state=open]:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
           >
             {/*
              * Avatar precedence:
@@ -83,7 +83,12 @@ export function SidebarUserCard({
                 <span className="block truncate text-[11px] text-muted-foreground">{operatorDescription}</span>
               )}
             </span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+            {/* Turns over while the menu is open (operator, 2026-10-13), by transform only (B7). */}
+            <ChevronDown
+              className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
           </button>
         </DropdownMenuTrigger>
         <AccountMenuContent
