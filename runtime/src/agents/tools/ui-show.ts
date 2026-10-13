@@ -6,7 +6,7 @@ import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe, isRe
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import { type LocatedError, RETIRED_CARD_KEY } from "../../ui-cards/types.js";
+import type { LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
@@ -16,9 +16,9 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * `createUiTools` takes its collaborators as parameters and returns one
  * factory per tool; the run's tool context (session, agent, channel) is
  * applied by the registrar, exactly as the other per-run tools are built.
- * Tests inject fakes of the catalogue validator and the expander; boot wires
- * the real ones. The pure build lives in `ui-cards/build.ts`, which the
- * transcript rebuild replays with the same arguments.
+ * Tests inject a fake of the catalogue validator; boot wires the real one.
+ * The pure build lives in `ui-cards/build.ts`, which the transcript rebuild
+ * replays with the same arguments.
  *
  * The result tells the agent what happens next. A card that waits returns
  * `waiting` and the message says to end the turn: the answer arrives as the
@@ -32,9 +32,8 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * when the recipe fits, what to vary and what to do with it (no skill), then
  * the card as one JSON object (its title, summary, components, data and final
  * actions). A sandboxed agent gets the recipes that ask (`SANDBOX_RECIPES`)
- * and no other. A call that still names its card under the key recipes
- * retired (`RETIRED_CARD_KEY`; an old chat's history can show one) is refused
- * with the recipe to start from.
+ * and no other. A call with neither a recipe nor components is refused at
+ * `/components` with recipes to start from.
  *
  * A recipe's name from before the recipes were named by the shape of the card
  * (DECISIONS 75, `ui-cards/recipes/renames.ts`: stays, flights, confirm) is
@@ -229,23 +228,6 @@ export const UiShowInput = {
 } as const;
 
 /**
- * The recipe each card name retired with DECISIONS 60 is closest to, for the
- * refusal of a call that still passes the retired key (an old chat's history
- * can show one). A name that was a recipe's needs no entry: it is read as the
- * name that recipe has now (`currentRecipeName`).
- */
-const RECIPE_FOR_RETIRED: Readonly<Record<string, string>> = Object.freeze({
-  "choice-cards": "one-tap",
-  "option-list": "pick-one",
-  hotels: "picture-tiles",
-  restaurants: "rows-that-open",
-  events: "rows-that-open",
-  items: "linked-rows",
-  people: "linked-rows",
-  recipe: "method-card",
-});
-
-/**
  * What the result of a call that named a recipe by its old name says (DECISIONS 75): the recipe it got, so the
  * agent uses the new name from then on. Old names are taken for one release.
  */
@@ -358,34 +340,6 @@ function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null): Ui
   });
 }
 
-/**
- * What `ui_show` answers a call that still passes the retired key: the error at that key with the recipe to start
- * from, among `allowed`. Exported for the fluency harness, which judges a reply the way the tool does.
- */
-export function retiredKeyRefusal(
-  name: unknown,
-  allowed: readonly string[],
-): { errors: Array<{ path: string; message: string; hint?: string }>; hint: string } {
-  const asked = typeof name === "string" ? name.trim() : "";
-  const mapped = RECIPE_FOR_RETIRED[asked] ?? currentRecipeName(asked);
-  const start = allowed.includes(mapped) ? mapped : (nearestName(asked, allowed) ?? allowed[0]);
-  return {
-    errors: [
-      {
-        path: `/${RETIRED_CARD_KEY}`,
-        message: "not a ui_show argument: cards start from an a2ui recipe",
-        ...(start ? { hint: `ui_show with only recipe: "${start}" returns a finished card to adapt.` } : {}),
-      },
-    ],
-    hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${allowed.join(", ")}.`,
-  };
-}
-
-/** A call that still passes the retired key: refused with the recipe to start from. */
-function retiredKeyRefused(name: unknown, ctx: UiToolContext): UiToolResult {
-  return toolText({ error: "ui_invalid", ...retiredKeyRefusal(name, recipesFor(ctx)) });
-}
-
 export function toolText(payload: unknown): UiToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
@@ -445,9 +399,6 @@ export function createUiTools(deps: UiToolsDeps): {
       const route = onChannel ? (deps.channels?.routeFor(ctx) ?? null) : null;
       if (onChannel && !route) {
         return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
-      }
-      if (params[RETIRED_CARD_KEY] !== undefined) {
-        return retiredKeyRefused(params[RETIRED_CARD_KEY], ctx);
       }
       let card: Record<string, unknown>;
       let filled: Extract<FillOutcome, { ok: true }> | null = null;
@@ -512,7 +463,7 @@ export function createUiTools(deps: UiToolsDeps): {
         return toolText({ error: UI_CARD_WAITING_ERROR, waitingFor: waiting, hint: UI_SHOW_ONE_WAITING_HINT });
       }
       const { declaredActions } = built;
-      // A filled card names the recipe it came from, as a card shown before recipes does, marked filled.
+      // A filled card names the recipe it came from, marked filled.
       const shownCard = filled ? { ...built.record, recipe: { name: filled.details.recipe, filled: true as const } } : built.record;
       // Who may answer it from the channel, stored on the card for the press
       // path and recorded beside the result so a rebuild keeps it.

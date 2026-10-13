@@ -202,7 +202,7 @@ async function show(callId: string, args: Record<string, unknown>) {
 
 /** A card as the chat reads it, its id and clock set aside to set beside another. */
 const bare = (card: CardRecord | null) => {
-  const { uiId: _uiId, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = card as CardRecord;
+  const { uiId: _uiId, createdAt: _createdAt, updatedAt: _updatedAt, recipe: _recipe, ...rest } = card as CardRecord;
   return rest;
 };
 
@@ -247,10 +247,10 @@ describe("a recipe used as it is, end to end through the boot install (DECISIONS
         ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
       });
       expect(composed.error, JSON.stringify(composed)).toBeUndefined();
-      // The store names the recipe it came from; the chat reads the card it is.
+      // The store names the recipe it came from, and the wire carries it; otherwise the card is the one composed.
       expect(runtime.store.get(filled.uiId)?.recipe).toEqual({ name, filled: true });
       const read = await getCard(filled.uiId);
-      expect(read).not.toHaveProperty("recipe");
+      expect(read?.recipe).toEqual({ name, filled: true });
       expect(bare(read)).toEqual(bare(await getCard(composed.uiId)));
       expect(read?.data).toEqual(data);
       if (name === "route-rows") {

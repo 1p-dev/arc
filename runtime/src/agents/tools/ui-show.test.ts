@@ -21,8 +21,8 @@ import { FILL_DETAILS_KEY } from "../../ui-cards/recipes/fill.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
 import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
-import { type CardLimits, type CardRecord, type CardSpec, type LocatedError, RETIRED_CARD_KEY, type ValidateCardStructure } from "../../ui-cards/types.js";
-import { getRecipe, recipeNames as getRecipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import type { CardLimits, CardRecord, CardSpec, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
+import { getRecipe, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RECIPE_RENAMES, RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
 import RETIRED_FAN from "../../ui-cards/fixtures/retired-fanned-cards.json" with { type: "json" };
 import {
@@ -44,6 +44,7 @@ import {
   UI_SHOW_TAB_WAITING_MESSAGE,
   UI_SHOW_WAITING_MESSAGE,
   UI_UNSUPPORTED_CHANNEL_MESSAGE,
+  UiShowInput,
   type UiTool,
 } from "./ui-show.js";
 
@@ -357,29 +358,18 @@ describe("ui_show { recipe }", () => {
     expect(result(await tools().uiShow({ sessionKey: SESSION }).execute("c", { recipe: "picture-tiles" }))).toMatchObject({ status: "recipe" });
   });
 
-  it("refuses a call that still names its card under the retired key, pointing at the recipe to start from, and stores nothing", async () => {
-    // The key old chats' calls carry (DECISIONS 60), spelt once in `ui-cards/types.ts`.
-    expect(RETIRED_CARD_KEY).toBe("template");
-    const retired = (name: string) => ({ [RETIRED_CARD_KEY]: name });
+  it("refuses a call from the template phase as a call with no components, and stores nothing (DECISIONS 76)", async () => {
+    // Templates were never released: `template` is no argument of ui_show, and such a call sent no components.
+    expect(Object.keys(UiShowInput.properties)).not.toContain("template");
     const validate = vi.fn(passThrough);
-    const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION });
-    expect(result(await uiShow.execute("c", { title: "x", ...retired("hotels"), data: { hotels: [] } }))).toEqual({
-      error: "ui_invalid",
-      errors: [
-        {
-          path: `/${RETIRED_CARD_KEY}`,
-          message: "not a ui_show argument: cards start from an a2ui recipe",
-          hint: 'ui_show with only recipe: "picture-tiles" returns a finished card to adapt.',
-        },
-      ],
-      hint: `Call ui_show with only recipe, then with your own title and components. Recipes: ${getRecipeNames().join(", ")}.`,
-    });
-    expect(result(await uiShow.execute("c", retired("confirm")))).toMatchObject({ errors: [{ hint: 'ui_show with only recipe: "yes-or-no" returns a finished card to adapt.' }] });
-    // Even beside components: the old parameter is not quietly dropped.
-    expect(result(await uiShow.execute("c", { title: "x", ...retired("confirm"), components: confirmSpec.components }))).toMatchObject({ errors: [{ path: `/${RETIRED_CARD_KEY}` }] });
-    // A sandboxed agent is pointed at a recipe it may use.
-    const jailed = result(await tools().uiShow({ sessionKey: SESSION, sandboxed: true }).execute("c", retired("hotels")));
-    expect(SANDBOX_RECIPES).toContain(/recipe: "([^"]+)"/.exec(String((jailed.errors as LocatedError[])[0]?.hint))?.[1]);
+    const old = { template: "confirm", title: "Send the report?", data: { body: "Send it?" } };
+    for (const sandboxed of [false, true]) {
+      expect(result(await tools({ validate }).uiShow({ sessionKey: SESSION, sandboxed }).execute("c", old))).toEqual({
+        error: "ui_invalid",
+        errors: [{ path: "/components", message: "components are required to show a card", hint: expect.stringContaining("only recipe") }],
+        hint: sandboxed ? UI_INVALID_HINT_SANDBOXED : UI_INVALID_HINT,
+      });
+    }
     expect(validate).not.toHaveBeenCalled();
     expect(store.listBySession(SESSION)).toEqual([]);
   });
@@ -388,7 +378,7 @@ describe("ui_show { recipe }", () => {
     for (const sandboxed of [false, true]) {
       const tool = tools().uiShow({ sessionKey: SESSION, sandboxed });
       const text = JSON.stringify(tool.parameters) + tool.description;
-      expect(text).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
+      expect(text).not.toMatch(/template/i);
       expect(tool.parameters).toMatchObject({ properties: { recipe: { type: "string" } } });
       expect(tool.description).toBe(sandboxed ? UI_SHOW_DESCRIPTION_SANDBOXED : UI_SHOW_DESCRIPTION);
     }
@@ -782,43 +772,6 @@ describe("ui_update", () => {
     return shownFrom({ title: "Go?", components: confirmSpec.components, data: { body: "Send it?" }, finalActions: ["confirm", "cancel"] });
   }
 
-  /** A card shown before recipes, as the migration left it: its components, frozen, and the name it was shown by as its recipe. */
-  function storedFrozenCard(): string {
-    const uiId = "ui_ffffffffffffffffffff";
-    const record: CardRecord = {
-      version: "v0.9.1",
-      catalogue: "easy-chat@1",
-      uiId,
-      sessionKey: SESSION,
-      projectId: "proj-1",
-      title: "Eat outside",
-      spec: {
-        root: "root",
-        components: [
-          { id: "root", component: "List", children: { componentId: "row", path: "/rows" } },
-          { id: "row", component: "Text", text: { path: "title" } },
-        ],
-        version: "v0.9.1",
-      },
-      data: { rows: [{ title: "Villa Bologna" }, { title: "Nine Lives" }] },
-      recipe: { name: "items" },
-      finalActions: [],
-      wait: false,
-      round: 1,
-      revision: 1,
-      state: "open",
-      allowedSenders: null,
-      chatPending: false,
-      ownerAgentId: "main",
-      notes: null,
-      createdAt: new Date(T0).toISOString(),
-      updatedAt: new Date(T0).toISOString(),
-      answeredEntryId: null,
-    };
-    store.create(record, { transcriptPath: null });
-    return uiId;
-  }
-
   it("patches a components card's data model in place and bumps the revision", async () => {
     const uiId = await shownFrom({ title: "Audit", components: confirmSpec.components, data: { body: "Running" } });
     const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
@@ -835,17 +788,6 @@ describe("ui_update", () => {
     );
     expect(out).toEqual({ uiId, state: "open", round: 1, revision: 2 });
     expect(store.get(uiId)).toMatchObject({ data: { body: "Done", meta: { urgent: true, tags: ["b"] } }, revision: 2 });
-  });
-
-  it("patches a card shown before recipes as the components it is: no refill, its recipe kept", async () => {
-    const uiId = storedFrozenCard();
-    const before = store.get(uiId);
-    const out = result(await tools().uiUpdate({ sessionKey: SESSION }).execute("u", { uiId, patches: [{ op: "set", path: "/rows/1/title", value: "Nine Lives · St Paul's Bay" }] }));
-    expect(out).toEqual({ uiId, state: "open", round: 1, revision: 2 });
-    const after = store.get(uiId);
-    expect(after?.spec).toEqual(before?.spec);
-    expect(after?.data).toEqual({ rows: [{ title: "Villa Bologna" }, { title: "Nine Lives · St Paul's Bay" }] });
-    expect(after?.recipe).toEqual({ name: "items" });
   });
 
   it("is owner-session only, and names an unknown card", async () => {

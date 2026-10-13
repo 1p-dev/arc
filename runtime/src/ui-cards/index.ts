@@ -158,8 +158,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     } catch {
       agentId = undefined;
     }
-    // A card shown before recipes is its stored row, read before the rows are replaced.
-    return rebuildSessionCards({ entries, sessionKey, agentId, deps, stored: (uiId) => store.get(uiId) });
+    return rebuildSessionCards({ entries, sessionKey, agentId, deps });
   };
   const stopWatch = ensureUiCardsTranscriptWatch(store);
   setAcceptedPressKeyLookup((key) => store.hasPressKey(key));

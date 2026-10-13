@@ -1,10 +1,10 @@
 /**
- * The frame rule (DECISIONS 46, 47 and 50; the demo's v3) over the cards
- * shown before recipes, as the store keeps them (runtime/src/ui-cards/recipes/
- * fixtures, each under the recipe name the migration kept): the question, a
- * confirm, a form and an input with a submit are framed; a list, a list that
- * waits, a deck, a compare, a plan and a display card are part of the reply.
- * The deck is a card stored from the fanned-cards recipe before it was retired
+ * The frame rule (DECISIONS 46, 47 and 50; the demo's v3) over stored cards
+ * (runtime/src/ui-cards/recipes/fixtures), read by their components alone: the
+ * question, a confirm, a form and an input with a submit are framed; a list, a
+ * list that waits, a deck, a compare, a plan and a display card are part of
+ * the reply. No card is framed by the recipe it came from (DECISIONS 76). The
+ * deck is a card stored from the fanned-cards recipe before it was retired
  * (DECISIONS 84, runtime/src/ui-cards/fixtures/retired-fanned-cards.json).
  */
 import fs from "node:fs";
@@ -15,29 +15,21 @@ import type { CardRecord } from "../host/cardRecord";
 import { cardFrame, FRAME_COMPONENT_LISTS } from "./frame";
 
 const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
-/** The runtime's one table of the recipes' old names (DECISIONS 75), which the store and the migration read the stored names by. */
-const RENAMES = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/renames.json"), "utf8")) as { renames: Record<string, string> }).renames;
-type Migrated = Pick<CardRecord, "spec" | "finalActions" | "recipe">;
-/** A card the last build with the fanned-cards recipe stored, as the store reads it back: the recipe retired, its name a label. */
+type Stored = Pick<CardRecord, "spec" | "finalActions" | "data">;
+/** A card the last build with the fanned-cards recipe stored, as the store reads it back: the recipe retired. */
 const RETIRED_FAN = (JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json"), "utf8")) as { record: CardRecord }).record;
-/**
- * The stored card a fixture is: its frozen components, under the name it was shown by, which the migration kept as its
- * recipe and the store sends as the name that recipe has now.
- */
-const migrated = (file: string): Migrated => {
-  const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURES, `${file}.json`), "utf8")) as { input: { name: string }; expected: Migrated };
-  return { ...fixture.expected, recipe: { name: Object.hasOwn(RENAMES, fixture.input.name) ? RENAMES[fixture.input.name] : fixture.input.name } };
-};
+/** The stored card a fixture is: its components, data and final actions. */
+const stored = (file: string): Stored => (JSON.parse(fs.readFileSync(path.join(FIXTURES, `${file}.json`), "utf8")) as { expected: Stored }).expected;
 
 describe("which cards the chat frames", () => {
   it.each([
     ["a form (a FormFlow root)", "fields.maximal"],
-    ["the question (choice-cards)", "one-tap.minimal"],
+    ["the question (one-tap)", "one-tap.minimal"],
     ["a confirm", "yes-or-no.minimal"],
     ["an option list, an input with a submit", "pick-one.maximal"],
     ["a checklist to submit", "checklist.maximal"],
   ])("frames %s", (_what, file) => {
-    expect(cardFrame(migrated(file))).toBe("frame");
+    expect(cardFrame(stored(file))).toBe("frame");
   });
 
   it.each([
@@ -62,16 +54,13 @@ describe("which cards the chat frames", () => {
     ["stats", "figures.maximal"],
     ["a gallery", "pictures.maximal"],
   ])("leaves %s in the reply with no frame", (_what, file) => {
-    expect(cardFrame(migrated(file))).toBe("bare");
+    expect(cardFrame(stored(file))).toBe("bare");
   });
 
-  it("leaves a deck in the reply with no frame, stored under the retired recipe's name or its old one, or picking: the stack is the card's surface", () => {
-    // The recipe is retired (DECISIONS 84); the card keeps its spec and the name it was shown under, which frames nothing.
-    expect(RETIRED_FAN.recipe).toEqual({ name: "fanned-cards", filled: true });
+  it("leaves a deck in the reply with no frame, picking or not: the stack is the card's surface", () => {
+    // The recipe is retired (DECISIONS 84); the card keeps its spec.
     expect(RETIRED_FAN.spec.components.some((component) => component.component === "CardStack")).toBe(true);
     expect(cardFrame(RETIRED_FAN)).toBe("bare");
-    expect(cardFrame({ ...RETIRED_FAN, recipe: { name: "deck" } })).toBe("bare");
-    expect(cardFrame({ ...RETIRED_FAN, recipe: undefined })).toBe("bare");
     expect(cardFrame({ ...RETIRED_FAN, finalActions: ["choose"] })).toBe("bare");
   });
 
@@ -82,14 +71,13 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards" }]), finalActions: ["choose"] })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "b", component: "Button" }]), finalActions: ["confirm"] })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1, action: { event: { name: "choose" } } }]), finalActions: ["choose"] })).toBe("bare");
-    // Rows with no action of their own are a checklist, an input of the card's own submit: framed, with a recipe or without.
+    // Rows with no action of their own are a checklist, an input of the card's own submit: framed.
     expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"] })).toBe("frame");
-    expect(cardFrame({ spec: spec([{ id: "c", component: "ChoiceCards", columns: 1 }, { id: "b", component: "Button" }]), finalActions: ["submit"], recipe: { name: "checklist" } })).toBe("frame");
     expect(cardFrame({ spec: spec([{ id: "l", component: "List" }, { id: "b", component: "Button" }]), finalActions: ["refresh"] })).toBe("bare");
     expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }]), finalActions: [] })).toBe("bare");
   });
 
-  it("frames the question and leaves stays, a compare and a plan review in the reply, as the demo and the cards before recipes drew them (recipes batch 2, A)", () => {
+  it("frames the question and leaves stays, a compare and a plan review in the reply, as the demo drew them (recipes batch 2, A)", () => {
     const spec = (components: Array<Record<string, unknown>>) => ({ components: [{ id: "root", component: "Column", children: [components[0].id] }, ...components] }) as never;
     const plans = [{ value: "starter", title: "Starter", price: "£5" }, { value: "pro", title: "Pro", price: "£15" }];
     const stays = [{ value: "lindenhof", title: "The Lindenhof", image: "https://images.example.com/demo/room.png" }, { value: "isarblick", title: "Hotel Isarblick" }];
@@ -122,21 +110,16 @@ describe("which cards the chat frames", () => {
     expect(cardFrame({ spec: review, finalActions: ["approve"] })).toBe("bare");
   });
 
-  it("reads a migrated card's recipe as the wire sends it: the framed names frame, any other recipe frames only an input", () => {
+  it("frames by the components alone, whatever recipe a record names (DECISIONS 76)", () => {
     const spec = (components: Array<Record<string, unknown>>) => ({ components: [{ id: "root", component: "Column", children: components.map((c) => c.id) }, ...components] }) as never;
-    // Picture cards to pick: bare by their shape, framed as the question they were shown as (its old name kept).
+    // Picture cards to pick and a question of plain options, each with the names the template phase framed by and without.
     const pictured = spec([{ id: "c", component: "ChoiceCards", columns: 2, options: [{ value: "a", title: "A", image: "https://images.example.com/a.png" }], action: { event: { name: "choose" } } }]);
-    expect(cardFrame({ spec: pictured, finalActions: ["choose"] })).toBe("bare");
-    // The confirm and the form by the names the runtime's rename table gives them (DECISIONS 75): a copy pinned here.
-    expect([RENAMES.confirm, RENAMES.form]).toEqual(["yes-or-no", "fields"]);
-    for (const name of ["choice-cards", RENAMES.confirm, RENAMES.form]) expect(cardFrame({ spec: pictured, finalActions: ["choose"], recipe: { name } }), name).toBe("frame");
-    // An old name is never sent: the store reads it as the new one, so it frames only by its shape.
-    for (const name of ["confirm", "form"]) expect(cardFrame({ spec: pictured, finalActions: ["choose"], recipe: { name } }), name).toBe("bare");
-    // A question by its shape: framed when composed, part of the reply when it was a list shown before recipes.
     const question = spec([{ id: "c", component: "ChoiceCards", columns: 3, options: [{ value: "a", title: "A" }], action: { event: { name: "choose" } } }]);
-    expect(cardFrame({ spec: question, finalActions: ["choose"] })).toBe("frame");
-    expect(cardFrame({ spec: question, finalActions: ["choose"], recipe: { name: "rows-that-open" } })).toBe("bare");
-    expect(cardFrame({ spec: spec([{ id: "t", component: "TextField" }, { id: "b", component: "Button" }]), finalActions: ["send"], recipe: { name: "rows-that-open" } })).toBe("frame");
+    for (const recipe of [undefined, { name: "choice-cards" }, { name: "yes-or-no" }, { name: "fields" }, { name: "rows-that-open" }, { name: "rows-that-open", filled: true }]) {
+      const named = (card: Stored) => (recipe ? { ...card, recipe } : card);
+      expect(cardFrame(named({ spec: pictured, finalActions: ["choose"], data: {} })), JSON.stringify(recipe)).toBe("bare");
+      expect(cardFrame(named({ spec: question, finalActions: ["choose"], data: {} })), JSON.stringify(recipe)).toBe("frame");
+    }
   });
 
   it("frames a one-tap question as the question it is, its footer gone (DECISIONS 67): the recipe and a composed one", () => {

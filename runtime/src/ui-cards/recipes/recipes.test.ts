@@ -17,7 +17,6 @@ import { createCardBuilder } from "../build.js";
 import { projectCard } from "../channels/projection.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { collectDeclaredActions } from "../spec-fields.js";
-import { RETIRED_CARD_KEY } from "../types.js";
 import { checkFillData, DETAILS_LABEL_KEY, fillRecipe, sampleKeysLine } from "./fill.js";
 import {
   PICK_ACTION,
@@ -123,7 +122,7 @@ describe("the recipe set", () => {
         for (const line of [recipe.when, recipe.vary]) {
           expect(line).not.toMatch(/[\r\n]/);
           expect(line.length).toBeLessThanOrEqual(RECIPE_LINE_MAX_CHARS);
-          expect(line).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
+          expect(line).not.toMatch(/template/i);
         }
         expect(recipe.title.length).toBeLessThanOrEqual(LIMITS.maxLabelChars);
       });

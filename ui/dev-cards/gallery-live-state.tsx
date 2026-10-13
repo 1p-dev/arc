@@ -21,7 +21,7 @@ import UiSurface from "../src/components/ui-cards/UiSurface";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import FLASHCARDS from "../../runtime/assets/ui-cards/recipes/flip-cards.json";
 
@@ -147,7 +147,7 @@ function Gallery() {
             <div className="text-foreground text-base" data-reply>
               <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} data-frame={frame} className={frame === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
                 {head ? <CardHead head={head} /> : null}
-                <UiSurface card={withHeadLine(record)} onAction={() => {}} readOnly={settled} density="comfortable" live {...(c.surface ?? {})} />
+                <UiSurface card={record} onAction={() => {}} readOnly={settled} density="comfortable" live {...(c.surface ?? {})} />
               </div>
             </div>
           </section>

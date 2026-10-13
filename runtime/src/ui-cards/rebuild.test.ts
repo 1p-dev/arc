@@ -16,7 +16,7 @@ import { buildUiResponseMarker } from "./compose.js";
 import { FILL_DETAILS_KEY, fillRecipe } from "./recipes/fill.js";
 import { getRecipe, resetRecipes } from "./recipes/index.js";
 import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
-import { type CardRecord, type CardSpec, RETIRED_CARD_KEY, type ValidateCardStructure } from "./types.js";
+import type { CardRecord, CardSpec, ValidateCardStructure } from "./types.js";
 
 const SESSION = "agent:main:main";
 const UI_ID = "ui_abcdefghijklmnopqrst";
@@ -271,61 +271,39 @@ describe("rebuildSessionCards", () => {
     ]);
   });
 
-  describe("a card shown before recipes (DECISIONS 60)", () => {
-    /** The old call, named under the retired key, which nothing can draw any more, its answer and an agent's update after it. */
-    const oldCall = () => [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { [RETIRED_CARD_KEY]: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
-      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", details: { [RETIRED_CARD_KEY]: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } }),
-      userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`),
-      entry({ id: "a2", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] } }] } }),
-      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "answered", round: 1, revision: 2 }) }] } }),
+  describe("a call from the template phase (DECISIONS 76: never released, nothing carried)", () => {
+    /** An old call that named a template and sent no components, its answer and an agent's update after it. */
+    const OLD_ID = "ui_cccccccccccccccccccc";
+    const oldMarker = buildUiResponseMarker(OLD_ID, { action: "confirm", round: 1, revision: 1, values: {} });
+    const oldCall = (parentId: string | null) => [
+      entry({ id: "o1", parentId, message: { role: "assistant", content: [{ type: "toolCall", id: "to1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?", data: { body: "Send it?" } } }] } }),
+      entry({ id: "o2", parentId: "o1", message: { role: "toolResult", toolCallId: "to1", toolName: "ui_show", details: { template: { name: "confirm", version: 1 } }, content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, status: "waiting" }) }] } }),
+      userEntry("o3", "o2", `Send the report?: confirm\n\n${oldMarker}`),
+      entry({ id: "o4", parentId: "o3", message: { role: "assistant", content: [{ type: "toolCall", id: "to2", name: "ui_update", arguments: { uiId: OLD_ID, patches: [{ op: "set", path: "/body", value: "Sent." }] } }] } }),
+      entry({ id: "o5", parentId: "o4", message: { role: "toolResult", toolCallId: "to2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: OLD_ID, state: "answered", round: 1, revision: 2 }) }] } }),
     ];
-    /** The row the store holds for it: its components frozen, answered, as the migration left it. */
-    const storedRow = (recipe?: { name: string }): CardRecord => ({
-      ...expectedShown("2026-10-07T12:00:01.000Z"),
-      state: "answered",
-      answeredEntryId: "u1",
-      revision: 2,
-      data: { body: "Sent." },
-      ...(recipe ? { recipe } : {}),
+
+    it("leaves the card out, its answer and update with it, and rebuilds the cards around it", () => {
+      seq = 0;
+      // The old card, then a card sent as components and answered: only the second is drawn again.
+      const entries = [...oldCall(null), ...showEntries("o5"), userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`)];
+      const rebuilt = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+      expect(rebuilt.map((card) => [card.uiId, card.state, card.answeredEntryId])).toEqual([[UI_ID, "answered", "u1"]]);
+      expect(rebuilt[0]).not.toHaveProperty("recipe");
     });
 
-    it("is its migrated row, carried through as stored, with nothing replayed onto it", () => {
+    it("leaves it out through the real catalogue as well, and a transcript of nothing else rebuilds to no cards", () => {
       seq = 0;
-      const row = storedRow({ name: "yes-or-no" });
-      const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => (uiId === UI_ID ? row : null) });
-      expect(rebuilt).toEqual([row]);
-    });
-
-    it("names its recipe on the fly when the row was written before the migration, from the name the call gave, as that recipe is named now", () => {
-      seq = 0;
-      // The call gave "confirm", the recipe's name before DECISIONS 75.
-      const rebuilt = rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow() });
-      expect(rebuilt).toEqual([{ ...storedRow(), recipe: { name: "yes-or-no" } }]);
-    });
-
-    it("is left out when its row is gone, or belongs to another chat, since nothing can draw it again", () => {
-      seq = 0;
-      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => null })).toEqual([]);
-      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
-      const elsewhere = { ...storedRow({ name: "yes-or-no" }), sessionKey: "agent:main:other" };
-      expect(rebuildSessionCards({ entries: oldCall(), sessionKey: SESSION, agentId: "main", deps, stored: () => elsewhere })).toEqual([]);
-    });
-
-    it("is dropped when a rewind takes its call off the branch, as any card is", () => {
-      seq = 0;
-      const entries = [
-        ...oldCall(),
-        entry({ id: "b1", parentId: null, message: { role: "user", content: [{ type: "text", text: "start again" }] } }),
-      ];
-      expect(rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps, stored: () => storedRow({ name: "yes-or-no" }) })).toEqual([]);
+      const real: CardBuildDeps = { validate: validateCardStructure, validateDataModel, limits: LIMITS, catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}` };
+      expect(rebuildSessionCards({ entries: oldCall(null), sessionKey: SESSION, agentId: "main", deps: real })).toEqual([]);
+      expect(rebuildSessionCards({ entries: oldCall(null), sessionKey: SESSION, agentId: "main", deps })).toEqual([]);
     });
   });
 
   it("skips a ui_show whose result was an error or whose arguments no longer build", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [
-      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", [RETIRED_CARD_KEY]: "nope" } }] } }),
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", recipe: "nope", data: {} } }] } }),
       entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }] } }),
     ];
     expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })).toEqual([]);

@@ -44,7 +44,6 @@ import { MAX_UI_UPDATE_PATCHES } from "../../ui-cards/build.js";
 import { collectDeclaredFields } from "../../ui-cards/spec-fields.js";
 import { createUiInstancesStore } from "../../ui-cards/store.js";
 import { listRecipes } from "../../ui-cards/recipes/index.js";
-import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
 import {
   createUiTools,
@@ -305,7 +304,7 @@ describe("the ui-cards skill", () => {
     // Using a recipe as it is comes first (DECISIONS 68): the agent that rewrote the flights recipe lost its layout.
     expect(SKILL).toMatch(/\*\*Adapt a recipe, never abandon it\.\*\* First choice: use it as it is, `ui_show` with `recipe` and `data` shaped like its sample/);
     expect(SKILL).not.toMatch(/^## Recipes$/m);
-    expect(SKILL).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
+    expect(SKILL).not.toMatch(/template/i);
     for (const recipe of listRecipes()) {
       expect(SKILL, `${recipe.name}'s when line`).not.toContain(recipe.when);
     }

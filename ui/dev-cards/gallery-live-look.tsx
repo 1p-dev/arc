@@ -36,7 +36,7 @@ import AnsweredTag from "../src/components/ui-cards/components/AnsweredTag";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { ensureCardRecord } from "../src/components/ui-cards/chat/cardRecords";
 import { UiResponseCard } from "../src/components/ui-cards/chat/UiResponseCard";
 import { parseUiResponseEntry } from "../src/components/ui-cards/chat/uiResponseEntry";
@@ -580,7 +580,7 @@ function Mount({ shown, record }: { shown: Shown; record: CardRecord }) {
       >
         {head ? <CardHead head={head} /> : null}
         <UiSurface
-          card={withHeadLine(record)}
+          card={record}
           onAction={(press) => (record.finalActions.includes(press.name) && !shown.tag ? setSending(press.name) : undefined)}
           readOnly={answered !== undefined}
           answered={answered}

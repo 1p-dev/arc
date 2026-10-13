@@ -14,7 +14,6 @@ import { installUiCardsAtBoot } from "./boot.js";
 import { createUiShowTool, createUiUpdateTool, readRecipeCard } from "../agents/tools/ui-show.js";
 import { getUiCardsRuntime, uiCardsTools, type UiCardsRuntime } from "./index.js";
 import { recipeShowArgs } from "./recipes/recipes.test-helpers.js";
-import { RETIRED_CARD_KEY } from "./types.js";
 
 let runtime: UiCardsRuntime | null = null;
 
@@ -67,7 +66,6 @@ describe("installUiCardsAtBoot", () => {
     const card = runtime.store.get(out.uiId as string);
     expect(card?.state).toBe("open");
     expect(card?.catalogue).toBe("easy-chat@1");
-    expect(card).not.toHaveProperty(RETIRED_CARD_KEY);
   });
 
   it("refuses a card the catalogue refuses, with a located error", async () => {
@@ -85,7 +83,7 @@ describe("installUiCardsAtBoot", () => {
     const build = () => buildUiCardsSection({ agentId: "main", sessionKey: "agent:main:aa:cards", sandboxed: false, tools });
     const before = await build();
     expect(before).toContain("Recipes: picture-tiles (");
-    expect(before).not.toMatch(new RegExp(RETIRED_CARD_KEY, "i"));
+    expect(before).not.toMatch(/template/i);
     runtime = installUiCardsAtBoot();
     expect(await build()).toBe(before);
     runtime.dispose();

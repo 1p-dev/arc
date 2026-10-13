@@ -34,7 +34,7 @@ import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
 import { CardHead } from "./CardHead";
 import { asksForInput, cardFrame } from "./frame";
-import { cardHead, withHeadLine } from "./head";
+import { cardHead } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { loadCardsChunk, useCardsChunk } from "./cardsChunk";
 import { subscribePressOutcome } from "./pressOutcomes";
@@ -220,8 +220,6 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
-  // What the surface draws: the record, with the line of a card shown before recipes under its title by the head's one rule (chat/head.ts).
-  const drawnCard = useMemo(() => (record ? withHeadLine(record) : null), [record]);
   // The card draws once its record and the chunk are both in, in one commit.
   const drawn = record !== null && chunk !== null;
   // Until then the mount holds the height this browser last saw the card draw at, at this mount's width (chat/heights.ts),
@@ -401,8 +399,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
   // The cross carries nothing; a deck's Start over carries its marks cleared, which the reopen writes into the record.
   const reopen = (values?: Record<string, unknown>) => send({ name: REOPEN_ACTION, values: values ?? {} }, true);
   const withdraw = () => reopen();
-  // A card built from components carries its title and summary only in the record: the mount draws them as its head.
-  // A card shown before recipes heads itself, its line chosen by the same rule (`drawnCard`).
+  // A card carries its title and summary only in the record: the mount draws them as its head.
   const head = record ? cardHead(record) : null;
 
   return (
@@ -431,7 +428,7 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt }:
             {head ? <CardHead head={head} /> : null}
             <chunk.UiSurface
               key={surfaceEpoch}
-              card={drawnCard ?? record}
+              card={record}
               onAction={send}
               captureSecret={vault.captureSecret /* secret-scan-ok */}
               readOnly={readOnly}

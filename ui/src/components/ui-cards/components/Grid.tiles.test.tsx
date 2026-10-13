@@ -51,7 +51,7 @@ beforeAll(() => {
 afterAll(() => sheet.remove());
 
 let serial = 0;
-function card(spec: CardSpec, data: Record<string, unknown>, recipe?: string): CardRecord {
+function card(spec: CardSpec, data: Record<string, unknown>): CardRecord {
   serial += 1;
   return {
     version: A2UI_VERSION,
@@ -62,7 +62,6 @@ function card(spec: CardSpec, data: Record<string, unknown>, recipe?: string): C
     title: "A card",
     spec,
     data,
-    ...(recipe ? { recipe: { name: recipe } } : {}),
     finalActions: [],
     wait: false,
     round: 1,
@@ -127,13 +126,13 @@ describe("a Grid of tiles", () => {
   });
 
   it("keeps the stat tiles of the stats, status and cooking cards four to a row", () => {
-    for (const [file, name, label] of [
-      ["figures.demo.json", "figures", "Orders"],
-      ["progress.demo.json", "progress", "Photos"],
-      ["method-card.demo.json", "recipe", "Prep"],
+    for (const [file, label] of [
+      ["figures.demo.json", "Orders"],
+      ["progress.demo.json", "Photos"],
+      ["method-card.demo.json", "Prep"],
     ] as const) {
       const { spec, data } = fixture(file);
-      const view = draw(card(spec, data, name));
+      const view = draw(card(spec, data));
       const grid = screen.getByText(label).closest(".uc-grid");
       expect(grid, file).not.toBeNull();
       expect(columnsOf(grid!), file).toMatch(FOUR_UP);

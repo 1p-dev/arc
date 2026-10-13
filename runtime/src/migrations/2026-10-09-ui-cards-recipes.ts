@@ -11,8 +11,9 @@ import type { EasyMigration } from "./types.js";
  *    template's name, version and arguments, which an update filled again
  *    through the template's expander. Nothing expands a template any more,
  *    so the card keeps only the name, as `recipe_json` `{ "name" }`, and is
- *    patched, answered and rebuilt as the components it is
- *    (`ui-cards/rebuild.ts` reads the stored row for such a card).
+ *    patched and answered as the components it is. A rebuild leaves it out,
+ *    as its call sent no components (DECISIONS 76: nothing from the template
+ *    phase is carried).
  * 2. The template registry's tables go: the built-in templates (synced from
  *    the assets at every boot) and any template a project saved, its search
  *    index, its versions, its dependencies and the quick lists. An agent

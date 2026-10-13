@@ -22,7 +22,7 @@ import AnsweredTag from "../src/components/ui-cards/components/AnsweredTag";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { REOPEN_ACTION } from "../src/components/ui-cards/host/canon";
 import retiredFan from "../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json";
 import FLASHCARDS from "../../runtime/assets/ui-cards/recipes/flip-cards.json";
@@ -118,7 +118,7 @@ function Mount({ id, before, initial }: { id: string; before: string; initial: C
       <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} data-frame={frame} className={frame === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
         {head ? <CardHead head={head} /> : null}
         <UiSurface
-          card={withHeadLine(record)}
+          card={record}
           onAction={send}
           readOnly={settled || sending !== undefined}
           answered={record.state === "answered" ? (record.finalActions[0] ?? true) : undefined}

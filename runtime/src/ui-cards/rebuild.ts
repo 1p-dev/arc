@@ -6,7 +6,7 @@ import { FILL_DETAILS_KEY, fillRecipe, isRecipeFill, withNeutralLabels, withoutA
 import { getRecipe, type RecipeComponent } from "./recipes/index.js";
 import { currentRecipeName } from "./recipes/renames.js";
 import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
-import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from "./types.js";
+import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION } from "./types.js";
 
 /**
  * Rebuild a session's cards from its transcript (seam S2: the transcript is
@@ -14,15 +14,6 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from
  * the same builder the tool ran, every `ui_update` through the same plan, and
  * every answering user entry through the same marker parser, in transcript
  * order along the active branch.
- *
- * A `ui_show` call that named its card under the retired key
- * (`RETIRED_CARD_KEY`) is a card shown before recipes (DECISIONS 60). Its
- * arguments cannot be drawn again, as nothing expands a name into components
- * any more; the stored row is that card, its components frozen by the
- * migration with the old name kept as `recipe`. So the rebuild
- * carries the stored row through as it is (`stored`), with `recipe` named on
- * the fly for a row the previous image wrote, and replays nothing onto it: the
- * row already holds every update and answer.
  *
  * A `ui_show` call that filled a recipe (`recipe` and `data`, DECISIONS 68;
  * components sent beside them were ignored, as the live call ignored them,
@@ -34,8 +25,10 @@ import { type CardRecord, DISMISS_ACTION, REOPEN_ACTION, RETIRED_CARD_KEY } from
  * the card carries its recipe's name, marked filled, as the live call stored
  * it (a name from before the recipes were named by their shape read as the
  * one it has now, DECISIONS 75, `recipes/renames.ts`), and is a card like any
- * other after that: updates and answers replay. A row that is gone cannot be
- * drawn again, and the card is left out. An answer writes its values into the data
+ * other after that: updates and answers replay. A call whose arguments do not
+ * build is left out, and its updates and answers with it: among them a call
+ * from the template phase, which sent no components (DECISIONS 76: never
+ * released, nothing carried). An answer writes its values into the data
  * model and a reopen opens an answered card at the next round and revision,
  * through the same helpers the live path uses (`build.ts`). Deterministic: the same transcript gives the
  * same rows, timestamps taken from the entries.
@@ -177,30 +170,20 @@ function filledShowArgs(args: Record<string, unknown>, details: unknown): { name
   return recipe && filled?.ok ? { name: recipe.name, show: filled.show } : null;
 }
 
-/** The name a `ui_show` call gave a card shown before recipes, under the retired key; null for a card sent as components. */
-function migratedCardName(args: Record<string, unknown>): string | null {
-  const name = args[RETIRED_CARD_KEY];
-  return typeof name === "string" && name.trim() && args.components === undefined ? name.trim() : null;
-}
-
 export function rebuildSessionCards(params: {
   entries: readonly TranscriptEntry[];
   sessionKey: string;
   agentId?: string;
   deps: CardBuildDeps;
-  /** The stored row for a card, read before the rebuild replaces the session's rows: a card shown before recipes is that row. */
-  stored?: (uiId: string) => CardRecord | null;
 }): CardRecord[] {
   const builder = createCardBuilder(params.deps);
   const cards = new Map<string, CardRecord>();
-  // Cards shown before recipes: carried through as stored, nothing replayed onto them.
-  const frozen = new Set<string>();
   const shows = new Map<string, { args: Record<string, unknown> }>();
   const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
 
   const settle = (press: UiResponseStamp, values: Record<string, unknown>, entryId: string, at: string): void => {
     const card = cards.get(press.uiId);
-    if (!card || frozen.has(card.uiId) || press.round !== card.round || press.revision !== card.revision) {
+    if (!card || press.round !== card.round || press.revision !== card.revision) {
       return;
     }
     if (press.action === REOPEN_ACTION) {
@@ -271,15 +254,6 @@ export function rebuildSessionCards(params: {
         if (!uiId || (payload && typeof payload.error === "string")) {
           continue;
         }
-        const migrated = migratedCardName(show.args);
-        if (migrated) {
-          const row = params.stored?.(uiId) ?? null;
-          if (row && row.sessionKey === params.sessionKey) {
-            cards.set(uiId, row.recipe ? row : { ...row, recipe: { name: currentRecipeName(migrated) } });
-            frozen.add(uiId);
-          }
-          continue;
-        }
         const filled = isRecipeFill(show.args) ? filledShowArgs(show.args, message.details) : null;
         if (isRecipeFill(show.args) && !filled) {
           continue;
@@ -296,7 +270,7 @@ export function rebuildSessionCards(params: {
       if (update) {
         updates.delete(toolCallId);
         const card = cards.get(update.uiId);
-        if (!card || frozen.has(card.uiId) || !payload || typeof payload.error === "string") {
+        if (!card || !payload || typeof payload.error === "string") {
           continue;
         }
         const plan = planCardUpdate(card, update.args, { limits: params.deps.limits });

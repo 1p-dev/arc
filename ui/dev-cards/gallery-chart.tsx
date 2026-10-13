@@ -28,7 +28,7 @@ import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardR
 import { CardEntrance } from "../src/components/ui-cards/chat/CardEntrance";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
@@ -206,7 +206,7 @@ function Mount({ c, record }: { c: Case; record: CardRecord }) {
       <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} data-frame={frame} className={frame === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
         <CardEntrance animate={entrance}>
           {head ? <CardHead head={head} /> : null}
-          <UiSurface card={withHeadLine(record)} onAction={() => {}} readOnly={false} density="comfortable" live />
+          <UiSurface card={record} onAction={() => {}} readOnly={false} density="comfortable" live />
         </CardEntrance>
       </div>
       <div className={PROSE}>

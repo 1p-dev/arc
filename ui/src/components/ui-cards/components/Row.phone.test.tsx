@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 let serial = 0;
-function card(spec: CardSpec, data: Record<string, unknown> = {}, recipe?: string): CardRecord {
+function card(spec: CardSpec, data: Record<string, unknown> = {}): CardRecord {
   serial += 1;
   return {
     version: A2UI_VERSION,
@@ -82,7 +82,6 @@ function card(spec: CardSpec, data: Record<string, unknown> = {}, recipe?: strin
     title: "A card",
     spec,
     data,
-    ...(recipe ? { recipe: { name: recipe } } : {}),
     finalActions: [],
     wait: false,
     round: 1,
@@ -189,7 +188,7 @@ describe("a feature picture beside other things in a Row", () => {
   it("leaves a list row's thumbnail and its strip beside the text on a phone (the lists lane's rows)", () => {
     use("phone");
     const { spec, data } = fixture("picture-tiles.strip.json");
-    const { container } = draw(card(spec, data, "hotels"));
+    const { container } = draw(card(spec, data));
     const thumbs = container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-figure[data-variant="smallFeature"]');
     expect(thumbs.length).toBeGreaterThan(0);
     for (const thumb of thumbs) {
@@ -295,15 +294,11 @@ describe("a Row of two text columns", () => {
   });
 
   it("leaves the list rows' end column, the compare table and the flights grid side by side on a phone", () => {
-    for (const [file, name] of [
-      ["picture-tiles.strip.json", "hotels"],
-      ["spec-table.demo.json", "spec-table"],
-      ["route-rows.to-read.json", "route-rows"],
-    ] as const) {
+    for (const file of ["picture-tiles.strip.json", "spec-table.demo.json", "route-rows.to-read.json"]) {
       const { spec, data } = fixture(file);
       // Drawn before the rules go in: the flights' Fare rules measure themselves on mount, under React's colon ids.
       style?.remove();
-      const view = draw(card(spec, data, name));
+      const view = draw(card(spec, data));
       use("phone");
       const columns = [...view.container.querySelectorAll(".uc-row > .uc-column")];
       expect(columns.length, file).toBeGreaterThan(1);
@@ -332,7 +327,7 @@ describe("a Grid of tiles on a phone", () => {
     expect(css(small.container.querySelector(".uc-grid")).gridTemplateColumns).toMatch(OWN_COLUMNS);
     small.unmount();
     const { spec, data } = fixture("figures.demo.json");
-    const stats = draw(card(spec, data, "stats"));
+    const stats = draw(card(spec, data));
     expect(css(stats.container.querySelector(".uc-grid")).gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
   });
 });
@@ -348,7 +343,7 @@ describe("a heading and its badge in a Row", () => {
   it("leaves a numbered step's row alone: its number badge leads, it is not a heading's badge", () => {
     use("wide");
     const { spec, data } = fixture("checklist.numbered.json");
-    const { container } = draw(card(spec, data, "steps"));
+    const { container } = draw(card(spec, data));
     const rows = [...container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row')].filter((row) => row.firstElementChild?.matches(".uc-badge"));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(css(row).flexWrap).toBe("nowrap");

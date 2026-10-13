@@ -9,7 +9,7 @@ import type { CardRecord } from "../host/cardRecord";
 import { cardHead } from "./head";
 
 type Spec = CardRecord["spec"]["components"];
-const card = (components: Spec, title = "Gozo, with room to breathe", summary = "Five stays for a family of three"): Pick<CardRecord, "title" | "summary" | "recipe" | "spec" | "data"> => ({
+const card = (components: Spec, title = "Gozo, with room to breathe", summary = "Five stays for a family of three"): Pick<CardRecord, "title" | "summary" | "spec" | "data"> => ({
   title,
   summary,
   spec: { components },
@@ -21,9 +21,12 @@ describe("cardHead", () => {
     expect(cardHead(card([{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: [] }]))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
   });
 
-  it("draws nothing over a card shown before recipes, which heads itself, by the recipe the wire sends", () => {
+  it("draws the same head whatever recipe the wire names: the card heads by its components alone (DECISIONS 76)", () => {
     const components: Spec = [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: [] }];
-    expect(cardHead({ ...card(components), recipe: { name: "progress" } })).toBeNull();
+    for (const recipe of [{ name: "progress" }, { name: "linked-rows", filled: true }]) {
+      expect(cardHead({ ...card(components), recipe } as Parameters<typeof cardHead>[0])).toEqual(cardHead(card(components)));
+    }
+    expect(cardHead(card(components))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
   });
 
   it("draws nothing over a card whose root column opens with a heading", () => {
@@ -91,7 +94,7 @@ describe("cardHead", () => {
   });
 
   it("draws a quiz question's pace over it (DECISIONS 88): the question is the card's prompt, not its heading", () => {
-    // The quiz skill puts the pace in the title and the summary; the filled card reaches the chat without its recipe.
+    // The quiz skill puts the pace in the title and the summary; the filled card is headed by its components.
     const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/pick-and-reveal.json"), "utf8")) as {
       components: Spec;
       data: Record<string, unknown>;

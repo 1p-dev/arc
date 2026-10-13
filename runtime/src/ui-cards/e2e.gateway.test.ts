@@ -1,6 +1,6 @@
 /**
  * The round trip through the real gateway handler path with the real store,
- * the real catalogue validator, the real expander and the vendored schemas
+ * the real catalogue validator and the vendored schemas
  * (planning/ui-cards, DESIGN section 5):
  *
  *   ui_show (the yes-or-no recipe's components) -> waiting

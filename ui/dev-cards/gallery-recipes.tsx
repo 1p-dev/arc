@@ -22,7 +22,7 @@ import UiSurface, { type UiPress } from "../src/components/ui-cards/UiSurface";
 import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text. */
 const PROSE =
@@ -57,7 +57,7 @@ function Mount({ record, before, after }: { record: CardRecord; before?: string;
           className={framing === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}
         >
           {head ? <CardHead head={head} /> : null}
-          <UiSurface card={withHeadLine(record)} onAction={onAction} readOnly={false} density="comfortable" live />
+          <UiSurface card={record} onAction={onAction} readOnly={false} density="comfortable" live />
         </div>
         {after ? (
           <div className={PROSE}>

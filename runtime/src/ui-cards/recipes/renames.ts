@@ -23,9 +23,8 @@
  * migration renames nothing to a retired name, and a stored card that carries
  * one keeps its spec and draws as before, the name a historical label.
  *
- * The table is JSON (`renames.json`) so the chat's tests read the same one
- * (`ui/src/components/ui-cards/chat/frame.test.ts`). Zero imports but that
- * file: the migration reads it without the recipe set.
+ * The table is JSON (`renames.json`). Zero imports but that file: the
+ * migration reads it without the recipe set.
  */
 
 import RENAMES_FILE from "./renames.json" with { type: "json" };

@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, recipesOfSkill, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
-import { RETIRED_CARD_KEY } from "../../ui-cards/types.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
   buildUiCardsSection,
@@ -134,7 +133,7 @@ describe("the nano layer", () => {
 
   it("starts from a recipe and never says the retired word", () => {
     for (const text of [UI_CARDS_NANO, UI_CARDS_NANO_SANDBOXED]) {
-      expect(text).not.toMatch(new RegExp(`${RETIRED_CARD_KEY}|user_prompt|quick list|dataShape|\\{`, "i"));
+      expect(text).not.toMatch(/template|user_prompt|quick list|dataShape|\{/i);
     }
     // A recipe when one is close, components otherwise, and nothing calls components the slow or second choice.
     expect(NANO).not.toMatch(/a lot to show|quick, simple ask|only when no recipe/);

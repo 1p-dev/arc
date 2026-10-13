@@ -23,7 +23,7 @@ import AnsweredTag from "../src/components/ui-cards/components/AnsweredTag";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION, REOPEN_ACTION } from "../src/components/ui-cards/host/canon";
 import FLASHCARDS from "../../runtime/assets/ui-cards/recipes/flip-cards.json";
 
@@ -162,7 +162,7 @@ function Mount({ id, shown, initial }: { id: string; shown: Shown; initial: Card
   const settled = record.state === "answered" || record.state === "closed";
   const answered = record.state === "answered" ? (answeredBy ?? true) : record.state === "closed" ? true : undefined;
   const surface = {
-    card: withHeadLine(record),
+    card: record,
     onAction: send,
     readOnly: settled || sending !== undefined,
     answered,

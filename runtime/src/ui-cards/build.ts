@@ -363,9 +363,7 @@ function locateInPatches(path: string, patches: readonly DataPatch[]): string {
  * What `ui_update`'s arguments do to a card, decided without touching the store.
  *
  * Patches address the data model the card's components bind, the data the
- * agent gave `ui_show`. A card shown before recipes is
- * its stored components, frozen (DECISIONS 60): its data model is patched the
- * same way.
+ * agent gave `ui_show`.
  */
 export function planCardUpdate(
   card: CardRecord,

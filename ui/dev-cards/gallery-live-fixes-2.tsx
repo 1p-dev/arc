@@ -33,7 +33,7 @@ import UiSurface from "../src/components/ui-cards/UiSurface";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../src/components/ui-cards/host/canon";
 import SLOTS_RECIPE from "../../runtime/assets/ui-cards/recipes/time-slots.json";
 import FLASHCARDS from "../../runtime/assets/ui-cards/recipes/flip-cards.json";
@@ -337,7 +337,7 @@ function Mount({ record }: { record: CardRecord }) {
       <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} data-frame={frame} className={frame === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
         {head ? <CardHead head={head} /> : null}
         <UiSurface
-          card={withHeadLine(record)}
+          card={record}
           // A press is recorded on the mount, never sent: the shooter reads which control a tap reached.
           onAction={(press) => {
             document.body.setAttribute("data-last-press", press.name);

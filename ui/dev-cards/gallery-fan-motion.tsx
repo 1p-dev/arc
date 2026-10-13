@@ -17,7 +17,7 @@ import UiSurface from "../src/components/ui-cards/UiSurface";
 import type { CardRecord } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 import retiredFan from "../../runtime/src/ui-cards/fixtures/retired-fanned-cards.json";
 
 const PROSE =
@@ -87,7 +87,7 @@ function Gallery() {
           </div>
           <div data-ui-cards="mount" data-ui-id={record.uiId} data-state={record.state} data-frame={framing} className={framing === "frame" ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
             {head ? <CardHead head={head} /> : null}
-            <UiSurface card={withHeadLine(record)} onAction={() => undefined} readOnly={false} density="comfortable" live />
+            <UiSurface card={record} onAction={() => undefined} readOnly={false} density="comfortable" live />
           </div>
           <div className={PROSE}>
             <p>Want me to compare prices across them?</p>

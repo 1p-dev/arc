@@ -93,6 +93,7 @@ Both tools are force-loaded on every ordinary agent's turn beside `todo` and `ti
 | `recipe` and `data` | The recipe used as it is: its components over the agent's data (see the fill, below). It draws the recipe whatever else is sent: `components` beside them are ignored, and the result's `hint` says so, shown or refused. The rebuild reads the call by the same test (`isRecipeFill`). |
 | `title` and `components`, no `recipe` | The agent's own card, with `data`, `summary`, `wait` and `finalActions` as given: a custom layout. |
 | `recipe` and `components`, no `data` | The adapt path: the agent fetched the recipe and sends its components back changed. The components are drawn as the agent's own card and the recipe's name is dropped, so the record carries no `recipe`; the rebuild draws the same. |
+| Neither `recipe` nor `components` | Refused at `/components`, with recipes to start from. A call from the template phase (`template` and `data`, never released) is one of these: `template` is no argument of `ui_show`. |
 
 **Where it shows** (planning/panels phase 3, ruling 45). `placement: "chat"`, the default, draws the card in the reply. `placement: "tab"` draws it in a tab beside the web chat (a panels tab of kind `card`, `source: { uiId }`), for something the person works through while the conversation goes on (a quiz, flashcards, a long form); `tabId`, from an earlier result, shows the card in that card tab instead of opening another, the next question of a quiz. The card is built, stored, checked against the one waiting card a turn and answered exactly as in the chat; only where it draws differs. The result gains `tabId` and says the chat points to it, and the transcript's `ui_show` entry draws a one-line pointer with a button that brings the tab forward or opens it again (`components/panels/CardTabPointer.tsx`), while the tab draws the card with the chat's own mount. A channel turn and a sandboxed run have no tabs: the card draws in the chat as before and the result's hint says so. A tab only ever shows a card its own chat showed (`panels/card-owner.ts`, registered by the cards install), and a `tabId` that is not one of the chat's card tabs opens a new tab. The builder and the rebuild read neither argument.
 
@@ -110,7 +111,6 @@ The refusals:
 - `ui_unsupported_channel`: the turn's replies go to a channel that cannot show the card (see Channels).
 - `ui_card_waiting`, with `waitingFor`: one waiting card per turn. A second card that waits is refused while the first card this run showed is still open, so an agent cannot ask the next quiz question before the answer to this one. A display card beside it is allowed, and so is the next waiting card once the first is answered, closed or dismissed, or on the next turn. The turn is the run id; the last 512 turns are remembered.
 - `ui_store_unavailable`: the card was valid but could not be stored.
-- A call that still passes the key templates used before recipes (`template`) is refused with the recipe to start from.
 
 A recipe's old name (see Recipes) is accepted for one release and answered under its new name, with a hint saying so; a retired recipe's name is refused with the one to use instead.
 
@@ -183,7 +183,7 @@ A shown card is one `CardRecord` (`runtime/src/ui-cards/types.ts`) and one row o
 | `sessionKey`, `projectId`, `ownerAgentId` | Where it was shown and by whom |
 | `title`, `summary` | The card's head |
 | `spec`, `data` | The normalised components and the data model they bind |
-| `recipe` | `{ name }` for a card stored before recipes, `{ name, filled: true }` for a fill; absent for a composed card |
+| `recipe` | `{ name, filled: true }` for a fill; absent for a composed card. A row migration `2026-10-09-ui-cards-recipes` froze from the template phase holds `{ name }`. Nothing reads a card differently by it. |
 | `finalActions`, `wait` | What answers it, and whether it waits |
 | `round`, `revision` | The round moves on a reopen; the revision moves on every change |
 | `state` | `open`, `pending`, `answered` or `closed` |
@@ -206,13 +206,13 @@ The states move like this:
 
 ### Rebuilt from the transcript
 
-The transcript is the truth. The assistant entry holding the `ui_show` call (its arguments) and the tool result (its `uiId`) are enough to build the card again, deterministically, and `runtime/src/ui-cards/rebuild.ts` does so: it walks the active branch of a session's transcript and replays every `ui_show` through the same builder, every `ui_update` through the same plan, and every answering entry through the same marker parser. A filled card is rebuilt from the card its result's details kept. A card stored before recipes cannot be drawn from its arguments, since nothing expands a template any more, so the stored row is carried through as it is.
+The transcript is the truth. The assistant entry holding the `ui_show` call (its arguments) and the tool result (its `uiId`) are enough to build the card again, deterministically, and `runtime/src/ui-cards/rebuild.ts` does so: it walks the active branch of a session's transcript and replays every `ui_show` through the same builder, every `ui_update` through the same plan, and every answering entry through the same marker parser. A filled card is rebuilt from the card its result's details kept. A call whose arguments do not build is left out with its updates and answers; that includes every call from the template phase, which sent no components, so a rebuild drops those rows and the chat draws nothing in their place (ruling 76: templates were never released, nothing from them is carried).
 
 The watcher in `runtime/src/ui-cards/watch.ts` subscribes to the transcript's append certificates. A rewind, a reset, a truncation or a replaced file marks that transcript's rows stale; deleting a session and restoring one from the trash call `markUiCardsSessionStale`. The read RPCs rebuild a stale session, or one whose row has gone, before they answer, and a rebuild keeps a press still in flight.
 
 ### Reading a card
 
-`ui.cards.get { uiId, sessionKey? }` and `ui.cards.list { sessionKey }` (`runtime/src/ui-cards/rpc.ts`) are READ scope. Before answering they give back any lock held past its two minutes. A card the runtime does not know is `{ card: null }`, not an error, and the chat draws nothing in its place. Media handles are resolved for the reader on the way out, and the owner's own chat also receives the vault capture tickets for an open card's secret fields (see Security). A filled card goes out without its `recipe` field, because the chat reads `recipe` as a card stored before recipes and heads and frames those differently.
+`ui.cards.get { uiId, sessionKey? }` and `ui.cards.list { sessionKey }` (`runtime/src/ui-cards/rpc.ts`) are READ scope. Before answering they give back any lock held past its two minutes. A card the runtime does not know is `{ card: null }`, not an error, and the chat draws nothing in its place. Media handles are resolved for the reader on the way out, and the owner's own chat also receives the vault capture tickets for an open card's secret fields (see Security). A card goes out as the store reads it, its `recipe` included; the chat heads and frames every card by its components and never by its recipe.
 
 Every move the store makes is published in process (`runtime/src/ui-cards/events.ts`) and sent as `ui.cards.changed { uiId, sessionKey, state, round, revision }` to the connections subscribed to that chat only (`runtime/src/gateway/server/ui-cards-events.ts`). The event carries the numbers, never the card: an open page compares them with what it drew and reads the card again once.
 

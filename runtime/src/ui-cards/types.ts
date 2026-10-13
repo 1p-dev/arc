@@ -33,23 +33,14 @@ export type CardState = "open" | "pending" | "answered" | "closed";
 export type PictureHandle = { src: string };
 
 /**
- * The a2ui recipe a stored card came from, by name. A card shown before
- * recipes carries one (DECISIONS 60): the migration kept the name it was
- * shown by, and the card is its stored components, frozen. A card an agent
- * filled from a recipe (`ui_show { recipe, data }`, DECISIONS 68) carries one
- * marked `filled`: it is the recipe's components over the agent's data, built
- * and kept like any card sent as components. A card an agent sends as its own
- * components carries none.
+ * The a2ui recipe a stored card came from, by name. A card an agent filled
+ * from a recipe (`ui_show { recipe, data }`, DECISIONS 68) carries one marked
+ * `filled`: it is the recipe's components over the agent's data, built and
+ * kept like any card sent as components. A card an agent sends as its own
+ * components carries none. A row migration `2026-10-09-ui-cards-recipes`
+ * froze carries the name alone; nothing reads it differently (DECISIONS 76).
  */
 export type CardRecipeRef = { name: string; filled?: true };
-
-/**
- * The key `ui_show` took a card's name under before recipes (DECISIONS 60), the one place it is spelt. It lives on
- * only in transcripts written before them: the rebuild reads it to carry a migrated card through as stored
- * (`rebuild.ts`), and `ui_show` refuses a call that still passes it with the recipe to start from. The column the
- * cards were stored under by it, `template_json`, is gone from the store (DECISIONS 76).
- */
-export const RETIRED_CARD_KEY = "template";
 
 /**
  * The stored card, one row of `ui_instances`. A cache and a lock rebuilt from

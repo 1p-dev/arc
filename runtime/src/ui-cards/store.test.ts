@@ -28,7 +28,7 @@ import { buildUiResponseMarker } from "./compose.js";
 import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
-import { type CardRecord, RETIRED_CARD_KEY } from "./types.js";
+import type { CardRecord } from "./types.js";
 
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);
 
@@ -397,7 +397,7 @@ describe("both shapes of the table: with the old template_json column and withou
     expect(pending?.state).toBe("pending");
     expect(answered).toMatchObject({ state: "answered", data: { plan: "free" }, answeredEntryId: "u1", recipe: { name: "pick-one" } });
 
-    const rebuilt = rebuildSessionCards({ entries: transcript(), sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => cards.get(uiId) });
+    const rebuilt = rebuildSessionCards({ entries: transcript(), sessionKey: SESSION, agentId: "main", deps });
     expect(rebuilt).toHaveLength(1);
     expect(rebuilt[0]).toMatchObject({ uiId: UI_ID, state: "answered", answeredEntryId: "u1", data: { body: "Send it?" } });
     cards.replaceSession(SESSION, rebuilt);
@@ -423,7 +423,7 @@ describe("both shapes of the table: with the old template_json column and withou
     expect(legacy.prepare("SELECT template_json FROM ui_instances").all()).toEqual([{ template_json: null }]);
   });
 
-  it("reads a card the migration froze by its recipe, and never reads the old reference beside it", () => {
+  it("reads a card the migration froze by its recipe, never reads the old reference beside it, and lets a rebuild drop it (DECISIONS 76)", () => {
     const legacy = withColumn();
     // What 0.3.286 stored for a card shown from a template, then what the migrations made of it.
     legacy
@@ -436,21 +436,20 @@ describe("both shapes of the table: with the old template_json column and withou
     recipeShapesMigration.run({ db: legacy, log: quiet });
     const cards = createUiInstancesStore({ db: legacy, now: () => T0 });
     expect(cards.get(UI_ID)?.recipe).toEqual({ name: "yes-or-no" });
-    expect(cards.get(UI_ID)).not.toHaveProperty(RETIRED_CARD_KEY);
-
-    // The rebuild carries it through as stored; the old reference is not carried into the row it writes.
-    const oldCall: TranscriptEntry[] = [
-      { type: "message", id: "a1", parentId: null, timestamp: "t0", message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { [RETIRED_CARD_KEY]: "confirm", title: "Send the report?" } }] } },
-      { type: "message", id: "r1", parentId: "a1", timestamp: "t0", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } },
-    ];
-    const before = cards.get(UI_ID);
-    cards.replaceSession(SESSION, rebuildSessionCards({ entries: oldCall, sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => cards.get(uiId) }));
-    expect(cards.get(UI_ID)).toEqual(before);
-    expect(legacy.prepare("SELECT template_json FROM ui_instances").get()).toEqual({ template_json: null });
+    expect(cards.get(UI_ID)).not.toHaveProperty("template");
 
     // A row holding the old reference and no recipe (what the template image wrote) reads as a card with none.
     legacy.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"name":"confirm","version":1,"args":{}}');
     expect(cards.get(UI_ID)).not.toHaveProperty("recipe");
+
+    // Its call sent no components, so a rebuild of its chat draws nothing for it and the row goes with the rest.
+    const oldCall: TranscriptEntry[] = [
+      { type: "message", id: "a1", parentId: null, timestamp: "t0", message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { template: "confirm", title: "Send the report?" } }] } },
+      { type: "message", id: "r1", parentId: "a1", timestamp: "t0", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } },
+    ];
+    cards.replaceSession(SESSION, rebuildSessionCards({ entries: oldCall, sessionKey: SESSION, agentId: "main", deps }));
+    expect(cards.get(UI_ID)).toBeNull();
+    expect(cards.listBySession(SESSION)).toEqual([]);
   });
 
   describe("the hand-run drop, on a file in WAL mode with the store held open across it", () => {

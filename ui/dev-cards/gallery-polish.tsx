@@ -17,7 +17,7 @@ import UiSurface from "../src/components/ui-cards/UiSurface";
 import type { CardRecord, CardSpec } from "../src/components/ui-cards/host/cardRecord";
 import { CardHead } from "../src/components/ui-cards/chat/CardHead";
 import { cardFrame } from "../src/components/ui-cards/chat/frame";
-import { cardHead, withHeadLine } from "../src/components/ui-cards/chat/head";
+import { cardHead } from "../src/components/ui-cards/chat/head";
 
 /** The reply's prose block, as markdown.tsx draws an agent's text (copied, so it can drift). */
 const PROSE =
@@ -199,7 +199,7 @@ function Mount({ record: card }: { record: CardRecord }) {
       </div>
       <div data-ui-cards="mount" data-ui-id={card.uiId} data-state={card.state} data-frame={cardFrame(card)} className={framed ? "ui-card uc-mount uc-frame" : "ui-card uc-mount"}>
         {head ? <CardHead head={head} /> : null}
-        <UiSurface card={withHeadLine(card)} onAction={() => {}} readOnly={false} density="comfortable" live />
+        <UiSurface card={card} onAction={() => {}} readOnly={false} density="comfortable" live />
       </div>
       <div className={PROSE}>
         <p>Shall I look into any of these?</p>

@@ -162,8 +162,8 @@ describe("ui.cards.list", () => {
 
 describe("the wire", () => {
   // The migration froze a card shown before recipes and left the old reference beside its recipe
-  // (`2026-10-09-ui-cards-recipes`), on mai and host.example.com until the column is dropped by hand; the UI reads `recipe` and no
-  // other name for it, and the old reference is never read (DECISIONS 76).
+  // (`2026-10-09-ui-cards-recipes`), on mai and host.example.com until the column is dropped by hand; the old reference is never
+  // read (DECISIONS 76). A card goes out as the store reads it, its recipe with it.
   const OLD_REFERENCE = '{"name":"confirm","version":1,"args":{"title":"Send it?"}}';
   /** The table as mai and host.example.com still have it: the store's own, with the old column beside it. */
   const withOldColumn = () => db.exec("ALTER TABLE ui_instances ADD COLUMN template_json TEXT");
@@ -202,22 +202,32 @@ describe("the wire", () => {
     expect((payload as { card: CardRecord }).card).not.toHaveProperty("recipe");
   });
 
-  it("keeps a filled card's recipe in the store and sends the card as the components it is, from get, list and a rebuild (DECISIONS 68)", async () => {
-    // The chat reads `recipe` as a card shown before recipes and heads and frames it its own way (chat/head.ts,
-    // chat/frame.ts); a filled card draws as its components sent with that data do.
-    store.create(card({ recipe: { name: "route-rows", filled: true } }), { transcriptPath: "/tmp/a.jsonl" });
-    expect(store.get(UI_ID)?.recipe).toEqual({ name: "route-rows", filled: true });
+  it("sends a filled card with the recipe it came from, as the store keeps it, from get, list and a rebuild (DECISIONS 68)", async () => {
+    // The chat reads no card by its recipe (DECISIONS 76), so the wire carries the record as it is.
+    const filled = card({ recipe: { name: "route-rows", filled: true } });
+    store.create(filled, { transcriptPath: "/tmp/a.jsonl" });
     expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"route-rows","filled":true}' });
     const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
     const [, listed] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
     for (const sent of [(got as { card: CardRecord }).card, (listed as { cards: CardRecord[] }).cards[0]]) {
-      expect(sent).toEqual(card());
+      expect(sent).toEqual(filled);
     }
     store.markStaleBySession(SESSION);
     rebuild.mockReturnValue([card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" })]);
     const [, rebuilt] = await call(UI_CARDS_LIST_METHOD, { sessionKey: SESSION });
-    expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([card({ state: "answered", answeredEntryId: "e1" })]);
-    expect(store.get(UI_ID)?.recipe).toEqual({ name: "route-rows", filled: true });
+    expect((rebuilt as { cards: CardRecord[] }).cards).toEqual([card({ recipe: { name: "route-rows", filled: true }, state: "answered", answeredEntryId: "e1" })]);
+  });
+
+  it("answers no card where a rebuild left one out, as for a call from the template phase (DECISIONS 76)", async () => {
+    // The row the migration froze, then a transcript rewrite: the rebuild draws nothing for its call, and the chat is
+    // told there is no card, which it draws as nothing.
+    store.create(card({ recipe: { name: "yes-or-no" } }), { transcriptPath: "/tmp/a.jsonl" });
+    store.markStaleBySession(SESSION);
+    rebuild.mockReturnValue([]);
+    const [ok, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
+    expect(ok).toBe(true);
+    expect(payload).toEqual({ card: null });
+    expect(store.get(UI_ID)).toBeNull();
   });
 });
 
