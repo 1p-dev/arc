@@ -234,3 +234,18 @@ describe("opening an open tab again", () => {
   });
 });
 
+describe("a file tab stepped through its folder (ruling 39)", () => {
+  it("says the file now on screen, and an agent's reopen shows the file it asked for again", () => {
+    let state = open(EMPTY_PANELS_STATE, "a.jpg", "photos/a.jpg").state;
+    expect(describePanelTabs(state)).toEqual(['t1 "a.jpg" (file, visible): "photos/a.jpg" in workspace "ws1"']);
+    state = applied(savePanelView(state, "t1", { selected: "photos/c.jpg", scroll: null })).state;
+    expect(describePanelTabs(state)).toEqual([
+      't1 "a.jpg" (file, visible): "photos/a.jpg" in workspace "ws1", shows the file "photos/c.jpg"',
+    ]);
+    state = applied(savePanelView(state, "t1", { scroll: 0.5 })).state;
+    const reopened = open(state, "a.jpg", "photos/a.jpg").state;
+    expect(reopened.tabs).toHaveLength(1);
+    expect(reopened.tabs[0]?.view).toBeUndefined();
+    expect(describePanelTabs(reopened)).toEqual(['t1 "a.jpg" (file, visible): "photos/a.jpg" in workspace "ws1"']);
+  });
+});

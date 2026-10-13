@@ -28,11 +28,6 @@ export type PanelsApi = {
   saveView: (tabId: string, view: PanelTabView) => void;
   /** The person edited and saved a file in a tab; the agent is told silently, so it reads the file again. */
   fileSaved: (tabId: string, path: string) => void;
-  /**
-   * Show another file in the same tab, in its place (a page's file tab stepping through its folder, ruling 39).
-   * Only a page's own tabs offer it: a chat's tabs are the agent's to know about, one open or close at a time.
-   */
-  retarget?: (tabId: string, input: { title: string; source: PanelTab["source"] }) => void;
 };
 
 const SAVE_VIEW_AFTER_MS = 400;

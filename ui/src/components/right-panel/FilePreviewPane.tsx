@@ -715,6 +715,7 @@ export default function FilePreviewPane({
             mimeType={mimeType}
             editorMode={editorMode}
             onEditorModeChange={setEditorMode}
+            assets={mdLinkResolver}
           />
         ) : loading ? (
           <div className="flex h-full items-center justify-center">

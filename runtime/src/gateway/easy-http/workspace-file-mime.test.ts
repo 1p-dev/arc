@@ -18,4 +18,12 @@ describe("workspaceFileMime", () => {
     expect(workspaceFileMime("/w/a.mp4")).toBe("video/mp4");
     expect(workspaceFileMime("/w/a.bin")).toBe("application/octet-stream");
   });
+
+  it("serves what an HTML preview loads from its folder with its own type, and HTML itself as a download", () => {
+    expect(workspaceFileMime("/w/site/style.css")).toBe("text/css; charset=utf-8");
+    expect(workspaceFileMime("/w/site/main.js")).toBe("text/javascript; charset=utf-8");
+    expect(workspaceFileMime("/w/site/app.mjs")).toBe("text/javascript; charset=utf-8");
+    expect(workspaceFileMime("/w/site/font.woff2")).toBe("font/woff2");
+    expect(workspaceFileMime("/w/site/index.html")).toBe("application/octet-stream");
+  });
 });

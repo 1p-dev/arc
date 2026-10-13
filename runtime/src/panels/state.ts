@@ -104,7 +104,14 @@ export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelRe
     // reopening it from a link keeps the name it has, since the link only knows a path (the 2026-10-13 report:
     // "Local logo PDF" became "Local_Logo.pdf").
     const keepTitle = input.actor === "operator";
-    const tab = { ...existing, title: keepTitle ? existing.title : title.title, source: input.source } as PanelTab;
+    // A file tab the person stepped on to another file in its folder (its view's `selected`, ruling 39) shows the
+    // file asked for again, from the top.
+    let view = existing.view;
+    if (existing.kind === "file" && view && "selected" in view) {
+      const { selected: _selected, scroll: _scroll, ...rest } = view;
+      view = Object.keys(rest).length > 0 ? rest : undefined;
+    }
+    const tab = { ...existing, title: keepTitle ? existing.title : title.title, source: input.source, view } as PanelTab;
     const tabs = state.tabs.map((t) => (t.id === existing.id ? tab : t));
     return {
       ok: true,
@@ -319,6 +326,14 @@ function viewString(tab: PanelTab, key: string): string | null {
  * back to the start is told too). A scroll position is saved, never told.
  */
 export function describePanelTabView(tab: PanelTab, options: { always?: boolean } = {}): string | null {
+  if (tab.kind === "file") {
+    // The person stepped through the file's folder with previous and next (ruling 39): the file now on screen.
+    const shown = viewString(tab, "selected") ?? tab.source.path ?? "";
+    if (!options.always && shown === (tab.source.path ?? "")) {
+      return null;
+    }
+    return `shows the file ${quotedValue(shown)}`;
+  }
   if (tab.kind === "folder") {
     const selected = viewString(tab, "selected");
     if (selected) {

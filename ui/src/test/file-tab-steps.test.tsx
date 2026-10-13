@@ -82,21 +82,36 @@ describe("a page's file tab", () => {
     expect(screen.getByTestId("file-pane").textContent).toBe("photos/b.jpg");
   });
 
-  it("is not offered on a chat's file tab, which is the agent's to follow", async () => {
-    const chat: PanelsApi = {
-      state: { tabs: [{ id: "t1", kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" }, openedBy: "agent", openedAt: 1 }], activeTabId: "t1", rev: 1 },
+  it("steps a chat's file tab through its saved view, which the agent hears, and back to its own file", async () => {
+    const saveView = vi.fn();
+    const chat = (view?: Record<string, string>): PanelsApi => ({
+      state: {
+        tabs: [{ id: "t1", kind: "file", title: "b.jpg", source: { workspaceId: "ws1", path: "photos/b.jpg" }, view, openedBy: "agent", openedAt: 1 }],
+        activeTabId: "t1",
+        rev: 1,
+      },
       loaded: true,
       activeTab: null,
       open: vi.fn(),
       focus: vi.fn(),
       close: vi.fn(),
-      saveView: vi.fn(),
+      saveView,
       fileSaved: vi.fn(),
-    };
-    render(<Page chat={chat} />);
+    });
+    const view = render(<Page chat={chat()} />);
+    await screen.findByText("2 / 3");
+    fireEvent.click(screen.getByRole("button", { name: "Next file" }));
+    expect(saveView).toHaveBeenLastCalledWith("t1", { selected: "photos/c.jpg", scroll: null });
+
+    // The runtime's answer: the tab now shows c.jpg, named by it.
+    view.rerender(<Page chat={chat({ selected: "photos/c.jpg" })} />);
     await act(async () => undefined);
-    await waitFor(() => expect(screen.getByTestId("file-pane")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Next file" })).toBeNull();
-    expect(api.listNamedWorkspaceFiles).not.toHaveBeenCalled();
+    expect(screen.getByTestId("file-pane").textContent).toBe("photos/c.jpg");
+    expect(screen.getByRole("button", { name: "Close c.jpg" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("3 / 3")).toBeTruthy());
+
+    // Back to the file the agent opened: the selection is cleared rather than set to it.
+    fireEvent.click(screen.getByRole("button", { name: "Previous file" }));
+    expect(saveView).toHaveBeenLastCalledWith("t1", { selected: null, scroll: null });
   });
 });

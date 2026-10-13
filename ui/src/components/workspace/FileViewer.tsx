@@ -10,6 +10,7 @@ import { canShowPdfInFrame, pdfDownloadName } from "@/lib/inline-pdf";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import CodeViewer from "@/components/workspace/CodeViewer";
+import { rewriteHtmlAssets } from "./html-asset-urls";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 
@@ -612,12 +613,36 @@ function HtmlPreview({
   content,
   fileName,
   className,
+  resolver,
 }: {
   content: string;
   fileName?: string;
   className?: string;
+  /** The file's workspace folder: its own stylesheets, scripts and pictures load from there (html-asset-urls.ts). */
+  resolver?: MarkdownLinkResolver;
 }) {
   const [loaded, setLoaded] = useState(false);
+  // The page as drawn: the file's text with its relative references pointed at the workspace. Null while that is
+  // worked out, so the page never paints once bare and again styled.
+  const [page, setPage] = useState<string | null>(resolver ? null : content);
+  const baseDir = resolver?.baseDir;
+  const resolveAssetUrl = resolver?.resolveAssetUrl;
+  useEffect(() => {
+    if (baseDir === undefined || !resolveAssetUrl) {
+      setPage(content);
+      return;
+    }
+    let cancelled = false;
+    setPage(null);
+    rewriteHtmlAssets(content, baseDir, resolveAssetUrl)
+      .catch(() => content)
+      .then((rewritten) => {
+        if (!cancelled) setPage(rewritten);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [content, baseDir, resolveAssetUrl]);
   return (
     <div className={cn("relative h-[80vh] w-full bg-white", className)}>
       {!loaded && (
@@ -625,10 +650,11 @@ function HtmlPreview({
           <ViewerSpinner label="Rendering preview..." />
         </div>
       )}
+      {page === null ? null : (
       <iframe
-        key={content}
+        key={page}
         title={fileName || "html-preview"}
-        srcDoc={content}
+        srcDoc={page}
         sandbox="allow-scripts"
         onLoad={() => setLoaded(true)}
         className={cn(
@@ -637,6 +663,7 @@ function HtmlPreview({
           className,
         )}
       />
+      )}
     </div>
   );
 }
@@ -799,7 +826,7 @@ export default function FileViewer({
       );
     }
 
-    return <HtmlPreview content={content} fileName={fileName} className={className} />;
+    return <HtmlPreview content={content} fileName={fileName} className={className} resolver={mdLinkResolver} />;
   }
 
   if (mime.startsWith("image/")) {

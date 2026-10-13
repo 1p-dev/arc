@@ -235,12 +235,12 @@ export default function PanelHost({
                   <button
                     type="button"
                     className="min-w-0 max-w-[14rem] truncate text-left"
-                    title={tab.title}
+                    title={shownTitle(tab)}
                     data-panels-title={state.tabs.length === 1 ? "" : undefined}
                     aria-current={active ? "true" : undefined}
                     onClick={() => focus(tab.id)}
                   >
-                    {tab.title}
+                    {shownTitle(tab)}
                   </button>
                   <button
                     type="button"
@@ -256,7 +256,7 @@ export default function PanelHost({
                         ? ""
                         : "pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 focus-visible:pointer-events-auto",
                     )}
-                    aria-label={`Close ${tab.title}`}
+                    aria-label={`Close ${shownTitle(tab)}`}
                     title="Close tab"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -316,6 +316,17 @@ export default function PanelHost({
   );
 }
 
+/** A file tab's file on screen: the one stepped to with previous and next (its view's `selected`, ruling 39), else its own. */
+function shownFilePath(tab: PanelTab): string | undefined {
+  return tab.kind === "file" && typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : tab.source.path;
+}
+
+/** A tab's name on the band: a file tab stepped on to another file is named by that file. */
+function shownTitle(tab: PanelTab): string {
+  const shown = shownFilePath(tab);
+  return tab.kind === "file" && shown && shown !== tab.source.path ? fileTabTitle(shown) : tab.title;
+}
+
 /** A link the band may offer: http(s) or a path on this site, never another scheme, whatever the stored state says. */
 function safeHref(url: string | undefined): string | undefined {
   if (!url) return undefined;
@@ -356,32 +367,37 @@ function PanelTabContent({
   );
 
   switch (tab.kind) {
-    case "file":
-      return workspaceId && path ? (
-        <FileTabSteps tab={tab} workspaceId={workspaceId} path={path} panels={panels}>
-        {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path })} /> : null}
-        <ScrollMemory
-          saved={typeof tab.view?.scroll === "number" ? tab.view.scroll : undefined}
-          onSave={(scroll) => panels.saveView(tab.id, { scroll })}
-        >
-          <FilePreviewPane
-            target={{ workspaceId, path }}
-            mode="wide"
-            onClose={onClose}
-            refreshNonce={refreshNonce}
-            onOpenPath={openFileInTab}
-            onRenamed={(renamed) => {
-              openFileInTab(renamed);
-              panels.close(tab.id);
-            }}
-            onSaved={(saved) => panels.fileSaved(tab.id, saved)}
-            line={typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
-          />
-        </ScrollMemory>
+    case "file": {
+      const shown = shownFilePath(tab);
+      return workspaceId && path && shown ? (
+        <FileTabSteps tab={tab} workspaceId={workspaceId} path={shown} panels={panels}>
+          {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: shown })} /> : null}
+          <ScrollMemory
+            // Another file in the tab starts at its own top, not where the last one was left.
+            key={shown}
+            saved={typeof tab.view?.scroll === "number" ? tab.view.scroll : undefined}
+            onSave={(scroll) => panels.saveView(tab.id, { scroll })}
+          >
+            <FilePreviewPane
+              target={{ workspaceId, path: shown }}
+              mode="wide"
+              onClose={onClose}
+              refreshNonce={refreshNonce}
+              onOpenPath={openFileInTab}
+              onRenamed={(renamed) => {
+                openFileInTab(renamed);
+                panels.close(tab.id);
+              }}
+              onSaved={(saved) => panels.fileSaved(tab.id, saved)}
+              // The agent's highlighted lines belong to the file it opened, not to one stepped to.
+              line={shown === path && typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
+            />
+          </ScrollMemory>
         </FileTabSteps>
       ) : (
         <Unsupported tab={tab} />
       );
+    }
     case "folder":
       return workspaceId ? (
         <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} onChatAboutFile={onChatAboutFile} />
@@ -621,10 +637,11 @@ function useFolderNeighbours(workspaceId: string | null, path: string) {
 }
 
 /**
- * Previous and next file on a page's file tab, on the band and with ← and →, so a folder can be gone through like a
+ * Previous and next file on a file tab, on the band and with ← and →, so a folder can be gone through like a
  * slideshow (operator, 2026-10-13: "the left right buttons on the preview should show", as the retired pop-up had).
- * The next file takes this tab's place (`retarget`). Only a page's own tabs: a chat's tabs are the agent's to follow,
- * and its Files tab has these already.
+ * The file stepped to is the tab's saved view (`selected`, ruling 39), the one channel a tab has for what it shows:
+ * a chat's agent hears where the person ended up, merged with the rest, and a reopen by the agent shows its own
+ * file again.
  */
 function FileTabSteps({
   tab,
@@ -635,21 +652,21 @@ function FileTabSteps({
 }: {
   tab: PanelTab;
   workspaceId: string;
+  /** The file on screen. */
   path: string;
   panels: PanelsApi;
   children: ReactNode;
 }) {
-  const { retarget } = panels;
-  const neighbours = useFolderNeighbours(retarget ? workspaceId : null, path);
+  const neighbours = useFolderNeighbours(workspaceId, path);
   const slot = usePanelControlsSlot();
+  const { saveView } = panels;
   const step = useCallback(
     (to: WorkspaceDirEntry | null | undefined) => {
-      if (!to || !retarget) return;
-      retarget(tab.id, { title: fileTabTitle(to.path), source: { workspaceId, path: to.path } });
+      if (!to) return;
+      saveView(tab.id, { selected: to.path === tab.source.path ? null : to.path, scroll: null });
     },
-    [retarget, tab.id, workspaceId],
+    [saveView, tab.id, tab.source.path],
   );
-  if (!retarget) return <>{children}</>;
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const direction = stepDirection(event);
     if (!direction) return;

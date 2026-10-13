@@ -144,6 +144,16 @@ const WORKSPACE_MIME: Record<string, string> = {
   ".md": "text/markdown",
   ".json": "application/json",
   ".csv": "text/csv",
+  // What an HTML file previewed in a tab loads from its own folder (planning/panels ruling 43): with `nosniff` a
+  // stylesheet or a script served as octet-stream is refused. HTML itself stays a download here, so a page opened by
+  // its link never runs on the instance's origin; a preview draws it in a sandboxed frame from its text.
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
 };
 
 // Cache the token discovered from openclaw.json so we don't hit the disk on

@@ -153,6 +153,34 @@ describe("moving inside a tab (planning/panels phase 2)", () => {
   });
 });
 
+describe("stepping a file tab through its folder (ruling 39)", () => {
+  it("tells the file the person ended on, once per window, and nothing when they come back to where they were", async () => {
+    const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
+    const notices = createPanelNotices({ deliver, windowMs: 60_000 });
+    let state = ok(
+      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "a.jpg", source: { workspaceId: "w", path: "p/a.jpg" }, actor: "agent", now: 1 }),
+    ).state;
+    for (const view of [{ selected: "p/b.jpg" }, { selected: "p/c.jpg", scroll: null }]) {
+      const saved = ok(savePanelView(state, "t1", view));
+      notices.record("s1", saved.change, state, saved.state);
+      state = saved.state;
+    }
+    await notices.flushAll();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0]![0].text).toBe(
+      'The person moved within a tab beside the chat: t1 "a.jpg" (file) shows the file "p/c.jpg". This is information about their screen, not a request.',
+    );
+    deliver.mockClear();
+    for (const view of [{ selected: "p/b.jpg" }, { selected: "p/c.jpg" }]) {
+      const saved = ok(savePanelView(state, "t1", view));
+      notices.record("s1", saved.change, state, saved.state);
+      state = saved.state;
+    }
+    await notices.flushAll();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
 describe("a file the person saved", () => {
   it("is told with its path and tab, and asks the agent to read it again", async () => {
     const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);

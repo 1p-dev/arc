@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useMemo, useEffect, useRef, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Plate,
   PlateContent,
@@ -34,6 +34,7 @@ import { ListPlugin } from "@platejs/list/react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import { TableCellHeaderPlugin, TableCellPlugin, TablePlugin, TableRowPlugin } from "@platejs/table/react";
 import remarkGfm from "remark-gfm";
+import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import {
   Heading1,
   Heading2,
@@ -80,18 +81,43 @@ function TableHeaderCellElement(props: PlateElementProps) {
   return <PlateElement {...props} as="th" className="border border-border bg-muted px-3 py-1.5 text-left font-semibold" />;
 }
 
+/**
+ * Where a Markdown file being edited sits, so its relative pictures (`img/chart.png`) draw from the workspace, as
+ * they do in the file's read view: the folder, and the signed link for a workspace path (FilePreviewPane's).
+ */
+export type MarkdownAssets = { baseDir: string; resolveAssetUrl: (path: string) => Promise<string> };
+export const MarkdownAssetsContext = createContext<MarkdownAssets | null>(null);
+
 // An image, which had no element of its own: it showed as nothing, and a save wrote its alt text in again as a
-// title. A picture on the web shows; a path in the workspace shows as a chip naming it, since the editor does not
-// know the file it sits in. Void, so the cursor steps over it.
+// title. A picture on the web shows; a workspace path shows from the workspace when the editor knows the file's
+// folder (MarkdownAssetsContext), and otherwise as a chip naming it. Void, so the cursor steps over it.
 function ImageElement({ children, ...props }: PlateElementProps) {
   const url = typeof props.element.url === "string" ? props.element.url : "";
   const caption = Array.isArray(props.element.caption) ? (props.element.caption as { text?: string }[]) : [];
   const alt = caption.map((part) => part.text ?? "").join("");
+  const assets = useContext(MarkdownAssetsContext);
+  const link = assets && url ? classifyMarkdownLink(assets.baseDir, url) : null;
+  const workspacePath = link?.kind === "workspace" ? link.path : null;
+  const [resolved, setResolved] = useState<{ path: string; src: string } | null>(null);
+  useEffect(() => {
+    if (!workspacePath || !assets) return;
+    let cancelled = false;
+    assets
+      .resolveAssetUrl(workspacePath)
+      .then((src) => {
+        if (!cancelled) setResolved({ path: workspacePath, src });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [workspacePath, assets]);
+  const src = /^(https?:|data:image\/)/i.test(url) ? url : resolved?.path === workspacePath ? resolved?.src : undefined;
   return (
     <PlateElement {...props} className="my-3">
       <div contentEditable={false} className="select-none">
-        {/^(https?:|data:image\/)/i.test(url) ? (
-          <img src={url} alt={alt} className="max-w-full rounded-md" />
+        {src ? (
+          <img src={src} alt={alt} className="max-w-full rounded-md" />
         ) : (
           <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
             Image: {alt || url}

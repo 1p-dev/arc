@@ -3,6 +3,7 @@ import { AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
 import CodeEditor from "@/components/workspace/CodeEditor";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { isCodeFile, isMarkdownFile } from "@/lib/file-edit";
+import type { MarkdownAssets } from "@/components/MarkdownEditor";
 
 const FileTabRichEditor = lazyWithRetry(() =>
   import("./FileTabRichEditor").then((module) => ({ default: module.FileTabRichEditor })),
@@ -23,6 +24,7 @@ export function FileTabEditor({
   mimeType,
   editorMode,
   onEditorModeChange,
+  assets,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -30,6 +32,8 @@ export function FileTabEditor({
   mimeType: string;
   editorMode: FileTabEditorMode;
   onEditorModeChange: (mode: FileTabEditorMode) => void;
+  /** The file's folder and signed links, for its pictures in the rich editor. */
+  assets?: MarkdownAssets;
 }) {
   const plain = (
     <AutoGrowTextarea
@@ -47,7 +51,7 @@ export function FileTabEditor({
     if (editorMode === "rich") {
       return (
         <Suspense fallback={<div role="status" aria-label="Loading editor" className="h-full" />}>
-          <FileTabRichEditor value={value} onChange={onChange} toolbarEnd={toggle} />
+          <FileTabRichEditor value={value} onChange={onChange} toolbarEnd={toggle} assets={assets} />
         </Suspense>
       );
     }

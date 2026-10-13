@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import { describe, expect, it } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import { createPlateEditor } from "platejs/react";
 import { MarkdownPlugin } from "@platejs/markdown";
-import { MARKDOWN_EDITOR_PLUGINS } from "@/components/MarkdownEditor";
+import { MARKDOWN_EDITOR_PLUGINS, MarkdownAssetsContext, MarkdownEditor } from "@/components/MarkdownEditor";
 
 // The rich Markdown editor (the file tab's visual mode, the notes) shows what
 // the file holds and saves it back without loss (operator, 2026-10-13: "the
@@ -38,5 +39,19 @@ describe("the rich Markdown editor", () => {
     const { out } = roundTrip("Before\n\n![chart](images/chart.png)\n\nAfter\n");
     expect(out).toBe("Before\n\n![chart](images/chart.png)\n\nAfter\n");
     expect(roundTrip('![a](https://example.com/a.png "Shown on hover")\n').out).toBe('![a](https://example.com/a.png "Shown on hover")\n');
+  });
+
+  it("draws a workspace picture from the file's folder when it knows it, and names it when it does not", async () => {
+    const md = "![chart](img/chart.png)\n";
+    const resolveAssetUrl = async (path: string) => `https://easy.test/f?path=${path}`;
+    const { unmount } = render(
+      <MarkdownAssetsContext.Provider value={{ baseDir: "reports", resolveAssetUrl }}>
+        <MarkdownEditor value={md} />
+      </MarkdownAssetsContext.Provider>,
+    );
+    await waitFor(() => expect(screen.getByRole("img", { name: "chart" }).getAttribute("src")).toBe("https://easy.test/f?path=reports/img/chart.png"));
+    unmount();
+    render(<MarkdownEditor value={md} />);
+    expect(screen.getByText("Image: chart")).toBeTruthy();
   });
 });

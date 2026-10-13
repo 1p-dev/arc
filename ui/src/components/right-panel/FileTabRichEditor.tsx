@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { EditorToolbar, MarkdownEditorContent, MarkdownEditorRoot } from "@/components/MarkdownEditor";
+import {
+  EditorToolbar,
+  MarkdownAssetsContext,
+  MarkdownEditorContent,
+  MarkdownEditorRoot,
+  type MarkdownAssets,
+} from "@/components/MarkdownEditor";
 
 /**
  * A Markdown file edited in a tab beside the chat: the site's rich editor
@@ -11,13 +17,17 @@ export function FileTabRichEditor({
   value,
   onChange,
   toolbarEnd,
+  assets,
 }: {
   value: string;
   onChange: (next: string) => void;
   /** At the toolbar's right end: the rich and raw switch. */
   toolbarEnd: ReactNode;
+  /** The file's folder and signed links, so its own pictures draw in the editor as in the read view. */
+  assets?: MarkdownAssets;
 }) {
   return (
+    <MarkdownAssetsContext.Provider value={assets ?? null}>
     <MarkdownEditorRoot value={value} onChange={onChange}>
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-3 scrollbar-none">
@@ -35,5 +45,6 @@ export function FileTabRichEditor({
         </div>
       </div>
     </MarkdownEditorRoot>
+    </MarkdownAssetsContext.Provider>
   );
 }
