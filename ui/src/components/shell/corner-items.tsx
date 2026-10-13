@@ -36,9 +36,10 @@
  * B21), at every width. On a phone the corner leaves the pill out (B1 as
  * overturned, ShellCorner): a readout that declares `renderRound` shows that
  * round control instead, so provider status and resources keep their panels
- * and their alerts there (the verify:audit finding A6); the other readouts
- * stay on the desktop. The jobs count is one of them, so a phone shows no
- * running-jobs count since the resources control's badge went (B67).
+ * and their alerts there (the verify:audit finding A6), and jobs keeps its
+ * running count (B68: the briefcase in a circle with the spinning count as
+ * its badge, shown only while jobs run, as the segment is). The other
+ * readouts stay on the desktop.
  */
 import type { ReactNode } from "react";
 import { Activity, Briefcase, Clock, Coins, Cpu, Plug, StickyNote, type LucideIcon } from "lucide-react";
@@ -46,7 +47,7 @@ import { NotesButton } from "@/components/notes/NotesButton";
 import { SystemResourcesChip, segmentBytes } from "@/components/system-resources/SystemResourcesChip";
 import { ProviderStatusIndicator } from "./provider-status/ProviderStatusIndicator";
 import { formatTokenCount } from "./provider-status/header-chips";
-import { JobsSegment, RunningSegment, ScheduledSegment, TokensSegment } from "./corner-segments";
+import { JobsRound, JobsSegment, RunningSegment, ScheduledSegment, TokensSegment } from "./corner-segments";
 
 export { ACTIVE_AGENTS_ROUTE, ACTIVE_JOBS_ROUTE, SCHEDULED_ROUTE, USAGE_ROUTE } from "./corner-segments";
 
@@ -141,6 +142,7 @@ export const CORNER_WIDGETS: readonly CornerWidget[] = [
     icon: Briefcase,
     origin: "builtin",
     render: ({ activeJobs }) => <JobsSegment count={activeJobs} />,
+    renderRound: ({ activeJobs }) => <JobsRound count={activeJobs} />,
     preview: ({ activeJobs }) => `${activeJobs} active`,
     visibility: "whenActive",
     isActive: ({ activeJobs }) => activeJobs > 0,

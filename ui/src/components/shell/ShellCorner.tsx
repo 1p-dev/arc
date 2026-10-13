@@ -23,7 +23,10 @@
  * overturned) the readouts are left out, the pill with them: provider status
  * and resources show as their round controls instead (a readout's
  * `renderRound`), so their panels and alerts stay within reach there (the
- * verify:audit finding A6), then the round widgets, the bell and the chevron,
+ * verify:audit finding A6), and so does jobs while jobs run, with its
+ * running count as the circle's badge (B68). The bell-only corner takes no
+ * round forms, on a phone or a desktop (B33, B68). Then come the round
+ * widgets, the bell and the chevron,
  * each with a finger's reach of about 44px around its mock size, and the
  * popovers keep their phone widths. The phone's lane also holds the open
  * chat's controls (B48); where the corner would reach them, it keeps only the

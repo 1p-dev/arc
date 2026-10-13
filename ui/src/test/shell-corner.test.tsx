@@ -7,6 +7,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { Radio, Sun } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
+import { setPanelsOpen } from "@/lib/panels-open-store";
 
 /**
  * The floating status corner (planning/ui-shell, rulings 9 to 11, B16 to
@@ -231,6 +232,19 @@ function renderedOrder(): string[] {
   return Array.from(root()!.querySelectorAll<HTMLElement>("[data-testid^='item-']")).map((el) => el.dataset.testid!);
 }
 
+/** The corner's direct children, in order: a stub by its test id, a built-in round form by its key, the chevron. */
+function cornerRow(): string[] {
+  return Array.from(root()!.children).map((el) => {
+    const node = el as HTMLElement;
+    if (node.dataset.testid) return node.dataset.testid;
+    if (node.dataset.shellCornerRound) return `round-${node.dataset.shellCornerRound}`;
+    if (node.hasAttribute("data-shell-corner-chevron")) return "chevron";
+    return node.tagName.toLowerCase();
+  });
+}
+
+const jobsRound = () => document.querySelector<HTMLButtonElement>("[data-shell-corner-round='jobs']");
+
 const unregister: Array<() => void> = [];
 function registerForTest(widget: CornerWidget) {
   const off = registerCornerWidget(widget);
@@ -302,6 +316,10 @@ describe("the registry", () => {
     for (const key of ["tokens", "providers", "resources", "scheduled", "notes"]) {
       expect(isCornerWidgetDormant(findCornerWidget(key)!, ctx), key).toBe(false);
     }
+  });
+
+  it("gives provider status, resources and jobs a round form for the phone, and no other built-in (A6, B68)", () => {
+    expect(CORNER_WIDGETS.filter((widget) => widget.renderRound).map((widget) => widget.key)).toEqual(["providers", "resources", "jobs"]);
   });
 
   it("registerCornerWidget adds an agent's widget after the built-ins and tells subscribers", () => {
@@ -848,6 +866,16 @@ describe("ShellCorner", () => {
     expect(`${probe.pathname}${probe.search}`).toBe(ACTIVE_JOBS_ROUTE);
   });
 
+  it("keeps the round form for the phone: the desktop's full corner shows jobs as its segment alone (B68)", async () => {
+    const gateway = new MockGatewayClient();
+    renderCorner(gateway, { path: "/", activeJobs: 3 });
+    await settle(gateway);
+    await waitFor(() => expect(within(pill()!).getByRole("button", { name: "3 active jobs" })).toBeTruthy());
+    expect(jobsRound()).toBeNull();
+    expect(document.querySelectorAll("[data-active-jobs-count]")).toHaveLength(1);
+    expect(cornerRow()).toEqual(["div", "item-bell", "chevron"]);
+  });
+
   it("the jobs count never turns at rest: no ring at zero, and the ring stands still under reduced motion (B50)", () => {
     render(<ActiveJobsCount count={0} />);
     const count = document.querySelector<HTMLElement>("[data-active-jobs-count]")!;
@@ -904,7 +932,7 @@ describe("ShellCorner", () => {
   });
 
   describe("on a phone (B1 as overturned)", () => {
-    it("shows provider status and resources as round controls, then its icon widgets, the bell and the chevron on the chat pages, and no readouts (A6)", async () => {
+    it("shows provider status, resources and running jobs as round controls, then its icon widgets, the bell and the chevron on the chat pages, and no readouts (A6, B68)", async () => {
       stubs.isMobile = true;
       const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: [...ALL] } });
       renderCorner(gateway, { path: "/chat/session-1" });
@@ -924,14 +952,17 @@ describe("ShellCorner", () => {
       expect(resources.dataset.variant).toBe("corner");
       expect(resources.dataset.activeJobs).toBe("3");
       expect(resources.dataset.scheduledTasks).toBe("2");
-      // The jobs segment has no round form, so its count is not mounted on a
-      // phone (B67). That the resources circle carries no badge either is
-      // pinned in system-resources-chip.test.tsx, as this file mocks the chip.
-      expect(document.querySelector("[data-active-jobs-count]")).toBeNull();
-      expect(renderedOrder()).toEqual(["item-providers", "item-resources", "item-notes", "item-bell"]);
-      for (const testId of ["item-providers", "item-resources"]) {
-        expect(screen.getByTestId(testId).parentElement).toBe(root());
-      }
+      // Jobs takes its round form while jobs run, so a phone has the running
+      // count again (B68): one count, on the jobs circle. That the resources
+      // circle carries no badge is pinned in system-resources-chip.test.tsx,
+      // as this file mocks the chip.
+      expect(jobsRound()).not.toBeNull();
+      expect(jobsRound()).toHaveAccessibleName("3 active jobs");
+      expect(document.querySelectorAll("[data-active-jobs-count]")).toHaveLength(1);
+      expect(jobsRound()!.contains(document.querySelector("[data-active-jobs-count]"))).toBe(true);
+      // The round forms in the stored order, ahead of the icon widgets, as
+      // the pill is on the desktop; then the bell and the chevron.
+      expect(cornerRow()).toEqual(["item-providers", "item-resources", "round-jobs", "item-notes", "item-bell", "chevron"]);
       expect(root()!.lastElementChild).toBe(chevron());
       // The token figure is not fetched where it cannot show.
       expect(stubs.usageCalls.length).toBeGreaterThan(0);
@@ -963,6 +994,120 @@ describe("ShellCorner", () => {
       await waitFor(() => expect(root()!.dataset.shellCornerMode).toBe("bell"));
       expect(renderedOrder()).toEqual(["item-bell"]);
       expect(document.querySelector("[data-shell-corner-chevron]")).toBeNull();
+    });
+
+    it("draws running jobs as the briefcase on the floating row's surface, the spinning count its badge, and opens the active jobs (B68)", async () => {
+      stubs.isMobile = true;
+      const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: ["jobs"] } });
+      renderCorner(gateway, { path: "/", activeJobs: 12, extra: <LocationProbe /> });
+      await settle(gateway);
+      await waitFor(() => expect(jobsRound()).not.toBeNull());
+      const round = jobsRound()!;
+      expect(round.parentElement).toBe(root());
+      expect(round.getAttribute("type")).toBe("button");
+      // The segment's words: "12 active jobs", the exact count.
+      expect(round).toHaveAccessibleName("12 active jobs");
+      expect(round.getAttribute("title")).toBe("Active jobs");
+
+      // A 32px circle on the floating row's one surface (B34), as the other
+      // round items are; .shell-float owns the height, the radius, the
+      // opaque card fill, the raised tier and the square backing.
+      const classes = round.className.split(/\s+/);
+      for (const cls of ["shell-float", "w-8", "relative", "shrink-0", "text-foreground", "hover:bg-accent"]) expect(classes, cls).toContain(cls);
+      for (const cls of ["shell-backed", "h-8", "rounded-full", "bg-card", "shadow-raised"]) expect(classes, cls).not.toContain(cls);
+      expect(round.className).not.toMatch(/bg-card\/|bg-background\/|opacity-|backdrop-/);
+
+      // The briefcase first, the 16px glyph at the corner's stroke.
+      const glyph = round.firstElementChild!;
+      expect(glyph.tagName.toLowerCase()).toBe("svg");
+      expect(glyph).toHaveAttribute("aria-hidden", "true");
+      expect(glyph.getAttribute("class")).toContain("h-4 w-4");
+      expect(glyph.getAttribute("stroke-width")).toBe("1.75");
+
+      // The badge: ActiveJobsCount as the segment draws it, where the mock's
+      // .badge sits on the bell, 3px above and 3px past the circle.
+      const badge = round.querySelector<HTMLElement>("[data-shell-corner-round-badge]")!;
+      expect(badge).not.toBeNull();
+      expect(badge).toHaveAttribute("aria-hidden", "true");
+      for (const cls of ["absolute", "-right-[3px]", "-top-[3px]"]) expect(badge.className, cls).toContain(cls);
+      const count = badge.querySelector<HTMLElement>("[data-active-jobs-count]")!;
+      expect(Array.from(badge.children)).toEqual([count]);
+      for (const cls of ["h-4", "min-w-4", "px-1", "text-[10px]", "font-semibold", "leading-4", "bg-primary", "text-primary-foreground", "rounded-full", "[corner-shape:round]"]) {
+        expect(count.className, cls).toContain(cls);
+      }
+      // Opaque under the digits (ruling 4).
+      expect(count.className).not.toMatch(/bg-primary\/|opacity-/);
+      // The exact count, as the segment shows it.
+      expect(count.textContent).toBe("12");
+      const ring = count.querySelector<HTMLElement>(".spin-glow-ring")!;
+      expect(ring).not.toBeNull();
+      expect(ring).toHaveAttribute("aria-hidden", "true");
+      expect(count.style.getPropertyValue("--spin-glow")).toBe("var(--primary)");
+
+      // ClearType (ruling 4, B67): the digits are plain flow content beneath
+      // the ring, never lifted above it, and nothing in the circle paints
+      // after the badge, so nothing sits above the turning ring. The finger's
+      // reach comes before the badge for that reason.
+      expect(Array.from(count.children)).toEqual([ring]);
+      expect(count.lastChild?.nodeType).toBe(Node.TEXT_NODE);
+      expect(count.innerHTML).not.toMatch(/z-\[|relative|absolute/);
+      const reach = round.querySelector<HTMLElement>("[data-shell-touch-reach]")!;
+      expect(reach).not.toBeNull();
+      expect(round.lastElementChild).toBe(badge);
+      expect(Array.from(round.children).indexOf(reach)).toBeLessThan(Array.from(round.children).indexOf(badge));
+
+      // One control: the badge is part of the circle, not a button of its own.
+      expect(round.querySelectorAll("button")).toHaveLength(0);
+      fireEvent.click(round);
+      expect(`${probe.pathname}${probe.search}`).toBe(ACTIVE_JOBS_ROUTE);
+    });
+
+    it("says job for one, and leaves the corner while nothing runs, the layout untouched (B43, B68)", async () => {
+      stubs.isMobile = true;
+      const gateway = new MockGatewayClient();
+      const { rerender } = renderCorner(gateway, { path: "/", activeJobs: 1 });
+      await settle(gateway);
+      await waitFor(() => expect(jobsRound()).not.toBeNull());
+      expect(jobsRound()).toHaveAccessibleName("1 active job");
+      expect(jobsRound()!.querySelector("[data-active-jobs-count]")!.textContent).toBe("1");
+
+      // The jobs finish: the circle goes, and with it the only ring.
+      const Wrapper = wrapperFor(gateway);
+      rerender(
+        <Wrapper>
+          <div data-shell-page-column>
+            <ShellCorner activeJobs={0} scheduledTasks={2} />
+          </div>
+        </Wrapper>,
+      );
+      await waitFor(() => expect(jobsRound()).toBeNull());
+      expect(document.querySelector("[data-active-jobs-count]")).toBeNull();
+      expect(document.querySelector(".spin-glow-ring")).toBeNull();
+      expect(cornerRow()).toEqual(["item-providers", "item-resources", "item-bell", "chevron"]);
+      // A display rule only: Jobs stays chosen and nothing was written.
+      expect(gateway.request.mock.calls.filter(([method]) => method === "ui.prefs.set")).toHaveLength(0);
+      expect(mirror()).toEqual({ items: DEFAULTS });
+    });
+
+    it("keeps the running-jobs circle out of the bell-only corner, on a phone and on a desktop, away from chat and beside tabs (B33, panels ruling 9, B68)", async () => {
+      const gateway = new MockGatewayClient({ [SHELL_CORNER_PREFS_KEY]: { items: [...ALL] } });
+      for (const [isMobile, path] of [[true, "/jobs"], [false, "/dashboard"], [true, "/chat/session-1"], [false, "/chat/session-1"]] as const) {
+        const tabs = path.startsWith("/chat/");
+        stubs.isMobile = isMobile;
+        setPanelsOpen(tabs);
+        try {
+          renderCorner(gateway, { path, activeJobs: 3 });
+          await settle(gateway);
+          await waitFor(() => expect(root()!.dataset.shellCornerMode, `${path} ${isMobile}`).toBe("bell"));
+          expect(jobsRound(), `${path} ${isMobile}`).toBeNull();
+          expect(document.querySelector("[data-active-jobs-count]"), `${path} ${isMobile}`).toBeNull();
+          expect(renderedOrder(), `${path} ${isMobile}`).toEqual(["item-bell"]);
+        } finally {
+          // Unmounted first, so the store's change reaches no mounted corner.
+          cleanup();
+          setPanelsOpen(false);
+        }
+      }
     });
   });
 
