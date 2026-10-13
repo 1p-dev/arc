@@ -32,6 +32,7 @@ import {
   recipeRetiredHint,
   UI_FILL_COMPONENTS_IGNORED_HINT,
   UI_FILL_INVALID_HINT,
+  UI_FILL_LIST_HINT,
   UI_INVALID_HINT,
   UI_INVALID_HINT_SANDBOXED,
   UI_SHOW_DESCRIPTION,
@@ -592,23 +593,30 @@ describe("ui_show with the Table's and the Chart's recipes (lane cards-table-rec
     expect(projectCard(stored!).text).not.toMatch(/This year|Last year/);
   });
 
-  it("refuses what a Table or a Chart cannot draw at a pointer into data, and stores nothing", async () => {
+  it("refuses what a Table or a Chart cannot draw at a pointer into data, a slip with the hint to fix the data and a list past its cap with the way out, and stores nothing", async () => {
     const uiShow = real().uiShow(ctx);
     const rows = getRecipe("table-rows")!.data!.rows as Array<Record<string, unknown>>;
     // A key the sample lacks is the fill's own check; the rest are the canon's, held to the data as ui_update holds it.
-    const club = result(await uiShow.execute("c", { recipe: "table-rows", title: "x", data: { rows: rows.map((row, index) => (index === 0 ? { ...row, club: "x" } : row)) } }));
-    expect(club).toMatchObject({ error: "ui_invalid", errors: [{ path: "/data/rows/0/club" }], hint: UI_FILL_INVALID_HINT });
-    const cases: Array<[string, Record<string, unknown>, string]> = [
+    // Each is fixed in the data, so the agent is told to call again with the recipe (DECISIONS 66), never to leave it.
+    const slips: Array<[string, Record<string, unknown>, string]> = [
+      ["table-rows", { rows: rows.map((row, index) => (index === 0 ? { ...row, club: "x" } : row)) }, "/data/rows/0/club"],
       ["table-rows", { rows: rows.map(({ gd: _gd, ...row }) => row) }, "/data/rows"],
-      ["bar-chart", { points: Array.from({ length: 13 }, (_, index) => ({ label: `Bar ${index + 1}`, value: index })) }, "/data/points"],
       ["bar-chart", { points: [{ label: "Rent", value: "£1,100" }] }, "/data/points/0/value"],
       ["line-chart", { points: [{ label: "Jan", value: 1 }], compare: [{ label: "Feb", value: 2 }] }, "/data/compare/0/label"],
     ];
-    for (const [name, data, path] of cases) {
+    for (const [name, data, path] of slips) {
       const out = result(await uiShow.execute("c", { recipe: name, title: "x", data }));
-      expect(out, path).toMatchObject({ error: "ui_invalid" });
+      expect(out, path).toMatchObject({ error: "ui_invalid", hint: UI_FILL_INVALID_HINT });
       expect((out.errors as LocatedError[])[0]?.path, `${name} ${path}`).toBe(path);
+      expect(JSON.stringify(out), path).not.toMatch(/use another recipe|without recipe/);
     }
+    // Thirteen bars: the data cannot fix the count, so the way out is another recipe or the components adapted.
+    const bars = Array.from({ length: 13 }, (_, index) => ({ label: `Bar ${index + 1}`, value: index }));
+    expect(result(await uiShow.execute("c", { recipe: "bar-chart", title: "x", data: { points: bars } }))).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/data/points" }],
+      hint: UI_FILL_LIST_HINT,
+    });
     expect(store.listBySession(SESSION)).toEqual([]);
   });
 

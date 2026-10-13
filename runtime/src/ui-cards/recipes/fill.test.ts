@@ -25,6 +25,7 @@ import {
   DETAILS_LABEL,
   DETAILS_LABEL_KEY,
   describeSampleShape,
+  FILL_LIST_WAY_OUT,
   fillRecipe,
   isRecipeFill,
   OPTION_LIST_FIELDS,
@@ -743,5 +744,72 @@ describe("the sample's keys in a line", () => {
     expect(sampleKeysLine(status)).toBe("title, state; steps: label; current; stats: label, value, note");
     expect(sampleKeysLine(SCRATCH.data)).toBe("picks: value, title; selection, go; weeks: name, note");
     expect(sampleKeysLine(undefined)).toBe("");
+  });
+});
+
+/**
+ * The way out of a refused fill (DECISIONS 66: adapt a recipe, never abandon it; lane cards-table-recipes). A list past
+ * the cap of the component that draws it cannot be fixed in the data, so its refusal says to use another recipe or
+ * send the components adapted. Every other refusal the canon makes of the data (a Table's row, a Chart's point, a
+ * second series off the first's labels, a quiz's reveal) is fixed in the data, and keeps the canon's own hint: until
+ * this lane each of them was told to leave the recipe, because every bound-list refusal was taken for a cap.
+ */
+describe("the way out of a refused fill", () => {
+  const refusals = (name: string, data: unknown) => checkFillData(recipe(name), data);
+  const wayOut = `; ${FILL_LIST_WAY_OUT}`;
+  /** A mid-table row of the league sample, to repeat. */
+  const leagueRow = () => ((recipe("table-rows").data?.rows ?? []) as Array<Record<string, unknown>>)[3];
+
+  it("is said for a list past its cap, at the list's pointer, nested under a template item too", () => {
+    const bars = Array.from({ length: 13 }, (_, index) => ({ label: `Bar ${index + 1}`, value: index }));
+    const points = Array.from({ length: 61 }, (_, index) => ({ label: `D${index + 1}`, value: index }));
+    const rows = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => ({ ...leagueRow(), pos: index + 1 }));
+    const slots = recipe("time-slots").data as { weeks: Array<{ days: Array<{ entries: Array<Record<string, unknown>> }> }> };
+    const entry = slots.weeks[0].days[0].entries[0];
+    const crowded = structuredClone(slots);
+    crowded.weeks[0].days[0].entries = Array.from({ length: 13 }, (_, index) => ({ ...entry, value: `slot-${index}` }));
+    for (const [name, data, path] of [
+      ["bar-chart", { points: bars }, "/data/points"],
+      ["line-chart", { points }, "/data/points"],
+      ["table-rows", { rows }, "/data/rows"],
+      ["time-slots", crowded, "/data/weeks/0/days/0/entries"],
+    ] as const) {
+      const [first] = refusals(name, data);
+      expect(first?.path, name).toBe(path);
+      expect(first?.message, name).toMatch(/^at most \d+ here, /);
+      expect(first?.hint?.endsWith(wayOut), `${name}: ${first?.hint}`).toBe(true);
+    }
+  });
+
+  it("is never said for a slip the data fixes: each keeps the canon's own hint, word for word", () => {
+    const league = recipe("table-rows").data?.rows as Array<Record<string, unknown>>;
+    const months = recipe("line-chart").data?.points as Array<{ label: string; value: number }>;
+    const quiz = recipe("pick-and-reveal").data as Record<string, unknown>;
+    const slips: Array<[string, unknown, string, string]> = [
+      ["bar-chart", { points: [{ label: "Rent", value: 1100 }, { label: "Groceries", value: "£412.50" }] }, "/data/points/1/value", 'a number such as 420, not "£420": the unit goes in unit'],
+      ["bar-chart", { points: [{ label: "Rent", value: 1100 }, { label: "Rent", value: 5 }] }, "/data/points/1/label", "give each bar a label of its own"],
+      ["line-chart", { points: months, compare: [{ label: "Mar", value: 1 }, { label: "Feb", value: 2 }] }, "/data/compare/1/label", "compare takes points' labels in points' order, each once; leave out a label the second line has no value for"],
+      ["table-rows", { rows: league.map(({ gd: _gd, ...row }) => row) }, "/data/rows", "leave the column out, or give its key as the rows carry it"],
+      ["table-rows", { rows: [{ ...league[0], team: "Harbour Rovers, who have not lost at home since the spring and look like running away with it" }] }, "/data/rows/0/team", "a cell holds a short value; a sentence goes in a list of rows, never a table"],
+    ];
+    for (const [name, data, path, hint] of slips) {
+      const [first] = refusals(name, data);
+      expect(first, `${name} ${path}`).toEqual({ path, message: expect.any(String), hint });
+    }
+    // A quiz's reveal that names no option is the data's to fix too (DECISIONS 88).
+    const [reveal] = refusals("pick-and-reveal", { ...quiz, reveal: { answer: "split" } });
+    expect(reveal?.path).toBe("/data/reveal/answer");
+    expect(reveal?.hint).not.toContain(FILL_LIST_WAY_OUT);
+  });
+
+  it("is said for a list past its cap that also hides another fault: the count is what the data cannot fix", () => {
+    // 101 rows with no goal difference: the canon refuses the count and reads the rows no further.
+    const rows = Array.from({ length: LIMITS.maxListItems + 1 }, (_, index) => {
+      const { gd: _gd, ...row } = leagueRow();
+      return { ...row, pos: index + 1 };
+    });
+    const [first] = refusals("table-rows", { rows });
+    expect(first?.message).toMatch(/^at most 100 here/);
+    expect(first?.hint?.endsWith(wayOut)).toBe(true);
   });
 });

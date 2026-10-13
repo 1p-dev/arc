@@ -329,6 +329,38 @@ function tabsForData(components: RecipeComponent[], data: unknown): RecipeCompon
   return changed ? reachableOnly(next) : components;
 }
 
+/**
+ * Whether a refusal of the canon's `checkBoundLists` is a list past its cap: the one refusal a shorter list clears.
+ * The canon owns every cap (`listCap`: a prop's `max`, a template's `maxListItems`, a chart's kind) and says nothing
+ * else in a way the fill can read, so the fill asks it again with the refused list cut to its first item (a record
+ * to its first key, as a KeyValueField counts them): a cap is at least one, so the same refusal at the same pointer
+ * goes away only when the count was the fault. A refusal the cut leaves standing (a column no row carries, a reveal
+ * no option answers) is the data's to fix. Run only on a refused fill, at most eight times.
+ */
+function pastItsCap(card: { components: readonly RecipeComponent[] }, data: unknown, error: { path: string; message: string }): boolean {
+  if (!error.path.startsWith("/data/")) {
+    return false;
+  }
+  const segments = segmentsOf(error.path.slice("/data".length));
+  const list = valueAt(data, segments);
+  const cut = Array.isArray(list) ? list.slice(0, 1) : isPlainObject(list) ? Object.fromEntries(Object.entries(list).slice(0, 1)) : undefined;
+  if (cut === undefined || segments.length === 0) {
+    return false;
+  }
+  const shorter = structuredClone(data) as Record<string, unknown>;
+  const holder = valueAt(shorter, segments.slice(0, -1));
+  const key = segments.at(-1) as string;
+  if (Array.isArray(holder) && /^\d+$/.test(key)) {
+    holder[Number(key)] = cut;
+  } else if (isPlainObject(holder)) {
+    holder[key] = cut;
+  } else {
+    return false;
+  }
+  const again = checkBoundLists(card, shorter);
+  return again.ok || !again.errors.some((other) => other.path === error.path && other.message === error.message);
+}
+
 /** The value at a path of segments in the data, or undefined. */
 function valueAt(data: unknown, segments: readonly string[]): unknown {
   let current = data;
@@ -851,11 +883,15 @@ export function checkFillData(recipe: Recipe, data: unknown): LocatedError[] {
   if (errors.length > 0) {
     return errors;
   }
-  // A list past the cap of the component that draws it: the canon's one rule, as ui_show and ui_update hold it, in its
-  // words; a fill cannot change the components, so the way out is another recipe or these components adapted.
-  const lists = checkBoundLists({ components: recipe.components }, data);
+  // The lists the card reads from the data, held as ui_show and ui_update hold them, in the canon's words. A list past
+  // the cap of the component that draws it cannot be fixed in the data, and a fill cannot change the components, so
+  // that refusal alone gains the way out: another recipe or these components adapted. Every other refusal here (a
+  // Table's row, a Chart's point, a second series off the first's labels, a quiz's reveal) is a slip the data fixes,
+  // and keeps the canon's own hint: adapt a recipe, never abandon it (DECISIONS 66; lane cards-table-recipes).
+  const card = { components: recipe.components };
+  const lists = checkBoundLists(card, data);
   if (!lists.ok) {
-    return lists.errors.map((error) => ({ ...error, hint: `${error.hint}; ${FILL_LIST_WAY_OUT}` }));
+    return lists.errors.map((error) => (pastItsCap(card, data, error) ? { ...error, hint: `${error.hint}; ${FILL_LIST_WAY_OUT}` } : error));
   }
   // What the card cannot draw without, and the lists a component takes whole.
   for (const { pattern, reader } of reads.required) {
