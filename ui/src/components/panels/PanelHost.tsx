@@ -216,7 +216,7 @@ export default function PanelHost({
                   active={active}
                   // The visible tab is said by its title button, which takes the focus; the wrapper is only layout.
                   aria-current={undefined}
-                  className="group/tab gap-0.5 pr-1.5 sm:pr-2"
+                  className="group/tab gap-2 pr-1.5 sm:pr-2"
                   // A middle click closes a tab, as a browser's does.
                   onAuxClick={(event) => {
                     if (event.button === 1) {
