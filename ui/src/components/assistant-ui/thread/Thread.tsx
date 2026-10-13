@@ -1351,8 +1351,9 @@ const Thread = ({
   // preview has its room, because that icon then stands at the page's top
   // left. The Rider panel has its own header and no icon.
   // Beside tabs (squeezed) the chat is a narrow column, too narrow for floating controls to clear its content: the
-  // controls stand centred in a band of their own in flow, the tabs band's 52px, so the transcript starts under them,
-  // as on a phone (planning/panels ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
+  // controls stand centred in a band of their own in flow, as tall as the tabs band (the pages' header strip,
+  // --subtab-height plus its 1px border), so the transcript starts under them and both sides line up, as on a phone
+  // (planning/panels ruling 24; the 2026-10-13 shell live check, S6, found them over a card at rest).
   const squeezedBand = !!squeezed && !isMobile && !riderPanel && !centered && (topLeft != null || topRight != null);
   const floatingCorners = !isMobile && !riderPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);
@@ -1385,7 +1386,7 @@ const Thread = ({
         // band's height, so it covers nothing either.
         <div
           data-thread-corner-band
-          className="pointer-events-none relative z-[60] flex h-[52px] shrink-0 items-center justify-center gap-2 px-3"
+          className="pointer-events-none relative z-[60] flex h-[calc(var(--subtab-height)+1px)] shrink-0 items-center justify-center gap-2 px-3"
         >
           {topLeft != null && <div data-thread-top-left className="flex items-center gap-2">{topLeft}</div>}
           {topRight != null && <div className="absolute right-3 flex items-center gap-2">{topRight}</div>}

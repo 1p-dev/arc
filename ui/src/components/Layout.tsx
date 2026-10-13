@@ -7,6 +7,7 @@ import { CONNECTIONS_PAGE_LABEL } from "@/components/connections/tabs";
 import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "@/site-assist/SiteAssistMobileTabs";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
+import { SiteAssistSidebarFloat } from "@/site-assist/SiteAssistSidebarFloat";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
@@ -324,6 +325,7 @@ function AppShellLayout() {
 
   return (
     <SidebarCollapseProvider>
+    <SiteAssistSidebarFloat />
     <PhoneLaneSlotContext.Provider value={phoneShellRow ? phoneLaneSlot : null}>
     <div
       className={`flex flex-col bg-background overflow-clip${assistTransitionCls}`}
@@ -507,15 +509,18 @@ function AppShellLayout() {
             data-shell-corner-layer
             className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0"
           >
-            {/* 10px down on the chat pages; away from chat, where it is the
-                bell alone (B33), centred on the page's first header row from
-                md up (B49, --shell-bell-top in index.css). */}
+            {/* 10px down on a chat without tabs, centred in its 52px lane. A
+                chat with tabs open has the pages' 43px header band, so there,
+                as away from chat where it is the bell alone (B33), it centres
+                on that band from md up (B49, --shell-bell-top in index.css).
+                It moves by transform only (planning/panels B7), so a change of
+                band slides it rather than jumping. */}
             <div
               data-shell-corner-anchor={isFullCornerRoute(location.pathname) && !panelsOpen ? "full" : "bell"}
               className={
-                isFullCornerRoute(location.pathname)
-                  ? "absolute right-3 top-2.5"
-                  : "absolute right-3 top-2.5 md:top-[var(--shell-bell-top)]"
+                isFullCornerRoute(location.pathname) && !panelsOpen
+                  ? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"
+                  : "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"
               }
             >
               <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />

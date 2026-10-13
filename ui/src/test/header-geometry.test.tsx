@@ -91,12 +91,15 @@ describe("there is no top bar", () => {
     expect(cornerLayer).not.toContain("md:block");
     expect(cornerLayer).toContain('className="pointer-events-none absolute inset-x-0 top-0 z-30 h-0"');
     expect(cornerLayer).not.toMatch(/"relative"|\brelative\b z-30/);
-    // 10px down on the chat pages; away from chat the bell alone is centred
-    // on the page's first header row from md up (B49).
+    // 10px down on a chat without tabs; away from chat, and on a chat with
+    // tabs open (the pages' 43px header band), centred on that band from md
+    // up (B49). Moved by transform only, so a change of band slides it
+    // (planning/panels B7).
     // The full corner on the chat pages, the bell alone elsewhere and while tabs are open beside the chat (planning/panels ruling 9).
     expect(cornerLayer).toMatch(/data-shell-corner-anchor=\{isFullCornerRoute\(location\.pathname\) && !panelsOpen \? "full" : "bell"\}/);
-    expect(cornerLayer).toContain('? "absolute right-3 top-2.5"');
-    expect(cornerLayer).toContain(': "absolute right-3 top-2.5 md:top-[var(--shell-bell-top)]"');
+    expect(cornerLayer).toContain("isFullCornerRoute(location.pathname) && !panelsOpen\n                  ? ");
+    expect(cornerLayer).toContain('? "absolute right-3 top-0 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
+    expect(cornerLayer).toContain(': "absolute right-3 top-0 translate-y-2.5 md:translate-y-[var(--shell-bell-top)] transition-transform duration-200 ease-out motion-reduce:transition-none"');
     // The column is the box it is positioned against.
     expect(layout).toMatch(/data-shell-page-column\s+className=\{`flex-1 flex flex-col min-w-0 relative/);
     // The pill is the new-chat page's launcher on wide screens only (B6).
@@ -104,10 +107,14 @@ describe("there is no top bar", () => {
     expect(layout).toContain('<div className="relative flex flex-1 min-h-0 overflow-clip">');
     // The desktop icon: Sidebar mounts it beside its aside. The holder carries
     // the position: `.shell-backed` makes the button itself `position:
-    // relative`, which would beat `absolute` on it.
-    expect(read("components/sidebar/Sidebar.tsx")).toMatch(
-      /<div data-sidebar-toggle-holder className="absolute left-3 top-2\.5 z-50">\s*<SidebarToggle ref=\{iconRef\} \/>/,
+    // relative`, which would beat `absolute` on it. It moves by transform, to
+    // centre on the tabs' header band while tabs are open (planning/panels B7).
+    const sidebarSource = read("components/sidebar/Sidebar.tsx");
+    expect(sidebarSource).toMatch(
+      /<div\s+data-sidebar-toggle-holder\s+className=\{overrideHidden && panelsOpen \? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS\}\s*>\s*<SidebarToggle ref=\{iconRef\} \/>/,
     );
+    expect(sidebarSource).toContain('"absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none"');
+    expect(sidebarSource).toContain("const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;");
     expect(read("components/shell/ShellCorner.tsx")).toContain("data-shell-corner-root");
     expect(read("components/shell/ShellSearch.tsx")).toContain("data-shell-search");
   });
@@ -413,7 +420,7 @@ describe("the floating row's one surface (B34)", () => {
   it("puts all three 10px down: the chat controls 16px in (50px with the sidebar hidden), the pill centred, the corner 12px in", () => {
     const layout = read("components/Layout.tsx");
     expect(layout).toMatch(/<div className="absolute inset-x-0 top-2\.5">\s*<ShellSearch model=\{shellSearch\} \/>/);
-    expect(layout).toContain('? "absolute right-3 top-2.5"');
+    expect(layout).toContain('? "absolute right-3 top-0 translate-y-2.5 ');
     const thread = read("components/assistant-ui/thread/Thread.tsx");
     expect(thread).toContain('"pointer-events-none absolute top-2.5",');
     // The mock's .chat-controls: left 16px while the sidebar is pinned.

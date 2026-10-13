@@ -96,6 +96,7 @@ vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", async () => {
 import NavMenu from "@/components/nav/NavMenu";
 import { MAIN_NAV } from "@/components/nav/nav-tree";
 import Sidebar from "@/components/sidebar/Sidebar";
+import { setPanelsOpen } from "@/lib/panels-open-store";
 import {
   SIDEBAR_HIDDEN_STORAGE_KEY,
   SidebarCollapseProvider,
@@ -126,6 +127,9 @@ function Controls() {
     </>
   );
 }
+
+/** The icon's holder: 10px down, moved by transform so a change of header band slides it (planning/panels B7). */
+const TOGGLE_HOLDER = "absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none";
 
 function Harness({ path = "/dashboard", presentation }: { path?: string; presentation?: "desktop" | "drawer" }) {
   return (
@@ -222,7 +226,7 @@ describe("the one icon and the aside", () => {
   it("hides and pins from the same spot, keeping the chat list mounted (rulings 14, 19, B29)", () => {
     render(<Harness />);
     const icon = screen.getByRole("button", { name: "Hide sidebar" });
-    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
     // Not on the button: its `.shell-backed` rule sets position: relative,
     // which beats `absolute` there and puts the icon in the row's flow.
     expect(icon.className).not.toMatch(/(^|\s)(absolute|left-3|top-2\.5)(\s|$)/);
@@ -236,7 +240,7 @@ describe("the one icon and the aside", () => {
     fireEvent.click(icon);
     expect(state()).toContain("|hidden|rest");
     expect(screen.getByRole("button", { name: "Show sidebar" })).toBe(icon);
-    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     for (const cls of ["absolute", "left-0", "top-0", "bottom-0", "z-40", "-translate-x-full", "transition-transform", "[transition-duration:160ms]"]) {
       expect(aside().className, cls).toContain(cls);
@@ -356,13 +360,26 @@ describe("the one icon and the aside", () => {
     expect(state()).toContain("|override|");
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     const icon = screen.getByRole("button", { name: "Show sidebar" });
-    expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
+    expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
     fireEvent.click(icon, { detail: 1 });
     expect(state()).toContain("|override|peek");
     expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
     fireEvent.click(icon, { detail: 1 });
     expect(state()).toContain("|override|peek");
     expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+  });
+
+  it("centres its icon on the tabs' header band while tabs are open, as the corner does (--shell-bell-top)", () => {
+    // A chat with tabs open has the pages' 43px header band, not the 52px
+    // lane: the icon slides up to centre on it, and back once they close.
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+    const icon = screen.getByRole("button", { name: "Show sidebar" });
+    expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
+    act(() => setPanelsOpen(true));
+    expect(icon.parentElement!.className).toBe(`${TOGGLE_HOLDER} md:translate-y-[var(--shell-bell-top)]`);
+    act(() => setPanelsOpen(false));
+    expect(icon.parentElement!.className).toBe(TOGGLE_HOLDER);
   });
 
   it("lets the keyboard put the floating sidebar away: Escape closes it and gives the focus back to the icon (2026-10-13 audit)", () => {

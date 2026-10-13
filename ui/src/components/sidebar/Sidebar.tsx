@@ -38,6 +38,14 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsForPresentation } from "./nav-items";
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
+import { usePanelsOpen } from "@/lib/panels-open-store";
+
+/** The one icon's holder: 10px down, in the chat's 52px lane and over the title row. */
+const TOGGLE_HOLDER_CLASS =
+  "absolute left-3 top-0 z-50 translate-y-2.5 transition-transform duration-200 ease-out motion-reduce:transition-none";
+/** While tabs hold the sidebar's room the chat has the pages' 43px header band, so the icon centres on it as the
+ *  corner does (--shell-bell-top), sliding there by transform (planning/panels B7). */
+const TOGGLE_HOLDER_BAND_CLASS = `${TOGGLE_HOLDER_CLASS} md:translate-y-[var(--shell-bell-top)]`;
 export interface SidebarProps {
   presentation?: "desktop" | "drawer";
   onNavigate?: () => void;
@@ -68,6 +76,7 @@ export default function Sidebar({
   // While tabs (a wide preview) hold the sidebar's room it is hidden whatever the operator chose, and only ever
   // floats over the page on a peek (planning/panels, operator 2026-10-13).
   const hidden = drawer ? false : desktopHidden || overrideHidden;
+  const panelsOpen = usePanelsOpen();
   // The one icon and the aside, for the peek controller (rulings 15 to 17).
   const iconRef = useRef<HTMLButtonElement>(null);
   const asideRef = useRef<HTMLElement>(null);
@@ -599,7 +608,10 @@ export default function Sidebar({
               (index.css, after the utilities) makes the button
               `position: relative`, which beats `absolute` on the button and
               would put it in the row's flow, 32px in front of the aside. */}
-          <div data-sidebar-toggle-holder className="absolute left-3 top-2.5 z-50">
+          <div
+            data-sidebar-toggle-holder
+            className={overrideHidden && panelsOpen ? TOGGLE_HOLDER_BAND_CLASS : TOGGLE_HOLDER_CLASS}
+          >
             <SidebarToggle ref={iconRef} />
           </div>
           <SidebarPeekController iconRef={iconRef} asideRef={asideRef} />

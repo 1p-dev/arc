@@ -277,7 +277,8 @@ describe("the chat controls in the narrow chat beside tabs (planning/panels ruli
     const controls = await screen.findByTestId("corner-controls");
     const band = controls.closest("[data-thread-corner-band]");
     expect(band, "the controls are in the band").not.toBeNull();
-    expect(band?.className).toContain("h-[52px]");
+    // As tall as the tabs band, the pages' header strip and its 1px border, so both sides line up.
+    expect(band?.className).toContain("h-[calc(var(--subtab-height)+1px)]");
     expect(band?.className).toContain("justify-center");
     expect(band?.className).not.toMatch(/\babsolute\b/);
     expect(controls.parentElement?.className).not.toMatch(/\babsolute\b/);
