@@ -28,7 +28,7 @@ export interface SidebarToggleProps {
  * Pinned, it hides the sidebar; hidden, resting on it peeks the sidebar
  * (useSidebarPeek watches this element) and pressing it pins. While a wide
  * preview has the sidebar's room (`overrideHidden`, B10) it is the one way
- * back, so it calls `requestShow` instead; while a preview is on and the
+ * back: there a press only floats the sidebar (a peek), never closes or pins it; while a preview is on and the
  * sidebar is pinned, it hides through `requestHide`, the preview's own hide,
  * never the persisted choice. A sidebar the operator hid stays theirs to pin.
  *
@@ -46,7 +46,7 @@ export interface SidebarToggleProps {
  */
 export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
   function SidebarToggle({ className, drawer }, ref) {
-    const { hidden, setHidden, overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
+    const { hidden, setHidden, overrideHidden, previewActive, requestHide, peeking, setPeeking } = useSidebarCollapse();
     if (drawer) {
       return (
         <button
@@ -78,7 +78,10 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
           // the avatar did before the bar went: hiding flattens the composer
           // and the thread and the sidebar comes back when the preview ends,
           // and the operator's persisted choice is never written.
-          if (overrideHidden) requestShow();
+          // While tabs hold the sidebar's room it only floats (planning/panels, operator 2026-10-13): resting on the
+          // icon has floated it already, so a click is ignored, and only opens it when nothing did (a keyboard press).
+          // Toggling it closed under the pointer made it flick shut and float back.
+          if (overrideHidden) { if (!peeking) setPeeking(true); }
           else if (previewActive && !hidden) requestHide();
           // Pinning ends a peek in the same commit (SidebarCollapseContext).
           else setHidden((current) => !current);

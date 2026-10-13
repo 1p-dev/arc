@@ -191,6 +191,28 @@ function savePanelsSplit(size: number): void {
   }
 }
 
+/** Whether a chat's tab stack is collapsed by the flap, per chat in this browser. */
+const PANELS_COLLAPSED_PREFIX = "easy:panels-collapsed:";
+
+function readPanelsCollapsed(sessionKey: string | undefined): boolean {
+  if (!sessionKey) return false;
+  try {
+    return window.localStorage.getItem(PANELS_COLLAPSED_PREFIX + sessionKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writePanelsCollapsed(sessionKey: string | undefined, collapsed: boolean): void {
+  if (!sessionKey) return;
+  try {
+    if (collapsed) window.localStorage.setItem(PANELS_COLLAPSED_PREFIX + sessionKey, "1");
+    else window.localStorage.removeItem(PANELS_COLLAPSED_PREFIX + sessionKey);
+  } catch {
+    // Storage unavailable: the collapse lasts the page.
+  }
+}
+
 /** A tab's title from a path or a host: its last part, at most 24 characters (the runtime's limit). */
 function tabTitleFor(pathOrName: string): string {
   const name = pathOrName.replace(/\/+$/, "").split("/").pop() || pathOrName || "Preview";
@@ -477,7 +499,24 @@ function ChatArtifactWorkspaceView({
   // not a tab yet (the forge and flow-editor openers before a chat exists, a
   // job's workspaces, the in-chat artifact pane).
   const panels = usePanels(sessionKey);
-  const hasTabs = !hideRightPanel && panels.state.tabs.length > 0;
+  const tabsExist = !hideRightPanel && panels.state.tabs.length > 0;
+  // The flap collapses the whole tab area (operator, 2026-10-13): the tabs are unmounted, freeing their pages, and
+  // stay stored with the chat; the flap at the screen's edge brings the stack back. Remembered per chat in this
+  // browser, and undone by the agent opening a new tab.
+  const [panelsCollapsed, setPanelsCollapsedState] = useState(() => readPanelsCollapsed(sessionKey));
+  const [collapsedFor, setCollapsedFor] = useState(sessionKey);
+  if (collapsedFor !== sessionKey) {
+    setCollapsedFor(sessionKey);
+    setPanelsCollapsedState(readPanelsCollapsed(sessionKey));
+  }
+  const setPanelsCollapsed = useCallback(
+    (next: boolean) => {
+      setPanelsCollapsedState(next);
+      writePanelsCollapsed(sessionKey, next);
+    },
+    [sessionKey],
+  );
+  const hasTabs = tabsExist && !panelsCollapsed;
   useEffect(() => {
     setPanelsOpen(hasTabs);
     return () => setPanelsOpen(false);
@@ -1402,6 +1441,12 @@ function ChatArtifactWorkspaceView({
     return true;
   }, [sessionKey, folderWorkspaceId, workspaceTarget, panels]);
 
+  // The band's dashed Files button: the same folder tab, offered while the chat has a workspace (operator, 2026-10-13).
+  const filesOpener = useMemo(
+    () => (sessionKey && folderWorkspaceId ? () => void openFolderTab() : undefined),
+    [sessionKey, folderWorkspaceId, openFolderTab],
+  );
+
   // On a phone, a tab that appears while the chat is on screen brings the
   // Preview tab forward, as the single-slot pane did. Tabs restored on load
   // do not: re-opening a chat shows the conversation first.
@@ -1415,8 +1460,9 @@ function ChatArtifactWorkspaceView({
     }
     const appeared = [...ids].some((id) => !known.ids!.has(id));
     known.ids = ids;
+    if (appeared) setPanelsCollapsed(false);
     if (appeared && isMobile) setMobileTab("canvas");
-  }, [panels.state, sessionKey, isMobile]);
+  }, [panels.state, sessionKey, isMobile, setPanelsCollapsed]);
 
   // Tell Layout when the mobile layout is showing the Preview tab full-screen
   // so it can hide the bottom tab bar (and drop its reserved padding). The
@@ -1469,8 +1515,9 @@ function ChatArtifactWorkspaceView({
       e.preventDefault();
       try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
       setHasOpenedPanel(true);
-      // With tabs open the band's close buttons close them; the shortcut opens only.
-      if (hasTabs) return;
+      // With tabs the shortcut hides and shows the whole stack, as the flap does.
+      if (hasTabs) { setPanelsCollapsed(true); if (state.mode !== "closed") close(); return; }
+      if (tabsExist && panelsCollapsed) { setPanelsCollapsed(false); return; }
       if (rightPanelVisible) { close(); }
       else if (openFolderTab()) { /* opened as a folder tab */ }
       else if (hasWorkspace) { openTool("workspace"); }
@@ -1478,7 +1525,7 @@ function ChatArtifactWorkspaceView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, hasTabs, close, openTool, openLauncher, openFolderTab]);
+  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, hasTabs, tabsExist, panelsCollapsed, setPanelsCollapsed, state.mode, close, openTool, openLauncher, openFolderTab]);
 
   // The person's own way into the panel. Until now the workspace browser only
   // ever opened because the agent called `workspace_show`: on desktop the
@@ -1714,7 +1761,7 @@ function ChatArtifactWorkspaceView({
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
                   {hasTabs ? (
-                    <PanelHost panels={panels} sessionKey={sessionKey} />
+                    <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} />
                   ) : (
                     <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
                   )}
@@ -1787,7 +1834,10 @@ function ChatArtifactWorkspaceView({
                         // attention-grabbing pulse stops on subsequent reloads.
                         try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
                         setHasOpenedPanel(true);
-                        if (rightPanelVisible) { close(); }
+                        // Tabs: the flap collapses the whole stack, and from the screen's edge brings it back.
+                        if (hasTabs) { setPanelsCollapsed(true); if (state.mode !== "closed") close(); }
+                        else if (tabsExist && panelsCollapsed) { setPanelsCollapsed(false); }
+                        else if (rightPanelVisible) { close(); }
                         else if (openFolderTab()) { /* opened as a folder tab */ }
                         else if (hasWorkspace) { openTool("workspace"); }
                         else { openLauncher(); }
@@ -1801,8 +1851,6 @@ function ChatArtifactWorkspaceView({
                         // straddle the resize handle so all four corners
                         // round.
                         "absolute top-[20%] z-[60] flex h-14 w-6 items-center justify-center bg-card text-muted-foreground shadow-raised hover:bg-accent hover:text-foreground transition-all cursor-pointer",
-                        // With tabs open the band carries the close buttons; the edge toggle is the single-slot pane's.
-                        hasTabs && "hidden",
                         rightPanelVisible
                           ? "left-1/2 -translate-x-1/2 rounded-lg"
                           : "right-0 rounded-l-lg rounded-r-none",
@@ -1816,8 +1864,20 @@ function ChatArtifactWorkspaceView({
                         !rightPanelVisible && !hasOpenedPanel && "panel-nudge-pulse ring-2 ring-[hsl(var(--brand-icon))]/40",
                         !rightPanelVisible && hasOpenedPanel && workspaceActivityAttention && "panel-activity-flash",
                       )}
-                      title={rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`}
-                      aria-label={rightPanelVisible ? "Close right panel" : "Open right panel"}
+                      title={
+                        hasTabs
+                          ? `Hide the tabs (${PANEL_SHORTCUT_LABEL})`
+                          : tabsExist && panelsCollapsed
+                            ? `Show the tabs (${panels.state.tabs.length}) (${PANEL_SHORTCUT_LABEL})`
+                            : rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`
+                      }
+                      aria-label={
+                        hasTabs
+                          ? "Hide the tabs"
+                          : tabsExist && panelsCollapsed
+                            ? `Show the tabs (${panels.state.tabs.length})`
+                            : rightPanelVisible ? "Close right panel" : "Open right panel"
+                      }
                     >
                       {rightPanelVisible
                         ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
@@ -1837,7 +1897,7 @@ function ChatArtifactWorkspaceView({
                       {hasTabs ? (
                         // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
                         <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
-                          <PanelHost panels={panels} sessionKey={sessionKey} />
+                          <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} />
                         </div>
                       ) : (
                         <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />

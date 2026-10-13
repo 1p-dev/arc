@@ -62,6 +62,12 @@ interface WorkspaceExplorerProps {
   onSelectionChange?: (count: number) => void;
   // Path change callback: fires with the current browsing path
   onPathChange?: (path: string) => void;
+  /**
+   * Open a file somewhere of the host's choosing instead of in the preview
+   * modal. The Files tab beside the chat shows it in place of the listing
+   * (planning/panels); everywhere else the modal opens as before.
+   */
+  onOpenFile?: (entry: WorkspaceDirEntry) => void;
   // Actions to render on the right side of the breadcrumb header bar
   headerActions?: React.ReactNode;
   // Workspace name shown before the path breadcrumb (e.g. "Default / folder")
@@ -152,7 +158,7 @@ function friendlyError(err: unknown, fallback: string): string {
   return ERROR_MESSAGES[err.message] ?? err.message;
 }
 
-const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, headerActions, workspaceName, initialPath, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
+const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, onOpenFile, headerActions, workspaceName, initialPath, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
   const api = useJobsApi();
   const compact = mode === "compact";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -198,10 +204,15 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     },
   });
   const openPreviewEntry = useCallback((entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => {
+    // A host that shows files itself (the Files tab beside the chat) gets the file instead of the modal.
+    if (onOpenFile && entry.kind === "file") {
+      onOpenFile(entry);
+      return;
+    }
     modalBack.push(entry);
     setPreviewEntry(entry);
     setPreviewLine(line ?? null);
-  }, [modalBack]);
+  }, [modalBack, onOpenFile]);
   const closePreviewModal = useCallback(() => {
     modalBack.reset();
     setPreviewEntry(null);

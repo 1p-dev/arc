@@ -501,14 +501,19 @@ export const UserMessage = memo(function UserMessage() {
   // (operator, 2026-09-06: "not so much spacing when it's a bubbled entry").
   const operatorNameClass = cn(
     "hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight",
-    outboard && "md:block",
+    outboard && !squeezed && "md:block",
   );
-  const mobileOperatorIdentity = (
+  // The narrow chat beside the tabs drops the person's own name: it is always
+  // the same person and only takes room. The agent's name stays, because with
+  // teams it changes (operator, 2026-10-13).
+  const mobileOperatorIdentity = squeezed ? (
+    <div className="pt-1" />
+  ) : (
     <div className={cn("flex items-center justify-end gap-2 pt-3 pb-1 mr-1", outboard && "md:hidden")}>
       <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
         {operatorName}
       </span>
-      {!squeezed && renderOperatorAvatar("")}
+      {renderOperatorAvatar("")}
     </div>
   );
 

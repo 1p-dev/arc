@@ -133,8 +133,13 @@ describe("the one sidebar icon", () => {
   it("floats as a round raised control that hides, shows and restores", () => {
     localStorage.removeItem(SIDEBAR_HIDDEN_STORAGE_KEY);
     function Probe() {
-      const { hidden, overrideHidden } = useSidebarCollapse();
-      return <output data-testid="state">{overrideHidden ? "override" : hidden ? "hidden" : "pinned"}</output>;
+      const { hidden, overrideHidden, peeking } = useSidebarCollapse();
+      return (
+        <output data-testid="state">
+          {overrideHidden ? "override" : hidden ? "hidden" : "pinned"}
+          {peeking ? "+peek" : ""}
+        </output>
+      );
     }
     function Hide() {
       const { requestHide } = useSidebarCollapse();
@@ -176,8 +181,9 @@ describe("the one sidebar icon", () => {
     expect(screen.getByRole("button", { name: "Hide sidebar" })).toBe(button);
     expect(screen.getByTestId("state")).toHaveTextContent("pinned");
 
-    // A wide preview has the sidebar's room (B10): the icon brings it back
-    // without touching the operator's hidden choice.
+    // Tabs (a wide preview) have the sidebar's room (B10): there the icon only
+    // floats it, never pins it, whatever the operator's setting (planning/panels,
+    // operator 2026-10-13), and never touches the persisted choice.
     rerender(
       <SidebarCollapseProvider>
         <Hide />
@@ -189,8 +195,10 @@ describe("the one sidebar icon", () => {
     const restore = screen.getByRole("button", { name: "Show sidebar" });
     expect(restore).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(restore);
-    expect(screen.getByTestId("state")).toHaveTextContent("pinned");
-    expect(screen.getByRole("button", { name: "Hide sidebar" })).toBe(restore);
+    expect(screen.getByTestId("state")).toHaveTextContent("override+peek");
+    // A second click is ignored rather than closing it under the pointer.
+    fireEvent.click(restore);
+    expect(screen.getByTestId("state")).toHaveTextContent("override+peek");
     expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
   });
 

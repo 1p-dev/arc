@@ -180,7 +180,7 @@ function renderChat({ namedWorkspaceId }: { namedWorkspaceId?: string } = {}) {
 }
 
 function previewControl() {
-  return screen.getByRole("button", { name: "Open preview panel" });
+  return screen.getByRole("button", { name: "Open files" });
 }
 
 beforeEach(() => {
@@ -222,7 +222,7 @@ describe("person-side preview control", () => {
     // The panel starts closed -- nothing has asked for it yet.
     expect(screen.queryByTestId("workspace-browser")).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open preview panel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
 
     expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", {
       sessionKey: SESSION_KEY,
@@ -245,7 +245,7 @@ describe("person-side preview control", () => {
     // panel is open -- so before the click there is no route in.
     expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open preview panel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
 
     expect(await screen.findByTestId("workspace-browser")).toBeInTheDocument();
     // The tab bar is now present and sitting on Preview, so Chat is one tap back.
@@ -256,7 +256,7 @@ describe("person-side preview control", () => {
   it("stamps the first-open flag so the discovery pulse stops", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open preview panel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
 
     await waitFor(() => {
       expect(localStorage.getItem("aa:right-panel:opened-once")).toBe("1");
@@ -270,14 +270,14 @@ describe("person-side preview control", () => {
       expect(screen.getByTestId("chat-header-controls")).toBeInTheDocument();
     });
     expect(
-      screen.queryByRole("button", { name: "Open preview panel" }),
+      screen.queryByRole("button", { name: "Open files" }),
     ).not.toBeInTheDocument();
   });
 
   it("re-asserts the open on a second press so a collapsed panel comes back", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Open preview panel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
     await screen.findByTestId("workspace-browser");
     const before = mocks.sidebar.setPreviewActive.mock.calls.length;
 

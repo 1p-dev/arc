@@ -394,13 +394,14 @@ describe("useSidebarPeek", () => {
     expect(result.current.peeking).toBe(false);
   });
 
-  it("stands down while a wide preview has the sidebar (B10)", () => {
+  it("floats the sidebar while a wide preview (tabs) has its room, and never pins it there (planning/panels)", () => {
     const { result } = mountPeek();
     act(() => result.current.requestHide());
 
     pointerMove(20, 20);
-    advance(1000);
-    expect(result.current.peeking).toBe(false);
+    advance(PEEK_OPEN_MS);
+    expect(result.current.peeking).toBe(true);
+    expect(result.current.overrideHidden).toBe(true);
   });
 
   it("clears its timers on unmount", () => {

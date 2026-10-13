@@ -346,37 +346,35 @@ describe("the one icon and the aside", () => {
     expect(screen.getByRole("button", { name: "Hide sidebar" })).toBeInTheDocument();
   });
 
-  it("is the way back from a wide preview, which unmounts the aside (B10)", () => {
+  it("only floats while tabs hold its room, whatever the operator's setting (planning/panels)", () => {
+    // Tabs (a wide preview, B10) hide the sidebar; it stays mounted, off the
+    // left edge, and the icon floats it over the page, never pinning. A second
+    // click is ignored: the pointer resting there keeps it floating, and closing
+    // it under the pointer made it flick shut and float back (operator, 2026-10-13).
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
     expect(state()).toContain("|override|");
-    expect(document.querySelector("aside[data-sidebar-navigation-scope]")).toBeNull();
+    expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     const icon = screen.getByRole("button", { name: "Show sidebar" });
     expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
     fireEvent.click(icon);
-    expect(state()).toContain("|pinned|");
-    expect(aside()).toHaveAttribute("data-sidebar-state", "pinned");
+    expect(state()).toContain("|override|peek");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+    fireEvent.click(icon);
+    expect(state()).toContain("|override|peek");
+    expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
   });
 
-  it("hides again during a preview through the preview's own hide, never the persisted choice (B10)", () => {
-    // As the avatar did before the bar went: the preview's hide flattens the
-    // composer and the thread, and the sidebar comes back when it ends.
+  it("never pins from a press inside the floating sidebar while tabs are open, nor writes the persisted choice", () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "preview on" }));
     fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
-    const icon = screen.getByRole("button", { name: "Show sidebar" });
-
-    fireEvent.click(icon);
-    expect(state()).toContain("|pinned|");
-    expect(icon).toHaveAttribute("aria-label", "Hide sidebar");
-
-    fireEvent.click(icon);
+    fireEvent.click(screen.getByRole("button", { name: "Show sidebar" }));
+    expect(state()).toContain("|override|peek");
+    // An ordinary press inside the peek: it stays floating, never pinned.
+    fireEvent.click(aside());
     expect(state()).toContain("|override|");
-    expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
-    expect(icon).toHaveAttribute("aria-label", "Show sidebar");
-
-    fireEvent.click(icon);
-    expect(state()).toContain("|pinned|");
+    expect(state()).not.toContain("|pinned|");
     expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
   });
 

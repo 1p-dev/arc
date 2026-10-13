@@ -1,0 +1,195 @@
+/** @vitest-environment jsdom */
+// planning/panels: the flap collapses the whole tab stack (operator,
+// 2026-10-13). Collapsed, the tabs are unmounted, not hidden, so their pages
+// free their memory; the flap at the screen's edge brings them back; the
+// choice is kept per chat; and a tab the agent opens brings the stack back.
+
+import type { ReactNode } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+
+const mocks = vi.hoisted(() => ({
+  toast: vi.fn(),
+  toastDismiss: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  api: {
+    getSessionIndexEntry: vi.fn(),
+    uploadNamedWorkspaceFile: vi.fn(),
+  },
+  gateway: {
+    request: vi.fn(),
+  },
+  session: {
+    forkSession: vi.fn(),
+    continueSession: vi.fn(),
+  },
+  rightPanel: {
+    state: { mode: "closed" },
+    openTool: vi.fn(),
+    openLauncher: vi.fn(),
+    close: vi.fn(),
+    hasWorkspace: false,
+    previewTarget: null,
+    openPreview: vi.fn(),
+    openUrlPreview: vi.fn(),
+    openFlowdown: vi.fn(),
+    pushFlowdownSubflow: vi.fn(),
+    popFlowdownSubflow: vi.fn(),
+    refreshPreview: vi.fn(),
+    flowdownTarget: null,
+    previewMode: "wide",
+    previewUrl: null,
+    previewUrlWatchWorkspaceId: null,
+    openSeq: 0,
+    openForgeGallery: vi.fn(),
+    openProviderApproval: vi.fn(),
+    forgeSelectedTemplateId: null,
+  },
+  sidebar: {
+    requestHide: vi.fn(),
+    requestShow: vi.fn(),
+    setPreviewActive: vi.fn(),
+  },
+  voice: {
+    voiceMode: false,
+    onVoiceCall: vi.fn(),
+    onVoiceEnd: vi.fn(),
+  },
+  threadProps: [] as Record<string, unknown>[],
+  panelsOpen: vi.fn(async () => ({ ok: true })),
+  panelsState: { tabs: [] as Array<Record<string, unknown>>, activeTabId: null as string | null, rev: 0 },
+}));
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(mocks.toast, {
+    dismiss: mocks.toastDismiss,
+    error: mocks.toastError,
+    success: mocks.toastSuccess,
+  }),
+}));
+
+vi.mock("@/gateway/jobsApi", () => ({
+  useJobsApi: () => mocks.api,
+}));
+
+vi.mock("@/gateway/store", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return { GatewayContext: react.createContext(mocks.gateway) };
+});
+
+vi.mock("@/components/assistant-ui/thread", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.threadProps.push(props);
+    return null;
+  },
+}));
+vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
+vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
+vi.mock("@/components/chat-artifacts/ArtifactPane", () => ({ default: () => null }));
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/contexts/ChatModelContext", () => ({
+  ChatModelProvider: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/contexts/SessionContext", () => ({
+  useSession: () => mocks.session,
+}));
+vi.mock("@/contexts/VoiceSessionContext", () => ({
+  useGlobalVoiceSession: () => mocks.voice,
+}));
+vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
+  return {
+    ...actual,
+    useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, ...mocks.sidebar }),
+  };
+});
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/components/right-panel", () => ({
+  RightPanel: () => null,
+  RightPanelProvider: ({ children }: { children: ReactNode }) => children,
+  useRightPanel: () => mocks.rightPanel,
+}));
+vi.mock("@/components/ui/tabs", () => ({
+  Tabs: ({ children }: { children: ReactNode }) => children,
+  TabsContent: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
+vi.mock("@/components/panels/PanelHost", () => ({ default: () => <div data-testid="panel-host" /> }));
+vi.mock("@/components/panels/usePanels", () => ({
+  usePanels: () => ({
+    state: mocks.panelsState,
+    activeTab: null,
+    open: mocks.panelsOpen,
+    focus: vi.fn(),
+    close: vi.fn(),
+    saveView: vi.fn(),
+  }),
+}));
+// The panel library needs a real layout to collapse; this test is about wiring.
+vi.mock("@/components/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children: ReactNode }) => children,
+  ResizablePanel: ({ children }: { children: ReactNode }) => children,
+  ResizableHandle: () => null,
+}));
+vi.mock("react-resizable-panels", () => ({
+  PanelResizeHandle: () => null,
+}));
+
+const CHAT = "agent:main:chat-collapse";
+
+function tab(id: string, title: string) {
+  return { id, kind: "url", title, source: { url: "https://example.com/" }, openedBy: "agent", openedAt: 1 };
+}
+
+function workspace() {
+  return (
+    <MemoryRouter>
+      <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} />
+    </MemoryRouter>
+  );
+}
+
+describe("the flap that collapses the tabs", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    mocks.api.getSessionIndexEntry.mockReset();
+    mocks.api.getSessionIndexEntry.mockImplementation(async () => ({}));
+    mocks.gateway.request.mockReset();
+    mocks.gateway.request.mockResolvedValue({ ok: true });
+    mocks.panelsState = { tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t1", rev: 2 };
+  });
+
+  it("unmounts the whole stack, and the flap at the edge brings it back", async () => {
+    render(workspace());
+    await act(async () => {});
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide the tabs" }));
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBe("1");
+    // The tabs stay with the chat: collapsing closes none of them.
+    expect(mocks.gateway.request).not.toHaveBeenCalledWith("panels.close", expect.anything());
+
+    fireEvent.click(screen.getByRole("button", { name: "Show the tabs (2)" }));
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+  });
+
+  it("stays collapsed on reload, and a tab the agent opens brings the stack back", async () => {
+    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    const view = render(workspace());
+    await act(async () => {});
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+
+    mocks.panelsState = { tabs: [...mocks.panelsState.tabs, tab("t3", "Map")], activeTabId: "t3", rev: 3 };
+    view.rerender(workspace());
+    await act(async () => {});
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+  });
+});

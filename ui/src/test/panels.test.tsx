@@ -2,7 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 // The panes draw a tab's content with their own data; the band is what these test.
 vi.mock("@/components/right-panel/FlowdownPane", () => ({ default: () => null }));
-vi.mock("@/components/right-panel/FilePreviewPane", () => ({ default: () => null }));
+vi.mock("@/components/right-panel/FilePreviewPane", () => ({
+  default: ({ target }: { target: { path: string } }) => <div data-testid="file-pane">{target.path}</div>,
+}));
 const urlPaneProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
   default: (props: Record<string, unknown>) => {
@@ -13,7 +15,13 @@ vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
 vi.mock("@/components/right-panel/ForgePane", () => ({ default: () => null }));
 vi.mock("@/components/right-panel/ProviderApprovalPane", () => ({ default: () => null }));
-vi.mock("@/components/workspace/WorkspaceExplorer", () => ({ default: () => null }));
+vi.mock("@/components/workspace/WorkspaceExplorer", () => ({
+  default: ({ onOpenFile }: { onOpenFile?: (entry: { path: string }) => void }) => (
+    <button type="button" onClick={() => onOpenFile?.({ path: "docs/report.md" })}>
+      the listing
+    </button>
+  ),
+}));
 
 import PanelHost from "@/components/panels/PanelHost";
 import { loadPanels, readPanels, resetPanelsStoreForTest, subscribePanels, watchPanels } from "@/components/panels/panels-store";
@@ -225,3 +233,37 @@ describe("browser controls and the clipboard bridge (the 2026-10-13 review)", ()
   });
 });
 
+describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
+  const folder: PanelTab = { id: "t1", kind: "folder", title: "Files", source: { workspaceId: "ws1" }, openedBy: "operator", openedAt: 1 };
+
+  it("opens a clicked file in place of the listing, in the same tab, saves it as the tab's view, and goes back", () => {
+    const panels = api({ tabs: [folder], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    fireEvent.click(screen.getByRole("button", { name: "the listing" }));
+    expect(screen.getByTestId("file-pane").textContent).toBe("docs/report.md");
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { selected: "docs/report.md" });
+    expect(panels.open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the files" }));
+    expect(screen.queryByTestId("file-pane")).toBeNull();
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", {});
+  });
+
+  it("comes back to the file a reload restored from the tab's view", () => {
+    render(<PanelHost panels={api({ tabs: [{ ...folder, view: { selected: "a/b.md" } }], activeTabId: "t1", rev: 1 })} />);
+    expect(screen.getByTestId("file-pane").textContent).toBe("a/b.md");
+  });
+
+  it("offers a dashed Files button at the end of the tabs while no Files tab is open", () => {
+    const onOpenFiles = vi.fn();
+    const { unmount } = render(
+      <PanelHost panels={api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t1", rev: 1 })} onOpenFiles={onOpenFiles} />,
+    );
+    const button = screen.getByRole("button", { name: "Open the chat's files" });
+    expect(button.className).toContain("border-dashed");
+    fireEvent.click(button);
+    expect(onOpenFiles).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<PanelHost panels={api({ tabs: [folder, tab("t2", "Site")], activeTabId: "t2", rev: 1 })} onOpenFiles={onOpenFiles} />);
+    expect(screen.queryByRole("button", { name: "Open the chat's files" })).toBeNull();
+  });
+});

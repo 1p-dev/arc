@@ -65,7 +65,9 @@ export default function Sidebar({
   } = useSidebarRailState(location.pathname);
   // The phone drawer is the pinned desktop column: the sheet is open or
   // closed instead, so it never reads the hidden state and never writes it.
-  const hidden = drawer ? false : desktopHidden;
+  // While tabs (a wide preview) hold the sidebar's room it is hidden whatever the operator chose, and only ever
+  // floats over the page on a peek (planning/panels, operator 2026-10-13).
+  const hidden = drawer ? false : desktopHidden || overrideHidden;
   // The one icon and the aside, for the peek controller (rulings 15 to 17).
   const iconRef = useRef<HTMLButtonElement>(null);
   const asideRef = useRef<HTMLElement>(null);
@@ -601,12 +603,12 @@ export default function Sidebar({
             <SidebarToggle ref={iconRef} />
           </div>
           <SidebarPeekController iconRef={iconRef} asideRef={asideRef} />
-          {/* A wide preview takes the sidebar's room outright (B10). Otherwise
-              the aside stays mounted in every state: pinned it is in the flow
+          {/* The aside stays mounted in every state: pinned it is in the flow
               with its drag seam; hidden it is off the left edge of the shell
               row, out of the tab order; peeking it slides over the page on the
-              floating tier (rulings 14 to 17, the mock's .hidden-side). */}
-          {!overrideHidden && (
+              floating tier (rulings 14 to 17, the mock's .hidden-side). While
+              tabs hold its room (B10) it is hidden and only floats. */}
+          {(
             <aside
               ref={asideRef}
               data-sidebar-navigation-scope

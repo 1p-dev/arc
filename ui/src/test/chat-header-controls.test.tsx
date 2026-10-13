@@ -326,9 +326,9 @@ describe("ChatHeaderControls", () => {
     await waitForSessionMeta();
 
     const controls = screen.getByTestId("chat-header-controls");
-    const preview = within(controls).getByRole("button", { name: "Open preview panel" });
-    expect(preview).toHaveAttribute("title", "Open preview panel");
-    expect(preview.querySelector("svg")).toHaveClass("lucide-panel-right");
+    const preview = within(controls).getByRole("button", { name: "Open files" });
+    expect(preview).toHaveAttribute("title", "Files");
+    expect(preview.querySelector("svg")).toHaveClass("lucide-folder-open");
     expect(within(controls).getAllByRole("button")[0]).toBe(preview);
 
     fireEvent.click(preview);
@@ -353,7 +353,7 @@ describe("ChatHeaderControls", () => {
 
     const buttons = within(controls).getAllByRole("button");
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Open preview panel",
+      "Open files",
       "Chat information",
       "Chat actions",
     ]);
@@ -395,7 +395,7 @@ describe("ChatHeaderControls", () => {
     await waitForSessionMeta();
 
     expect(
-      screen.queryByRole("button", { name: "Open preview panel" }),
+      screen.queryByRole("button", { name: "Open files" }),
     ).not.toBeInTheDocument();
   });
 
@@ -406,7 +406,7 @@ describe("ChatHeaderControls", () => {
 
     const controls = screen.getByTestId("chat-header-controls");
     expect(within(controls).getAllByRole("button")).toHaveLength(2);
-    fireEvent.click(within(controls).getByRole("button", { name: "Open preview panel" }));
+    fireEvent.click(within(controls).getByRole("button", { name: "Open files" }));
 
     expect(onOpenPreview).toHaveBeenCalledTimes(1);
   });

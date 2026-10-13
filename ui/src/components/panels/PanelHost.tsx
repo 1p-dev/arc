@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Expand, ExternalLink, Shrink, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Expand, ExternalLink, FolderOpen, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
@@ -36,7 +36,18 @@ const BAND_HEIGHT = "h-[52px]";
 /** How long the band stays down in full screen after the pointer leaves it. */
 const BAND_RETRACT_MS = 600;
 
-export default function PanelHost({ panels, sessionKey, className }: { panels: PanelsApi; sessionKey?: string; className?: string }) {
+export default function PanelHost({
+  panels,
+  sessionKey,
+  className,
+  onOpenFiles,
+}: {
+  panels: PanelsApi;
+  sessionKey?: string;
+  className?: string;
+  /** Opens the chat's workspace as a Files tab; offered as the dashed "Files" button while none is open. */
+  onOpenFiles?: () => void;
+}) {
   const { state, activeTab, focus, close } = panels;
   const hostRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -158,7 +169,8 @@ export default function PanelHost({ panels, sessionKey, className }: { panels: P
           </div>
         }
       >
-        {state.tabs.length >= 2
+        {[
+          ...(state.tabs.length >= 2
           ? state.tabs.map((tab) => {
               const active = tab.id === state.activeTabId;
               return (
@@ -212,7 +224,23 @@ export default function PanelHost({ panels, sessionKey, className }: { panels: P
                   {activeTab.title}
                 </span>,
               ]
-            : []}
+            : []),
+          // The chat's files, one press away, at the end of the tabs while no Files tab is open (operator, 2026-10-13).
+          ...(onOpenFiles && !state.tabs.some((t) => t.kind === "folder")
+            ? [
+                <ResponsiveTab
+                  key="__files"
+                  muted
+                  onClick={onOpenFiles}
+                  className="my-auto ml-1 h-8 gap-1.5 rounded-md border border-dashed border-muted-foreground/40 px-2.5 py-0 text-muted-foreground hover:border-muted-foreground hover:text-foreground sm:px-2.5 sm:py-0"
+                  aria-label="Open the chat's files"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  Files
+                </ResponsiveTab>,
+              ]
+            : []),
+        ]}
       </ResponsiveTabHeader>
       <div className={fullscreen ? "absolute inset-0" : "relative min-h-0 flex-1"}>
         {state.tabs.map((tab) => {
@@ -279,11 +307,7 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
         <Unsupported tab={tab} />
       );
     case "folder":
-      return workspaceId ? (
-        <WorkspaceExplorer namedWorkspaceId={workspaceId} initialPath={path} mode="compact" className="h-full" />
-      ) : (
-        <Unsupported tab={tab} />
-      );
+      return workspaceId ? <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} /> : <Unsupported tab={tab} />;
     case "url":
       return url ? (
         <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} />
@@ -309,6 +333,68 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
     default:
       return <Unsupported tab={tab} />;
   }
+}
+
+/**
+ * The workspace's files. A file clicked in the listing opens in place of it, in the same tab, with a way back to the
+ * listing (operator, 2026-10-13); the listing stays mounted underneath so its folder and scroll survive the visit.
+ * The open file is the tab's saved view (`selected`), so a reload comes back to it and the agent's [Open tabs] line
+ * says which file the person is looking at.
+ */
+function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: string; panels: PanelsApi }) {
+  const saved = typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : null;
+  const [openFile, setOpenFile] = useState<string | null>(saved);
+  const show = useCallback(
+    (filePath: string | null) => {
+      setOpenFile(filePath);
+      panels.saveView(tab.id, filePath ? { selected: filePath } : {});
+    },
+    [panels, tab.id],
+  );
+  const onOpenFile = useCallback((entry: { path: string }) => show(entry.path), [show]);
+  const crumbs = openFile ? openFile.split("/") : [];
+  return (
+    <div className="relative h-full">
+      <div className={cn("absolute inset-0", openFile && "invisible pointer-events-none")} {...(openFile ? { inert: "" } : {})}>
+        <WorkspaceExplorer
+          namedWorkspaceId={workspaceId}
+          initialPath={tab.source.path}
+          mode="compact"
+          className="h-full"
+          onOpenFile={onOpenFile}
+        />
+      </div>
+      {openFile ? (
+        <div className="absolute inset-0 flex flex-col">
+          <div data-panels-file-crumbs="" className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => show(null)}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-foreground hover:bg-accent"
+              aria-label="Back to the files"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Files
+            </button>
+            {crumbs.map((part, index) => (
+              <span key={`${index}:${part}`} className="flex min-w-0 items-center gap-1">
+                <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className={cn("truncate", index === crumbs.length - 1 && "font-medium text-foreground")}>{part}</span>
+              </span>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1">
+            <FilePreviewPane
+              target={{ workspaceId, path: openFile }}
+              mode="wide"
+              onClose={() => show(null)}
+              onOpenPath={(next) => show(next)}
+            />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 /**

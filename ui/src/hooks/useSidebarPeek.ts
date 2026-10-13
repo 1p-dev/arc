@@ -79,13 +79,19 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
   const { hidden, overrideHidden, peeking, setPeeking, setHidden } = useSidebarCollapse();
   const peekingRef = useRef(peeking);
   peekingRef.current = peeking;
-  const active = hidden && !overrideHidden;
+  // While tabs (a wide preview) hold the sidebar's room it only ever floats: the peek works the same, and every
+  // press that would pin it holds the peek open instead, until a press outside it (planning/panels, operator
+  // 2026-10-13: "it should only float in this mode no matter what setting the sidebar is in").
+  const active = hidden || overrideHidden;
+  const floatOnly = overrideHidden;
 
   useEffect(() => {
     if (!active) return;
 
     let openTimer: number | null = null;
     let closeTimer: number | null = null;
+    // Float-only: a press that opened something inside the peek holds it open until a press outside.
+    let held = false;
     const clearTimers = () => {
       if (openTimer !== null) window.clearTimeout(openTimer);
       if (closeTimer !== null) window.clearTimeout(closeTimer);
@@ -97,6 +103,7 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
       setPeeking(true);
     };
     const close = () => {
+      held = false;
       peekingRef.current = false;
       setPeeking(false);
     };
@@ -115,6 +122,7 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
       const over = isOpen
         ? overAside(event.clientX, event.clientY)
         : overIcon(event.clientX, event.clientY);
+      if (held) return;
       if (over) {
         if (closeTimer !== null) {
           window.clearTimeout(closeTimer);
@@ -151,6 +159,10 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
     // the effect then stands down with `active`.
     const pin = () => {
       clearTimers();
+      if (floatOnly) {
+        held = true;
+        return;
+      }
       peekingRef.current = false;
       setHidden(false);
     };
@@ -161,7 +173,14 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
     // Capture, so it runs before Radix opens anything and before a row's own
     // handlers, none of which it stops or prevents.
     const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType === "touch" || !inPeekingAside(event.target)) return;
+      if (event.pointerType === "touch") return;
+      if (floatOnly && held && peekingRef.current && !inPeekingAside(event.target)) {
+        // A press outside a held peek ends it, unless it lands in what the peek opened (a menu is portalled out).
+        const target = event.target instanceof Element ? event.target : null;
+        if (!target?.closest("[data-radix-popper-content-wrapper], [role='menu'], [role='dialog'], [data-sidebar-toggle]")) close();
+        return;
+      }
+      if (!inPeekingAside(event.target)) return;
       const opener = event.target.closest('[aria-haspopup]:not([aria-haspopup="false"])');
       const opensPopup = opener !== null && asideRef.current!.contains(opener);
       if (opensPopup || event.ctrlKey || event.metaKey) pin();
@@ -183,5 +202,5 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
       window.removeEventListener("blur", onLeaveWindow);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [active, asideRef, iconRef, setHidden, setPeeking]);
+  }, [active, floatOnly, asideRef, iconRef, setHidden, setPeeking]);
 }

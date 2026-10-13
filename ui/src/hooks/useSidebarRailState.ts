@@ -50,7 +50,7 @@ export function useSidebarRailState(pathname: string): {
   runAfterSidebarReveal: (action: () => void) => boolean;
   finishSidebarReveal: () => void;
 } {
-  const { hidden, setHidden, setRouteHidden } = useSidebarCollapse();
+  const { hidden, overrideHidden, setHidden, setRouteHidden, setPeeking } = useSidebarCollapse();
   const scope = sidebarAutoCollapseScope(pathname);
 
   // A layout effect applies the page's say before the browser paints, so a
@@ -77,9 +77,12 @@ export function useSidebarRailState(pathname: string): {
   // peek (rulings 15 to 17). It pins the sidebar first and navigates once the
   // slide-in has ended (the aside's transitionend, or the fallback), so the
   // row the operator pressed does not vanish under the pointer mid-journey.
-  const shouldDeferNavigation = hidden;
+  // While tabs hold the sidebar's room it only floats (planning/panels): a press inside the peek never pins it, and
+  // a navigation from it goes straight away and lets the peek close.
+  const shouldDeferNavigation = hidden && !overrideHidden;
   const runAfterSidebarReveal = useCallback((action: () => void): boolean => {
     if (!shouldDeferNavigation) {
+      if (overrideHidden) setPeeking(false);
       action();
       return false;
     }
@@ -92,7 +95,7 @@ export function useSidebarRailState(pathname: string): {
       SIDEBAR_REVEAL_FALLBACK_MS,
     );
     return true;
-  }, [finishSidebarReveal, setHidden, shouldDeferNavigation]);
+  }, [finishSidebarReveal, setHidden, shouldDeferNavigation, overrideHidden, setPeeking]);
 
   useEffect(() => () => {
     if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
@@ -102,8 +105,8 @@ export function useSidebarRailState(pathname: string): {
   // Any other press inside a peeking sidebar (a menu, the filter, the agent
   // picker) pins it too, so what the operator opened does not slide away.
   const revealOnSidebarInteraction = useCallback(() => {
-    if (hidden) setHidden(false);
-  }, [hidden, setHidden]);
+    if (hidden && !overrideHidden) setHidden(false);
+  }, [hidden, overrideHidden, setHidden]);
 
   return {
     collapsed: hidden,

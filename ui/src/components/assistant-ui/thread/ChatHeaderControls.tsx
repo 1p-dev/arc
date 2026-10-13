@@ -17,7 +17,7 @@ import {
   Info,
   Loader2,
   MoreVertical,
-  PanelRight,
+  FolderOpen,
   Pencil,
   Pin,
   UserPlus,
@@ -432,15 +432,17 @@ export function ChatHeaderControls({ sessionKey, readOnly = false, onOpenPreview
           variant="ghost"
           size="icon"
           className={triggerClass}
-          aria-label="Open preview panel"
-          title="Open preview panel"
+          // The chat's files, as a Files tab beside the chat (planning/panels, operator 2026-10-13: a files icon,
+          // not the old pane icon).
+          aria-label="Open files"
+          title="Files"
           onClick={() => {
             setInfoOpen(false);
             setActionsOpen(false);
             onOpenPreview();
           }}
         >
-          <PanelRight className="h-4 w-4" strokeWidth={iconStroke} />
+          <FolderOpen className="h-4 w-4" strokeWidth={iconStroke} />
           {reach}
         </Button>
       )}

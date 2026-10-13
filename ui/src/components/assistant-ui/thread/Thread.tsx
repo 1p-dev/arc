@@ -1366,7 +1366,9 @@ const Thread = ({
               data-thread-top-left
               className={cn(
                 "pointer-events-none absolute top-2.5",
-                topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
+                // Beside tabs the chat is a narrow column: its controls sit at the column's centre, clear of the
+                // sidebar icon (planning/panels, operator 2026-10-13).
+                squeezed ? "left-1/2 -translate-x-1/2" : topLeftClearsSidebarIcon ? "left-[50px]" : "left-4",
                 "z-[60] flex items-center gap-2",
               )}
             >
