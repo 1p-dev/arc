@@ -191,6 +191,12 @@ function savePanelsSplit(size: number): void {
   }
 }
 
+/** A workspace path whose last name has an extension, taken for a file until the runtime says otherwise. */
+function looksLikeFilePath(path: string): boolean {
+  const name = path.split("/").filter(Boolean).pop() ?? "";
+  return /^[^.].*\.[A-Za-z0-9]{1,10}$/.test(name);
+}
+
 /** Whether a chat's tab stack is collapsed by the flap, per chat in this browser. */
 const PANELS_COLLAPSED_PREFIX = "easy:panels-collapsed:";
 
@@ -1056,13 +1062,29 @@ function ChatArtifactWorkspaceView({
     }
 
     // A link in the chat opens a tab (planning/panels B20): a file, a flow, or
-    // the folder for a plain workspace link. The person opened it, so the
-    // agent is told silently.
+    // a folder. The person opened it, so the agent is told silently. What the
+    // path is decides the kind, not whether the link asked for a preview: a
+    // plain link to a file opened a folder tab and was refused ("... is not a
+    // folder", operator 2026-10-13). A name with an extension is taken for a
+    // file, and the runtime's answer corrects a wrong guess once.
     if (sessionKey && target.workspaceId) {
-      const kind = target.preview && target.path ? (isFlowFilePath(target.path) ? "flow" : "file") : "folder";
-      const title = kind === "folder" ? tabTitleFor(target.path || "Files") : tabTitleFor(target.path ?? "");
-      void panels
-        .open({ kind, title, source: { workspaceId: target.workspaceId, ...(target.path ? { path: target.path } : {}) } })
+      const workspaceId = target.workspaceId;
+      const path = target.path;
+      const fileKind = (p: string) => (isFlowFilePath(p) ? "flow" : "file");
+      const open = (kind: "file" | "flow" | "folder") =>
+        panels.open({
+          kind,
+          title: kind === "folder" ? tabTitleFor(path || "Files") : tabTitleFor(path ?? ""),
+          source: { workspaceId, ...(path ? { path } : {}) },
+        });
+      const first = path && (target.preview || looksLikeFilePath(path)) ? fileKind(path) : "folder";
+      void open(first)
+        .then((result) => {
+          if (result.ok || !path) return result;
+          if (result.code === "not_a_folder") return open(fileKind(path));
+          if (result.code === "not_a_file") return open("folder");
+          return result;
+        })
         .then((result) => {
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });

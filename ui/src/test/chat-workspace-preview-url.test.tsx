@@ -185,4 +185,25 @@ describe("preview-url wiring in the chat workspace (#645)", () => {
       source: { url: "https://example.com/site", workspaceId: "ws-1" },
     });
   });
+
+  it("opens a plain workspace link by what its path is: a file as a file, and a refused guess the other way", async () => {
+    render(workspace());
+    await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
+    const onWorkspaceOpen = mocks.threadProps.at(-1)?.onWorkspaceOpen as (target: { workspaceId: string; path?: string }) => void;
+    // A link to a file without ?preview opened a folder tab and was refused (operator, 2026-10-13).
+    mocks.panelsOpen.mockClear();
+    await act(async () => onWorkspaceOpen({ workspaceId: "ws-1", path: "demos/colour-playground.html" }));
+    expect(mocks.panelsOpen).toHaveBeenCalledTimes(1);
+    expect(mocks.panelsOpen).toHaveBeenLastCalledWith({
+      kind: "file",
+      title: "colour-playground.html",
+      source: { workspaceId: "ws-1", path: "demos/colour-playground.html" },
+    });
+    // A file with no extension is guessed a folder; the runtime's refusal opens it as a file.
+    mocks.panelsOpen.mockClear();
+    mocks.panelsOpen.mockImplementationOnce(async () => ({ ok: false, code: "not_a_folder", message: "Makefile is not a folder." }) as never);
+    await act(async () => onWorkspaceOpen({ workspaceId: "ws-1", path: "Makefile" }));
+    expect(mocks.panelsOpen.mock.calls.map((call) => (call as unknown as [{ kind: string }])[0].kind)).toEqual(["folder", "file"]);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
 });

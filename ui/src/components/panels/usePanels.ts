@@ -9,7 +9,7 @@ export type PanelsApi = {
   state: PanelsState;
   activeTab: PanelTab | null;
   /** The person opens something (a transcript link, the chat's Preview button). */
-  open: (input: PanelOpenInput) => Promise<{ ok: boolean; message?: string }>;
+  open: (input: PanelOpenInput) => Promise<{ ok: boolean; message?: string; code?: string }>;
   focus: (tabId: string) => void;
   close: (tabId: string) => void;
   saveView: (tabId: string, view: PanelTabView) => void;
@@ -48,12 +48,12 @@ export function usePanels(sessionKey: string | undefined | null): PanelsApi {
       if (!key || !gateway) return { ok: false, message: "No chat yet." };
       try {
         const res = await gateway.request("panels.open", { sessionKey: key, kind: input.kind, title: input.title, source: input.source });
-        const answer = res.payload as { ok?: boolean; message?: string } | undefined;
+        const answer = res.payload as { ok?: boolean; message?: string; code?: string } | undefined;
         if (res.ok && answer?.ok) {
           void loadPanels(gateway, key);
           return { ok: true };
         }
-        return { ok: false, message: answer?.message ?? "The tab could not be opened." };
+        return { ok: false, message: answer?.message ?? "The tab could not be opened.", ...(answer?.code ? { code: answer.code } : {}) };
       } catch {
         return { ok: false, message: "The tab could not be opened." };
       }
