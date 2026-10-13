@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MessageCallbacksContext } from "@/components/assistant-ui/thread/contexts";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { parseWorkspaceHref, repairLegacyWorkspaceLinks } from "@/lib/workspace-link";
 
@@ -75,7 +77,7 @@ describe("workspace links in a chat message", () => {
     for (const allowHtml of [true, false]) {
       const onWorkspaceOpen = vi.fn();
       render(<MarkdownText text={text} allowHtml={allowHtml} onWorkspaceOpen={onWorkspaceOpen} />);
-      fireEvent.click(screen.getByRole("button", { name: "Roberta Myler.pdf" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open Roberta Myler.pdf" }));
       expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: WS, path: "cv/Roberta Myler.pdf", preview: "wide" });
       cleanup();
     }
@@ -89,7 +91,84 @@ describe("workspace links in a chat message", () => {
         onWorkspaceOpen={onWorkspaceOpen}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "[draft] notes.md" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open [draft] notes.md" }));
     expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: WS, path: "[draft] notes.md", preview: undefined });
+  });
+});
+
+/**
+ * The chip a link becomes (operator, 2026-10-13): "Colour Playground" wore a
+ * folder and was a click that did nothing. Its icon says what it opens, the
+ * click hands the parsed target to the surface, and a surface with nowhere to
+ * open it beside the chat links to the Files page instead of doing nothing.
+ */
+describe("the chip a workspace link becomes", () => {
+  const playground = `I made [Colour Playground](workspace://${WS}/demos/colour-playground.html) and opened it beside this chat.`;
+
+  it.each([
+    ["an HTML page", `[Colour Playground](workspace://${WS}/demos/colour-playground.html)`, "Colour Playground", "lucide-app-window"],
+    ["a PDF", `[CV](workspace://${WS}/cv/Roberta%20Myler.pdf)`, "CV", "lucide-file-text"],
+    ["a spreadsheet", `[Sales](workspace://${WS}/data/sales.csv)`, "Sales", "lucide-file-spreadsheet"],
+    ["an image", `[Shot](workspace://${WS}/shots/home.png)`, "Shot", "lucide-file-image"],
+    ["a folder", `[Received](workspace://${WS}/inbox/3fa9c2d1)`, "Received", "lucide-folder"],
+    ["a flow", `[Digest](workspace://${WS}/flows/digest/FLOW.md)`, "Digest", "lucide-workflow"],
+    ["an unknown file", `[Model](workspace://${WS}/model.bin)`, "Model", "lucide-file"],
+  ])("wears the icon for %s", (_kind, text, label, iconClass) => {
+    render(<MarkdownText text={text} onWorkspaceOpen={vi.fn()} />);
+    const chip = screen.getByRole("button", { name: `Open ${label}` });
+    const icon = chip.querySelector("svg");
+    // The exact token: every File* icon's class contains "lucide-file", so a substring check would pass for any of them.
+    expect(icon?.classList.contains(iconClass)).toBe(true);
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("opens the parsed target, shows the path on hover, and has no border or translucent fill", () => {
+    const onWorkspaceOpen = vi.fn();
+    render(<MarkdownText text={playground} onWorkspaceOpen={onWorkspaceOpen} />);
+    const chip = screen.getByRole("button", { name: "Open Colour Playground" });
+    expect(chip).toHaveTextContent("Colour Playground");
+    expect(chip).toHaveAttribute("title", "demos/colour-playground.html");
+    expect(chip.className).not.toMatch(/(^|\s)border(\s|-)/);
+    expect(chip.className).not.toMatch(/bg-[a-z-]+\/\d+/);
+    fireEvent.click(chip);
+    expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: WS, path: "demos/colour-playground.html", preview: undefined });
+  });
+
+  it("takes the thread's handler when the renderer was given none", () => {
+    const onWorkspaceOpen = vi.fn();
+    render(
+      <MessageCallbacksContext.Provider value={{ onWorkspaceOpen }}>
+        <MarkdownText text={playground} />
+      </MessageCallbacksContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open Colour Playground" }));
+    expect(onWorkspaceOpen).toHaveBeenCalledWith({ workspaceId: WS, path: "demos/colour-playground.html", preview: undefined });
+  });
+
+  it("takes the thread's handler over one passed down, which the renderer's memo may have kept from an older render", () => {
+    const fresh = vi.fn();
+    const stale = vi.fn();
+    render(
+      <MessageCallbacksContext.Provider value={{ onWorkspaceOpen: fresh }}>
+        <MarkdownText text={playground} onWorkspaceOpen={stale} />
+      </MessageCallbacksContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open Colour Playground" }));
+    expect(fresh).toHaveBeenCalledTimes(1);
+    expect(stale).not.toHaveBeenCalled();
+  });
+
+  it("links to the Files page where nothing can open it beside the chat", () => {
+    render(
+      <MemoryRouter>
+        <MarkdownText text={`${playground} The pictures are in [Received](workspace://${WS}/inbox/3fa9c2d1).`} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Colour Playground" })).toHaveAttribute(
+      "href",
+      `/workspaces/${WS}?file=demos%2Fcolour-playground.html`,
+    );
+    expect(screen.getByRole("link", { name: "Open Received" })).toHaveAttribute("href", `/workspaces/${WS}?path=inbox%2F3fa9c2d1`);
   });
 });

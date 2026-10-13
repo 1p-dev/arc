@@ -94,7 +94,9 @@ describe("files that arrived from another installation", () => {
       </Frame>,
     );
     expect(screen.getByRole("status")).toHaveTextContent("2 files (1.2 MB) from the other instance arrived");
-    const link = screen.getByRole("button", { name: "inbox/1a2b3c4d" });
+    const link = screen.getByRole("button", { name: "Open inbox/1a2b3c4d" });
+    // The received set is a folder, and its chip says so.
+    expect(link.querySelector("svg")?.classList.contains("lucide-folder")).toBe(true);
     fireEvent.click(link);
     expect(onWorkspaceOpen).toHaveBeenCalledTimes(1);
     expect(onWorkspaceOpen.mock.calls[0][0]).toMatchObject({ workspaceId: "ws-wanda-7", path: "inbox/1a2b3c4d" });

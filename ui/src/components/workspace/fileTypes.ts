@@ -13,7 +13,7 @@ import {
 const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "flac", "aac", "m4a", "opus", "weba"]);
 const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "avi", "mkv", "ogv", "webm"]);
 const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp", "avif", "tiff", "tif"]);
-const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xls", "csv", "ods"]);
+const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xls", "csv", "tsv", "ods"]);
 const DOCUMENT_EXTENSIONS = new Set(["pdf", "doc", "docx", "odt", "pptx", "ppt", "odp"]);
 
 function extOf(name: string): string {

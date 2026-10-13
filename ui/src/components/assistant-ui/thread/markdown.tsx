@@ -3,7 +3,7 @@
 
 import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
-import { Check, Copy, FileText, Folder, ImageOff, MapPin, PanelRightOpen } from "lucide-react";
+import { Check, Copy, ImageOff, MapPin, PanelRightOpen, type LucideIcon } from "lucide-react";
 import { Link } from "react-router-dom";
 import { usePresentation } from "@/contexts/PresentationContext";
 import ReactMarkdown from "react-markdown";
@@ -33,6 +33,7 @@ import {
   WORKSPACE_LINK_PREFIX,
   type WorkspaceOpenTarget,
 } from "@/lib/workspace-link";
+import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -721,6 +722,106 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   );
 }
 
+/**
+ * A link in a reply that opens something beside the chat: a soft opaque chip
+ * the size of the line's text, so a reply does not reflow around it. No
+ * border and no translucent fill under the words (planning/ui-shell ruling 4,
+ * and the borders traded for soft fills, 2026-10-13). The fill is the Hover
+ * tone, and the Active tone in dark, where the Hover tone is the card's own and
+ * a chip in a bubble or a card would vanish. Hover lifts it one tier; the
+ * keyboard ring is the site's own `:focus-visible`. The label truncates and the
+ * full name is in the tooltip.
+ */
+const LINK_CHIP_CLASS =
+  "not-prose inline-flex max-w-full cursor-pointer items-baseline gap-1.5 rounded-lg bg-muted px-2 py-px align-baseline text-sm leading-5 text-foreground no-underline transition-[background-color,box-shadow] duration-150 hover:bg-sidebar-primary hover:text-foreground hover:shadow-raised dark:bg-sidebar-primary";
+
+function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }) {
+  return (
+    <>
+      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 self-center text-muted-foreground" />
+      <span className="min-w-0 truncate">{label}</span>
+    </>
+  );
+}
+
+/**
+ * A `workspace://` link: its icon says what it opens (a page, a PDF, a folder,
+ * lib/workspace-link-kind). The thread's handler opens it beside the chat. It
+ * is read from the context first, because MarkdownText's memo keeps the props
+ * of its first render, and a handler passed down then can be stale (a chat
+ * opened wide and then narrowed to a phone would keep the wide one). A surface
+ * with no handler at all (nowhere beside it to open one) links to the
+ * workspace's Files page instead, so the chip is never a click that does nothing.
+ */
+function WorkspaceLinkChip({
+  target,
+  label,
+  onOpen,
+}: {
+  target: WorkspaceOpenTarget;
+  label: string;
+  onOpen?: (target: WorkspaceOpenTarget) => void;
+}) {
+  const fromThread = useContext(MessageCallbacksContext).onWorkspaceOpen;
+  const { sidebar: linksLeaveTheWebView } = usePresentation();
+  const open = fromThread ?? onOpen;
+  const body = <LinkChipBody icon={workspaceLinkIcon(target)} label={label} />;
+  const tooltip = target.path || label;
+  const ariaLabel = `Open ${label}`;
+  if (open) {
+    return (
+      <button type="button" onClick={() => open(target)} title={tooltip} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+        {body}
+      </button>
+    );
+  }
+  const route = workspaceLinkRoute(target);
+  if (linksLeaveTheWebView) {
+    return (
+      <a href={route} target="_blank" rel="noopener noreferrer" title={tooltip} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+        {body}
+      </a>
+    );
+  }
+  return (
+    <Link to={route} title={tooltip} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+      {body}
+    </Link>
+  );
+}
+
+/**
+ * A `preview-url://` link: the page opens beside the chat, or in a new browser
+ * tab where nothing can open it there. The thread's handler comes first, as for
+ * a workspace link.
+ */
+function PreviewUrlChip({
+  target,
+  label,
+  onOpen,
+}: {
+  target: PreviewUrlOpenTarget;
+  label: string;
+  onOpen?: (target: PreviewUrlOpenTarget) => void;
+}) {
+  const fromThread = useContext(MessageCallbacksContext).onPreviewUrlOpen;
+  const open = fromThread ?? onOpen;
+  const body = <LinkChipBody icon={PanelRightOpen} label={label} />;
+  const ariaLabel = `Open ${label}`;
+  if (open) {
+    return (
+      <button type="button" onClick={() => open(target)} title={target.url} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+        {body}
+      </button>
+    );
+  }
+  return (
+    <a href={target.url} target="_blank" rel="noopener noreferrer" title={target.url} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+      {body}
+    </a>
+  );
+}
+
 interface MarkdownTextProps {
   text: string;
   /** Raw HTML is required for trusted assistant media tags. Disable it for
@@ -844,36 +945,14 @@ const MarkdownTextInner = ({
 
           if (href?.startsWith(WORKSPACE_LINK_PREFIX)) {
             const parsed = parseWorkspaceHref(href);
-            const rawLabel = textFromNode(children);
-            const title = rawLabel || parsed.path || "Workspace";
-            return (
-              <button
-                type="button"
-                onClick={() => onWorkspaceOpen?.(parsed)}
-                className="not-prose my-1 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
-              >
-                <Folder className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate text-foreground">{title}</span>
-              </button>
-            );
+            const label = textFromNode(children) || parsed.path?.replace(/\/+$/, "").split("/").pop() || "Workspace";
+            return <WorkspaceLinkChip target={parsed} label={label} onOpen={onWorkspaceOpen} />;
           }
 
           if (href?.startsWith(PREVIEW_URL_LINK_PREFIX)) {
             const parsed = parsePreviewUrlHref(href);
             if (parsed) {
-              const rawLabel = textFromNode(children);
-              const title = rawLabel || "Open preview";
-              return (
-                <button
-                  type="button"
-                  onClick={() => onPreviewUrlOpen?.(parsed)}
-                  className="not-prose my-1 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-2 py-1 no-underline transition-colors hover:bg-accent text-sm cursor-pointer"
-                  title={`Open ${parsed.url} in the ${parsed.mode === "standard" ? "standard" : "wide"} preview pane`}
-                >
-                  <PanelRightOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-foreground">{title}</span>
-                </button>
-              );
+              return <PreviewUrlChip target={parsed} label={textFromNode(children) || "Preview"} onOpen={onPreviewUrlOpen} />;
             }
           }
 

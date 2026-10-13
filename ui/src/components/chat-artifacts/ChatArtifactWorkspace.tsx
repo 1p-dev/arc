@@ -55,6 +55,8 @@ import {
   type RiderPreviewSource,
 } from "@/lib/rider-preview";
 import { buildRiderViewerUrl } from "@/lib/rider-viewer";
+// The chip's icon and the opener's choice of tab kind share one rule (a name with an extension is a file).
+import { isFlowFilePath, looksLikeFilePath } from "@/lib/workspace-link-kind";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
@@ -181,12 +183,6 @@ function savePanelsSplit(size: number): void {
   }
 }
 
-/** A workspace path whose last name has an extension, taken for a file until the runtime says otherwise. */
-function looksLikeFilePath(path: string): boolean {
-  const name = path.split("/").filter(Boolean).pop() ?? "";
-  return /^[^.].*\.[A-Za-z0-9]{1,10}$/.test(name);
-}
-
 /** Whether a chat had tabs when this browser last read them, so it paints at its final width before the runtime answers. */
 const PANELS_SEEN_PREFIX = "easy:panels-seen:";
 
@@ -245,11 +241,6 @@ function hostOf(url: string): string {
   } catch {
     return "Preview";
   }
-}
-
-function isFlowFilePath(path: string | undefined | null): boolean {
-  if (!path) return false;
-  return /\.flow\.md$|(?:^|[\\/])FLOW\.md$/i.test(path);
 }
 
 function stripPromptLeak(input: string): string {
