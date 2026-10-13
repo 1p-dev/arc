@@ -1,0 +1,85 @@
+/** @vitest-environment jsdom */
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// A text file in a tab can be edited and saved there (operator, 2026-10-13;
+// planning/panels ruling 33): Edit, Save and Cancel are on the band, Ctrl or
+// Cmd + S saves, the tab tells the agent through onSaved, and a change on
+// disk while editing is held, not loaded over the draft, and asked about.
+
+const mocks = vi.hoisted(() => ({
+  jobsApi: {
+    downloadNamedWorkspaceFile: vi.fn(async () => ({ contentBase64: btoa("hello"), mimeType: "text/plain" })),
+    uploadNamedWorkspaceFile: vi.fn(async () => undefined),
+  },
+  eventHandler: undefined as ((event: Record<string, unknown>) => void) | undefined,
+}));
+
+vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gw.test", token: "t", signedUrl: async (u: string) => u }) }));
+vi.mock("@/gateway/jobsApi", () => ({ useJobsApi: () => mocks.jobsApi }));
+vi.mock("@/gateway/useOrchestrationEvents", () => ({
+  useOrchestrationEvents: (handler: (event: Record<string, unknown>) => void) => {
+    mocks.eventHandler = handler;
+  },
+}));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/contexts/ClipboardContext", () => ({ useClipboard: () => ({ setClipboard: vi.fn() }) }));
+vi.mock("@/components/RowActionsMenu", () => ({ RowActionsDropdown: () => null }));
+vi.mock("@/components/workspace/FileViewer", () => ({
+  default: ({ content }: { content: string }) => <div data-testid="file-viewer">{content}</div>,
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
+import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
+
+function renderInTab(onSaved = vi.fn()) {
+  const slot = document.createElement("div");
+  slot.setAttribute("data-testid", "band");
+  document.body.appendChild(slot);
+  render(
+    <PanelControlsSlotProvider slot={slot}>
+      <FilePreviewPane target={{ workspaceId: "ws1", path: "notes/todo.txt" }} mode="wide" onClose={vi.fn()} onOpenPath={vi.fn()} onSaved={onSaved} />
+    </PanelControlsSlotProvider>,
+  );
+  return { band: () => within(slot), onSaved };
+}
+
+beforeEach(() => {
+  mocks.jobsApi.uploadNamedWorkspaceFile.mockClear();
+});
+afterEach(() => {
+  document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+describe("editing a file in its tab", () => {
+  it("edits, saves with Ctrl+S through the workspace write, and tells the tab", async () => {
+    const { band, onSaved } = renderInTab();
+    await screen.findByTestId("file-viewer");
+    fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
+    const field = screen.getByRole("textbox", { name: "Edit todo.txt" });
+    expect((field as HTMLTextAreaElement).value).toBe("hello");
+    fireEvent.change(field, { target: { value: "hello world" } });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "s", ctrlKey: true });
+    });
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).toHaveBeenCalledWith("ws1", "notes/todo.txt", btoa("hello world"));
+    expect(onSaved).toHaveBeenCalledWith("notes/todo.txt");
+    expect(screen.getByTestId("file-viewer").textContent).toBe("hello world");
+  });
+
+  it("holds a change on disk while editing and asks before saving over it", async () => {
+    const { band } = renderInTab();
+    await screen.findByTestId("file-viewer");
+    fireEvent.click(band().getByRole("button", { name: "Edit todo.txt" }));
+    act(() => mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: "ws1", payload: { paths: ["notes/todo.txt"] } }));
+    expect(band().getByRole("status").textContent).toBe("Changed on disk");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await act(async () => {
+      fireEvent.click(band().getByRole("button", { name: /^Save/ }));
+    });
+    expect(confirm).toHaveBeenCalled();
+    expect(mocks.jobsApi.uploadNamedWorkspaceFile).not.toHaveBeenCalled();
+  });
+});

@@ -368,6 +368,7 @@ function PanelTabContent({
               openFileInTab(renamed);
               panels.close(tab.id);
             }}
+            onSaved={(saved) => panels.fileSaved(tab.id, saved)}
           />
         </ScrollMemory>
       ) : (
@@ -505,6 +506,7 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
               mode="wide"
               onClose={() => show(null)}
               onOpenPath={(next) => show(next)}
+              onSaved={(saved) => panels.fileSaved(tab.id, saved)}
             />
           </div>
         </div>

@@ -26,6 +26,8 @@ import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/co
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
+import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
+import { encodeTextToBase64 } from "@/lib/file-edit";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
@@ -119,6 +121,8 @@ interface FilePreviewPaneProps {
   onOpenPath: (path: string) => void;
   /** The file was renamed: where the pane goes to follow it. A file tab moves to the new path; without it, `onOpenPath`. */
   onRenamed?: (path: string) => void;
+  /** The person edited and saved the file in its tab; the tab tells the agent (planning/panels ruling 33). */
+  onSaved?: (path: string) => void;
 }
 
 const EVENT_DEBOUNCE_MS = 250;
@@ -130,6 +134,7 @@ export default function FilePreviewPane({
   refreshNonce = 0,
   onOpenPath,
   onRenamed,
+  onSaved,
 }: FilePreviewPaneProps) {
   // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
   const bandSlot = usePanelControlsSlot();
@@ -141,6 +146,15 @@ export default function FilePreviewPane({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [content, setContent] = useState("");
+  // Editing in the tab (operator, 2026-10-13): a draft of the text, saved through the workspace write. While it is
+  // open the tab does not reload under the person; a change on disk meanwhile is remembered and asked about on save.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [editorMode, setEditorMode] = useState<FileTabEditorMode>("rich");
+  const [saving, setSaving] = useState(false);
+  const [changedOnDisk, setChangedOnDisk] = useState(false);
+  const editingRef = useRef(false);
+  editingRef.current = editing;
   const [mimeType, setMimeType] = useState("application/octet-stream");
   const [signedUrl, setSignedUrl] = useState<string | undefined>(undefined);
 
@@ -277,6 +291,10 @@ export default function FilePreviewPane({
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== target.workspaceId) return;
       if (!shouldReloadFilePreview(event.payload, target.path)) return;
+      if (editingRef.current) {
+        setChangedOnDisk(true);
+        return;
+      }
       bumpRevision();
     },
     [target.workspaceId, target.path, bumpRevision],
@@ -285,6 +303,51 @@ export default function FilePreviewPane({
   useOrchestrationEvents(handleEvent);
 
   // Manual refresh
+  const canEdit = inBand && !useDirectStream && !loading && !error && isTextMime(mimeType);
+  const startEditing = useCallback(() => {
+    setDraft(content);
+    setEditorMode("rich");
+    setChangedOnDisk(false);
+    setEditing(true);
+  }, [content]);
+  const cancelEditing = useCallback(() => {
+    if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
+    setEditing(false);
+    if (changedOnDisk) setRevision((r) => r + 1);
+    setChangedOnDisk(false);
+  }, [draft, content, changedOnDisk]);
+  const saveEditing = useCallback(async () => {
+    if (saving) return;
+    if (
+      changedOnDisk &&
+      !window.confirm("This file changed while you were editing it, perhaps by the agent. Save your version over it?")
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.uploadNamedWorkspaceFile(target.workspaceId, target.path, encodeTextToBase64(draft));
+      setContent(draft);
+      setEditing(false);
+      setChangedOnDisk(false);
+      onSaved?.(target.path);
+      toast.success(`Saved ${fileName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The file could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }, [saving, changedOnDisk, api, target.workspaceId, target.path, draft, onSaved, fileName]);
+  // Ctrl or Cmd + S saves while editing, inside this tab only.
+  const onEditKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!editing || event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      void saveEditing();
+    },
+    [editing, saveEditing],
+  );
+
   const handleRefresh = useCallback(() => {
     setLoading(true);
     setRevision((r) => r + 1);
@@ -494,8 +557,34 @@ export default function FilePreviewPane({
       {/* Floating controls, on the floating surface (preview-controls.ts). Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}
-      {inBand ? (
+      {inBand && editing ? (
         <PanelBandControls slot={bandSlot}>
+          {changedOnDisk ? (
+            <span className="px-1 text-xs text-muted-foreground" role="status">
+              Changed on disk
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void saveEditing()}
+            disabled={saving}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 [corner-shape:round]"
+            title="Save (Ctrl or Cmd + S)"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+            Save
+          </button>
+          <button type="button" onClick={cancelEditing} className={PANEL_BAND_BUTTON} title="Cancel editing" aria-label="Cancel editing">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </PanelBandControls>
+      ) : inBand ? (
+        <PanelBandControls slot={bandSlot}>
+          {canEdit ? (
+            <button type="button" onClick={startEditing} className={PANEL_BAND_BUTTON} title="Edit" aria-label={`Edit ${fileName}`}>
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : null}
           <button type="button" onClick={handleRefresh} className={PANEL_BAND_BUTTON} title="Refresh" aria-label="Refresh preview">
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -578,8 +667,17 @@ export default function FilePreviewPane({
       )}
 
       {/* Content */}
-      <div className="flex-1 min-h-0">
-        {loading ? (
+      <div className="flex-1 min-h-0" onKeyDown={onEditKeyDown}>
+        {editing ? (
+          <FileTabEditor
+            value={draft}
+            onChange={setDraft}
+            fileName={fileName}
+            mimeType={mimeType}
+            editorMode={editorMode}
+            onEditorModeChange={setEditorMode}
+          />
+        ) : loading ? (
           <div className="flex h-full items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
