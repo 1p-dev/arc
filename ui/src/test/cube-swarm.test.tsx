@@ -107,16 +107,16 @@ describe("CubeSwarm canvas", () => {
   // over it on to transparent layers, and their text lost ClearType on Windows
   // (2026-09-18). Idle means out of the render tree.
   it("is out of the render tree when idle and in it when active", () => {
-    const idle = render(<CubeSwarm active={false} streams={1} cardTop={96} />);
+    const idle = render(<CubeSwarm active={false} streams={1} axisY={90} />);
     expect(idle.container.querySelector("canvas")).toBeNull();
-    const working = render(<CubeSwarm active streams={1} cardTop={96} />);
+    const working = render(<CubeSwarm active streams={1} axisY={90} />);
     expect(working.container.querySelector("canvas")).not.toBeNull();
   });
 
   it("leaves the tree when the run ends even with no WebGL to draw with", () => {
-    const { container, rerender } = render(<CubeSwarm active streams={2} cardTop={96} />);
+    const { container, rerender } = render(<CubeSwarm active streams={2} axisY={90} />);
     expect(container.querySelector("canvas")).not.toBeNull();
-    rerender(<CubeSwarm active={false} streams={2} cardTop={96} />);
+    rerender(<CubeSwarm active={false} streams={2} axisY={90} />);
     expect(container.querySelector("canvas")).toBeNull();
   });
 
@@ -133,7 +133,7 @@ describe("CubeSwarm canvas", () => {
     };
     const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(broken as unknown as RenderingContext);
     try {
-      render(<CubeSwarm active streams={1} cardTop={96} />);
+      render(<CubeSwarm active streams={1} axisY={90} />);
       expect(loseContext).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockReturnValue(null);
@@ -142,7 +142,7 @@ describe("CubeSwarm canvas", () => {
     const released = vi.fn();
     spy.mockReturnValue(workingGl(released));
     try {
-      const { unmount } = render(<CubeSwarm active streams={1} cardTop={96} />);
+      const { unmount } = render(<CubeSwarm active streams={1} axisY={90} />);
       expect(released).not.toHaveBeenCalled();
       unmount();
       expect(released).toHaveBeenCalledTimes(1);
@@ -156,24 +156,24 @@ describe("CubeSwarm canvas", () => {
     const released = vi.fn();
     const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(workingGl(released));
     try {
-      const { container, rerender } = render(<CubeSwarm active streams={1} cardTop={96} />);
+      const { container, rerender } = render(<CubeSwarm active streams={1} axisY={90} />);
       act(() => {
         vi.advanceTimersByTime(2_000);
       });
-      rerender(<CubeSwarm active streams={3} cardTop={96} />);
+      rerender(<CubeSwarm active streams={3} axisY={90} />);
       act(() => {
         vi.advanceTimersByTime(2_000);
       });
       expect(container.querySelector("canvas")).not.toBeNull();
 
-      rerender(<CubeSwarm active={false} streams={3} cardTop={96} />);
+      rerender(<CubeSwarm active={false} streams={3} axisY={90} />);
       act(() => {
         vi.advanceTimersByTime(3_000);
       });
       expect(container.querySelector("canvas")).toBeNull();
       expect(released).toHaveBeenCalledTimes(1);
 
-      rerender(<CubeSwarm active streams={1} cardTop={96} />);
+      rerender(<CubeSwarm active streams={1} axisY={90} />);
       act(() => {
         vi.advanceTimersByTime(100);
       });

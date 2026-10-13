@@ -47,13 +47,17 @@ const PALETTES = {
 const FOG = { light: 0.3, dark: 0.38 };
 
 /**
- * The rope in design-frame pixels: a 200 px frame whose y 96 is the composer
- * card's top edge. One world unit is one pixel at the rope's depth.
+ * The rope in design-frame pixels: a 200 px frame with the rope's axis at y 78
+ * (the view is shifted so that line lands where the caller puts the axis).
+ * One world unit is one pixel at the rope's depth.
  */
 const FRAME_H = 200;
-const FRAME_CARD_TOP = 96;
-/** How much room the swarm wants above the card's top edge: its design frame's top. */
-export const SWARM_HEADROOM_PX = FRAME_CARD_TOP;
+/**
+ * How far the swarm can reach above its axis: the strands' swing, a swollen
+ * school, a lone school riding 9 px higher, the biggest cube and its glow.
+ * The canvas must give it this much room, or its top edge cuts the cubes.
+ */
+export const SWARM_REACH_PX = 90;
 const ROPE = { y: 78, ay: 23, az: 125, wavelength: 720, twistSpeed: 45, breathe: 0.14 };
 
 /** Per school: cube density per px of length, the cross-section's half-height and half-depth, cube edge range in px. */
@@ -537,8 +541,8 @@ export interface CubeSwarmLayout {
   height: number;
   /** Device pixels per CSS px for the drawing buffer. */
   dpr: number;
-  /** The composer card's top edge, in CSS px down from the canvas's top edge. */
-  cardTop: number;
+  /** Where the rope's axis runs, in CSS px down from the canvas's top edge. */
+  axisY: number;
 }
 
 export interface CubeSwarmTheme {
@@ -635,12 +639,12 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
 
     // The design frame is 200 px tall at a focal length of at least 900 px
     // (longer on wide screens, so the horizontal half-angle stays under 40
-    // degrees), shifted so its y 96 lands on the card's top edge.
+    // degrees), shifted so the rope's axis lands on axisY.
     const W = width;
     const f = Math.max(900, W / 2 / Math.tan((40 * Math.PI) / 180));
     const near = f * 0.3;
     const far = f * 3;
-    const frameTop = layout.cardTop - FRAME_CARD_TOP;
+    const frameTop = layout.axisY - ROPE.y;
     perspectiveWithOffset(projection, f, near, far, W, FRAME_H, -frameTop, height);
     rotationX(view, PITCH);
 

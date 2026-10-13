@@ -3,20 +3,21 @@
 import { render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SWARM_HEADROOM_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
+import { SWARM_REACH_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
 import {
-  DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX,
-  MOBILE_RIBBON_BAND_DROP_PX,
+  DESKTOP_AXIS_DEPTH,
+  DESKTOP_CARD_DEFAULT,
+  MOBILE_AXIS_BELOW_CARD_TOP_PX,
   ThreadRibbonBand,
-  ribbonBandBottom,
-  ribbonBandHeight,
+  desktopAxisAboveBottom,
+  ribbonBandStyle,
 } from "@/components/assistant-ui/thread/RibbonBand";
 
 // The swarm is WebGL and jsdom has none, so stand in for it and read the props
 // the band hands it.
 vi.mock("@/components/animations/cube-swarm/CubeSwarm", () => ({
-  default: ({ active, streams, cardTop }: { active: boolean; streams: number; cardTop: number }) => (
-    <div data-testid="swarm" data-active={String(active)} data-streams={String(streams)} data-card-top={String(cardTop)} />
+  default: ({ active, streams, axisY }: { active: boolean; streams: number; axisY: number }) => (
+    <div data-testid="swarm" data-active={String(active)} data-streams={String(streams)} data-axis-y={String(axisY)} />
   ),
 }));
 
@@ -34,26 +35,40 @@ beforeEach(() => {
 });
 
 describe("ThreadRibbonBand geometry", () => {
-  it("reaches from its bottom to the swarm's headroom above the card", () => {
-    expect(ribbonBandHeight(MOBILE_RIBBON_BAND_DROP_PX)).toBe(MOBILE_RIBBON_BAND_DROP_PX + SWARM_HEADROOM_PX);
-    expect(ribbonBandHeight(DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX)).toBe(DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX + SWARM_HEADROOM_PX);
-    expect(ribbonBandBottom("above-composer")).toBe(`calc(100% - ${MOBILE_RIBBON_BAND_DROP_PX}px)`);
-    expect(ribbonBandBottom("thread-bottom")).toBe("env(safe-area-inset-bottom, 0px)");
+  // The swarm runs behind the chat input, not above it (operator, 2026-10-13).
+  it("puts the desktop axis low in the card, so the schools pass behind the input", () => {
+    const card = { aboveBottom: 134, height: 100 };
+    expect(DESKTOP_AXIS_DEPTH).toBeGreaterThan(0.5);
+    expect(desktopAxisAboveBottom(card)).toBe(72);
+    // Below the card's top edge by more than half the card.
+    expect(card.aboveBottom - desktopAxisAboveBottom(card)).toBeGreaterThan(card.height / 2);
+    // The band reaches the swarm's full reach above the axis, so its top edge never cuts a cube.
+    expect(ribbonBandStyle("thread-bottom", card).height).toBe(`${72 + SWARM_REACH_PX}px`);
+    expect(ribbonBandStyle("thread-bottom", card).bottom).toBe("env(safe-area-inset-bottom, 0px)");
+  });
+
+  it("puts the phone axis just under the card's top edge, so only the crests peek over", () => {
+    expect(MOBILE_AXIS_BELOW_CARD_TOP_PX).toBeGreaterThan(0);
+    expect(MOBILE_AXIS_BELOW_CARD_TOP_PX).toBeLessThan(SWARM_REACH_PX);
+    expect(ribbonBandStyle("above-composer", DESKTOP_CARD_DEFAULT)).toEqual({
+      top: `${MOBILE_AXIS_BELOW_CARD_TOP_PX - SWARM_REACH_PX}px`,
+      bottom: "0px",
+    });
   });
 });
 
 describe("ThreadRibbonBand above the composer (phone)", () => {
-  it("hangs off the composer's own height, with the card the drop above its bottom", () => {
+  it("is placed against the composer itself, from above its top down to its bottom", () => {
     const { container } = render(<ThreadRibbonBand active placement="above-composer" />);
     const el = band(container);
-    // 100% is the wrapper that hugs the composer, so nothing is measured: the
-    // band follows the keyboard, a grown composer and the queue panel by itself.
-    expect(el.style.bottom).toBe(`calc(100% - ${MOBILE_RIBBON_BAND_DROP_PX}px)`);
-    expect(el.style.height).toBe(`${MOBILE_RIBBON_BAND_DROP_PX + SWARM_HEADROOM_PX}px`);
+    // The wrapper hugs the composer, so nothing is measured: the band follows
+    // the keyboard, a grown composer and the queue panel by itself.
+    expect(el.style.top).toBe(`${MOBILE_AXIS_BELOW_CARD_TOP_PX - SWARM_REACH_PX}px`);
+    expect(el.style.bottom).toBe("0px");
     // Under the composer, and never in the way of a tap.
     expect(el.className).toContain("z-0");
     expect(el.className).toContain("pointer-events-none");
-    expect(swarm(container).getAttribute("data-card-top")).toBe(String(SWARM_HEADROOM_PX));
+    expect(swarm(container).getAttribute("data-axis-y")).toBe(String(SWARM_REACH_PX));
     expect(swarm(container).getAttribute("data-active")).toBe("true");
   });
 
@@ -70,14 +85,14 @@ describe("ThreadRibbonBand above the composer (phone)", () => {
 });
 
 describe("ThreadRibbonBand at the thread bottom (desktop)", () => {
-  it("keeps the safe-area bottom and assumes the usual card height until it has measured", () => {
+  it("keeps the safe-area bottom and assumes the usual card until it has measured", () => {
     const { container } = render(<ThreadRibbonBand active={false} placement="thread-bottom" />);
     const el = band(container);
     // jsdom's CSS parser drops env(), so the inline value is unreadable here --
     // ribbonBandBottom is pinned above. What matters is that the desktop band
     // did NOT take the phone's composer-relative offset.
     expect(el.style.bottom).not.toContain("calc(100%");
-    expect(el.style.height).toBe(`${DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX + SWARM_HEADROOM_PX}px`);
+    expect(el.style.height).toBe(`${desktopAxisAboveBottom(DESKTOP_CARD_DEFAULT) + SWARM_REACH_PX}px`);
     expect(swarm(container).getAttribute("data-active")).toBe("false");
   });
 

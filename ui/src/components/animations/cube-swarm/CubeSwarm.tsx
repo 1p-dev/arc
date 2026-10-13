@@ -44,14 +44,14 @@ function backgroundBehind(el: Element | null, dark: boolean): [number, number, n
 export default function CubeSwarm({
   active,
   streams,
-  cardTop,
+  axisY,
   className,
 }: {
   active: boolean;
   /** How many schools show while active, 1 to 4. */
   streams: number;
-  /** The composer card's top edge, in px down from this element's top edge. */
-  cardTop: number;
+  /** Where the swarm's axis runs, in px down from this element's top edge. */
+  axisY: number;
   className?: string;
 }) {
   const { resolvedTheme } = useTheme();
@@ -59,8 +59,8 @@ export default function CubeSwarm({
   const [showing, setShowing] = useState(active);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wantRef = useRef({ active, streams, cardTop, dark });
-  wantRef.current = { active, streams, cardTop, dark };
+  const wantRef = useRef({ active, streams, axisY, dark });
+  wantRef.current = { active, streams, axisY, dark };
   // Set while a run's loop is alive; the prop effects poke it.
   const liveRef = useRef<{ retarget: () => void; relayout: () => void; retheme: () => void } | null>(null);
 
@@ -77,7 +77,7 @@ export default function CubeSwarm({
 
   useEffect(() => {
     liveRef.current?.relayout();
-  }, [cardTop]);
+  }, [axisY]);
 
   useEffect(() => {
     liveRef.current?.retheme();
@@ -109,7 +109,7 @@ export default function CubeSwarm({
         width: wrapper.clientWidth,
         height: wrapper.clientHeight,
         dpr: Math.min(window.devicePixelRatio || 1, 2),
-        cardTop: wantRef.current.cardTop,
+        axisY: wantRef.current.axisY,
       });
     const ro = new ResizeObserver(relayout);
     ro.observe(wrapper);
