@@ -106,6 +106,7 @@ const ADVERTISED = [
   "chat.history.page",
   "chat.inject",
   "chat.mode",
+  "chat.redactCredentials",
   "chat.reports.list",
   "chat.rewind",
   "chat.send",
