@@ -120,7 +120,7 @@ function renderThread(
 }
 
 beforeEach(() => {
-  // jsdom draws no canvas; the composer's ribbons (FlowingRope) cope with a missing context.
+  // jsdom draws no canvas; the working animation behind the composer (CubeSwarm) copes with a missing context.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal(
     "IntersectionObserver",

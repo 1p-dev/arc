@@ -1,92 +1,106 @@
 /** @vitest-environment jsdom */
 
 import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SWARM_HEADROOM_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
 import {
-  MOBILE_RIBBON_AMPLITUDE,
+  DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX,
   MOBILE_RIBBON_BAND_DROP_PX,
-  MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX,
-  MOBILE_RIBBON_STRANDS,
-  RIBBON_BAND_HEIGHT_PX,
-  RIBBON_STRAND_CENTRE_ABOVE_BAND_BOTTOM_PX,
   ThreadRibbonBand,
   ribbonBandBottom,
+  ribbonBandHeight,
 } from "@/components/assistant-ui/thread/RibbonBand";
 
-// The rope is WebGL and jsdom has none, so stand in for it and read the props
-// the band hands it. STRAND_COUNT stays the real one -- the desktop band is
-// asserted to pass exactly that.
-vi.mock("@/components/FlowingRope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/FlowingRope")>()),
-  default: ({ active, strands, amplitude }: { active?: boolean; strands?: number; amplitude?: number }) => (
-    <div
-      data-testid="rope"
-      data-active={String(!!active)}
-      data-strands={String(strands)}
-      data-amplitude={String(amplitude)}
-    />
+// The swarm is WebGL and jsdom has none, so stand in for it and read the props
+// the band hands it.
+vi.mock("@/components/animations/cube-swarm/CubeSwarm", () => ({
+  default: ({ active, streams, cardTop }: { active: boolean; streams: number; cardTop: number }) => (
+    <div data-testid="swarm" data-active={String(active)} data-streams={String(streams)} data-card-top={String(cardTop)} />
   ),
 }));
 
-const band = (container: HTMLElement) =>
-  container.querySelector("[data-thread-ribbon-band]") as HTMLElement;
+// The reply's steps come from the thread store; drive them directly.
+const steps = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/components/assistant-ui/thread/useCurrentReplySteps", () => ({
+  useCurrentReplySteps: () => steps.count,
+}));
+
+const band = (container: HTMLElement) => container.querySelector("[data-thread-ribbon-band]") as HTMLElement;
+const swarm = (container: HTMLElement) => container.querySelector("[data-testid=swarm]") as HTMLElement;
+
+beforeEach(() => {
+  steps.count = 0;
+});
 
 describe("ThreadRibbonBand geometry", () => {
-  it("drops the phone band 70px below the composer's top edge", () => {
-    // 70px is where FlowingRope paints its centre inside the band, less the
-    // centre's height above the input -- now 0, so the lower half of every
-    // strand hides behind the input and only the crests peek over it.
-    expect(MOBILE_RIBBON_BAND_DROP_PX).toBe(
-      RIBBON_STRAND_CENTRE_ABOVE_BAND_BOTTOM_PX - MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX,
-    );
-    expect(MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX).toBe(0);
-    expect(MOBILE_RIBBON_BAND_DROP_PX).toBe(70);
-    expect(ribbonBandBottom("above-composer")).toBe("calc(100% - 70px)");
+  it("reaches from its bottom to the swarm's headroom above the card", () => {
+    expect(ribbonBandHeight(MOBILE_RIBBON_BAND_DROP_PX)).toBe(MOBILE_RIBBON_BAND_DROP_PX + SWARM_HEADROOM_PX);
+    expect(ribbonBandHeight(DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX)).toBe(DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX + SWARM_HEADROOM_PX);
+    expect(ribbonBandBottom("above-composer")).toBe(`calc(100% - ${MOBILE_RIBBON_BAND_DROP_PX}px)`);
     expect(ribbonBandBottom("thread-bottom")).toBe("env(safe-area-inset-bottom, 0px)");
   });
 });
 
 describe("ThreadRibbonBand above the composer (phone)", () => {
-  it("hangs off the composer's own height and shows two strands", () => {
+  it("hangs off the composer's own height, with the card the drop above its bottom", () => {
     const { container } = render(<ThreadRibbonBand active placement="above-composer" />);
     const el = band(container);
     // 100% is the wrapper that hugs the composer, so nothing is measured: the
     // band follows the keyboard, a grown composer and the queue panel by itself.
-    expect(el.style.bottom).toBe("calc(100% - 70px)");
-    expect(el.style.height).toBe(`${RIBBON_BAND_HEIGHT_PX}px`);
-    expect(el.getAttribute("data-thread-ribbon-band")).toBe("above-composer");
+    expect(el.style.bottom).toBe(`calc(100% - ${MOBILE_RIBBON_BAND_DROP_PX}px)`);
+    expect(el.style.height).toBe(`${MOBILE_RIBBON_BAND_DROP_PX + SWARM_HEADROOM_PX}px`);
     // Under the composer, and never in the way of a tap.
     expect(el.className).toContain("z-0");
     expect(el.className).toContain("pointer-events-none");
+    expect(swarm(container).getAttribute("data-card-top")).toBe(String(SWARM_HEADROOM_PX));
+    expect(swarm(container).getAttribute("data-active")).toBe("true");
+  });
 
-    const rope = container.querySelector("[data-testid=rope]") as HTMLElement;
-    expect(rope.getAttribute("data-strands")).toBe(String(MOBILE_RIBBON_STRANDS));
-    expect(rope.getAttribute("data-strands")).toBe("2");
-    expect(rope.getAttribute("data-active")).toBe("true");
-    // A ripple, not the desktop's waves: at full size the crests stood some
-    // 46px clear of the input instead of peeking over it.
-    expect(rope.getAttribute("data-amplitude")).toBe(String(MOBILE_RIBBON_AMPLITUDE));
-    expect(MOBILE_RIBBON_AMPLITUDE).toBeLessThan(1);
+  it("opens to four schools as the reply takes steps, as on a desktop", () => {
+    const { container, rerender } = render(<ThreadRibbonBand active placement="above-composer" />);
+    expect(swarm(container).getAttribute("data-streams")).toBe("1");
+    steps.count = 1;
+    rerender(<ThreadRibbonBand active placement="above-composer" />);
+    expect(swarm(container).getAttribute("data-streams")).toBe("2");
+    steps.count = 5;
+    rerender(<ThreadRibbonBand active placement="above-composer" />);
+    expect(swarm(container).getAttribute("data-streams")).toBe("4");
   });
 });
 
 describe("ThreadRibbonBand at the thread bottom (desktop)", () => {
-  it("keeps the safe-area bottom and all eight strands", async () => {
-    const { STRAND_COUNT } = await import("@/components/FlowingRope");
+  it("keeps the safe-area bottom and assumes the usual card height until it has measured", () => {
     const { container } = render(<ThreadRibbonBand active={false} placement="thread-bottom" />);
     const el = band(container);
     // jsdom's CSS parser drops env(), so the inline value is unreadable here --
     // ribbonBandBottom is pinned above. What matters is that the desktop band
     // did NOT take the phone's composer-relative offset.
     expect(el.style.bottom).not.toContain("calc(100%");
-    expect(el.style.height).toBe(`${RIBBON_BAND_HEIGHT_PX}px`);
+    expect(el.style.height).toBe(`${DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX + SWARM_HEADROOM_PX}px`);
+    expect(swarm(container).getAttribute("data-active")).toBe("false");
+  });
 
-    const rope = container.querySelector("[data-testid=rope]") as HTMLElement;
-    expect(rope.getAttribute("data-strands")).toBe(String(STRAND_COUNT));
-    expect(rope.getAttribute("data-strands")).toBe("8");
-    expect(rope.getAttribute("data-active")).toBe("false");
-    // The phone's reduced swing must not leak on to the desktop band.
-    expect(rope.getAttribute("data-amplitude")).toBe("1");
+  it("starts a run with one school and opens one more per step, up to four, never closing mid-run", () => {
+    const { container, rerender } = render(<ThreadRibbonBand active placement="thread-bottom" />);
+    const shown = () => swarm(container).getAttribute("data-streams");
+    expect(shown()).toBe("1");
+    for (const [count, expected] of [
+      [1, "2"],
+      [2, "3"],
+      [3, "4"],
+      [7, "4"],
+      // A re-derivation with fewer steps for a moment keeps what is showing.
+      [2, "4"],
+    ] as const) {
+      steps.count = count;
+      rerender(<ThreadRibbonBand active placement="thread-bottom" />);
+      expect(shown()).toBe(expected);
+    }
+    // The run ends; the next one starts again from one.
+    rerender(<ThreadRibbonBand active={false} placement="thread-bottom" />);
+    steps.count = 0;
+    rerender(<ThreadRibbonBand active placement="thread-bottom" />);
+    expect(shown()).toBe("1");
   });
 });

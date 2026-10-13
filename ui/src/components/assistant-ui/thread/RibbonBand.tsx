@@ -1,47 +1,30 @@
-import FlowingRope, { FULL_WAVE_AMPLITUDE, STRAND_COUNT } from "@/components/FlowingRope";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+
+import CubeSwarm from "@/components/animations/cube-swarm/CubeSwarm";
+import { SWARM_HEADROOM_PX } from "@/components/animations/cube-swarm/cubeSwarmGL";
+import { useRunStrands } from "@/components/animations/cube-swarm/runStrands";
+
+import { useCurrentReplySteps } from "./useCurrentReplySteps";
 
 /**
- * The colour ribbons that run while the agent is working.
+ * The band the "working" animation draws in while the agent runs: the cube
+ * swarm (components/animations/cube-swarm), which replaced the colour ribbons
+ * on 2026-10-13. The file and component keep the ribbon name so the thread
+ * that places them is unchanged.
  *
- * The band is a fixed-height window on to FlowingRope's canvas: the canvas is
- * 600px tall and pulled up by 170px inside a 200px band with overflow hidden,
- * so the visible slice is canvas rows 170..370 and the strands' centre line
- * (canvas row 300) lands 70px above the band's BOTTOM edge. The waves swing
- * about +-41px around that centre and each line fades out 11px either side of
- * itself, so the paint reaches at most 52px from the centre. Every number below
- * follows from that; move the band by moving its bottom edge.
+ * The swarm sits on the composer card's top edge: its schools ride just above
+ * the card and pass behind it. So the band reaches from its bottom edge up to
+ * SWARM_HEADROOM_PX above the card's top, and the swarm is told where the card
+ * is. The swarm opens out as the run goes: one school as it starts, one more
+ * with each step the reply takes, up to four, on a phone as on a desktop.
  */
-export const RIBBON_BAND_HEIGHT_PX = 200;
 
-/** Where the strands sit inside the band -- a fact about FlowingRope's canvas. */
-export const RIBBON_STRAND_CENTRE_ABOVE_BAND_BOTTOM_PX = 70;
+/** Phone: how far the band's bottom edge sits below the composer's top edge, so the schools pass behind its rounded corners. */
+export const MOBILE_RIBBON_BAND_DROP_PX = 32;
 
-/**
- * Mobile: how far the strands' centre line sits above the chat input's top edge.
- * With the phone's reduced swing (MOBILE_RIBBON_AMPLITUDE) the strands move
- * about 8px either side of it, and each line is about 11px thick either side of
- * its own path, so the paint reaches roughly 19px from the centre. At 0 the
- * lower half hides behind the input and a sliver of about 19px peeks over the
- * top at a crest, falling to nothing at a trough.
- *
- * Raise it to show more ribbon, drop it below zero to show less.
- */
-export const MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX = 0;
+/** Desktop: where the composer's top edge is assumed to be, above the band's bottom, until it has been measured. */
+export const DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX = 104;
 
-/**
- * Mobile: the strands' vertical swing, as a multiple of the desktop wave.
- * The desktop's +-41px waves made the phone's ribbons stand clear of the input
- * rather than peek over it -- the crests rose some 46px. At 0.2 they ripple
- * about +-8px instead. The one number for how lively the sliver is.
- */
-export const MOBILE_RIBBON_AMPLITUDE = 0.2;
-
-/** How far the band's bottom edge sits below the composer's top edge (64px). */
-export const MOBILE_RIBBON_BAND_DROP_PX =
-  RIBBON_STRAND_CENTRE_ABOVE_BAND_BOTTOM_PX - MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX;
-
-/** Two lines on a phone, eight on a desktop (operator ruling, 2026-09-06). */
-export const MOBILE_RIBBON_STRANDS = 2;
 
 export type RibbonBandPlacement = "thread-bottom" | "above-composer";
 
@@ -53,35 +36,79 @@ export function ribbonBandBottom(placement: RibbonBandPlacement): string {
     : "env(safe-area-inset-bottom, 0px)";
 }
 
+/** The band's height for a card whose top edge is `cardAboveBottom` px above the band's bottom. */
+export function ribbonBandHeight(cardAboveBottom: number): number {
+  return Math.round(cardAboveBottom + SWARM_HEADROOM_PX);
+}
+
+/**
+ * Desktop: the composer card's top edge, in px above the band's bottom. The
+ * desktop band hangs off the thread root, not the composer, and the card's
+ * height changes with the surface and as the field grows, so it is measured:
+ * on resize only, and only while the swarm runs. The card is the thread's
+ * last `.composer-root`.
+ */
+function useCardAboveBandBottom(bandRef: RefObject<HTMLDivElement | null>, enabled: boolean): number | null {
+  const [value, setValue] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const band = bandRef.current;
+    const root = band?.parentElement;
+    if (!band || !root) return;
+    const card = () => {
+      const all = root.querySelectorAll(".composer-root");
+      return all.length ? all[all.length - 1] : null;
+    };
+    const measure = () => {
+      const el = card();
+      if (!el) return;
+      const next = Math.round(band.getBoundingClientRect().bottom - el.getBoundingClientRect().top);
+      if (next < 24 || next > 480) return;
+      setValue((prev) => (prev === next ? prev : next));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    const el = card();
+    if (el) ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, [bandRef, enabled]);
+  return value;
+}
+
 /**
  * `thread-bottom` is the desktop band: it hangs off the bottom of the thread
- * root, above the safe-area inset, as it always has.
+ * root, above the safe-area inset.
  *
  * `above-composer` is the phone band. It is absolutely positioned inside a
  * wrapper that hugs the composer, so `calc(100% - <drop>px)` reads as "the
- * composer's own height, less the drop": the band's bottom edge lands that far
- * below the composer's top edge and the strands' centre lands
- * MOBILE_RIBBON_CENTRE_ABOVE_INPUT_PX above it. Nothing is measured -- the
- * composer positions the band itself, so the ribbons follow the keyboard
- * opening, a composer grown to several lines, the queued-messages panel and the
- * api-key notice for free, and no frame costs anything extra.
+ * composer's own height, less the drop": the band follows the keyboard, a
+ * composer grown to several lines and the queued-messages panel by itself,
+ * and the card's top is always exactly the drop above the band's bottom.
  */
 export function ThreadRibbonBand({ active, placement }: { active: boolean; placement: RibbonBandPlacement }) {
   const aboveComposer = placement === "above-composer";
+  const bandRef = useRef<HTMLDivElement>(null);
+  const steps = useCurrentReplySteps();
+  // Four schools on a phone too: the ribbons' two-line phone limit of
+  // 2026-09-06 was lifted for the swarm (operator, 2026-10-13).
+  const strands = useRunStrands(active, steps);
+  const measured = useCardAboveBandBottom(bandRef, active && !aboveComposer);
+  const cardAboveBottom = aboveComposer
+    ? MOBILE_RIBBON_BAND_DROP_PX
+    : (measured ?? DESKTOP_CARD_ABOVE_BAND_BOTTOM_PX);
   return (
     <div
+      ref={bandRef}
       data-thread-ribbon-band={placement}
+      data-strands={strands}
       className="absolute left-0 right-0 pointer-events-none z-0"
       style={{
         bottom: ribbonBandBottom(placement),
-        height: `${RIBBON_BAND_HEIGHT_PX}px`,
+        height: `${ribbonBandHeight(cardAboveBottom)}px`,
       }}
     >
-      <FlowingRope
-        active={active}
-        strands={aboveComposer ? MOBILE_RIBBON_STRANDS : STRAND_COUNT}
-        amplitude={aboveComposer ? MOBILE_RIBBON_AMPLITUDE : FULL_WAVE_AMPLITUDE}
-      />
+      <CubeSwarm active={active} streams={strands} cardTop={SWARM_HEADROOM_PX} />
     </div>
   );
 }
