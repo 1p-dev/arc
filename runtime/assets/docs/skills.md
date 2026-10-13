@@ -109,7 +109,7 @@ plugin/
     frontend-design/   # Example deferred skill
     skill-marketplace/  # External skill registry management
     ...
-  skill-data/          # Child skills (not scanned by Player One)
+  skill-data/          # Child skills (not scanned by Easy)
     ...
   src/
     skills-sync.ts     # Discovery, sync, search index

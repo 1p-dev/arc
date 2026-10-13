@@ -85,7 +85,7 @@ For tool or system failures, include a separate `Technical evidence` section. Co
 
 ```text
 Technical evidence:
-- Player One version: Runtime v0.3.95
+- Easy version: Runtime v0.3.95
 - Failure time: 2026-07-25T14:07:31+02:00
 - Tool or subsystem: browser human takeover
 - Operation: transfer control to the operator

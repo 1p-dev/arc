@@ -103,7 +103,7 @@ file-level form of the compatibility the 1.1 ruling requires on k8s: the chart
 hardcodes that exact path for the search-indexer
 (`SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`), and it has to keep opening the live
 config after the rename. So it is asserted POSITIVELY -- a symlink whose
-realpath and inode are the Player One-named file's -- and excused from the stray scan
+realpath and inode are the Easy-named file's -- and excused from the stray scan
 only while it IS that link. A real file there is a tenant born on the legacy
 name in the home tree, and a missing link breaks the indexer; both still fail,
 and `check.test.sh` pins each.

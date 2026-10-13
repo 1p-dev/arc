@@ -80,7 +80,7 @@ This is the whole point of the chat, and it all happens **silently** (they see f
 
 ### Step 1: `onboarding_complete`
 
-Call it with the name and emoji they settled on (use "Player One" and a fitting emoji if they kept the default) and their contact card from "Save what you learned":
+Call it with the name and emoji they settled on (use "Easy" and a fitting emoji if they kept the default) and their contact card from "Save what you learned":
 
 ```
 onboarding_complete(name: "<chosen name>", emoji: "<chosen emoji>", operator: { name: "<their name>", language: "<ISO 639-1 code, such as en>", timezone: "<IANA name they confirmed, or leave it out>", notes: "<the About and Communication preferences notes>" })

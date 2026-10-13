@@ -137,10 +137,10 @@ Use the `diffs` tool in `file` mode for this before and after input. After it re
 Path: README.md
 
 Before:
-Player One supports plugins.
+OpenClaw supports plugins.
 
 After:
-Player One supports plugins and hosted diff views.
+OpenClaw supports plugins and hosted diff views.
 ```
 
 Do both:

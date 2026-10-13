@@ -16,9 +16,9 @@ disable-model-invocation: true
 Player One Rider is the companion app that pairs a Windows PC or Mac to this instance. A person can pair several, the one they are sitting at and others they name (the office PC, the NAS), each with its own access and its own line in this chat, a system message written when the chat starts and again whenever that computer connects, disconnects or changes access. The newest line for a computer is how it is now:
 
 ```
-[Player One Rider on Frank's PC (Dell XPS 15 9530, Intel Core i7-13700H, 32 GB): Full access, PowerShell 7]
-[Player One Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]
-[Player One Rider in Brave on Windows: Change things: page, act]
+[Easy Rider on Frank's PC (Dell XPS 15 9530, Intel Core i7-13700H, 32 GB): Full access, PowerShell 7]
+[Easy Rider on host.example.com: Change things: screen, act, files (Documents rw, Projects r)]
+[Easy Rider in Brave on Windows: Change things: page, act]
 ```
 
 The name is the computer, and the machine itself follows it when the companion said what it is, which is how you know whether a heavy job belongs there at all. The middle is the access its owner chose, the bracket is what they ticked and which folders they shared, and the last part is the shell. Four accesses: **Off** admits nothing; **Observe only** reads (`screen`, `files` read-only); **Change things** does what is ticked (`screen`, `act`, `shell`, `files`); **Full access** has everything on. Read the line before you plan, as a summary written when something changed rather than a live reading. Before you tell the person something is not allowed, check it now: `oc_nodes` with `devices` lists every connection, browsers included, with its access as it stands, and the call itself answers too, since a refusal names the entry or the tick that is missing. Only the person can change their access, on the connection's page in the app.

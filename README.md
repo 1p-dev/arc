@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/easy-logo-white.svg">
-  <img src="docs/images/easy-logo-black.svg" alt="Player One" width="340">
+  <img src="docs/images/easy-logo-black.svg" alt="Easy" width="340">
 </picture>
 <br><br>
 

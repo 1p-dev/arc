@@ -206,7 +206,7 @@ plugin/
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search
     literature-review/SKILL.md # Deferred: found via search
     ...
-  skill-data/                # Child skills (NOT discovered by Player One scanner)
+  skill-data/                # Child skills (NOT discovered by Easy scanner)
     work-router/SKILL.md     # Child: exact-loaded execution-shape detail
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace

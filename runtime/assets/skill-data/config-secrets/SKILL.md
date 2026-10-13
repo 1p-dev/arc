@@ -21,7 +21,7 @@ auth profile. Use this skill for other config fields that accept SecretRef.
 Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a native Player One vault reference:
 
 ```jsonc
-// encrypted Player One vault
+// encrypted Easy vault
 { "source": "vault", "provider": "easy", "id": "vault-item-id" }
 
 // operator-managed external sources, retained as adapters
@@ -133,7 +133,7 @@ Keep defaults unless resolving many refs is a measurable bottleneck.
 Inline the SecretRef object as the update value -- the schema validates the shape before the write lands:
 
 ```
-// Native Player One vault ref (preferred)
+// Native Easy vault ref (preferred)
 site_admin({
   action: "update_config",
   section: "channels",

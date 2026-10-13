@@ -166,7 +166,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 The Player One Rider extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
 
 ```
-[Player One Rider in Brave on Windows: Change things: page, act]
+[Easy Rider in Brave on Windows: Change things: page, act]
 ```
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.

@@ -33,7 +33,7 @@ You write HTML/CSS/JS into a workspace dir. You mount it with `hosting`. The mou
 
 - `GET  /__files__/<guid>/<file>` — every file the agent wrote, served live (edit a file, browser reload, change visible).
 - `GET  /__files__/<guid>/__easy.js` — generated JS shim. Token baked in at serve time.
-- `POST /__files__/<guid>/__post__` — receives `Player One.*` calls, injects into your session.
+- `POST /__files__/<guid>/__post__` — receives `Easy.*` calls, injects into your session.
 
 The page includes the shim and calls back.
 

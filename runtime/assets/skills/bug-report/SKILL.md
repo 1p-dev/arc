@@ -168,7 +168,7 @@ Update check: <No update offered / Updated and fault reproduced / Update could n
 Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
 Session link: <approved link from web-ui-pages and the current sessionKey>   (omit when unavailable or without explicit consent)
 Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
-Support access: <Approved / Not approved> for authorised Player One administrators and support agents, including Player One's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
+Support access: <Approved / Not approved> for authorised Easy administrators and support agents, including Easy's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
 What's happening:
@@ -182,13 +182,13 @@ Expected vs actual:
 - Expected: <what they thought would happen>
 - Actual: <what happened>
 
-Requested Player One behaviour:
+Requested Easy behaviour:
 <for a feature request; omit when it might be a platform issue>
 
 Technical evidence: (omit this section for a pure feature request with no tool or system failure)
-- Player One version: <exact relevant running component version, or Unavailable with source checked>
+- Easy version: <exact relevant running component version, or Unavailable with source checked>
 - Failure time: <ISO 8601 with Z or UTC offset, or Unavailable with source checked>
-- Tool or subsystem: <exact Player One tool or subsystem>
+- Tool or subsystem: <exact Easy tool or subsystem>
 - Operation: <what that surface was attempting>
 - Error: <exact sanitised error text and code>
 - Attempts: <count and exact times when relevant>
@@ -225,7 +225,7 @@ Headers:
 
 ```
 Content-Type: application/json
-X-Player One-Report-Source: easy-agent
+X-Easy-Report-Source: easy-agent
 ```
 
 JSON body -- required fields plus whatever optional ones you actually have:

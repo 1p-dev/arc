@@ -72,7 +72,7 @@ on-demand agent path, config mappings are the declarative operator path.
 External service (e.g. GitHub)
     → HTTPS POST to <your-domain>/webhooks/<name>
     → Reverse proxy (Traefik/Caddy/Cloudflare)
-    → Player One gateway (port 18789)
+    → Easy gateway (port 18789)
     → Hook auth check (Bearer token)
     → Mapping resolution (match path/source → action)
     → Agent run or system event
