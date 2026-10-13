@@ -103,7 +103,8 @@ const GAINED = [
   "--uc-scrim-thumb",
   "--uc-scrim-thumb-fg",
 ];
-const DARK = ["--uc-bg", "--uc-surface", "--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
+/** The page and the surface map to the app's own tokens in both themes, so the dark block does not restate them (tones.test.ts). */
+const DARK = ["--uc-hair", "--uc-hair-strong", "--uc-scrim", "--uc-sh-inner", "--uc-sh-chip", "--uc-sh-input", "--uc-brand-soft", ...["success", "warning", "info", "danger"].flatMap((tone) => [`--uc-${tone}-fg`, `--uc-${tone}-soft`])];
 /** Custom properties a rule may set on its own element: the backing's colour and inset, the thumb colour on the scrim, a grid's narrowest cell, a card body's gap. */
 const LOCAL = ["--uc-backing", "--uc-backing-inset", "--uc-thumb", "--uc-grid-floor", "--uc-col-gap"];
 
@@ -170,10 +171,11 @@ describe("tokens", () => {
   });
 
   it("derives every colour from the app's semantic variables, never a raw hue, but the demo's tone text shades", () => {
-    const declarations = stripped["tokens.css"].match(/^\s*--uc-(bg|surface|fg|muted|muted-fg|primary|primary-fg|ring|brand|success|warning|info|danger)(-fg|-soft)?\s*:[^;]*;/gm) ?? [];
+    const declarations = stripped["tokens.css"].match(/^\s*--uc-(bg|surface|fg|muted|muted-fg|primary|primary-fg|ring|brand|success|warning|info|danger|on-success)(-fg|-soft)?\s*:[^;]*;/gm) ?? [];
     expect(declarations.length).toBeGreaterThan(20);
-    // The text colour of a status tone is the demo's shade of the status hue (lane cards-polish): stated as a value.
-    const shade = /^\s*--uc-(success|warning|info|danger)-fg\s*:/;
+    // The text colour of a status tone is the demo's shade of the status hue (lane cards-polish), and the ink on the
+    // success fill its 950 shade (lane cards-tones): stated as values.
+    const shade = /^\s*--uc-((success|warning|info|danger)-fg|on-success)\s*:/;
     for (const line of declarations.filter((line) => !shade.test(line))) expect(line).toMatch(/hsl\(var\(--|color-mix\(/);
     for (const line of declarations.filter((line) => shade.test(line))) expect(line).toMatch(/:\s*rgb\(\d+ \d+ \d+\);/);
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
@@ -654,11 +656,13 @@ describe("a card composed from components, as finished as the demo's (lane cards
     expect(light).toMatch(/font-size:\s*14px;\s*line-height:\s*1\.5;\s*letter-spacing:\s*normal/);
   });
 
-  it("draws each status tone's text in the demo's shade: the 700 of its hue in light, the 400 in dark", () => {
+  it("draws each status tone's text in the demo's shade: the 700 of its hue in light, the 400 in dark, the 300 for blue and red on the shell's lighter dark card", () => {
     const dark = block(stripped["tokens.css"], ".dark .ui-card,");
+    // Blue-400 and red-400 fell to 4.1:1 and 3.7:1 on their fills when the shell lightened the dark card (lane
+    // cards-tones, tones.test.ts); the 300s read at 5.8:1 and 5.4:1 there.
     const demo = {
       light: { success: "rgb(4 120 87)", warning: "rgb(180 83 9)", info: "rgb(29 78 216)", danger: "rgb(185 28 28)" },
-      dark: { success: "rgb(52 211 153)", warning: "rgb(251 191 36)", info: "rgb(96 165 250)", danger: "rgb(248 113 113)" },
+      dark: { success: "rgb(52 211 153)", warning: "rgb(251 191 36)", info: "rgb(147 197 253)", danger: "rgb(252 165 165)" },
     };
     for (const [tone, value] of Object.entries(demo.light)) expect(light).toContain(`--uc-${tone}-fg: ${value};`);
     for (const [tone, value] of Object.entries(demo.dark)) expect(dark).toContain(`--uc-${tone}-fg: ${value};`);

@@ -686,14 +686,17 @@
 .ui-card .uc-btn[data-tone="danger"][data-variant="primary"]:where(:hover, :active):not(:disabled) {
   background: var(--uc-danger-pressed);
 }
+/* The answered button's Done keeps the design's green under a dark ink: white on it was 2.6:1 */
 .ui-card .uc-btn[data-tone="success"][data-variant="primary"],
 .ui-card .uc-btn[data-done="true"][data-variant="primary"] {
   background: var(--uc-success);
-  color: var(--uc-on-tone);
+  color: var(--uc-on-success);
 }
+/* The brand is the primary in both themes unless a tenant sets an accent, so it takes the primary's ink: white on the
+   dark theme's near-white brand was 1.2:1 */
 .ui-card .uc-btn[data-tone="brand"][data-variant="primary"] {
   background: var(--uc-brand);
-  color: var(--uc-on-tone);
+  color: var(--uc-primary-fg);
 }
 /* Disabled reads as muted; a busy button keeps its resting look, the spinner says it is working */
 .ui-card .uc-btn:disabled:where(:not([aria-busy="true"])) {
@@ -1562,11 +1565,11 @@
   margin-top: 1px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--uc-edge);
-  color: var(--uc-on-tone);
 }
 .ui-card .uc-choice[aria-checked="true"] .uc-choice-tick {
   background: var(--uc-success);
   box-shadow: none;
+  color: var(--uc-on-success);
 }
 /* An option drawn by the selector's row template child (the flights grid): the slot takes the row */
 .ui-card .uc-choice-slot {
@@ -2870,7 +2873,7 @@
 .ui-card .uc-steplist-item[data-state="done"] .uc-steplist-mark {
   background: var(--uc-success);
   box-shadow: none;
-  color: var(--uc-on-tone);
+  color: var(--uc-on-success);
 }
 .ui-card .uc-steplist-item[data-state="current"] .uc-steplist-mark {
   box-shadow: inset 0 0 0 1.5px var(--uc-info);
@@ -3306,11 +3309,12 @@
   width: 20px;
   height: 20px;
   margin-inline-start: auto;
-  color: var(--uc-on-tone);
+  color: var(--uc-on-success);
   background: var(--uc-success);
 }
 .ui-card .uc-reveal-mark[data-reveal="wrong"] {
   background: var(--uc-danger);
+  color: var(--uc-on-tone);
 }
 .ui-card .uc-choice:not([data-layout="row"]) > .uc-reveal-mark {
   position: absolute;

@@ -114,7 +114,7 @@
   height: 18px;
   border-radius: 50%;
   background: var(--uc-success);
-  color: var(--uc-on-tone);
+  color: var(--uc-on-success);
 }
 .ui-card .uc-response-text {
   min-width: 0;
@@ -130,6 +130,7 @@
    green tick (live check 2026-10-12, fault 5); a right one keeps the tick */
 .ui-card.uc-response[data-verdict="wrong"] .uc-response-tick {
   background: var(--uc-danger);
+  color: var(--uc-on-tone);
 }
 /* Changed by a later answer, or the answer withdrawn: dimmed through colour, the tick muted */
 .ui-card.uc-response:is([data-superseded="true"], [data-kind="withdrawn"]) {

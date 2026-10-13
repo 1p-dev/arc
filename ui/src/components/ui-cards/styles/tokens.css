@@ -21,9 +21,12 @@
  */
 
 .ui-card {
-  /* Colours */
-  --uc-bg: hsl(var(--card));
-  --uc-surface: hsl(var(--background));
+  /* Colours. The page is the app's page tone and a card's surface is the shell's own surface, the composer's `--card`:
+     white on the off-white page in light, one step lighter than the page in dark (planning/ui-shell B23; the same
+     mapping in both themes, so the dark block does not restate it). The shell moved `--background` to the page tone,
+     which made every card the page colour in light (live check 2026-10-12, shell check S1) */
+  --uc-bg: hsl(var(--background));
+  --uc-surface: hsl(var(--card));
   --uc-fg: hsl(var(--foreground));
   --uc-muted: hsl(var(--muted));
   --uc-muted-fg: hsl(var(--muted-foreground));
@@ -32,18 +35,24 @@
   --uc-ring: hsl(var(--ring));
   --uc-focus: hsl(var(--ring) / 0.3);
   --uc-on-tone: hsl(var(--base-white));
+  /* The ink on the success fill (the answered button's Done, a ticked choice, a done step, the quiz's tick and the
+     answer bubble's): emerald-950, so the green stays the design's emerald-500 in both themes and its words and tick
+     read at 5.9:1, where white was 2.6:1 (shell check, fault 6) */
+  --uc-on-success: rgb(2 44 34);
   --uc-hair: rgb(0 0 0 / 0.05);
   --uc-hair-strong: rgb(0 0 0 / 0.1);
   /* The edge of a control that has nothing else to show it is there (an unticked box, a radio, an upcoming step):
      3:1 or more against the card and the page in both themes (WCAG 1.4.11; the hairline was 1.2:1, live check
-     2026-10-12, fault 8). The muted text colour, a step towards the surface: 4.0:1 on the surface, 3.8:1 on the page */
+     2026-10-12, fault 8). The muted text colour, a step towards the surface: 4.8:1 on the surface, 4.7:1 on the page */
   --uc-edge: color-mix(in srgb, var(--uc-muted-fg) 90%, var(--uc-surface));
 
   /* Tones: the hue, its text colour and its soft fill. The fill is opaque (the hue mixed into the surface), so the
      square backing under a pill's text is the same colour as the pill rather than a second, darker tint. The text
-     colours are the demo's (ruling 59): the 700 shade of each status hue in light, the 400 shade in dark, which no mix
-     of the app's 500 hue reaches (a mix with black greys the blue and browns the amber), so they are stated as values;
-     the status hues are not a tenant's theme, so nothing a tenant sets is lost */
+     colours are the demo's (ruling 59): the 700 shade of each status hue in light, the 400 shade in dark (300 for red
+     and blue, below), which no mix of the app's 500 hue reaches (a mix with black greys the blue and browns the amber),
+     so they are stated as values; the status hues are not a tenant's theme, so nothing a tenant sets is lost. Every
+     tone's text reads at 4.5:1 or more on its fill, the surface and the page in both themes (styles/tones.test.ts);
+     in light each fill is 12% of its hue on the white surface */
   --uc-brand: hsl(var(--brand-icon));
   --uc-brand-soft: color-mix(in srgb, hsl(var(--brand-icon)) 13%, var(--uc-surface));
   /* A chart's second series (lanes/chart.md, "Second series"): an orange opposite the brand's indigo and the dark
@@ -56,7 +65,7 @@
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 12%, var(--uc-surface));
   --uc-warning: hsl(var(--status-warn));
   --uc-warning-fg: rgb(180 83 9);
-  --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 14%, var(--uc-surface));
+  --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 12%, var(--uc-surface));
   --uc-info: hsl(var(--status-running));
   --uc-info-fg: rgb(29 78 216);
   --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 12%, var(--uc-surface));
@@ -121,11 +130,9 @@
 .dark .ui-card,
 .ui-card.dark,
 [data-theme="dark"] .ui-card {
-  --uc-bg: hsl(var(--background));
-  --uc-surface: hsl(var(--card));
   --uc-hair: rgb(255 255 255 / 0.07);
   --uc-hair-strong: rgb(255 255 255 / 0.14);
-  /* 3.8:1 on the surface, 4.0:1 on the page: the full muted colour would be 6:1, louder than the dark card wants */
+  /* 3.5:1 on the surface, 4.1:1 on the page: the full muted colour would be 6:1, louder than the dark card wants */
   --uc-edge: color-mix(in srgb, var(--uc-muted-fg) 70%, var(--uc-surface));
   /* Dark brand is the app's dark primary (cyan), as the demo's was: the light accent's indigo reads low on a dark surface */
   --uc-brand: hsl(var(--primary));
@@ -135,9 +142,13 @@
   --uc-success-soft: color-mix(in srgb, hsl(var(--status-done)) 16%, var(--uc-surface));
   --uc-warning-fg: rgb(251 191 36);
   --uc-warning-soft: color-mix(in srgb, hsl(var(--status-warn)) 16%, var(--uc-surface));
-  --uc-info-fg: rgb(96 165 250);
+  /* Blue and red take their 300 shade: the shell's lighter dark surface (#30302F, was #15181E) and its lighter
+     `--destructive` lift their fills, and the 400 shades fell to 4.1:1 and 3.7:1 on them (shell check S4); red-400 is
+     4.8:1 on the bare card, so no tinted fill keeps it clear of 4.5:1. The 300s sit at the lightness of emerald-400
+     and amber-400, so the four tone texts read alike */
+  --uc-info-fg: rgb(147 197 253);
   --uc-info-soft: color-mix(in srgb, hsl(var(--status-running)) 18%, var(--uc-surface));
-  --uc-danger-fg: rgb(248 113 113);
+  --uc-danger-fg: rgb(252 165 165);
   --uc-danger-soft: color-mix(in srgb, hsl(var(--destructive)) 16%, var(--uc-surface));
   --uc-scrim: rgb(0 0 0 / 0.66);
   --uc-sh-inner: 0 0 0 1px rgb(255 255 255 / 0.06);
