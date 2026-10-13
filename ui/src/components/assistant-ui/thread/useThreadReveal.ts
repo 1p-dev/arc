@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { rememberedHeight } from "@/components/ui-cards/chat/heights";
+import { rememberedHeightExact } from "@/components/ui-cards/chat/heights";
 
 /**
  * Settle-then-reveal for the chat thread, extracted from Thread so the reveal
@@ -44,8 +44,8 @@ import { rememberedHeight } from "@/components/ui-cards/chat/heights";
  * (ui-cards/chat/heights.ts), so drawing moves nothing: on a warm reload of
  * 8885b3a2 the mount was 647.9 px at 1440 from the first frame, and holding
  * for it delayed the reveal by 333 ms to 1.5 s for no move at all (the review
- * of 2026-10-13). A card seen only at another width still moves the thread as
- * it draws, after the reveal; see `placeWillChange`.
+ * of 2026-10-13). A card seen only at another width holds, as an unseen one
+ * does: its place is a guess.
  *
  * The cap means a card slower than 1.5 s still moves the thread as it draws:
  * with its record held back 2.5 s, 552 px at 1440 and 653 px at 390, after the
@@ -75,19 +75,19 @@ const SAME_HEIGHT_PX = 0.5;
  * store before the card's height was written there (another tab, a second mount of the same card): a read of the
  * store alone took it for a remembered place while it still held 96 px (the review of 2026-10-13).
  *
- * A place at the remembered height is taken as the card's. It is the card's at the width it drew at. At another
- * width `rememberedHeight` gives the nearest width's height, the mount reserves that, and the card draws at its own:
- * 21 px off on 8885b3a2, remembered at a mount width of 720 and shown at 485, so every row on screen moved 21 px as
- * the card drew 2.4 s after the reveal (the same review). Nothing here tells an exact entry from the nearest: that
- * needs heights.ts to read one width only, or UiCardEntry to mark which height its reserve was (ui-cards' files).
+ * A place is taken as the card's only when it is the height the card drew at this very width
+ * (`rememberedHeightExact`). A card seen only at another width gets the nearest width's height as its reserve
+ * (`rememberedHeight`, which the mount reads), and draws at its own: 21 px off on 8885b3a2, remembered at a mount
+ * width of 720 and shown at 485, so every row on screen moved 21 px as the card drew 2.4 s after the reveal (the same
+ * review). That reserve is a guess, so it holds like the placeholder.
  */
 function placeWillChange(place: Element): boolean {
   const mount = place.closest<HTMLElement>(CARD_MOUNT);
   const uiId = mount?.dataset.uiId;
   if (!mount || !uiId) return true;
   const { width, height } = mount.getBoundingClientRect();
-  const remembered = rememberedHeight(uiId, width);
-  return remembered === undefined || Math.abs(height - remembered) >= SAME_HEIGHT_PX;
+  const exact = rememberedHeightExact(uiId, width);
+  return exact === null || Math.abs(height - exact) >= SAME_HEIGHT_PX;
 }
 
 /** Whether a card that is still drawing, at a place it will grow out of, intersects the viewport. */

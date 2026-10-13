@@ -31,7 +31,8 @@
  *   keyed by its first entry, so the row comes back under an older id (`msg-seq-121` became `msg-seq-43`) and remounts.
  *   The list's last id changed with it, so the change did not read as a top insertion, and the captured element was
  *   gone after the commit. The list's end is now its newest transcript entry (`rowSpanOf`), and a captured row that
- *   remounted is found again by that entry (`locateRow`).
+ *   remounted is found again by that entry (`locateRow`). During a run the live rows after it (the placeholder, the
+ *   streaming overlay) count only as live rows, since their ids change under a prepend (`listEndKeyOf`).
  * - A thread that did not fill the view has no range to scroll by: the hold was clamped, and the one row on screen
  *   moved down 163.5 px as the rows came in above it. The hold now asks the thread for room under its last message
  *   first (`makeRoom`, the bottom spacer of reply-start-hold.ts), so the scroll it needs exists.
@@ -71,8 +72,8 @@ export function newestSeqOf(message: PrependMessage | undefined): number | null 
 }
 
 /**
- * Where the list ends: its last message's newest transcript entry, else that message's id. A row that takes in its
- * own earlier entries comes back under an older id, and its newest entry is the same.
+ * Where a message ends: its newest transcript entry, else its id. A row that takes in its own earlier entries comes
+ * back under an older id, and its newest entry is the same.
  */
 export function endKeyOf(message: PrependMessage | undefined): string | null {
   if (!message) return null;
@@ -80,16 +81,39 @@ export function endKeyOf(message: PrependMessage | undefined): string | null {
   return seq !== null ? `seq:${seq}` : `id:${message.id}`;
 }
 
+/**
+ * A message at the live end whose id is not its own to keep: assistant-ui's "Thinking" placeholder takes a fresh
+ * `__optimistic__` id on every store update, and a row with no transcript entry, id or client id (the streaming
+ * overlay) is keyed by its place in the raw list, `msg-<index>`, which moves as older rows come in above it
+ * (lib/message-converter.ts `stableMessageId`).
+ */
+function isLiveEnd(message: PrependMessage): boolean {
+  return newestSeqOf(message) === null && (message.id.startsWith("__optimistic__") || /^msg-\d+$/.test(message.id));
+}
+
+/**
+ * Where the list ends: the end of its last message whose id holds (`endKeyOf`), then one mark for each live row
+ * after it. During a run the last row is the placeholder or the streaming overlay, whose ids change with every
+ * store update or prepend, so keyed on the last id the list's end moved under a prepend and the hold never ran.
+ */
+export function listEndKeyOf(messages: readonly PrependMessage[]): string | null {
+  if (messages.length === 0) return null;
+  let index = messages.length - 1;
+  while (index >= 0 && isLiveEnd(messages[index])) index -= 1;
+  const live = "+live".repeat(messages.length - 1 - index);
+  return `${index >= 0 ? endKeyOf(messages[index]) : "start"}${live}`;
+}
+
 /** The ends of the thread's message list, enough to tell rows inserted at its top from any other change. */
 export type ThreadRowSpan = {
   readonly firstId: string | null;
-  /** `endKeyOf` the last message. */
+  /** `listEndKeyOf` the list. */
   readonly endKey: string | null;
   readonly count: number;
 };
 
 export function rowSpanOf(messages: readonly PrependMessage[]): ThreadRowSpan {
-  return { firstId: messages[0]?.id ?? null, endKey: endKeyOf(messages[messages.length - 1]), count: messages.length };
+  return { firstId: messages[0]?.id ?? null, endKey: listEndKeyOf(messages), count: messages.length };
 }
 
 /**
@@ -159,9 +183,9 @@ function rowById(viewport: HTMLElement, id: string): HTMLElement | null {
 /**
  * Where a captured row is after the commit: the row now holding its newest entry (a row that took in its own earlier
  * entries comes back under an older id), else the row under its old id. The element it was captured in counts only
- * while it still carries that id: the thread hands a vanished row's key, and so its element, to a new row of the same
- * role in its slot (row-keys.ts), so on 8885b3a2 at 390 the reply's element came back as the 34 px row above it and
- * the hold, measuring that, scrolled 1,174 px the wrong way.
+ * while it still carries that id: the thread hands a row's key, and so its element, to another message (row-keys.ts),
+ * and before the reply kept its key by its newest entry, on 8885b3a2 at 390 the reply's element came back as the
+ * 34 px row above it and the hold, measuring that, scrolled 1,174 px the wrong way.
  */
 export function locateRow(
   viewport: HTMLElement,

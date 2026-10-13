@@ -2236,8 +2236,11 @@
    visibility: a descendant can set `visibility: visible` and paint through a
    hidden ancestor (a closed card deck did, and sat alone on the blank surface
    until the route committed), but nothing inside can undo an ancestor's
-   opacity. */
+   opacity. The thread's jump pills ("Start of reply", "Scroll to end") float
+   over the transcript from outside its region, above the composer, so they
+   are hidden by name; "Scroll to end" stayed on the blank surface otherwise. */
 html[data-sidebar-chat-navigation-pending="true"] [data-chat-transcript-region],
+html[data-sidebar-chat-navigation-pending="true"] [data-thread-navigation-pills],
 html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   visibility: hidden;
   opacity: 0;

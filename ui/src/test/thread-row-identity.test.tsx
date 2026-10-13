@@ -144,6 +144,33 @@ function turn(n: number): RawChatMessage[] {
   ] as RawChatMessage[];
 }
 
+/**
+ * A turn whose reply says something before it shows its card: the question, the reply's opening words, the ui_show
+ * call, its result, the reply's last words. One reply row, keyed by its first entry.
+ */
+function turnWithPreamble(n: number): RawChatMessage[] {
+  const seq = 500 + n * 5;
+  return [
+    { role: "user", content: `Question ${n}`, transcriptSeqs: [seq], messageId: `u-${n}` },
+    { role: "assistant", content: `Let me put that in a card.`, transcriptSeqs: [seq + 1], messageId: `p-${n}` },
+    {
+      role: "assistant",
+      content: [{ type: "toolCall", id: `call-${n}`, name: "ui_show", arguments: showArgs(n) }],
+      transcriptSeqs: [seq + 2],
+      messageId: `a-${n}`,
+    },
+    {
+      role: "toolResult",
+      content: [{ type: "text", text: showResult(n) }],
+      toolCallId: `call-${n}`,
+      toolName: "ui_show",
+      transcriptSeqs: [seq + 3],
+      messageId: `t-${n}`,
+    },
+    { role: "assistant", content: `Here is card ${n}.`, transcriptSeqs: [seq + 4], messageId: `w-${n}` },
+  ] as RawChatMessage[];
+}
+
 /** A long chat: more rows than the window holds, so every appended row slides it. */
 function history(turns: number): RawChatMessage[] {
   return Array.from({ length: turns }, (_, n) => turn(n)).flat();
@@ -272,5 +299,24 @@ describe("the thread keeps its rows across a new turn", () => {
     await settle();
     expect(cardNodes().size).toBeGreaterThan(before.size);
     expectKept(before, new Map());
+  });
+
+  it("keeps the reply and its card when older history brings in the reply's own earlier entries", async () => {
+    // 8885b3a2 (the review of 2026-10-13): the opening page began inside the last reply, so the reply was keyed by its
+    // card's call (msg-seq-<call>); the older page brought in its question and its opening words, and the converter
+    // keyed the whole reply by those words. The row came back under an older id and remounted with its card.
+    const all = [...history(1), ...turnWithPreamble(1)];
+    const opening = all.slice(all.findIndex((row) => row.messageId === "a-1"));
+    const { rerender } = render(<Harness rows={opening} isRunning={false} />);
+    await settle();
+    const before = cardNodes();
+    expect([...before.keys()]).toEqual(["call-1"]);
+    fireEvent.change(screen.getByRole("textbox", { name: "answer call-1" }), { target: { value: "half typed" } });
+
+    rerender(<Harness rows={all} isRunning={false} />);
+    await settle();
+    expect(screen.getByText("Let me put that in a card.")).toBeInTheDocument();
+    expect(cardNodes().size).toBe(2);
+    expectKept(before, new Map([["call-1", "half typed"]]));
   });
 });

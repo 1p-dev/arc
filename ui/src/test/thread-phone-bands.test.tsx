@@ -295,8 +295,8 @@ describe("the pill row's room", () => {
     // ThreadNavigationPills: `bottom-full mb-2` above the composer, `py-1.5` around a `text-xs` (16 px) line, with a
     // 1 px border on "Start of reply". The phone's room (THREAD_PILL_ROOM_CLASS) must stay above 8 + 30 px.
     const thread = read("components/assistant-ui/thread/Thread.tsx");
-    expect(thread).toContain('"pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center px-2 z-20"');
-    expect(thread.match(/rounded-full border-border bg-background py-1\.5 text-xs/)).not.toBeNull();
+    expect(thread).toContain('"pointer-events-none absolute inset-x-0 bottom-full mb-2 grid justify-items-center px-2 z-20"');
+    expect(thread.match(/rounded-full border border-border bg-background px-3 py-1\.5 text-xs/)).not.toBeNull();
     const room = thread.match(/const THREAD_PILL_ROOM_CLASS = "pb-(\d+)";/);
     expect(Number(room?.[1]) * 4).toBeGreaterThanOrEqual(8 + 6 + 16 + 6 + 2 + 8);
   });

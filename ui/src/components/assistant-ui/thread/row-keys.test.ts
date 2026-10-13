@@ -4,6 +4,8 @@ import { assignRowKeys, EMPTY_ROW_KEYS, type RowIdentity, type RowKeyState } fro
 const user = (id: string): RowIdentity => ({ id, role: "user" });
 const assistant = (id: string): RowIdentity => ({ id, role: "assistant" });
 const system = (id: string): RowIdentity => ({ id, role: "system" });
+/** A durable row: its id is its first transcript entry, as the converter keys it, and `newest` its newest. */
+const durable = (role: string, first: number, newest = first): RowIdentity => ({ id: `msg-seq-${first}`, role, newestSeq: newest });
 
 function keysOf(state: RowKeyState): string[] {
   return state.rows.map((row) => row.key);
@@ -63,5 +65,33 @@ describe("assignRowKeys", () => {
     const fresh = assignRowKeys(replaced, [assistant("y1")]);
     expect(keysOf(fresh)).toEqual(["row-2"]);
     expect(fresh.next).toBe(3);
+  });
+
+  it("keeps a reply's key when older history brings in its own earlier entries, under an older id (8885b3a2)", () => {
+    // The opening page ended on the reply's later entries, msg-seq-121 to 125; the older page holds its start, and the
+    // converter keys the whole reply by its first entry, msg-seq-43. Its newest entry is the same.
+    const opening = assignRowKeys(EMPTY_ROW_KEYS, [durable("assistant", 121, 125)]);
+    const older = assignRowKeys(opening, [durable("user", 42), durable("assistant", 43, 125)]);
+    expect(keysOf(older)[1]).toBe(keysOf(opening)[0]);
+    expect(keysOf(older)[0]).not.toBe(keysOf(opening)[0]);
+  });
+
+  it("never hands a row with transcript entries on by slot, so an older row cannot take the reply's element", () => {
+    // The review of 2026-10-13 at 390: an older row of the same role came in ahead of the reply, in its slot, and
+    // took its key and so its element, and the reply remounted.
+    const opening = assignRowKeys(EMPTY_ROW_KEYS, [durable("assistant", 121, 125), durable("user", 126)]);
+    const older = assignRowKeys(opening, [durable("assistant", 38, 41), durable("assistant", 43, 125), durable("user", 126)]);
+    expect(keysOf(older)[0]).not.toBe(keysOf(opening)[0]);
+    expect(keysOf(older).slice(1)).toEqual(keysOf(opening));
+    // Nor by slot to a row with no entry yet: a durable row that vanished is gone, not replaced.
+    const rewound = assignRowKeys(opening, [assistant("__optimistic__a"), durable("user", 126)]);
+    expect(keysOf(rewound)[0]).not.toBe(keysOf(opening)[0]);
+  });
+
+  it("keeps the running reply's key while older history comes in above it", () => {
+    // The streaming overlay is keyed by its place in the raw list (msg-<index>), which moves with every older row.
+    const live = assignRowKeys(EMPTY_ROW_KEYS, [durable("user", 60), assistant("msg-3")]);
+    const older = assignRowKeys(live, [durable("assistant", 50, 55), durable("user", 60), assistant("msg-13")]);
+    expect(keysOf(older).slice(1)).toEqual(keysOf(live));
   });
 });

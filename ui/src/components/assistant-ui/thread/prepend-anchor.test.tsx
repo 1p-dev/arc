@@ -16,6 +16,7 @@ import {
   endKeyOf,
   holdPrependAgain,
   isTopInsertion,
+  listEndKeyOf,
   pickAnchorRow,
   PrependAnchorHold,
   restorePrependAnchor,
@@ -175,6 +176,35 @@ describe("which change is older rows coming in at the top", () => {
     expect(endKeyOf(message("msg-client-9f", []))).toBe("id:msg-client-9f");
     expect(endKeyOf({ id: "msg-7" })).toBe("id:msg-7");
     expect(endKeyOf(undefined)).toBeNull();
+  });
+
+  it("ends a live list on the last message whose id holds, and counts the live rows after it", () => {
+    const prompt = message("msg-client-9f", [60]);
+    expect(listEndKeyOf([message("msg-seq-50", [50, 55]), prompt])).toBe("seq:60");
+    // assistant-ui's Thinking placeholder, and the streaming overlay keyed by its place in the raw list.
+    expect(listEndKeyOf([prompt, message("__optimistic__k2x9")])).toBe("seq:60+live");
+    expect(listEndKeyOf([prompt, message("msg-57")])).toBe("seq:60+live");
+    expect(listEndKeyOf([message("msg-client-1a"), { id: "__optimistic__q" }])).toBe("id:msg-client-1a+live");
+    expect(listEndKeyOf([{ id: "__optimistic__q" }])).toBe("start+live");
+    expect(listEndKeyOf([])).toBeNull();
+  });
+
+  it("is older rows coming in above a live run: the placeholder and the overlay change their ids, the end holds", () => {
+    // The overlay is msg-<index> in the raw list: 20 older rows move it from msg-3 to msg-23.
+    const streaming = [message("msg-seq-50", [50, 55]), message("msg-client-9f", [60]), message("msg-3")];
+    const older = [message("msg-seq-31", [31]), ...streaming.slice(0, 2), message("msg-23")];
+    expect(isTopInsertion(rowSpanOf(streaming), rowSpanOf(older))).toBe(true);
+    // The placeholder takes a fresh id with every store update, the page's included.
+    const thinking = [message("msg-seq-50", [50, 55]), message("msg-client-9f", [60]), message("__optimistic__a")];
+    const thinkingOlder = [message("msg-seq-31", [31]), ...thinking.slice(0, 2), message("__optimistic__b")];
+    expect(isTopInsertion(rowSpanOf(thinking), rowSpanOf(thinkingOlder))).toBe(true);
+    // Still not a top insertion: the placeholder churning alone, the reply's first durable row, a second live row.
+    const churned = [...thinking.slice(0, 2), message("__optimistic__c")];
+    expect(isTopInsertion(rowSpanOf(thinking), rowSpanOf(churned))).toBe(false);
+    const landed = [message("msg-seq-31", [31]), ...thinking.slice(0, 2), message("msg-seq-61", [61])];
+    expect(isTopInsertion(rowSpanOf(thinking), rowSpanOf(landed))).toBe(false);
+    const queued = [message("msg-seq-31", [31]), ...streaming.slice(0, 2), message("msg-23"), message("msg-24")];
+    expect(isTopInsertion(rowSpanOf(streaming), rowSpanOf(queued))).toBe(false);
   });
 });
 

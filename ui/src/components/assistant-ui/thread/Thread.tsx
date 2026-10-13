@@ -64,7 +64,7 @@ import {
 } from "./thread-navigation";
 import { createBlockGrowthTracker, createBottomSpacer, createFollowSkip, holdsReplyStart } from "./reply-start-hold";
 import { createThreadLanding } from "./thread-landing";
-import { endKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
+import { listEndKeyOf, PrependAnchorHold, settlePrependHold } from "./prepend-anchor";
 import { registerScrollerHold } from "@/lib/keep-in-place";
 
 /** Entrance bounce for genuinely-new messages. Gating on the shared, short
@@ -161,6 +161,17 @@ const SCROLL_LOCK_PX = 300;
 // footer 10 px clear of them when the thread rests at its end. Kept whether or
 // not a pill shows, so the end never moves when one springs in.
 const THREAD_PILL_ROOM_CLASS = "pb-12";
+
+// How the jump pills come and go: by transform and opacity only, never their
+// size, padding or border (planning/panels B7). The transform keeps its
+// overshoot, the bounce; opacity eases out without one. Under reduced motion
+// only the opacity changes: a hidden pill keeps its shown scale and place, and
+// a move between the centre and its side beside the other pill is instant.
+const THREAD_PILL_MOTION =
+  "transition-[transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1),cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-opacity";
+const THREAD_PILL_SHOWN = "scale-100 opacity-100 translate-y-0 pointer-events-auto";
+const THREAD_PILL_HIDDEN =
+  "scale-50 opacity-0 translate-y-1 pointer-events-none motion-reduce:scale-100 motion-reduce:translate-y-0";
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -588,15 +599,21 @@ function ThreadNavigationPills({
         ? "New messages"
         : "Scroll to end";
 
+  // Both shown: they stand either side of the centre, 8 px apart; one alone stands at the centre.
+  const bothShown = visibility.startOfReplyVisible && bottomVisible;
+
   return (
     // Always mounted so the controls can animate both in and out; visibility
-    // and interactivity toggle by class. The springy easing gives the bounce.
+    // and interactivity toggle by class. Both pills share one grid cell at the
+    // centre and only ever move by transform and opacity (planning/panels B7):
+    // their boxes never change size, and the side each takes beside the other
+    // is a translate by half its own width. They sit outside the transcript
+    // region, so the sidebar's pending chat navigation hides them by their own
+    // data attribute (index.css), or they stayed on the blank surface.
     <div
       ref={controlsRef}
-      className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center px-2 z-20",
-        visibility.startOfReplyVisible && bottomVisible ? "gap-2" : "gap-0",
-      )}
+      data-thread-navigation-pills
+      className="pointer-events-none absolute inset-x-0 bottom-full mb-2 grid justify-items-center px-2 z-20"
     >
       <button
         type="button"
@@ -604,10 +621,10 @@ function ThreadNavigationPills({
         aria-hidden={!visibility.startOfReplyVisible}
         tabIndex={visibility.startOfReplyVisible ? 0 : -1}
         className={cn(
-          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border-border bg-background py-1.5 text-xs font-medium text-foreground shadow-lg hover:bg-muted transition-[max-width,transform,opacity,padding,border-width] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
-          visibility.startOfReplyVisible
-            ? "max-w-40 border px-3 scale-100 opacity-100 translate-y-0 pointer-events-auto"
-            : "max-w-0 border-0 px-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
+          "col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-lg hover:bg-muted",
+          THREAD_PILL_MOTION,
+          visibility.startOfReplyVisible ? THREAD_PILL_SHOWN : THREAD_PILL_HIDDEN,
+          bothShown && "-translate-x-[calc(50%_+_4px)]",
         )}
       >
         <ArrowUp className="h-3.5 w-3.5" />
@@ -619,10 +636,10 @@ function ThreadNavigationPills({
         aria-hidden={!bottomVisible}
         tabIndex={bottomVisible ? 0 : -1}
         className={cn(
-          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-primary py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[max-width,transform,opacity,padding] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
-          bottomVisible
-            ? "max-w-40 px-3 scale-100 opacity-100 translate-y-0 pointer-events-auto"
-            : "max-w-0 px-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
+          "col-start-1 row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90",
+          THREAD_PILL_MOTION,
+          bottomVisible ? THREAD_PILL_SHOWN : THREAD_PILL_HIDDEN,
+          bothShown && "translate-x-[calc(50%_+_4px)]",
         )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
@@ -689,8 +706,9 @@ const Thread = ({
   // The newest message's identity: it changes when a message arrives, also once the window is full and slides.
   const newestMessageId = useAuiState((s) => s.thread.messages[s.thread.messages.length - 1]?.id ?? null);
   // Where the list ends, its newest transcript entry (prepend-anchor.tsx): the same when the last row only took in
-  // its own earlier entries and came back under an older id.
-  const newestEndKey = useAuiState((s) => endKeyOf(s.thread.messages[s.thread.messages.length - 1]));
+  // its own earlier entries and came back under an older id, and while the running reply's placeholder or overlay
+  // changes its id.
+  const newestEndKey = useAuiState((s) => listEndKeyOf(s.thread.messages));
   const latestAssistantMessageId = useAuiState((s) =>
     findCurrentAssistantReplyId(s.thread.messages),
   );
@@ -955,7 +973,7 @@ const Thread = ({
   }, [followSkip]);
   // The next message removes the room. A last row that came back under an older id, as older entries of its reply
   // came in above, is not a next message: the room may be the one the prepend hold just made (makePrependRoom), and
-  // this effect runs after that hold in the same commit.
+  // this effect runs after that hold in the same commit. Nor is the running reply's placeholder taking a fresh id.
   const newestSeenRef = useRef({ id: newestMessageId, end: newestEndKey });
   useLayoutEffect(() => {
     const seen = newestSeenRef.current;

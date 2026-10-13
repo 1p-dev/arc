@@ -1,5 +1,7 @@
 /** @vitest-environment jsdom */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useThreadReveal } from "@/components/assistant-ui/thread/useThreadReveal";
@@ -29,11 +31,11 @@ function drawingCard(viewport: HTMLElement, top: number, height = 96) {
 }
 
 /** A card still drawing inside its mount, as UiCardEntry renders it: the marker over the place the mount holds. */
-function drawingCardInMount(viewport: HTMLElement, uiId: string, top: number, height: number) {
+function drawingCardInMount(viewport: HTMLElement, uiId: string, top: number, height: number, width = 720) {
   const mount = document.createElement("div");
   mount.setAttribute("data-ui-cards", "mount");
   mount.setAttribute("data-ui-id", uiId);
-  mount.getBoundingClientRect = () => ({ top, bottom: top + height, width: 720, height }) as DOMRect;
+  mount.getBoundingClientRect = () => ({ top, bottom: top + height, width, height }) as DOMRect;
   viewport.appendChild(mount);
   const place = document.createElement("div");
   place.setAttribute("data-ui-cards", "skeleton");
@@ -115,6 +117,30 @@ describe("useThreadReveal", () => {
       frame();
     }
     expect(result.current).toBe(true);
+  });
+
+  // 46b9349d at 1440 (2026-10-13): the chat opens with a Files tab beside it, and the tab's arrival makes the composer
+  // flat, taking 32 px of room from under it. Animated over 300 ms, that changed the transcript's height on every
+  // frame, the settle never saw three quiet frames, and the chat showed at the 450 ms cap, 765 ms after the open answer.
+  describe("a change of layout while the thread settles", () => {
+    it("is one change when instant: shown three quiet frames after it, not at the cap", () => {
+      const { result, viewport } = renderReveal();
+      frame();
+      (viewport as { scrollHeight: number }).scrollHeight = 1032;
+      frame();
+      frame(); frame();
+      expect(result.current).toBe(false);
+      frame();
+      expect(result.current).toBe(true);
+      expect(Date.now() - start).toBeLessThan(100);
+    });
+
+    it("is instant around the transcript: the composer's room below it has no transition (planning/panels B7)", () => {
+      const composer = readFileSync(path.resolve(__dirname, "../components/assistant-ui/thread/composer.tsx"), "utf8");
+      const root = composer.match(/<div className=\{cn\("relative z-30[^"]*"/)?.[0];
+      expect(root).toBeDefined();
+      expect(root).not.toMatch(/transition/);
+    });
   });
 
   describe("holdReveal: the detected short chat whose opening page left out its start", () => {
@@ -256,6 +282,29 @@ describe("useThreadReveal", () => {
       rememberHeight("card-late", 720, 647.875);
       for (let i = 0; i < 30; i += 1) frame();
       expect(result.current).toBe(false);
+    });
+
+    it("holds for a card seen only at another width: its mount reserves the nearest width's height, a guess", () => {
+      // The review of 2026-10-13 on 8885b3a2: remembered at a mount width of 720, shown at 485 (the chat at 820), the
+      // mount reserved the 720 height and the card drew 21 px taller after the reveal, moving every row on screen.
+      rememberHeight("card-wide", 720, 647.875);
+      const { result, viewport } = renderReveal();
+      drawingCardInMount(viewport!, "card-wide", 100, 647.875, 485);
+      for (let i = 0; i < 30; i += 1) frame(); // 480ms: the plain settle was due at the fourth frame
+      expect(result.current).toBe(false);
+      for (let i = 0; i < 4 + 94; i += 1) frame(); // past the 1.5s cap: shown, the card still drawing
+      expect(result.current).toBe(true);
+    });
+
+    it("is not held once the card has drawn at this width too, the reserve then exact", () => {
+      rememberHeight("card-wide", 720, 647.875);
+      rememberHeight("card-wide", 485, 668.875);
+      const { result, viewport } = renderReveal();
+      drawingCardInMount(viewport!, "card-wide", 100, 668.875, 485);
+      frame(); frame(); frame();
+      expect(result.current).toBe(false);
+      frame();
+      expect(result.current).toBe(true);
     });
   });
 });

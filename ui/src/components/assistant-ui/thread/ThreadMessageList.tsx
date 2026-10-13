@@ -6,10 +6,12 @@
  * `MessageByIndexProvider` scopes it by index: a row that moves when the
  * window slides or older history is prepended keeps its component, its DOM
  * and the state of every card, form and tool view inside it. The list itself
- * re-renders only when the ids or roles change, never on a streamed chunk.
+ * re-renders only when the ids, roles or newest transcript entries change,
+ * never on a streamed chunk.
  */
 import { memo, useMemo, useRef, type ComponentType } from "react";
 import { AuiProvider, Derived, useAui, useAuiState } from "@assistant-ui/store";
+import { newestSeqOf } from "./prepend-anchor";
 import { assignRowKeys, EMPTY_ROW_KEYS, type RowIdentity, type RowKeyState } from "./row-keys";
 
 export type ThreadRowComponents = {
@@ -18,15 +20,19 @@ export type ThreadRowComponents = {
   readonly SystemMessage: ComponentType;
 };
 
-// Role and id per row, rows apart; a role never holds the separator and the id
-// is everything after the first colon.
+// Role, newest transcript seq and id per row, rows apart; a role and a seq
+// never hold a colon or the separator, and the id is everything after the
+// second colon. The seq lets a reply that comes back under an older id, having
+// taken in its own earlier entries, keep its row (row-keys.ts).
 const ROW_SEPARATOR = "\u0000";
 
 function parseRows(signature: string): RowIdentity[] {
   if (signature === "") return [];
   return signature.split(ROW_SEPARATOR).map((part) => {
     const at = part.indexOf(":");
-    return { role: part.slice(0, at), id: part.slice(at + 1) };
+    const seqEnd = part.indexOf(":", at + 1);
+    const seq = part.slice(at + 1, seqEnd);
+    return { role: part.slice(0, at), newestSeq: seq === "" ? null : Number(seq), id: part.slice(seqEnd + 1) };
   });
 }
 
@@ -66,7 +72,11 @@ const MessageRow = memo(function MessageRow({ id, components }: { id: string; co
 
 /** Pass a module-level `components` object: a fresh one each render re-renders every row. */
 export const ThreadMessageList = memo(function ThreadMessageList({ components }: { components: ThreadRowComponents }) {
-  const signature = useAuiState((s) => s.thread.messages.map((message) => `${message.role}:${message.id}`).join(ROW_SEPARATOR));
+  const signature = useAuiState((s) =>
+    s.thread.messages
+      .map((message) => `${message.role}:${newestSeqOf(message) ?? ""}:${message.id}`)
+      .join(ROW_SEPARATOR),
+  );
   const keys = useRef<RowKeyState>(EMPTY_ROW_KEYS);
   const rows = useMemo(() => {
     keys.current = assignRowKeys(keys.current, parseRows(signature));
