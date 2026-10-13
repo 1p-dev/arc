@@ -111,6 +111,12 @@ describe("a coding harness in the operator's own chat", () => {
     expect(screen.getByRole("img", { name: "Verified" })).toBeInTheDocument();
   });
 
+  it("says it arrived via MCP, never \"from conversation\" (operator 2026-10-13)", () => {
+    renderRow(fromSpeaker(HARNESS_AUTHOR), [[HARNESS_AUTHOR, HARNESS]]);
+    expect(screen.getByText("via MCP")).toHaveAttribute("data-team-chat-via", "mcp");
+    expect(screen.queryByText(/(from|to) conversation/)).toBeNull();
+  });
+
   it("is never marked as an agent shared with this installation", () => {
     renderRow(fromSpeaker(HARNESS_AUTHOR), [[HARNESS_AUTHOR, HARNESS]]);
     expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();

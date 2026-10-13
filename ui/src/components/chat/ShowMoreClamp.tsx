@@ -1,7 +1,9 @@
-// A long body shown as its first few lines, with a small "Show more" under it
-// that opens the rest at once, and "Show less" to fold it again. By default the
-// cut is three lines: two read whole and the third fades out (operator,
-// 2026-10-13: "reduce teammate chats to 2 lines with the 3 fading out").
+// A long body shown as its first three lines, with "Show more" at the end of the
+// third line, standing on the body's own fill so the line is cut short to make
+// room for it, and "Show less" under the body once it is open (operator,
+// 2026-10-13: "reduce teammate chats to 2 lines", then "instead of fading it
+// out, put the show more at the end of the 3rd line after the text (cut the
+// text out with a truncate leaving enough room)").
 //
 // Clamped by RENDERED height, never by characters, so it holds for any markdown
 // (headings, lists, code blocks, tables, pictures): the cut is `lines` times the
@@ -13,7 +15,10 @@
 // The link shows only when the body really runs past the cut, by more than half
 // a line: a "Show more" that reveals a sliver is noise. It is measured before
 // paint and again whenever the body's box changes size (a new width, a picture
-// that loaded), through a ResizeObserver on the body.
+// that loaded), through a ResizeObserver on the body. Folded, the link lies over
+// the last line's end on an opaque patch of the caller's fill (`fillClassName`,
+// the card's own tint), after an ellipsis, so the words under it are cut, not
+// faded (ruling 4: nothing translucent over or under text).
 //
 // Nothing is taken out of the DOM: a screen reader reads the whole body, copy
 // actions keep copying their own full text, and keyboard focus moving into the
@@ -40,11 +45,14 @@ function lineHeightOf(element: Element): number {
 export function ShowMoreClamp({
   storeKey,
   lines = 3,
+  fillClassName = "bg-background",
   children,
 }: {
   /** Names this body for its open state, stable across remounts. */
   storeKey: string;
   lines?: number;
+  /** The body's own opaque fill, which the folded link stands on so it cuts the last line cleanly. */
+  fillClassName?: string;
   children: ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -53,12 +61,15 @@ export function ShowMoreClamp({
   const [expanded, toggle] = useStableToggle(`show-more:${storeKey}`);
   // The cut in pixels when the body runs past it, null when it fits.
   const [cutPx, setCutPx] = useState<number | null>(null);
+  // One line of the body, the height of the folded link's patch.
+  const [linePx, setLinePx] = useState(24);
 
   const measure = useCallback(() => {
     const content = contentRef.current;
     if (!content) return;
     const lineHeight = lineHeightOf(content.querySelector(".prose") ?? content);
     const cut = Math.round(lineHeight * lines);
+    setLinePx(Math.round(lineHeight));
     // The content's own height is its natural one: the limit sits on the box around it.
     setCutPx(content.offsetHeight > cut + lineHeight * SLACK_LINES ? cut : null);
   }, [lines]);
@@ -95,27 +106,42 @@ export function ShowMoreClamp({
         id={boxId}
         data-show-more={cutPx === null ? "fits" : expanded ? "expanded" : "folded"}
         // `overflow-clip` (never scrolls, not even for focus or a selection
-        // drag) over `overflow-hidden` for a browser without it. The fade is
-        // a mask, so the card's tint shows through on any background.
-        className={cn(
-          folded &&
-            "overflow-hidden overflow-clip [-webkit-mask-image:linear-gradient(to_bottom,black_calc(100%-1.25rem),transparent)] [mask-image:linear-gradient(to_bottom,black_calc(100%-1.25rem),transparent)]",
-        )}
+        // drag) over `overflow-hidden` for a browser without it.
+        className={cn(folded && "relative overflow-hidden overflow-clip")}
         style={folded ? { maxHeight: cutPx } : undefined}
         onFocus={openOnHiddenFocus}
       >
         <div ref={contentRef}>{children}</div>
+        {folded ? (
+          // The last line's end: an ellipsis and the link on the body's own
+          // opaque fill, so the words under it stop short of it.
+          <button
+            type="button"
+            aria-expanded={false}
+            aria-controls={boxId}
+            onClick={onToggle}
+            data-show-more-toggle="true"
+            style={{ height: linePx }}
+            className={cn(
+              "absolute bottom-0 right-0 flex items-center gap-1 rounded-l-sm pl-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              fillClassName,
+            )}
+          >
+            <span aria-hidden="true" className="text-foreground">&hellip;</span>
+            <span className="hover:underline">Show more</span>
+          </button>
+        ) : null}
       </div>
-      {cutPx !== null ? (
+      {cutPx !== null && expanded ? (
         <button
           type="button"
-          aria-expanded={expanded}
+          aria-expanded
           aria-controls={boxId}
           onClick={onToggle}
           data-show-more-toggle="true"
-          className="-mx-1 mt-1 rounded-sm px-1 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="-mx-1 mt-1 rounded-sm px-1 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {expanded ? "Show less" : "Show more"}
+          Show less
         </button>
       ) : null}
     </>

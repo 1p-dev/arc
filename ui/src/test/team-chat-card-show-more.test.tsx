@@ -222,6 +222,17 @@ describe("a long teammate card", () => {
     const toggle = screen.getByRole("button", { name: "Show more" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(toggle).toHaveAttribute("aria-controls", box.id);
+    // At the end of the third line, not under the body: inside the clipped box,
+    // at its bottom right, after an ellipsis, on the card's own opaque fill
+    // (operator 2026-10-13: "put the show more at the end of the 3rd line").
+    expect(box.contains(toggle)).toBe(true);
+    expect(toggle.className).toContain("absolute");
+    expect(toggle.className).toContain("bottom-0");
+    expect(toggle.className).toContain("right-0");
+    expect(toggle.className).toContain("bg-[color-mix(");
+    expect(toggle.textContent).toBe("\u2026Show more");
+    // No fade: the words are cut, not masked.
+    expect(box.className).not.toContain("mask-image");
     // The whole markdown is rendered and stays in the DOM under the cut, so a
     // screen reader reaches all of it and nothing re-renders on opening.
     expect(screen.getByRole("heading", { name: "Findings" })).toBeInTheDocument();

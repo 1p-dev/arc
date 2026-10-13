@@ -7,7 +7,7 @@
 // button) to the sender's session. Avatars and names open the AGENT's page;
 // only the footer link routes to the session. Routed here by UserMessage via
 // `metadata.custom.interSession` (runtime `provenance.kind === "inter_session"`).
-import { memo, useContext, useMemo } from "react";
+import { Fragment, memo, useContext, useMemo, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { useNavigate } from "react-router-dom";
@@ -21,7 +21,7 @@ import {
   type RemoteAuthorPresentation,
   type UiTeamChatRemoteAuthor,
 } from "@/lib/remoteAuthorPresentation";
-import { contactPagePath, lookupSpeakerContact } from "@/lib/remoteContacts";
+import { contactPagePath, isMcpHarnessPeerId, lookupSpeakerContact } from "@/lib/remoteContacts";
 import {
   A2A_PEER_SEND_ROUTE_LABEL,
   REMOTE_AUTHOR_FALLBACK_NAME,
@@ -40,6 +40,13 @@ import {
 import { SmartText } from "@/components/assistant-ui/thread/smart-text";
 import { ShowMoreClamp } from "@/components/chat/ShowMoreClamp";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
+
+/**
+ * The teammate's tint, opaque (ruling 4: no alpha under text): the muted tone at
+ * 60% over the page, the colour `bg-muted/60` drew. The folded "Show more"
+ * stands on the same fill.
+ */
+const TEAM_CHAT_FILL = "bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]";
 
 export interface TeamChatStatusNote {
   label: string;
@@ -302,6 +309,29 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const displayText = cleanTeamChatDisplayText(text);
   const threadStatus = statusNote;
   const routeLabel = peerSend ? A2A_PEER_SEND_ROUTE_LABEL : isOutgoing ? "to conversation" : "from conversation";
+  // The footer's parts, dot-separated. "from conversation" and "to conversation"
+  // show only as a link: with no session to open they say nothing (operator,
+  // 2026-10-13: "dont show 'from conversation' if there's no link to show"). A
+  // peer send's label says where the words went, so it stays as text, and a
+  // coding harness's message says how it arrived: "via MCP" (operator,
+  // 2026-10-13: "shouldnt we say 'via MCP'").
+  const viaMcp = isMcpHarnessPeerId(resolvedRemoteAuthor?.peerId);
+  const footerParts: ReactNode[] = [];
+  if (createdAt) footerParts.push(<MessageTime date={createdAt} />);
+  if (threadStatus) {
+    footerParts.push(<span className={`font-medium ${STATUS_TONE_CLS[threadStatus.tone]}`}>{threadStatus.label}</span>);
+  }
+  if (viaMcp) {
+    footerParts.push(<span data-team-chat-via="mcp">via MCP</span>);
+  } else if (path) {
+    footerParts.push(
+      <button onClick={() => navigate(path)} className="underline hover:text-foreground" title={identitySessionKey}>
+        {routeLabel}
+      </button>,
+    );
+  } else if (peerSend) {
+    footerParts.push(<span title={identitySessionKey}>{routeLabel}</span>);
+  }
   const destinationAvatar = (
     <img
       src={destinationAvatarUrl}
@@ -435,45 +465,29 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       <div className="text-foreground pb-3 text-[15px] [&_.prose]:text-[15px]">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
-        <div className="group/message-copy relative mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5" data-team-chat-body="true">
+        <div className={`group/message-copy relative mt-1 rounded-lg ${TEAM_CHAT_FILL} px-3.5 py-2.5`} data-team-chat-body="true">
+          {/* On a solid fill of its own with a light shadow, so the icon never
+              sits on the words under it (operator, 2026-10-13: "have a
+              background when hovered, so it doesnt merge with text"). */}
           <MessageCopyButton
             text={displayText}
-            className="absolute right-2 top-[10px] z-10 bg-transparent shadow-none"
+            className="absolute right-2 top-[10px] z-10 bg-card shadow-surface hover:bg-muted"
           />
-          {/* A long message shows its first five lines and "Show more"; the
-              copy button above still copies all of it. */}
-          <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`}>
+          {/* A long message shows three lines with "Show more" at the end of
+              the third; the copy button above still copies all of it. */}
+          <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`} fillClassName={TEAM_CHAT_FILL}>
             <SmartText text={displayText} />
           </ShowMoreClamp>
         </div>
       </div>
       <div className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
         <span className="text-xs text-muted-foreground">
-          {createdAt && (
-            <>
-              <MessageTime date={createdAt} />
-              {" · "}
-            </>
-          )}
-          {threadStatus && (
-            <>
-              <span className={`font-medium ${STATUS_TONE_CLS[threadStatus.tone]}`}>
-                {threadStatus.label}
-              </span>
-              {" · "}
-            </>
-          )}
-          {path ? (
-            <button
-              onClick={() => navigate(path)}
-              className="underline hover:text-foreground"
-              title={identitySessionKey}
-            >
-              {routeLabel}
-            </button>
-          ) : (
-            <span title={identitySessionKey}>{routeLabel}</span>
-          )}
+          {footerParts.map((part, index) => (
+            <Fragment key={index}>
+              {index > 0 && " · "}
+              {part}
+            </Fragment>
+          ))}
         </span>
         {!embedded && <MessageOverflowMenu />}
       </div>

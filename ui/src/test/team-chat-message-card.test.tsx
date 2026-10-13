@@ -101,7 +101,7 @@ describe("TeamChatMessageCard", () => {
     expect(screen.getByText("Eira").parentElement?.nextElementSibling).toContainElement(
       messageBody,
     );
-    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-muted/60");
+    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]");
     expect(screen.getByText("Eira")).toBeInTheDocument();
     expect(screen.getByText("to")).toHaveClass("sr-only");
     expect(screen.getByText("Yuna")).toBeInTheDocument();
@@ -153,19 +153,15 @@ describe("TeamChatMessageCard", () => {
     expect(mobileSourceAvatar.closest("button")).toHaveClass("md:hidden");
     expect(desktopSourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
     expect(mobileSourceAvatar.closest("button")?.parentElement?.parentElement).toContainElement(messageBody);
-    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-muted/60");
+    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]");
     const copyButton = screen.getByRole("button", { name: "Copy" });
     expect(copyButton).toHaveAttribute(
       "data-copy-text",
       "Hi Eira — Yuna here.",
     );
-    expect(copyButton).toHaveClass(
-      "absolute",
-      "right-2",
-      "top-[10px]",
-      "bg-transparent",
-      "shadow-none",
-    );
+    // On a solid fill of its own with a shadow, so the icon never merges with the words under it.
+    expect(copyButton).toHaveClass("absolute", "right-2", "top-[10px]", "bg-card", "shadow-surface");
+    expect(copyButton.className).not.toContain("bg-transparent");
     expect(copyButton.parentElement).toBe(messageBody.closest("[data-team-chat-body]"));
     expect(screen.getAllByRole("img")).toHaveLength(2);
   });
@@ -209,7 +205,7 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
     // The words are in the card body -- the left-hand teammate presentation --
     // and not in an operator bubble.
     expect(screen.getByText("Morning -- can you look at the copy?").closest("[data-team-chat-body]")).toHaveClass(
-      "bg-muted/60",
+      "bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]",
     );
   });
 
@@ -289,8 +285,24 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
     expect(screen.getByText("Robin")).toBeInTheDocument();
     expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
     expect(screen.getByText("Any chance you could look at this?").closest("[data-team-chat-body]")).toHaveClass(
-      "bg-muted/60",
+      "bg-[color-mix(in_srgb,hsl(var(--muted))_60%,hsl(var(--background)))]",
     );
+  });
+
+  it("says nothing about a conversation it cannot link to (operator 2026-10-13)", () => {
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <TeamChatMessageCard
+          remotePeer
+          remoteAuthor={{ kind: "human", displayName: "Robin", peerId: "peer_1" }}
+          text="No session behind this one."
+          createdAt={new Date("2026-10-13T10:00:00Z")}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText(/(from|to) conversation/)).toBeNull();
+    // And no dangling separator after the time.
+    expect(document.body.textContent ?? "").not.toMatch(/·\s*$/);
   });
 
   it("names an unreadable author honestly, and never as the chat's own agent", () => {
