@@ -1,4 +1,4 @@
-// Automations Hub -- the pure normalisation layer.
+// The Active page (/automations) -- the pure normalisation layer.
 //
 // The hub aggregates three job types (flows, jobs, scheduled/cron) into one
 // list of cards. Each source has its own wire shape; this module folds them

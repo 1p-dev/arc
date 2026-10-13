@@ -85,7 +85,7 @@ This is a look, not an audit. You are asking whether anything is obviously broke
 | Resources | the storage bar's parts sum to the whole disk, and the section headers match the rest of the site |
 | Providers | signed-out accounts are visibly crossed out, and Test fails honestly on them |
 | LLM Endpoints | the per-protocol base URL copy boxes work |
-| Jobs and Automations | the run from the automated sweep is there with the right state |
+| Jobs and Active, under Dashboard | the run from the automated sweep is there with the right state |
 | Projects, then Manage Project | the scratch project shows its members |
 | The same walk on a phone | the bottom tabs work and no header is squeezed |
 

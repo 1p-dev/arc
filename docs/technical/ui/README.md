@@ -31,7 +31,7 @@ Both cache the same way (`runtime/src/gateway/control-ui-static.ts` on the runti
 
 ## Navigation
 
-Both sidebars are the same two-level shape, declared once in `ui/src/components/nav/nav-tree.ts`: a row is either a leaf or a group of leaves, and nothing nests deeper. The main sidebar (`MAIN_NAV`) is New chat, Dashboard and the groups Automations and Manage, where Automations is both a link and a section. The Admin sidebar (`ADMIN_NAV`) is Overview plus six groups, all open at once: Installation, Models, Communications, Security, Memory and Developer.
+Both sidebars are the same two-level shape, declared once in `ui/src/components/nav/nav-tree.ts`: a row is either a leaf or a group of leaves, and nothing nests deeper. The main sidebar (`MAIN_NAV`) is New chat and the groups Dashboard and Manage, where Dashboard is both a link and a section (Active, Flows, Jobs, Scheduled, Active Agents). The Admin sidebar (`ADMIN_NAV`) is Overview plus six groups, all open at once: Installation, Models, Communications, Security, Memory and Developer.
 
 A node may carry a gate: `projects`, `concreteProject`, `advanced` or `development`. `filterNavTree` drops gated-off nodes, then any group left empty. Projects is on when the runtime advertises `project.list` in its feature list; `concreteProject` is off while the header is on All projects. Advanced and Development are per-browser cookies toggled on Admin > Runtime (`/admin/gateway`), and Development also needs the build flag `VITE_ENABLE_DEVELOPMENT`.
 

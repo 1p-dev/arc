@@ -15,9 +15,15 @@ import { MAIN_NAV, openGroupForPath, type NavNode } from "@/components/nav/nav-t
  * a visible flicker on every Manage navigation. Only a standalone top-level row
  * collapses the open section.
  */
-function Harness({ onStandaloneClick }: { onStandaloneClick: () => void }) {
+function Harness({
+  onStandaloneClick,
+  initialPath = "/manage/memories",
+}: {
+  onStandaloneClick: () => void;
+  initialPath?: string;
+}) {
   const location = useLocation();
-  const [openKey, setOpenKey] = useState<string | null>(() => openGroupForPath(MAIN_NAV, "/manage/memories"));
+  const [openKey, setOpenKey] = useState<string | null>(() => openGroupForPath(MAIN_NAV, initialPath));
   const routeOpen = openGroupForPath(MAIN_NAV, location.pathname);
   const collapse = () => setOpenKey(null);
 
@@ -74,8 +80,44 @@ describe("sidebar section stability", () => {
 
     expect(screen.getByTestId("open-key")).toHaveTextContent("manage");
 
-    fireEvent.click(screen.getByRole("link", { name: /Dashboard/ }));
+    // Dashboard is a section now (planning/ui-shell B65), so New chat is the
+    // one standalone top-level row left.
+    fireEvent.click(screen.getByRole("link", { name: /^New chat/ }));
 
     expect(screen.getByTestId("open-key")).toHaveTextContent("none");
+  });
+
+  it("does not collapse when the Dashboard row itself is clicked, because it is a section", () => {
+    render(
+      <MemoryRouter initialEntries={["/jobs"]}>
+        <Routes>
+          <Route path="*" element={<Harness onStandaloneClick={vi.fn()} initialPath="/jobs" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("open-key")).toHaveTextContent("dashboard");
+    fireEvent.click(screen.getByRole("link", { name: /^Dashboard/ }));
+    expect(screen.getByTestId("open-key")).toHaveTextContent("dashboard");
+    expect(screen.getByTestId("route-open")).toHaveTextContent("dashboard");
+  });
+
+  it("keeps Dashboard open when Jobs or Active Agents is clicked", () => {
+    render(
+      <MemoryRouter initialEntries={["/jobs"]}>
+        <Routes>
+          <Route path="*" element={<Harness onStandaloneClick={vi.fn()} initialPath="/jobs" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("open-key")).toHaveTextContent("dashboard");
+
+    fireEvent.click(screen.getByRole("link", { name: /^Jobs/ }));
+    expect(screen.getByTestId("open-key")).toHaveTextContent("dashboard");
+
+    fireEvent.click(screen.getByRole("link", { name: /^Active Agents/ }));
+    expect(screen.getByTestId("open-key")).toHaveTextContent("dashboard");
+    expect(screen.getByTestId("route-open")).toHaveTextContent("dashboard");
   });
 });

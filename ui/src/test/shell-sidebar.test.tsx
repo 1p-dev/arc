@@ -238,7 +238,7 @@ describe("the one icon and the aside", () => {
     expect(screen.getByRole("button", { name: "Show sidebar" })).toBe(icon);
     expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
-    for (const cls of ["absolute", "left-0", "top-0", "bottom-0", "z-40", "-translate-x-full", "transition-transform", "duration-[160ms]"]) {
+    for (const cls of ["absolute", "left-0", "top-0", "bottom-0", "z-40", "-translate-x-full", "transition-transform", "[transition-duration:160ms]"]) {
       expect(aside().className, cls).toContain(cls);
     }
     expect(aside().className).not.toContain("shadow-floating");
@@ -471,14 +471,88 @@ describe("the nav", () => {
     expect(memories.className).toContain("rounded-[9px]");
   });
 
-  it("is New chat, Dashboard, Automations and Manage, in the column's order (ruling 12)", () => {
+  it("is New chat, Dashboard and Manage, in the column's order (ruling 12, B65)", () => {
     render(<Harness path="/" />);
     const names = [...aside().querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")]
       .map((row) => row.textContent?.trim());
-    expect(names).toEqual(["New chat", "Dashboard", "Automations", "Manage"]);
+    expect(names).toEqual(["New chat", "Dashboard", "Manage"]);
     // New chat is pinned above the scroller; the rest ride inside the chat list.
     expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: /^New chat/ }))).toBe(false);
     expect(screen.getByTestId("chat-list").contains(screen.getByRole("link", { name: "Dashboard" }))).toBe(true);
+  });
+
+  it("holds Active, Flows, Jobs, Scheduled and Active Agents under Dashboard, and no Automations anywhere (B65)", () => {
+    render(<Harness path="/jobs" />);
+    const block = document.querySelector<HTMLElement>("[data-sidebar-navigation-children]")!;
+    const children = [...block.querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")];
+    expect(children.map((row) => row.textContent?.trim())).toEqual(["Active", "Flows", "Jobs", "Scheduled", "Active Agents"]);
+    expect(children.map((row) => row.getAttribute("href"))).toEqual([
+      "/automations",
+      "/manage/flows",
+      "/jobs",
+      "/cron",
+      "/manage/active-agents/by-project",
+    ]);
+    for (const row of children) expect(row).toHaveAttribute("data-sidebar-navigation-parent-keys", "dashboard");
+    expect(aside().textContent).not.toMatch(/Automation/i);
+    // Active Agents left Manage. One section is open at a time, so opening
+    // Manage closes Dashboard and the only block left is Manage's.
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    const blocks = document.querySelectorAll<HTMLElement>("[data-sidebar-navigation-children]");
+    expect(blocks).toHaveLength(1);
+    expect([...blocks[0].querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")].map((row) => row.textContent?.trim()))
+      .toEqual(["Agents", "Project", "Memories", "Files", "Contacts"]);
+  });
+
+  it("selects the Dashboard row on its own page, and gives it the section tone on a child's page (B65)", () => {
+    render(<Harness path="/dashboard" />);
+    const dashboard = screen.getByRole("link", { name: "Dashboard" });
+    expect(dashboard.className).toContain("bg-sidebar-primary font-medium text-sidebar-primary-foreground");
+    expect(dashboard).toHaveAttribute("data-sidebar-navigation-current", "true");
+    // Its own row is not its parent, so a click paints it selected, not sectioned.
+    expect(dashboard).not.toHaveAttribute("data-sidebar-navigation-parent-keys");
+    expect(dashboard).toHaveAttribute("data-sidebar-navigation-parent-key", "dashboard");
+    // The section opens on its own page, with no child selected.
+    const block = document.querySelector<HTMLElement>("[data-sidebar-navigation-children]")!;
+    expect(block.querySelector('[data-sidebar-navigation-current="true"]')).toBeNull();
+    cleanup();
+
+    // /jobs, not a job's own page: that page hides the sidebar (its own say).
+    render(<Harness path="/jobs" />);
+    const onChild = screen.getByRole("link", { name: "Dashboard" });
+    expect(onChild.className).toContain("bg-sidebar-accent font-normal text-sidebar-foreground");
+    expect(onChild.className).not.toContain("bg-sidebar-primary");
+    expect(onChild).not.toHaveAttribute("data-sidebar-navigation-current");
+    const jobs = screen.getByRole("link", { name: "Jobs" });
+    expect(jobs).toHaveAttribute("data-sidebar-navigation-current", "true");
+    expect(jobs.className).toContain("bg-sidebar-primary font-medium");
+  });
+
+  it("keeps the section open on every child's page, detail pages included (B65)", () => {
+    for (const [path, current] of [
+      ["/automations", "Active"],
+      ["/automations/failed", "Active"],
+      ["/manage/flows/runs", "Flows"],
+      ["/jobs", "Jobs"],
+      ["/cron/abc", "Scheduled"],
+      ["/manage/active-agents/by-project", "Active Agents"],
+      ["/manage/active-agents/by-project/p1", "Active Agents"],
+    ]) {
+      render(<Harness path={path} />);
+      expect(screen.getByRole("button", { name: "Collapse Dashboard" }), path).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: current }), path).toHaveAttribute("data-sidebar-navigation-current", "true");
+      cleanup();
+    }
+  });
+
+  it("toggles the Dashboard section from its chevron zone without navigating (B65)", () => {
+    render(<Harness path="/dashboard" />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Dashboard" }));
+    expect(state()).toContain("/dashboard|");
+    expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Expand Dashboard" }));
+    expect(state()).toContain("/dashboard|");
+    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
   });
 
   it("keeps the Admin menu's pills: the shape is opt-in", () => {
@@ -607,7 +681,7 @@ describe("the footer", () => {
 });
 
 describe("the drawer", () => {
-  it("is the same column with the title and project rows, without the toggle, New chat or Dashboard (B13)", () => {
+  it("is the same column with the title and project rows, without the toggle or New chat, and with the Dashboard section (B13, B65)", () => {
     render(<Harness presentation="drawer" />);
     const drawer = document.querySelector("aside[data-mobile-sidebar-drawer]")!;
     expect(drawer).not.toBeNull();
@@ -616,9 +690,12 @@ describe("the drawer", () => {
     expect(row.className).toContain("pl-3.5");
     expect(within(row as HTMLElement).getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(screen.getByLabelText("Choose project. Current project: Client Launch")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^New chat/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /^Automations/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Automations/ })).toBeNull();
+    expect(drawer.textContent).not.toMatch(/Automation/i);
+    // The drawer opens the section the route sits in.
+    expect(screen.getByRole("link", { name: "Active Agents" })).toHaveAttribute("href", "/manage/active-agents/by-project");
     expect(screen.getByRole("button", { name: "Manage" })).toBeInTheDocument();
     expect(screen.getByTestId("chat-list")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ada Example/ })).toBeInTheDocument();

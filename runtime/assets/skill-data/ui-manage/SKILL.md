@@ -1,6 +1,6 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Easy web UI (/manage/*, /agents, /workspaces, /activity and /cron): agents, active agents, project, memories, files, contacts, messages, flows and scheduled jobs. Load when the operator asks about one of those pages and its page skill is not yet known."
+description: "Router for the Manage area of the Easy web UI (/agents, /project, /manage/memories, /workspaces, /manage/contacts and /activity): agents, project, memories, files, contacts and messages. Also routes the pages in the sidebar's Dashboard section, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
 tags: [manage, manage-menu, work-surfaces, active-agents, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:
@@ -18,7 +18,6 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Page | Skill | For |
 |---|---|---|
 | Agents (`/agents`) | the `ui-agents` skill | the agent gallery in the global project scope; tags, counts, and concrete-project agent creation |
-| Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations in the global project scope; `scope=all` remains a global-link seed; open or stop a run |
 | Project (`/project`) | the `ui-projects` skill | the selected concrete project: overview, agents, automations, resources, knowledge, instructions, advanced; hidden in All projects |
 | Memories (`/manage/memories`) | the `ui-memories` skill | saved long-term memories and per-agent memory |
 | Workspaces (`/workspaces`) | the `ui-workspaces` skill | workspaces, files, cloud sync and their Fold identity |
@@ -26,13 +25,15 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 
 `/activity`, the cross-job message and activity feed, is a working route with no menu row; link it directly when it is genuinely what the operator wants.
 
-Automations sits above Manage as its own expander:
+Dashboard is a link and an expander above Manage: the row opens `/dashboard`, and its chevron holds these pages, in this order:
 
 | Page | Skill | For |
 |---|---|---|
-| Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs and timers in the persisted global project scope |
+| Active (`/automations`) | the `ui-automations` skill | one feed of everything running by itself: jobs, flows and scheduled tasks |
 | Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown Library and Runs in the persisted global project scope; Providers and Configs stay shared and scope-free |
 | Jobs (`/jobs`) | the `ui-jobs` skill | job list and job detail |
+| Scheduled jobs (`/cron`) | the `ui-cron` skill | recurring jobs and timers in the persisted global project scope |
+| Active agents (`/manage/active-agents/by-project`) | the `ui-active-agents` skill | genuinely live agent conversations in the global project scope; `scope=all` remains a global-link seed; open or stop a run |
 
 **Moved to Admin.** Vault, Fold, Engram, LLM Endpoints, Messaging, Webhooks, Alerts, Resources, Observe, Skills, Usage, Devices and Backups all live under `/admin/*` now. Their old `/manage/*` and bare paths still redirect, but route the operator with the `ui-admin` skill and the new paths.
 

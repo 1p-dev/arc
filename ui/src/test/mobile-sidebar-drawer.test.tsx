@@ -110,6 +110,14 @@ function UnmatchedBottomRouteHarness() {
   );
 }
 
+function BottomRouteHarness({ path }: { path: string }) {
+  return (
+    <MemoryRouter initialEntries={[path]}>
+      <BottomTabBar />
+    </MemoryRouter>
+  );
+}
+
 describe("mobile sidebar drawer", () => {
   beforeEach(installPointerStubs);
 
@@ -122,7 +130,7 @@ describe("mobile sidebar drawer", () => {
       within(bottomNavigation)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Chat", "Home", "Automation", "Admin"]);
+    ).toEqual(["Chat", "Home", "Admin"]);
     expect(menuButton).toHaveAttribute("aria-haspopup", "dialog");
     expect(menuButton).toHaveAttribute("aria-expanded", "false");
     expect(menuButton).toHaveAttribute("aria-controls", "mobile-navigation-drawer");
@@ -291,7 +299,7 @@ describe("mobile sidebar drawer", () => {
     expect(await screen.findByRole("dialog", { name: "Navigation menu" })).toBeInTheDocument();
   });
 
-  it("routes the fourth bottom tab to Admin", () => {
+  it("routes the last bottom tab to Admin", () => {
     render(<MobileNavigationHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Admin" }));
@@ -315,10 +323,36 @@ describe("mobile sidebar drawer", () => {
     }
   });
 
-  it("does not mark Chat active on routes outside the four bottom tabs", () => {
+  it("does not mark Chat active on routes outside the three bottom tabs", () => {
     render(<UnmatchedBottomRouteHarness />);
 
     expect(screen.queryByRole("button", { current: "page" })).not.toBeInTheDocument();
+  });
+
+  // Automations folded into Dashboard (planning/ui-shell B65): the bar lost its
+  // Automation tab, and Home lights across the whole Dashboard section.
+  it("lights Home across the whole Dashboard section, with three tabs and a third-wide pill", () => {
+    for (const path of [
+      "/dashboard",
+      "/automations",
+      "/automations/failed",
+      "/manage/flows/runs",
+      "/jobs/job-1",
+      "/cron",
+      "/manage/active-agents/by-project",
+      "/manage/active-agents/by-project/p1",
+    ]) {
+      const { unmount } = render(<BottomRouteHarness path={path} />);
+      const bar = screen.getByRole("navigation", { name: "Primary navigation" });
+      expect(within(bar).getAllByRole("button").map((tab) => tab.getAttribute("aria-label")), path)
+        .toEqual(["Chat", "Home", "Admin"]);
+      expect(within(bar).getByRole("button", { current: "page" }), path).toHaveAttribute("aria-label", "Home");
+      expect(bar.querySelector(".grid")).toHaveClass("grid-cols-3");
+      const pill = bar.querySelector<HTMLElement>("span[aria-hidden]")!;
+      expect(pill.style.width, path).toBe(`calc(${100 / 3}% - 16px)`);
+      expect(pill.style.left, path).toBe(`calc(${100 / 3}% + 8px)`);
+      unmount();
+    }
   });
 
   it("closes on Escape and returns focus to the sidebar icon", async () => {

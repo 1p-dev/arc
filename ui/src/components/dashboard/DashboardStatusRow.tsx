@@ -345,7 +345,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
         <StatusCard
           title="Live work"
           href={liveHref}
-          ariaLabel={liveCards.length === 1 ? `Open ${liveCards[0].title}` : "Open active automations"}
+          ariaLabel={liveCards.length === 1 ? `Open ${liveCards[0].title}` : "Open the Active page"}
           icon={<Activity className="h-4 w-4" />}
           metrics={[
             {
@@ -391,11 +391,11 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               : "text-warning"}
           metrics={[
             {
-              label: "Automations",
+              label: "Work",
               value: automationAttentionCount ?? "–",
               detail: attentionCards.length === 1 ? attentionCards[0].title : undefined,
               href: "/automations/active",
-              ariaLabel: "Open automations needing attention",
+              ariaLabel: "Open work needing attention",
             },
             {
               label: "Providers",

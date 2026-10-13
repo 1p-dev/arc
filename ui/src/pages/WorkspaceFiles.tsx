@@ -389,7 +389,7 @@ export default function WorkspaceFiles() {
           </div>
         </div>
 
-        {/* Tabs — same underline style as the Automations hub */}
+        {/* Tabs — same underline style as the Active page */}
         <ResponsiveTabHeader className="bg-transparent px-0 sm:px-0">
           {WORKSPACE_TABS.filter((t) => projectsEnabled || t.key !== "projects").map((t) => {
             const badge =

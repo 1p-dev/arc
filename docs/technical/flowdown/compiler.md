@@ -2,7 +2,7 @@
 
 This page explains the compiler behind [Flows](https://docs.host.example.com/parts/flows/); the customer walkthrough is [Write your first flow](https://docs.host.example.com/guides/first-flow/).
 
-The [Flowdown overview](README.md) gives the lifecycle in one list; this is the level below it. A `FLOW.md` is prose, and prose can be wrong in ways no compiler catches, so no stage trusts a claim it can check: each re-derives its inputs, and acceptance reads the artefact's own source, not the manifest describing it. The assistant drives it all through the same tools and runtime methods, and Automations > Flows (`/manage/flows`) is where the result is checked.
+The [Flowdown overview](README.md) gives the lifecycle in one list; this is the level below it. A `FLOW.md` is prose, and prose can be wrong in ways no compiler catches, so no stage trusts a claim it can check: each re-derives its inputs, and acceptance reads the artefact's own source, not the manifest describing it. The assistant drives it all through the same tools and runtime methods, and Dashboard > Flows (`/manage/flows`) is where the result is checked.
 
 ## The pipeline
 

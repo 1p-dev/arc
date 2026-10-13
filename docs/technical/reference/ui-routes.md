@@ -6,7 +6,7 @@ This page lists every route the web UI serves, where it sits in the menus, what 
 
 The web UI is a single-page React application. Its route table is `ui/src/App.tsx`, and the two menus are one shared tree in `ui/src/components/nav/nav-tree.ts`.
 
-**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard, Automations and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Automations row is both a link and a group.
+**Two menus.** The main menu on the left holds the work surfaces: chat, the Dashboard (a link and a section) and Manage. The Admin menu holds everything you configure or supervise about your installation, and every route under it starts `/admin`. The main menu's Manage row is a group with no route of its own, and its Dashboard row is both a link and a group.
 
 **Gates hide menu rows, not routes.** Every route below is registered unconditionally, so a URL you have been given always resolves, with one exception, `promptCapture`, noted below. A gate decides whether the menu shows the row for it. There are five:
 
@@ -16,7 +16,7 @@ The web UI is a single-page React application. Its route table is `ui/src/App.ts
 - `development`: the Development toggle on the same page, held in the `aa-development-mode` cookie. It only appears at all when the UI was built with `VITE_ENABLE_DEVELOPMENT` set to `1` or `true`, so on an ordinary installation these rows are unreachable from the menu.
 - `promptCapture`: `diagnostics.promptCapture` is true on the runtime. It is false by default, and Observe reads prompt captures and nothing else, so with it off that row is absent and the route answers with the not-found page rather than an empty viewer. This is the one gate that hides a route as well as a menu row.
 
-A group whose children are all gated off disappears with them. Two rows, New chat and Dashboard, are marked `hideInDrawer` and so are dropped from the mobile drawer, where the bottom bar carries them instead.
+A group whose children are all gated off disappears with them. One row, New chat, is marked `hideInDrawer` and so is dropped from the mobile drawer, where the bottom bar carries it instead. The Dashboard row stays in the drawer because its section holds pages the bottom bar does not reach.
 
 **Project scope in the header.** The project selector in the header scopes most list pages. Two things depend on it rather than on a gate: `/project` and its tabs redirect to `/dashboard` while the scope is All projects, and so does a blank chat route, which first restores a concrete project. The page itself says `Projects are not available on this gateway.` when Projects is switched off.
 
@@ -34,13 +34,13 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 |---|---|---|---|
 | `/` | New chat | `concreteProject` | A fresh chat with the main assistant. |
 | `/agents` | Manage > Agents | none | The agent gallery, with a tab per tag. |
-| `/automations` | Automations, and Automations > Active | none | Jobs, flows and scheduled tasks in one feed. |
-| `/cron` | Automations > Scheduled | none | Scheduled jobs, timers and their run history. |
+| `/automations` | Dashboard > Active | none | Jobs, flows and scheduled tasks in one feed. |
+| `/cron` | Dashboard > Scheduled | none | Scheduled jobs, timers and their run history. |
 | `/dashboard` | Dashboard | none | Landing page: active work, recent agents and quick actions. |
-| `/jobs` | Automations > Jobs | none | The job list, one tab per state. |
-| `/manage/active-agents/by-project` | Manage > Active Agents | none | Live agent conversations, grouped by project, with a stop control. |
+| `/jobs` | Dashboard > Jobs | none | The job list, one tab per state. |
+| `/manage/active-agents/by-project` | Dashboard > Active Agents | none | Live agent conversations, grouped by project, with a stop control. |
 | `/manage/contacts` | Manage > Contacts | none | The contacts directory. |
-| `/manage/flows` | Automations > Flows | none | Flow library and run history. |
+| `/manage/flows` | Dashboard > Flows | none | Flow library and run history. |
 | `/manage/memories` | Manage > Memories | none | Memory Spaces: browse, edit and delete what agents saved. |
 | `/project` | Manage > Project | `projects` and `concreteProject` | The selected project: its details, members and resources. |
 | `/workspaces` | Manage > Files | none | Workspaces: browse and edit files, upload, and connect cloud storage. |
@@ -148,7 +148,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Info, Skills and Advanced take a second segment: Info `role` (the bare tab) or `agents`; Skills `select` (the bare tab), `strengths` or `import`; Advanced `permissions` (the bare tab, except for the reserved Engram agent, whose Advanced tab is Models alone), `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. A deep link opens the tab and sub-tab it names. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
-| `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |
+| `/automations/:view` | A feed tab on the Active page. | One feed of the Active page: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat with that agent, even when the selected project does not hold it; three or more segments starting with `agent` are a saved session. |
 | `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in, and the Easy Rider browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Easy Rider is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
 | `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`, and the frame inside the Easy Rider browser extension's side panel. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. Framed by the extension it offers no pin, its close asks the extension to close the browser's side panel, and it follows the person's tabs, a chat per tab. |

@@ -40,8 +40,23 @@ describe("active nav route", () => {
     expect(activeNavRoute(MAIN_NAV, "/agents/ada")).toBe("/agents");
     // "/" must never win over a longer route just by being a prefix.
     expect(activeNavRoute(MAIN_NAV, "/workspaces")).toBe("/workspaces");
-    expect(openGroupForPath(MAIN_NAV, "/jobs")).toBe("automations");
-    expect(openGroupForPath(MAIN_NAV, "/dashboard")).toBeNull();
+    // Dashboard is a link and a section (planning/ui-shell B65): its own page
+    // and every child's page, detail pages included, open it.
+    expect(openGroupForPath(MAIN_NAV, "/dashboard")).toBe("dashboard");
+    for (const path of [
+      "/jobs",
+      "/automations",
+      "/automations/failed",
+      "/manage/flows/run-1",
+      "/jobs/job-1",
+      "/cron/abc",
+      "/manage/active-agents/by-project/p1",
+    ]) {
+      expect(openGroupForPath(MAIN_NAV, path), path).toBe("dashboard");
+    }
+    // The Active child shares no route with Dashboard, so it keeps its own.
+    expect(activeNavRoute(MAIN_NAV, "/automations/failed")).toBe("/automations");
+    expect(activeNavRoute(MAIN_NAV, "/dashboard")).toBe("/dashboard");
   });
 
   // The menu row reads "Files" because that is what the space holds; the route,

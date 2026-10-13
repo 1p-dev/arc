@@ -33,7 +33,7 @@ The work itself runs autonomously once started -- you kick it off and keep the o
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Automations -- `/automations`
+- Active (all automatic work, under Dashboard) -- `/automations`
 - Scheduled jobs -- `/cron`
 - Agents -- `/agents`
 

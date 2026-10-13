@@ -164,7 +164,7 @@ export function deriveJobState(job: JobSummary, opts?: DeriveJobStateOptions): J
 /**
  * Is this derived state an "active" (non-terminal) one -- the job is live,
  * needs the operator, recovering, or paused-but-open? Shared by the jobs list
- * and the Automations hub so both decide "show the live treatment"
+ * and the Active page so both decide "show the live treatment"
  * (e.g. the rotating border) the same way.
  */
 export function isActiveJobStateKey(key: JobStateKey): boolean {

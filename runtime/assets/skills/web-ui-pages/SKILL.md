@@ -35,7 +35,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
 | `/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>` | Easy Rider panel | The side panel the Easy Rider app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
 | `/rider/view` | Easy Rider preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
-| `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. |
+| `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. Its sidebar row is also a section: Active, Flows, Jobs, Scheduled, Active agents. |
 | `/trash` | Trash | Deleted chats follow the global project dropdown: one project when concrete, or grouped across projects in **All projects**. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. Existing sessions remain reachable and preserve **All projects**. |
 | `/agents` | Agents | Browse agents using non-empty tag tabs whose cards and counts follow the global project dropdown. Overflow tabs move into the **...** menu. **New agent** requires a concrete project. |
@@ -45,8 +45,6 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents` (the **New agent** button) | Agent Forge | The New agent button on the gallery starts a forge chat with the template gallery beside it. There is no `/agents/new` route; never link one. |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `projects`, `advanced`. Projects adds or removes an ordinary agent from projects. Info, Skills and Advanced take a sub-tab segment: `/agents/<name>/info/agents` (`/info` is Role), `/agents/<name>/skills/strengths` or `/skills/import` (`/skills` is Select), and `/agents/<name>/advanced/<sub>` with `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous` (`/advanced` is Permissions, what the agent may run). There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
-| `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together — following the global project dropdown. Each card links into the specific run, flow or job. |
-| `/automations?scope=all` | Automations hub: legacy global seed | Seeds **All projects** in the global dropdown. Each feed tab is its own route: `/automations/active`, `/automations/completed`, `/automations/failed` (`/automations` is Overview). The old `?tab=<key>` form redirects. |
 | `/project` | Manage Project: Overview | Overview of the currently selected concrete project: edit its name, description and avatar; review recent chats, metrics, and membership counts. No per-project URL and no all-projects list page: switch, pin, or create projects from the header selector. Hidden in **All projects**; direct `/project/*` navigation returns to the Dashboard. Feature-gated: only present when Projects is enabled. |
 | `/project/agents` | Manage Project: Agents | Add or remove ordinary agents from the selected project. Adding one also brings its primary Memory Space and canonical Workspace. Required `main` and System agents remain locked. |
 | `/project/automations` | Manage Project: Automations Jobs | Search and bulk-move Jobs into the selected project. Jobs belong to one project at a time. |
@@ -59,12 +57,6 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/project/knowledge/fold-sources` | Manage Project: Knowledge Fold Sources | Manage manually added standalone Fold sources for the selected project. |
 | `/project/instructions` | Manage Project: Instructions | View and edit `PROJECT-AGENTS.md`, the instructions loaded for every agent and chat in the selected project. |
 | `/project/advanced` | Manage Project: Advanced | Review the impact of deleting the selected project, choose a migration destination, and start the logged, confirmation-gated assistant deletion process. |
-| `/jobs` | Jobs list | Browse jobs in the global project scope. Filters, counts, search and empty states use that same scope. |
-| `/jobs?scope=all` | Jobs list: legacy global seed | Seeds **All projects** in the global dropdown. Each view is its own route: `/jobs/view/active`, `/jobs/view/needs-input`, `/jobs/view/paused`, `/jobs/view/completed`, `/jobs/view/failed`, `/jobs/view/cancelled`, `/jobs/view/archived` (`/jobs` is All). Global header activity links use `/jobs/view/active?scope=all`; the old `/jobs?view=<key>` form redirects. |
-| `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
-| `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`, and `projects` when Projects is enabled. Lowercase path segments, not querystring. |
-| `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
-| `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
 | `/activity` | Messages | Cross-job activity feed — operator inbox and agent-to-agent traffic. |
 | `/admin/skills` | Skills | Skill catalogue. Browse, search and preview; there is no per-skill enable control. To reference one skill, name it in `code` and link this catalogue. |
 | `/search` | Search | Cross-index search (jobs, agents, sessions, files) in the global project scope. Chats hidden from the sidebar remain searchable; open one and use **Unhide** in its chat actions to return it to the sidebar. The legacy `projects=all` parameter seeds **All projects**. |
@@ -72,6 +64,35 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/usage` | Usage: Overview | Token and cost totals, over-time chart, breakdowns by model and by agent. Rolling windows: Today, last 7 / 30 / 90 days, all time. |
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints: model, prompt size and excerpt, tokens, cost, duration, outcome. Filter by key, model or outcome. |
 | `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). `/voice` redirects here; link this form. |
+
+## Dashboard section
+
+The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these five pages, in this order: Active, Flows, Jobs, Scheduled and Active agents. Their routes did not change when they moved there, so Flows and Active agents keep their `/manage/` paths although they are no longer in the Manage menu.
+
+| Route | Page | What the user does here |
+|-------|------|------------------------|
+| `/automations` | Active (Dashboard > Active) | One feed of active and recent jobs, flows and scheduled tasks together, following the global project dropdown. Each card links into the specific run, flow or job. |
+| `/automations?scope=all` | Active: legacy global seed | Seeds **All projects** in the global dropdown. Each feed tab is its own route: `/automations/active`, `/automations/completed`, `/automations/failed` (`/automations` is Overview). The old `?tab=<key>` form redirects. |
+| `/manage/flows` | Flows | Flow Library and Runs follow the global project dropdown. |
+| `/manage/flows?scope=all` | Flows: legacy global seed | Seeds **All projects** in the global dropdown for project-aware Library and Runs. |
+| `/manage/flows/library` | Flow library | Saved Flowdown artifacts in the global project scope. |
+| `/manage/flows/runs` | Flow runs | Run history in the global project scope. |
+| `/manage/flows/providers` | Flow providers | Shared instance-level provider configuration for flows; deliberately scope-free. |
+| `/manage/flows/configs` | Flow configs | Shared instance-level flow and provider config files; deliberately scope-free. |
+| `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
+| `/jobs` | Jobs list | Browse jobs in the global project scope. Filters, counts, search and empty states use that same scope. |
+| `/jobs?scope=all` | Jobs list: legacy global seed | Seeds **All projects** in the global dropdown. Each view is its own route: `/jobs/view/active`, `/jobs/view/needs-input`, `/jobs/view/paused`, `/jobs/view/completed`, `/jobs/view/failed`, `/jobs/view/cancelled`, `/jobs/view/archived` (`/jobs` is All). Global header activity links use `/jobs/view/active?scope=all`; the old `/jobs?view=<key>` form redirects. |
+| `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
+| `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`, and `projects` when Projects is enabled. Lowercase path segments, not querystring. |
+| `/jobs/<jobId>/team/<taskId>` | Team tab deep link (by task) | Land on the Team tab with a worker session for `<taskId>` selected. The panel switches to the run that owns the task and picks the most recent session for it. Use this when you have a taskId and want "the session for this task". |
+| `/jobs/<jobId>/team/<taskId>/<sessionId>` | Team tab deep link (exact session) | Same as above but selects one specific session. `<sessionId>` is the trailing UUID of the worker's sessionKey (the part after the last `:`). Needed because one task can have several sessions — a coordinator that re-spawns a worker it thinks stalled links multiple sessions to the same task. The UI mints this form when the operator clicks a sibling session so reload / share lands on exactly that conversation. |
+| `/cron` | Scheduled Jobs | Scheduled jobs, timers, run history and read-only flow triggers in the global project scope. Project-owned writes require a concrete project; timer rows show callback progress and are not editable or cloneable here. |
+| `/cron?scope=all` | Scheduled Jobs: legacy global seed | Seeds **All projects** in the global dropdown for the global list, history and flow triggers. |
+| `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
+| `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
+| `/manage/active-agents/by-project` | Active agents | Live agent conversations in the global project scope. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
+| `/manage/active-agents/by-project?scope=all` | Active agents: legacy global seed | Seeds **All projects** in the global dropdown and shows the grouped live view. Preserve `agent` and `sort` query parameters when sharing it. |
+| `/manage/active-agents/by-project/<projectId>` | Active agents in one project | The same live list narrowed to one exact project. Add `?agent=<agentId>` to narrow to one active agent, and `?sort=oldest` for longest-running first. Use a real project ID, not its name. |
 
 ## Workspaces
 
@@ -90,16 +111,6 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/manage/active-agents/by-project` | Active agents | Live agent conversations in the global project scope. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
-| `/manage/active-agents/by-project?scope=all` | Active agents: legacy global seed | Seeds **All projects** in the global dropdown and shows the grouped live view. Preserve `agent` and `sort` query parameters when sharing it. |
-| `/manage/active-agents/by-project/<projectId>` | Active agents in one project | The same live list narrowed to one exact project. Add `?agent=<agentId>` to narrow to one active agent, and `?sort=oldest` for longest-running first. Use a real project ID, not its name. |
-| `/manage/flows` | Flows | Flow Library and Runs follow the global project dropdown. |
-| `/manage/flows?scope=all` | Flows: legacy global seed | Seeds **All projects** in the global dropdown for project-aware Library and Runs. |
-| `/manage/flows/library` | Flow library | Saved Flowdown artifacts in the global project scope. |
-| `/manage/flows/runs` | Flow runs | Run history in the global project scope. |
-| `/manage/flows/providers` | Flow providers | Shared instance-level provider configuration for flows; deliberately scope-free. |
-| `/manage/flows/configs` | Flow configs | Shared instance-level flow and provider config files; deliberately scope-free. |
-| `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
 | `/manage/memories/<slug>` | Memory Space | Opens one Space on its Readme tab. Its tabs are Readme, Read, Write, Files, Fold, Access, Sleep and, when enabled, Projects. Prefer this route when you know which Space the operator wants. |
 | `/manage/memories/<slug>/fold` | Memory Space: Fold | The Space's Fold health, indexed contents, memory count, skipped-file count with reasons, token usage, search with file-line links, pause or resume, **Index changes**, and confirmed full re-index. |
@@ -128,10 +139,6 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/admin/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/admin/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/admin/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |
-| `/cron` | Scheduled Jobs | Scheduled jobs, timers, run history and read-only flow triggers in the global project scope. Project-owned writes require a concrete project; timer rows show callback progress and are not editable or cloneable here. |
-| `/cron?scope=all` | Scheduled Jobs: legacy global seed | Seeds **All projects** in the global dropdown for the global list, history and flow triggers. |
-| `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
-| `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
 
 ## Admin
 

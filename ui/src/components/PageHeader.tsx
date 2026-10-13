@@ -9,7 +9,7 @@ import { pageFilterFor } from "@/components/shell/header-search-pages";
  *
  * One source of truth for the icon-chip + title + sub-text rhythm used at the
  * top of every page (see Backups, Agents, Activity, Voice, Skills, Usage,
- * Contacts, Webhooks, Messaging, Automations, Alerts). Use this everywhere
+ * Contacts, Webhooks, Messaging, Active, Alerts). Use this everywhere
  * instead of hand-rolling the JSX so the chip size, type scale, gap, and
  * colour tokens stay locked across the app.
  *

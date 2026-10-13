@@ -40,7 +40,7 @@ A flow can also fire on a schedule (a cron-kind trigger declared inside the flow
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Flows -- `/manage/flows`
-- Automations -- `/automations`
+- Active (all automatic work, under Dashboard) -- `/automations`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

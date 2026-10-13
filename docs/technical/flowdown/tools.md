@@ -2,7 +2,7 @@
 
 This page is the surface reference for [Flows](https://docs.host.example.com/parts/flows/): the agent tools, the runtime methods for builds, runs, providers, triggers, events and approvals, the bridge a running artefact calls, and the `flowdown` CLI.
 
-Setting a flow up is a conversation. The assistant drives the same tools and runtime methods listed here, and Automations > Flows (`/manage/flows`) is where the result is seen and adjusted. Flows are early access.
+Setting a flow up is a conversation. The assistant drives the same tools and runtime methods listed here, and Dashboard > Flows (`/manage/flows`) is where the result is seen and adjusted. Flows are early access.
 
 ## Four surfaces, and which one is for what
 

@@ -123,7 +123,7 @@ Two limits, plainly. Transcript modification time is the only liveness signal av
 
 `job.list` takes `summary: true` and returns a `JobSummary`, dropping `description` and `plan` so a long list carries no multi-kilobyte free text. View classification, tab counts and paging happen in SQL in `listJobsView`.
 
-Jobs are at Automations > Jobs (`/jobs`), one job at `/jobs/<jobId>`, its tabs as path segments: `/jobs/<jobId>/tasks`, `/plan`, `/files`, `/messages`, `/activity`, with `team` the default. The Plan tab downloads `plan.md` from the workspace rather than reading a column.
+Jobs are at Dashboard > Jobs (`/jobs`), one job at `/jobs/<jobId>`, its tabs as path segments: `/jobs/<jobId>/tasks`, `/plan`, `/files`, `/messages`, `/activity`, with `team` the default. The Plan tab downloads `plan.md` from the workspace rather than reading a column.
 
 ## Related
 

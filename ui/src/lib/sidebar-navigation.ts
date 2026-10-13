@@ -76,8 +76,14 @@ function beginSidebarNavigation(
   );
   scope.querySelectorAll<HTMLElement>(PARENT_ROW_SELECTOR).forEach((parent) => {
     const parentKey = parent.dataset.sidebarNavigationParentKey;
-    parent.dataset.navigationParentActive =
-      parentKey && parentKeys.has(parentKey) ? "true" : "false";
+    const inChain = Boolean(parentKey && parentKeys.has(parentKey));
+    // A group row that is its own destination (Dashboard) is the selected
+    // row once it lands, so no section flag may paint over its selection.
+    if (parent === row && !inChain) {
+      delete parent.dataset.navigationParentActive;
+      return;
+    }
+    parent.dataset.navigationParentActive = inChain ? "true" : "false";
   });
 
   const doc = target.ownerDocument;

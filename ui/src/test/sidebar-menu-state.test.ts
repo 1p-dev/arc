@@ -61,24 +61,33 @@ describe("sidebar presentation navigation", () => {
     expect(legacyRoutes).not.toContain("/project");
   });
 
-  it("keeps New chat and Dashboard on desktop but omits them from the drawer", () => {
+  // The drawer keeps the Dashboard section (planning/ui-shell B65): it holds
+  // pages the phone's bottom bar does not reach. New chat stays desktop-only.
+  it("keeps New chat on desktop only, and Dashboard as a section in both", () => {
     const desktopRoutes = sidebarNavItemsForPresentation("desktop").map((item) => item.to);
     const drawerRoutes = sidebarNavItemsForPresentation("drawer").map((item) => item.to);
 
     expect(desktopRoutes).toEqual(expect.arrayContaining(["/", "/dashboard"]));
     expect(drawerRoutes).not.toContain("/");
-    expect(drawerRoutes).not.toContain("/dashboard");
-    expect(drawerRoutes).toEqual(expect.arrayContaining(["/automations"]));
+    expect(drawerRoutes).toContain("/dashboard");
+    expect(drawerRoutes).not.toContain("/automations");
+    const drawerDashboard = sidebarNavItemsForPresentation("drawer").find((item) => item.key === "dashboard");
+    expect(drawerDashboard?.children?.map((child) => child.to)).toEqual([
+      "/automations",
+      "/manage/flows",
+      "/jobs",
+      "/cron",
+      "/manage/active-agents/by-project",
+    ]);
   });
 
-  it("carries Agents and Active agents inside Manage, not at top level", () => {
+  it("carries Agents inside Manage, not at top level, and Active Agents under Dashboard", () => {
     const tree = sidebarNavItemsForPresentation("desktop");
     expect(tree.map((item) => item.to)).not.toContain("/agents");
 
     const manage = tree.find((item) => item.key === "manage");
     expect(manage?.children?.map((child) => child.to)).toEqual([
       "/agents",
-      "/manage/active-agents/by-project",
       "/project",
       "/manage/memories",
       "/workspaces",
@@ -102,11 +111,14 @@ describe("sidebar presentation navigation", () => {
 
 describe("sidebar route-derived menu state", () => {
   it("starts collapsed away from a nested sidebar section", () => {
-    expect(sidebarMenuStateForPath("/dashboard")).toEqual({ openMenu: null });
+    expect(sidebarMenuStateForPath("/chat/main")).toEqual({ openMenu: null });
+    expect(sidebarMenuStateForPath("/trash")).toEqual({ openMenu: null });
   });
 
-  it("opens only the active Automations section", () => {
-    expect(sidebarMenuStateForPath("/jobs/job-1")).toEqual({ openMenu: "automations" });
+  it("opens the Dashboard section on its own page and on its children's pages", () => {
+    expect(sidebarMenuStateForPath("/dashboard")).toEqual({ openMenu: "dashboard" });
+    expect(sidebarMenuStateForPath("/jobs/job-1")).toEqual({ openMenu: "dashboard" });
+    expect(sidebarMenuStateForPath("/manage/active-agents/by-project/p1")).toEqual({ openMenu: "dashboard" });
   });
 
   it("opens Manage for a Manage page", () => {

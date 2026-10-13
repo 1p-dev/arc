@@ -156,7 +156,7 @@ function FullJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map
   const ts = job.updatedAt || job.createdAt;
   const desc = job.shortDescription?.trim();
   // Active jobs get the shared rotating border in the job type colour (blue),
-  // matching how they read on the Automations hub.
+  // matching how they read on the Active page.
   const active = isActiveJobStateKey(deriveJobState(job).key);
   return (
     <button onClick={onOpen} className="w-full text-left group">

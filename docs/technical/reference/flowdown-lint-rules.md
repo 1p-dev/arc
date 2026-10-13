@@ -44,7 +44,7 @@ npx tsx flowdown/lint.ts <path> [options]
 
 The command exits `0` when nothing failed with `error`, `1` when something did, and `2` when the path is missing or matched no `FLOW.md`. Command-line pass 2 posts one request to `/v1/chat/completions` at `temperature: 0`, taking its model and bearer token from the environment, and degrades every pass-2 rule to `skip` when that call fails.
 
-Inside a running installation the same rules run through the `flowdown_lint` tool, which takes `path`, an optional `workspaceId` and an optional `flowsDir`, and runs a stricter pass 2 than the command line does. The assistant calls that tool, and Automations > Flows (`/manage/flows`) is where the result is checked.
+Inside a running installation the same rules run through the `flowdown_lint` tool, which takes `path`, an optional `workspaceId` and an optional `flowsDir`, and runs a stricter pass 2 than the command line does. The assistant calls that tool, and Dashboard > Flows (`/manage/flows`) is where the result is checked.
 
 ## Reading the tables
 

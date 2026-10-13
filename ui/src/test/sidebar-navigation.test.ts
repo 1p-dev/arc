@@ -189,6 +189,34 @@ describe("sidebar navigation feedback", () => {
     );
   });
 
+  // Dashboard is a link and a section (planning/ui-shell B65). Its own page is
+  // where it is the selected row, so a click on it must not paint it in the
+  // section tone, which outranks the selected tone in the stylesheet.
+  it("paints a group row that is its own destination as selected, not as the section", () => {
+    document.body.innerHTML = `
+      <div data-sidebar-navigation-scope>
+        <a data-sidebar-navigation-row data-sidebar-navigation-parent-key="dashboard" id="dashboard" href="/dashboard">Dashboard</a>
+        <a data-sidebar-navigation-row data-sidebar-navigation-current="true" data-sidebar-navigation-parent-keys="dashboard" id="jobs" href="/jobs">Jobs</a>
+        <button data-sidebar-navigation-parent-key="manage">Manage</button>
+      </div>
+    `;
+
+    beginSidebarPageNavigation(document.querySelector("#dashboard")!);
+
+    expect(document.querySelector("#dashboard")).toHaveAttribute("data-navigation-active", "true");
+    expect(document.querySelector("#dashboard")).not.toHaveAttribute("data-navigation-parent-active");
+    expect(document.querySelector("#jobs")).toHaveAttribute("data-navigation-active", "false");
+    expect(document.querySelector('[data-sidebar-navigation-parent-key="manage"]')).toHaveAttribute(
+      "data-navigation-parent-active",
+      "false",
+    );
+
+    // A child's click still tones its parent row as the section.
+    finishSidebarNavigation();
+    beginSidebarPageNavigation(document.querySelector("#jobs")!);
+    expect(document.querySelector("#dashboard")).toHaveAttribute("data-navigation-parent-active", "true");
+  });
+
   it("waits for one browser paint before starting routed work", () => {
     const callbacks = new Map<number, FrameRequestCallback>();
     let nextHandle = 1;

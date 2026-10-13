@@ -1,9 +1,10 @@
 /**
  * Bottom-tab navigation for mobile (<768px).
  *
- * 4 slots in iOS-style: Chat / Dashboard / Automation / Admin. A shared
- * active-pill slides between icons via CSS transform so
- * tab switching feels native without pulling in framer-motion.
+ * 3 slots in iOS-style: Chat / Home / Admin. Home is the Dashboard and lights
+ * across its whole section (planning/ui-shell B65). A shared active-pill
+ * slides between icons via CSS transform so tab switching feels native
+ * without pulling in framer-motion.
  *
  * Rendering rules:
  *  - Only rendered by Layout when `useIsMobile()` returns true.
@@ -16,13 +17,14 @@
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, MoreVertical, Settings, Workflow } from "lucide-react";
+import { Home, MessageSquare, MoreVertical, Settings } from "lucide-react";
 import { isAdminPath } from "@/lib/admin-routes";
+import { MAIN_NAV, openGroupForPath } from "@/components/nav/nav-tree";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useProject } from "@/contexts/ProjectContext";
 import { useSession } from "@/contexts/SessionContext";
 
-type TabKey = "chat" | "dashboard" | "automations" | "admin";
+type TabKey = "chat" | "dashboard" | "admin";
 
 interface TabDef {
   key: TabKey;
@@ -47,19 +49,9 @@ const TABS: TabDef[] = [
     label: "Home",
     icon: Home,
     route: "/dashboard",
-    matches: (p) => p === "/dashboard",
-  },
-  {
-    key: "automations",
-    label: "Automation",
-    icon: Workflow,
-    route: "/automations",
-    // Active across the whole Automations section (Active / Flows / Jobs /
-    // Scheduled), mirroring the desktop sidebar's Automations group.
-    matches: (p) =>
-      ["/automations", "/jobs", "/manage/flows", "/cron"].some(
-        (base) => p === base || p.startsWith(base + "/"),
-      ),
+    // Lit across the whole Dashboard section (Active, Flows, Jobs, Scheduled,
+    // Active Agents), read from the sidebar's own tree so the two never drift.
+    matches: (p) => openGroupForPath(MAIN_NAV, p) === "dashboard",
   },
   {
     key: "admin",
@@ -71,7 +63,7 @@ const TABS: TabDef[] = [
 ];
 
 export interface BottomTabBarProps {
-  /** Opens the navigation drawer. In Admin the fourth slot becomes the menu
+  /** Opens the navigation drawer. In Admin the last slot becomes the menu
    *  button, because Admin has no header and therefore no other way in. */
   onOpenMenu?: () => void;
   /** Slides the bar down out of view (mobile fullscreen preview). Kept mounted
@@ -90,7 +82,7 @@ export default function BottomTabBar({
   const { enabled: projectsEnabled, allProjects } = useProject();
 
   const inAdmin = isAdminPath(location.pathname);
-  // Inside Admin the fourth slot stops being "go to Admin" -- you are already
+  // Inside Admin the last slot stops being "go to Admin" -- you are already
   // there -- and becomes the drawer opener, which is otherwise unreachable now
   // that Admin has no header.
   const tabs = useMemo<TabDef[]>(
@@ -129,10 +121,11 @@ export default function BottomTabBar({
     [allProjects, haptic, inAdmin, navigate, onOpenMenu, projectsEnabled, resetChat],
   );
 
-  // 4 tabs → each pill occupies 25% of the bar's width.
+  // Each pill occupies one tab's share of the bar's width.
+  const tabShare = 100 / tabs.length;
   const pillStyle: React.CSSProperties = {
-    left: `calc(${activeIndex * 25}% + 8px)`,
-    width: "calc(25% - 16px)",
+    left: `calc(${activeIndex * tabShare}% + 8px)`,
+    width: `calc(${tabShare}% - 16px)`,
   };
 
   return (
@@ -148,7 +141,7 @@ export default function BottomTabBar({
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
-      <div className="relative grid h-16 grid-cols-4">
+      <div className="relative grid h-16 grid-cols-3">
         {/* Active-tab pill — slides between icons via CSS transition. */}
         {activeIndex >= 0 ? (
           <span

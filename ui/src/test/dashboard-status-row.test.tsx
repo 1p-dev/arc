@@ -258,7 +258,7 @@ describe("DashboardStatusRow", () => {
     const attention = screen.getByRole("link", { name: "Open Approve campaign" });
     expect(attention).toHaveAttribute("href", "/jobs/job-2");
     const attentionCard = attention.parentElement;
-    expect(attentionCard).toHaveTextContent("1AutomationsApprove campaign");
+    expect(attentionCard).toHaveTextContent("1WorkApprove campaign");
     expect(attentionCard).toHaveTextContent("0Providers");
 
     const systemTitle = screen.getByRole("link", { name: "Open system resources" });
@@ -309,12 +309,12 @@ describe("DashboardStatusRow", () => {
 
     renderStatusRow();
 
-    expect(screen.getByRole("link", { name: "Open active automations" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open the Active page" })).toHaveAttribute(
       "href",
       "/automations/active",
     );
-    expect(screen.getByRole("link", { name: "Open automations needing attention" }))
-      .toHaveTextContent("0Automations");
+    expect(screen.getByRole("link", { name: "Open work needing attention" }))
+      .toHaveTextContent("0Work");
   });
 
   it("includes provider account failures in Needs attention", () => {

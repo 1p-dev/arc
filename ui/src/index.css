@@ -2208,10 +2208,15 @@
 
 /* Sidebar navigation gets one paint of immediate feedback before the routed
    tree starts its heavier commit. Chat-to-chat navigation hides only the
-   transcript, leaving the already-mounted composer stable. */
+   transcript, leaving the already-mounted composer stable. Opacity as well as
+   visibility: a descendant can set `visibility: visible` and paint through a
+   hidden ancestor (a closed card deck did, and sat alone on the blank surface
+   until the route committed), but nothing inside can undo an ancestor's
+   opacity. */
 html[data-sidebar-chat-navigation-pending="true"] [data-chat-transcript-region],
 html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
   visibility: hidden;
+  opacity: 0;
 }
 
 [data-sidebar-navigation-row][data-navigation-active] {

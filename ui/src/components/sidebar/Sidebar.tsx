@@ -618,7 +618,7 @@ export default function Sidebar({
               className={cn(
                 "hidden h-full shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground md:flex",
                 hidden
-                  ? "absolute bottom-0 left-0 top-0 z-40 transition-transform duration-[160ms] ease-out motion-reduce:transition-none"
+                  ? "absolute bottom-0 left-0 top-0 z-40 transition-transform [transition-duration:160ms] ease-out motion-reduce:transition-none"
                   : "relative z-20",
                 hidden && !peeking && "-translate-x-full",
                 hidden && peeking && "translate-x-0 shadow-floating",

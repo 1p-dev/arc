@@ -163,7 +163,7 @@ describe("ClearType guards", () => {
   });
 
   it("the sidebar column's text sits on opaque paint and dims through opaque tones (planning/ui-shell ruling 4)", () => {
-    // The Automations run count drew its digits on status-running at 12%.
+    // The Dashboard row's flow-run count (once on Automations) drew its digits on status-running at 12%.
     const nav = readFileSync("src/components/nav/NavMenu.tsx", "utf8");
     const badge = nav.match(/<span className="[^"]*min-w-\[18px\][^"]*">\s*\{badge\}/);
     expect(badge, "the run-count badge").not.toBeNull();

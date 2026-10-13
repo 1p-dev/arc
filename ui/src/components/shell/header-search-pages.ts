@@ -62,7 +62,7 @@ export const HEADER_SEARCH_PAGES: ReadonlyArray<HeaderSearchPage> = [
   {
     match: (p) => p === "/automations" || p.startsWith("/automations/"),
     group: "automations",
-    placeholder: "Search Automations...",
+    placeholder: "Search Active...",
   },
   { match: (p) => p === "/agents", group: "agents", placeholder: "Search Agents..." },
   { match: (p) => p === "/admin/skills", group: "skills", placeholder: "Search Skills..." },

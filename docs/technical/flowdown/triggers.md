@@ -81,9 +81,9 @@ Easy's persistent agent hooks are a separate feature sharing the path. They are 
 
 ## Where triggers appear
 
-Automations > Flows (`/manage/flows`) has Library, Runs, Providers and Configs tabs. **Library** (`/manage/flows/library`) is the single management surface: expand a flow for its triggers, each with its last error, a switch calling `setState`, and a Test fire button calling `flowdown.triggers.testFire`. Disable all turns off every active trigger in scope after a confirmation, and disabled flows sit behind a View N disabled toggle. **Providers** (`/manage/flows/providers`) is installation-wide; its activation switch opens a Provider approval pane with each check, a Ready or Blocked badge, the flows this provider can start, and Sample, Start and Stop. **Runs** shows where a fire ended up.
+Dashboard > Flows (`/manage/flows`) has Library, Runs, Providers and Configs tabs. **Library** (`/manage/flows/library`) is the single management surface: expand a flow for its triggers, each with its last error, a switch calling `setState`, and a Test fire button calling `flowdown.triggers.testFire`. Disable all turns off every active trigger in scope after a confirmation, and disabled flows sit behind a View N disabled toggle. **Providers** (`/manage/flows/providers`) is installation-wide; its activation switch opens a Provider approval pane with each check, a Ready or Blocked badge, the flows this provider can start, and Sample, Start and Stop. **Runs** shows where a fire ended up.
 
-Automations > Scheduled (`/cron`) carries a read-only Flow triggers panel: active cron triggers with schedule, next fire, last fire and count, each linking into the library with that flow expanded. Nothing is editable there, on purpose, because discovery is one surface and mutation another. Admin > Webhooks (`/admin/webhooks`) lists the inbound webhook endpoints.
+Dashboard > Scheduled (`/cron`) carries a read-only Flow triggers panel: active cron triggers with schedule, next fire, last fire and count, each linking into the library with that flow expanded. Nothing is editable there, on purpose, because discovery is one surface and mutation another. Admin > Webhooks (`/admin/webhooks`) lists the inbound webhook endpoints.
 
 ## Related
 

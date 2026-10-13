@@ -106,7 +106,15 @@ export default function NavMenu({
           && nodeRoutes(node).includes(activeRoute);
         const leafActive = isLeafActive?.(node)
           ?? (node.to !== undefined && node.to === activeRoute);
+        // A group that is a page of its own (Dashboard: no child shares its
+        // route) is the selected row on that page. On a child's page it takes
+        // the section tone and the child carries the selection.
+        const ownsPage = isGroup
+          && node.to !== undefined
+          && !node.children!.some((child) => child.to === node.to);
+        const ownPage = ownsPage && node.to === activeRoute;
         const active = isGroup ? sectionActive : leafActive;
+        const selected = active && (!isGroup || ownPage);
         const open = openKeys ? openKeys.has(node.key) : openKey === node.key;
         const destination = destinationFor?.(node) ?? node.to;
         const badge = node.badge ? badgeCounts?.[node.badge] ?? 0 : 0;
@@ -114,22 +122,22 @@ export default function NavMenu({
         const rowClasses = column
           ? `${COLUMN_ROW} ${
             active
-              ? isGroup
-                ? COLUMN_SECTION_ACTIVE
-                : COLUMN_LEAF_ACTIVE
+              ? selected
+                ? COLUMN_LEAF_ACTIVE
+                : COLUMN_SECTION_ACTIVE
               : COLUMN_INACTIVE
           }`
           : `${collapsed ? RAIL_ROW : TOP_ROW} ${ROW_BASE} ${
             active
-              ? isGroup
-                ? SECTION_ACTIVE
-                : `${LEAF_ACTIVE} shadow-sm`
+              ? selected
+                ? `${LEAF_ACTIVE} shadow-sm`
+                : SECTION_ACTIVE
               : INACTIVE
           }`;
         const iconClasses = column
           ? COLUMN_ICON
           : `w-5 h-5 shrink-0 ${
-            active && !isGroup ? "text-sidebar-primary-foreground" : "text-brand-icon"
+            selected ? "text-sidebar-primary-foreground" : "text-brand-icon"
           }`;
         const children = (open && !collapsed)
           ? node.children?.map((child) => (
@@ -149,7 +157,7 @@ export default function NavMenu({
           : children;
 
         // A pure group (no `to`) is a button. A group that is also a destination
-        // (Automations) is a link with a chevron zone on its right edge.
+        // (Dashboard) is a link with a chevron zone on its right edge.
         if (isGroup && !node.to) {
           return (
             <div key={node.key} className={column ? "flex flex-col gap-px" : undefined}>
@@ -187,9 +195,12 @@ export default function NavMenu({
               <NavLink
                 to={destination ?? "/"}
                 data-sidebar-navigation-row
-                data-sidebar-navigation-current={leafActive && !isGroup ? "true" : undefined}
+                data-sidebar-navigation-current={(leafActive && !isGroup) || ownPage ? "true" : undefined}
                 data-sidebar-navigation-parent-key={isGroup ? node.key : undefined}
-                data-sidebar-navigation-parent-keys={isGroup ? node.key : undefined}
+                // The row names itself as its parent only when its page is a
+                // child's page, so a click paints it in the section tone; on
+                // its own page (Dashboard) the click paints it selected.
+                data-sidebar-navigation-parent-keys={isGroup && !ownsPage ? node.key : undefined}
                 onClick={(event) => onNavigate(event, node, destination ?? "/")}
                 className={rowClasses}
                 title={collapsed ? node.label : undefined}

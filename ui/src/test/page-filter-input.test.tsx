@@ -52,7 +52,7 @@ const ROWS: Array<[path: string, placeholder: string, drawn: boolean]> = [
   ["/jobs", "Search Jobs...", true],
   ["/manage/flows/runs", "Search Flows...", true],
   ["/manage/flows/providers", "Search Flows...", false],
-  ["/automations", "Search Automations...", true],
+  ["/automations", "Search Active...", true],
   ["/agents", "Search Agents...", true],
   ["/admin/skills", "Search Skills...", true],
   ["/activity", "Search Messages...", true],

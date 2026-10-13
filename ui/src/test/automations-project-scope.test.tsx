@@ -329,7 +329,7 @@ describe("Automations project scope", () => {
       expect(params).not.toHaveProperty("projectId");
     }
     const heading = screen.getByRole("heading", { name: "Active" });
-    const submenu = screen.getByRole("navigation", { name: "Automation views" });
+    const submenu = screen.getByRole("navigation", { name: "Active views" });
     expect(
       submenu.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

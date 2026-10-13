@@ -139,7 +139,7 @@ function ResolvedCronJobs() {
   const [runsJobId, setRunsJobId] = useState<string | null>(null);
   const [runsJobName, setRunsJobName] = useState<string | undefined>();
 
-  // Deep link from the Automations Hub: /cron/<jobId> opens that job's run
+  // Deep link from the Active page: /cron/<jobId> opens that job's run
   // history and /cron/<jobId>/<runTs> highlights the specific run, so a
   // scheduled-task card lands on the run event rather than the index.
   const { jobId: deepLinkJob, runTs: deepLinkRunTs } = useParams();

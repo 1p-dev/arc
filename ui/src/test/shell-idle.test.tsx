@@ -10,7 +10,7 @@ import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
  * An idle page commits nothing (planning/ui-shell B50). The operator saw the
  * dev tab at 41% CPU with four infinite animations running on settled pages:
  * the new-chat page's chevron hint under an opacity-0 wrapper, the right
- * panel's first-open nudge, the Automations list's spinner (pinned in
+ * panel's first-open nudge, the Active page's spinner (pinned in
  * automations-project-scope.test.tsx) and the assist pill's shine. Each now
  * plays while it means something and then rests, with no resident
  * will-change. And the /search scope strip clears the bell (B39).

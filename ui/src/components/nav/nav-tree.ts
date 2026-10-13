@@ -52,7 +52,7 @@ import { PROJECT_ROUTE } from "@/lib/project-routes";
  * sidebar's third level (Manage > System > *) is gone -- everything that lived
  * under System or Advanced now lives in the Admin menu.
  *
- * A group with `to` is a link AND a section (Automations): clicking the row
+ * A group with `to` is a link AND a section (Dashboard): clicking the row
  * navigates, and a chevron zone on its right toggles the section. A group
  * without `to` is a pure toggle (Manage, and every Admin group).
  */
@@ -90,18 +90,21 @@ export interface NavGates {
 
 export const MAIN_NAV: NavNode[] = [
   { key: "new-chat", to: "/", label: "New chat", icon: MessageSquare, hideInDrawer: true, gate: "concreteProject" },
-  { key: "dashboard", to: "/dashboard", label: "Dashboard", icon: Home, hideInDrawer: true },
+  // Dashboard is a link and a section: the row opens /dashboard, and its
+  // chevron zone holds the pages for work that runs by itself and the agents
+  // running now (planning/ui-shell B65, which folded Automations in here).
   {
-    key: "automations",
-    to: "/automations",
-    label: "Automations",
-    icon: Workflow,
+    key: "dashboard",
+    to: "/dashboard",
+    label: "Dashboard",
+    icon: Home,
     badge: "activeFlowRuns",
     children: [
       { key: "automations-active", to: "/automations", label: "Active", icon: Activity },
       { key: "flows", to: "/manage/flows", label: "Flows", icon: Workflow },
       { key: "jobs", to: "/jobs", label: "Jobs", icon: Briefcase },
       { key: "cron", to: "/cron", label: "Scheduled", icon: Clock },
+      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Activity },
     ],
   },
   {
@@ -110,7 +113,6 @@ export const MAIN_NAV: NavNode[] = [
     icon: Folder,
     children: [
       { key: "agents", to: "/agents", label: "Agents", icon: Bot },
-      { key: "active-agents", to: "/manage/active-agents/by-project", label: "Active Agents", icon: Activity },
       { key: "project", to: PROJECT_ROUTE, label: "Project", icon: Folder, gate: ["projects", "concreteProject"] },
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },

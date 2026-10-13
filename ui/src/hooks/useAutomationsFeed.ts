@@ -1,4 +1,4 @@
-// Automations Hub feed engine.
+// The Active page's (/automations) feed engine.
 //
 // Aggregates the three job sources (flows / jobs / scheduled-cron) for the
 // active tab into one `active-order` list, paged independently per source with
