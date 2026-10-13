@@ -18,13 +18,13 @@ import type { EasyMigration } from "./types.js";
  *    index, its versions, its dependencies and the quick lists. An agent
  *    starts from the bundled recipes instead.
  *
- * `template_json` stays on the table for one release (`ui-cards/store.ts`
- * creates it on a fresh table too, and reads it only for a row the previous
- * image wrote), so the previous image still boots and writes on this state
- * (migrations README); the previous image's
- * registry recreates its tables empty and syncs its built-ins on its own
- * boot. Every step is idempotent: a column that exists is not added again, a
- * row with a recipe is not rewritten, a table that is gone is not dropped.
+ * The run leaves `template_json` on a table that has it and never adds it.
+ * The store neither creates nor reads the column any more (DECISIONS 76, lane
+ * cards-drop-template), so a fresh table has none and every check here passes
+ * over its absence; where it remains (mai and host.example.com) it is dropped by hand
+ * (planning/ui-cards/lanes/drop-template.md). Every step is idempotent: a
+ * column that exists is not added again, a row with a recipe is not
+ * rewritten, a table that is gone is not dropped.
  */
 
 /** The template registry's tables, as `2026-10-08-ui-templates-registry` created them (its file is retired with this one). */

@@ -17,8 +17,8 @@ import type { CardVaultTicketGrant } from "./vault-tickets.js";
  * installed the cards at all is a refusal, named.
  *
  * A card goes out as the store reads it (`CardRecord`): a card shown before
- * recipes carries `recipe: { name }` and nothing else for it, the old
- * reference the migration kept beside it being storage only (DECISIONS 60).
+ * recipes carries `recipe: { name }`, the name the migration kept for it, and
+ * nothing else from before recipes (DECISIONS 60 and 76).
  * A card filled from a recipe (DECISIONS 68) goes out without its `recipe`:
  * the chat reads `recipe` as a card shown before recipes and heads and frames
  * such a card its own way (`ui/src/components/ui-cards/chat/head.ts` and

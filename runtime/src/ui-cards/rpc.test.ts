@@ -161,11 +161,15 @@ describe("ui.cards.list", () => {
 });
 
 describe("the wire", () => {
-  // The migration froze a card shown before recipes and kept the old reference beside its recipe for one release
-  // (`2026-10-09-ui-cards-recipes`); the UI reads `recipe` and no other name for it.
+  // The migration froze a card shown before recipes and left the old reference beside its recipe
+  // (`2026-10-09-ui-cards-recipes`), on mai and host.example.com until the column is dropped by hand; the UI reads `recipe` and no
+  // other name for it, and the old reference is never read (DECISIONS 76).
   const OLD_REFERENCE = '{"name":"confirm","version":1,"args":{"title":"Send it?"}}';
+  /** The table as mai and host.example.com still have it: the store's own, with the old column beside it. */
+  const withOldColumn = () => db.exec("ALTER TABLE ui_instances ADD COLUMN template_json TEXT");
 
   it("sends a migrated card's recipe and no other field for it, from get and list", async () => {
+    withOldColumn();
     store.create(card({ recipe: { name: "yes-or-no" } }));
     db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
     const [, got] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
@@ -176,11 +180,12 @@ describe("the wire", () => {
     }
   });
 
-  it("sends a row the previous image wrote in a rollback by its recipe alone, under the name it has now", async () => {
+  it("sends a row holding only the old reference as a card with no recipe: the old column is never read", async () => {
+    withOldColumn();
     store.create(card());
     db.prepare("UPDATE ui_instances SET template_json = ?").run(OLD_REFERENCE);
     const [, payload] = await call(UI_CARDS_GET_METHOD, { uiId: UI_ID });
-    expect((payload as { card: CardRecord }).card).toEqual(card({ recipe: { name: "yes-or-no" } }));
+    expect((payload as { card: CardRecord }).card).toEqual(card());
   });
 
   it("sends a rebuilt migrated card the same way", async () => {

@@ -35,6 +35,11 @@ export const PENDING_PRESS_TTL_MS = 2 * 60 * 1000;
  * Every column, in table order. `verify` of the migration reads this list, and
  * a column added to the DDL without being added here fails that verification
  * on every boot, which is the point.
+ *
+ * A table created before recipes may still carry `template_json` (DECISIONS 60
+ * and 76) until it is dropped by hand (planning/ui-cards/lanes/drop-template.md).
+ * Nothing here names it: every write names its columns and every read picks
+ * its fields, so the store works on a table with it and on one without.
  */
 export const UI_INSTANCES_COLUMNS = [
   "ui_id",
@@ -47,8 +52,6 @@ export const UI_INSTANCES_COLUMNS = [
   "spec_json",
   "data_json",
   "recipe_json",
-  // Read only as a fallback for a row the previous image wrote; dropped a release after DECISIONS 60.
-  "template_json",
   "final_actions_json",
   "wait",
   "round",
@@ -80,7 +83,6 @@ export const UI_INSTANCES_DDL = `
     spec_json TEXT NOT NULL,
     data_json TEXT NOT NULL,
     recipe_json TEXT,
-    template_json TEXT,
     final_actions_json TEXT NOT NULL,
     wait INTEGER NOT NULL DEFAULT 0,
     round INTEGER NOT NULL DEFAULT 1,
@@ -130,12 +132,6 @@ type Row = {
   spec_json: string;
   data_json: string;
   recipe_json: string | null;
-  /**
-   * The column the cards were stored under before recipes (DECISIONS 60), never written now. It stays on every
-   * table for one release so the previous image still boots and writes on this state (migrations README), and a
-   * row that image wrote in a rollback is read through it.
-   */
-  template_json: string | null;
   final_actions_json: string;
   wait: number;
   round: number;
@@ -224,13 +220,14 @@ function parseJson<T>(text: string | null, fallback: T): T {
 
 /**
  * The recipe a stored card came from (`{ name }`, and `filled` for a card filled from one, DECISIONS 68), from its
- * own column, or from the old `template_json` of a row the previous image wrote: only the name is kept, the card
- * being its stored components (DECISIONS 60). A recipe's old name is read as its new one (DECISIONS 75): migration
- * `2026-10-10-ui-cards-recipe-shapes` renamed the rows it found, and a row the previous image writes in a rollback
- * still reaches the chat under the name the recipe has now.
+ * own column: only the name is kept, the card being its stored components (DECISIONS 60). The old `template_json`
+ * is never read (DECISIONS 76): migration `2026-10-09-ui-cards-recipes` copied every name it held into `recipe_json`.
+ * A recipe's old name is read as its new one (DECISIONS 75): migration `2026-10-10-ui-cards-recipe-shapes` renamed
+ * the rows it found, and a row the previous image writes in a rollback still reaches the chat under the name the
+ * recipe has now.
  */
 function recipeOf(row: Row): CardRecord["recipe"] | null {
-  const stored = parseJson<unknown>(row.recipe_json, null) ?? parseJson<unknown>(row.template_json, null);
+  const stored = parseJson<unknown>(row.recipe_json, null);
   const name = stored && typeof stored === "object" ? (stored as { name?: unknown }).name : undefined;
   if (typeof name !== "string" || !name.trim()) {
     return null;

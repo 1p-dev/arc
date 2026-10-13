@@ -46,8 +46,8 @@ export type CardRecipeRef = { name: string; filled?: true };
 /**
  * The key `ui_show` took a card's name under before recipes (DECISIONS 60), the one place it is spelt. It lives on
  * only in transcripts written before them: the rebuild reads it to carry a migrated card through as stored
- * (`rebuild.ts`), and `ui_show` refuses a call that still passes it with the recipe to start from. It goes with
- * the `template_json` column, a release after migration `2026-10-09-ui-cards-recipes`.
+ * (`rebuild.ts`), and `ui_show` refuses a call that still passes it with the recipe to start from. The column the
+ * cards were stored under by it, `template_json`, is gone from the store (DECISIONS 76).
  */
 export const RETIRED_CARD_KEY = "template";
 

@@ -172,7 +172,7 @@ describe("2026-10-09-ui-cards-recipes", () => {
       null,
       null,
     ]);
-    // The components, the data model, the old reference (kept a release for a rollback) and the row's state as they were.
+    // The components, the data model, the old reference (the run leaves it; it is dropped by hand) and the row's state as they were.
     expect(after.map(({ recipe_json: _recipe, ...rest }) => rest)).toEqual(
       before.map(({ recipe_json: _recipe, ...rest }) => rest),
     );
@@ -231,10 +231,15 @@ describe("2026-10-09-ui-cards-recipes", () => {
     expect(migration.verify({ db, log })).toBe(false);
   });
 
-  it("finds a fresh install already there: the table has both columns and there is no registry", () => {
+  it("finds a fresh install already there: the table has its recipe column, no template_json, and there is no registry", () => {
     const db = new DatabaseSync(":memory:");
     migrateEasyDb(db);
     uiInstances.run({ db, log });
+    const fresh = (db.prepare(`PRAGMA table_info(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>).map((c) => c.name);
+    expect(fresh).toContain("recipe_json");
+    expect(fresh).not.toContain("template_json");
+    expect(migration.verify({ db, log })).toBe(true);
+    migration.run({ db, log });
     expect(migration.verify({ db, log })).toBe(true);
     // And an install that never had cards at all.
     const bare = new DatabaseSync(":memory:");

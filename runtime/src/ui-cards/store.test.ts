@@ -5,17 +5,35 @@
  * The case that matters is the double-answer race: two presses on one open
  * card, one `open -> pending` transition wins, the other is refused, and once
  * the winner's row lands the card stays `answered` whatever the loser retries.
+ *
+ * And the two shapes of the table (DECISIONS 76): the store works on one that
+ * still has `template_json` (mai and host.example.com until the column is dropped by hand)
+ * and on one without it, and the hand-run SQL in
+ * planning/ui-cards/lanes/drop-template.md is pinned here against a store held
+ * open across it, as the running gateway's is.
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../canon/a2ui-chat-catalogue.mjs";
 import { migrateEasyDb } from "../easy-db/schema.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migration as recipesMigration } from "../migrations/2026-10-09-ui-cards-recipes.js";
+import { migration as recipeShapesMigration } from "../migrations/2026-10-10-ui-cards-recipe-shapes.js";
+import type { CardBuildDeps } from "./build.js";
+import { buildUiResponseMarker } from "./compose.js";
 import RETIRED_FAN from "./fixtures/retired-fanned-cards.json" with { type: "json" };
+import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
-import type { CardRecord } from "./types.js";
+import { type CardRecord, RETIRED_CARD_KEY } from "./types.js";
 
 const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);
+
+const columnsOf = (target: DatabaseSync): string[] =>
+  (target.prepare("PRAGMA table_info(ui_instances)").all() as Array<{ name: string }>).map((column) => column.name);
 
 function record(overrides: Partial<CardRecord> = {}): CardRecord {
   return {
@@ -81,12 +99,10 @@ describe("ui_instances store", () => {
     expect(store.get(minimal.uiId)).toEqual(minimal);
   });
 
-  it("stores a recipe as its name alone and never writes the old template_json column", () => {
+  it("stores a recipe as its name alone, on a table that has no template_json column (DECISIONS 76)", () => {
     store.create(record());
-    expect(db.prepare("SELECT recipe_json, template_json FROM ui_instances").get()).toEqual({
-      recipe_json: '{"name":"pick-one"}',
-      template_json: null,
-    });
+    expect(db.prepare("SELECT recipe_json FROM ui_instances").get()).toEqual({ recipe_json: '{"name":"pick-one"}' });
+    expect(columnsOf(db)).not.toContain("template_json");
   });
 
   it("reads a recipe's old name as its new one, keeping the filled mark (DECISIONS 75)", () => {
@@ -113,21 +129,6 @@ describe("ui_instances store", () => {
     // reads as it was written.
     db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"deck","filled":true}');
     expect(store.get(fan.uiId)).toEqual({ ...fan, recipe: { name: "deck", filled: true } });
-  });
-
-  it("reads a card the previous image wrote, in a rollback, by the name in its template_json (DECISIONS 60)", () => {
-    // What 0.3.286 inserted: the old reference in template_json, no recipe.
-    store.create(record({ recipe: undefined }));
-    db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"choice-cards","version":1,"args":{"options":[]}}');
-    expect(store.get("ui_abcdefghijklmnopqrst")).toEqual(record({ recipe: { name: "choice-cards" } }));
-    // A template that was a recipe's name reads as that recipe's name now (DECISIONS 75).
-    db.prepare("UPDATE ui_instances SET template_json = ?").run('{"name":"confirm","version":1,"args":{}}');
-    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "yes-or-no" });
-    // A recipe of its own wins, and a reference that names nothing reads as a composed card.
-    db.prepare("UPDATE ui_instances SET recipe_json = ?").run('{"name":"pick-one"}');
-    expect(store.get("ui_abcdefghijklmnopqrst")?.recipe).toEqual({ name: "pick-one" });
-    db.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"version":1}');
-    expect(store.get("ui_abcdefghijklmnopqrst")).not.toHaveProperty("recipe");
   });
 
   it("lists a session's cards oldest first and only that session's", () => {
@@ -274,5 +275,244 @@ describe("the change hook", () => {
     throwing.create(record());
     expect(throwing.transition("ui_abcdefghijklmnopqrst", "open", "closed")?.state).toBe("closed");
     expect(throwing.get("ui_abcdefghijklmnopqrst")?.state).toBe("closed");
+  });
+});
+
+describe("both shapes of the table: with the old template_json column and without it (DECISIONS 76)", () => {
+  /** `ui_instances` as release 0.3.286 created it: the table mai and host.example.com still hold, `template_json` in place. */
+  const PREVIOUS_UI_INSTANCES = `
+    CREATE TABLE ui_instances (
+      ui_id TEXT PRIMARY KEY, version TEXT NOT NULL, catalogue TEXT NOT NULL, session_key TEXT NOT NULL,
+      project_id TEXT, title TEXT NOT NULL, summary TEXT, spec_json TEXT NOT NULL, data_json TEXT NOT NULL,
+      template_json TEXT, final_actions_json TEXT NOT NULL, wait INTEGER NOT NULL DEFAULT 0,
+      round INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1,
+      state TEXT NOT NULL CHECK (state IN ('open', 'pending', 'answered', 'closed')),
+      allowed_senders_json TEXT, chat_pending INTEGER NOT NULL DEFAULT 0, owner_agent_id TEXT, notes TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, answered_entry_id TEXT,
+      transcript_path TEXT, press_key TEXT, pending_since TEXT, stale INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_ui_instances_session ON ui_instances(session_key, created_at);
+    CREATE INDEX idx_ui_instances_pending ON ui_instances(transcript_path) WHERE state = 'pending';
+  `;
+
+  /** The hand-run SQL (planning/ui-cards/lanes/drop-template.md), word for word. */
+  const CHECK_SQL =
+    "SELECT type, name, (length(sql) - length(replace(sql, 'template_json', ''))) / 13 AS mentions FROM sqlite_master WHERE sql LIKE '%template_json%' ORDER BY type, name";
+  const DROP_SQL = "ALTER TABLE ui_instances DROP COLUMN template_json";
+  const VERIFY_COLUMN_SQL = "SELECT COUNT(*) AS still_there FROM pragma_table_info('ui_instances') WHERE name = 'template_json'";
+  const VERIFY_TABLE_SQL = "PRAGMA integrity_check(ui_instances)";
+  const COUNT_SQL = "SELECT COUNT(*) AS cards FROM ui_instances";
+
+  const quiet = { info() {}, warn() {} };
+  const SESSION = "agent:main:main";
+  const UI_ID = "ui_abcdefghijklmnopqrst";
+
+  /** A fresh install, and every database after the drop: the store's own DDL. */
+  function withoutColumn(target = new DatabaseSync(":memory:")): DatabaseSync {
+    migrateEasyDb(target);
+    migration.run({ db: target, log: quiet });
+    return target;
+  }
+
+  /** mai and host.example.com today: the table 0.3.286 made, then every migration since, which leave the column where it is. */
+  function withColumn(target = new DatabaseSync(":memory:")): DatabaseSync {
+    migrateEasyDb(target);
+    target.exec(PREVIOUS_UI_INSTANCES);
+    for (const step of [migration, recipesMigration, recipeShapesMigration]) {
+      step.run({ db: target, log: quiet });
+    }
+    return target;
+  }
+
+  const deps: CardBuildDeps = {
+    validate: validateCardStructure,
+    validateDataModel,
+    limits: LIMITS,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  };
+
+  /** A card sent as components and answered: what the rebuild draws again from the transcript. */
+  function transcript(): TranscriptEntry[] {
+    const at = (second: number) => new Date(T0 + second * 1000).toISOString();
+    const marker = buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: {} });
+    return [
+      {
+        type: "message",
+        id: "a1",
+        parentId: null,
+        timestamp: at(1),
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc1",
+              name: "ui_show",
+              arguments: {
+                title: "Send the report?",
+                components: [
+                  { id: "root", component: "Column", children: ["body", "yes", "no"] },
+                  { id: "body", component: "Text", text: { path: "/body" } },
+                  { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+                  { id: "no", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+                ],
+                data: { body: "Send it?" },
+                finalActions: ["confirm", "cancel"],
+              },
+            },
+          ],
+        },
+      },
+      {
+        type: "message",
+        id: "r1",
+        parentId: "a1",
+        timestamp: at(2),
+        message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] },
+      },
+      {
+        type: "message",
+        id: "u1",
+        parentId: "r1",
+        timestamp: at(3),
+        message: {
+          role: "user",
+          content: [{ type: "text", text: `Send the report?: confirm\n\n${marker}` }],
+          provenance: { kind: "external_user", sourceChannel: "webchat" },
+          clientMessageId: "press-1",
+        },
+      },
+    ];
+  }
+
+  /** Insert, read, update and rebuild one card; what each step read back, for comparing the two shapes. */
+  function roundTrip(target: DatabaseSync) {
+    const cards = createUiInstancesStore({ db: target, now: () => T0 + 60_000 });
+    const inserted = cards.create(record(), { transcriptPath: "/tmp/s.jsonl" });
+    expect(cards.get(UI_ID)).toEqual(inserted);
+    expect(cards.listBySession(SESSION)).toEqual([inserted]);
+
+    const pending = cards.transition(UI_ID, "open", "pending", { expectRevision: 1, pressKey: "press-1", pendingSince: new Date(T0).toISOString() });
+    const answered = cards.transition(UI_ID, "pending", "answered", { data: { plan: "free" }, answeredEntryId: "u1" });
+    expect(pending?.state).toBe("pending");
+    expect(answered).toMatchObject({ state: "answered", data: { plan: "free" }, answeredEntryId: "u1", recipe: { name: "pick-one" } });
+
+    const rebuilt = rebuildSessionCards({ entries: transcript(), sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => cards.get(uiId) });
+    expect(rebuilt).toHaveLength(1);
+    expect(rebuilt[0]).toMatchObject({ uiId: UI_ID, state: "answered", answeredEntryId: "u1", data: { body: "Send it?" } });
+    cards.replaceSession(SESSION, rebuilt);
+    expect(cards.listBySession(SESSION)).toEqual(rebuilt);
+    expect(cards.lockInfo(UI_ID)?.transcriptPath).toBe("/tmp/s.jsonl");
+    return { inserted, answered, rebuilt: cards.listBySession(SESSION) };
+  }
+
+  it("inserts, reads, updates and rebuilds a card on a table without the column, as a fresh database has it", () => {
+    const fresh = withoutColumn();
+    expect(columnsOf(fresh)).not.toContain("template_json");
+    expect(recipesMigration.verify({ db: fresh, log: quiet })).toBe(true);
+    roundTrip(fresh);
+  });
+
+  it("inserts, reads, updates and rebuilds a card on a table that still has the column, as mai and host.example.com do, and never writes it", () => {
+    const legacy = withColumn();
+    expect(columnsOf(legacy)).toContain("template_json");
+    expect(migration.verify({ db: legacy, log: quiet })).toBe(true);
+    const there = roundTrip(legacy);
+    // The same card, the same reads, whichever shape the table has.
+    expect(there).toEqual(roundTrip(withoutColumn()));
+    expect(legacy.prepare("SELECT template_json FROM ui_instances").all()).toEqual([{ template_json: null }]);
+  });
+
+  it("reads a card the migration froze by its recipe, and never reads the old reference beside it", () => {
+    const legacy = withColumn();
+    // What 0.3.286 stored for a card shown from a template, then what the migrations made of it.
+    legacy
+      .prepare(
+        `INSERT INTO ui_instances (ui_id, version, catalogue, session_key, title, spec_json, data_json, template_json, final_actions_json, wait, state, created_at, updated_at)
+         VALUES (?, 'v0.9.1', 'easy-chat@1', ?, 'Send the report?', '{"components":[]}', '{}', ?, '["confirm"]', 1, 'answered', 't0', 't0')`,
+      )
+      .run(UI_ID, SESSION, '{"name":"confirm","version":1,"args":{}}');
+    recipesMigration.run({ db: legacy, log: quiet });
+    recipeShapesMigration.run({ db: legacy, log: quiet });
+    const cards = createUiInstancesStore({ db: legacy, now: () => T0 });
+    expect(cards.get(UI_ID)?.recipe).toEqual({ name: "yes-or-no" });
+    expect(cards.get(UI_ID)).not.toHaveProperty(RETIRED_CARD_KEY);
+
+    // The rebuild carries it through as stored; the old reference is not carried into the row it writes.
+    const oldCall: TranscriptEntry[] = [
+      { type: "message", id: "a1", parentId: null, timestamp: "t0", message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { [RETIRED_CARD_KEY]: "confirm", title: "Send the report?" } }] } },
+      { type: "message", id: "r1", parentId: "a1", timestamp: "t0", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting" }) }] } },
+    ];
+    const before = cards.get(UI_ID);
+    cards.replaceSession(SESSION, rebuildSessionCards({ entries: oldCall, sessionKey: SESSION, agentId: "main", deps, stored: (uiId) => cards.get(uiId) }));
+    expect(cards.get(UI_ID)).toEqual(before);
+    expect(legacy.prepare("SELECT template_json FROM ui_instances").get()).toEqual({ template_json: null });
+
+    // A row holding the old reference and no recipe (what the template image wrote) reads as a card with none.
+    legacy.prepare("UPDATE ui_instances SET recipe_json = NULL, template_json = ?").run('{"name":"confirm","version":1,"args":{}}');
+    expect(cards.get(UI_ID)).not.toHaveProperty("recipe");
+  });
+
+  describe("the hand-run drop, on a file in WAL mode with the store held open across it", () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "ui-cards-drop-template-"));
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** Open a connection the way the gateway opens easy.db (`easy-db/database.ts`). */
+    function open(file: string): DatabaseSync {
+      const connection = new DatabaseSync(file);
+      connection.exec("PRAGMA journal_mode = WAL;");
+      connection.exec("PRAGMA foreign_keys = ON;");
+      connection.exec("PRAGMA busy_timeout = 5000;");
+      return connection;
+    }
+
+    it("finds the column named once, by its own table; drops it; and the open store reads, writes, updates and rebuilds after", () => {
+      const file = path.join(dir, "easy.db");
+      // The gateway's connection, its statements prepared, a card stored before the drop.
+      const gateway = withColumn(open(file));
+      const cards = createUiInstancesStore({ db: gateway, now: () => T0 });
+      cards.create(record());
+
+      // The operator's connection, as the sqlite3 shell opens it.
+      const shell = new DatabaseSync(file);
+      shell.exec("PRAGMA busy_timeout = 5000;");
+      expect(shell.prepare(CHECK_SQL).all()).toEqual([{ type: "table", name: "ui_instances", mentions: 1 }]);
+      const count = shell.prepare(COUNT_SQL).get();
+      shell.exec(DROP_SQL);
+      expect(shell.prepare(VERIFY_COLUMN_SQL).get()).toEqual({ still_there: 0 });
+      expect(shell.prepare(COUNT_SQL).get()).toEqual(count);
+      expect(shell.prepare(VERIFY_TABLE_SQL).all()).toEqual([{ integrity_check: "ok" }]);
+      expect(shell.prepare(CHECK_SQL).all()).toEqual([]);
+      shell.close();
+
+      // The gateway's store, opened before the drop, goes on without a restart.
+      expect(cards.get(UI_ID)).toEqual(record());
+      // The columns a fresh table has, recipe_json last where the migration added it.
+      expect(columnsOf(gateway).toSorted()).toEqual(columnsOf(withoutColumn()).toSorted());
+      cards.deleteBySession(SESSION);
+      roundTrip(gateway);
+      // Every migration that reads the table still finds it done.
+      for (const step of [migration, recipesMigration, recipeShapesMigration]) {
+        expect(step.verify({ db: gateway, log: quiet })).toBe(true);
+      }
+      gateway.close();
+    });
+
+    it("shows an index, trigger or view that names the column, and SQLite refuses the drop while one does", () => {
+      const legacy = withColumn(open(path.join(dir, "easy.db")));
+      legacy.exec("CREATE INDEX idx_ui_instances_template ON ui_instances(template_json)");
+      expect(legacy.prepare(CHECK_SQL).all()).toEqual([
+        { type: "index", name: "idx_ui_instances_template", mentions: 1 },
+        { type: "table", name: "ui_instances", mentions: 1 },
+      ]);
+      expect(() => legacy.exec(DROP_SQL)).toThrow(/template_json/);
+      expect(columnsOf(legacy)).toContain("template_json");
+      legacy.close();
+    });
   });
 });
