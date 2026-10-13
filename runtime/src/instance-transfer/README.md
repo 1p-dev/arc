@@ -1,6 +1,6 @@
 # Instance transfer
 
-A consumer-owned, authenticated pull of a set of files between two Easy instances. Import only `index.ts`. The component does not import A2A, deliver offers, resolve workspaces, speak to users, or schedule maintenance. It runs transfers in the background and persists their progress in `easy.db`.
+A consumer-owned, authenticated pull of a set of files between two Player One instances. Import only `index.ts`. The component does not import A2A, deliver offers, resolve workspaces, speak to users, or schedule maintenance. It runs transfers in the background and persists their progress in `easy.db`.
 
 ## Wiring a consumer
 

@@ -9,7 +9,7 @@ metadata:
         "emoji": "💾",
         "events": ["command:new", "command:reset"],
         "requires": { "config": ["workspace.dir"] },
-        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Easy" }],
+        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Player One" }],
       },
   }
 ---

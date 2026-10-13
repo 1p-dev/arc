@@ -8,7 +8,7 @@ metadata:
       {
         "emoji": "📝",
         "events": ["command"],
-        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Easy" }],
+        "install": [{ "id": "bundled", "kind": "bundled", "label": "Bundled with Player One" }],
       },
   }
 ---

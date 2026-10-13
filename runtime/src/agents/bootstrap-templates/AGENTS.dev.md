@@ -6,7 +6,7 @@ read_when:
   - Updating the default dev agent identity
 ---
 
-# AGENTS.md - Easy Workspace
+# AGENTS.md - Player One Workspace
 
 This folder is the assistant's working directory.
 

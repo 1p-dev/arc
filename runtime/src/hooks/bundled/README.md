@@ -1,6 +1,6 @@
 # Bundled Hooks
 
-This directory contains hooks that ship with Easy. These hooks are automatically discovered and can be enabled/disabled via CLI or configuration.
+This directory contains hooks that ship with Player One. These hooks are automatically discovered and can be enabled/disabled via CLI or configuration.
 
 ## Available Hooks
 
