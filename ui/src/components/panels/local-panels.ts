@@ -109,6 +109,15 @@ function closeLocalTab(scope: string, tabId: string): void {
   });
 }
 
+function retargetLocalTab(scope: string, tabId: string, input: { title: string; source: PanelTab["source"] }): void {
+  commit(scope, (state) => {
+    if (!state.tabs.some((t) => t.id === tabId)) return state;
+    // Another file in the same place: what the last one showed (its reading position) does not carry over.
+    const tabs = state.tabs.map((t) => (t.id === tabId ? { ...t, title: input.title, source: input.source, view: undefined } : t));
+    return { ...state, tabs };
+  });
+}
+
 function saveLocalView(scope: string, tabId: string, patch: PanelTabView): void {
   commit(scope, (state) => {
     const tab = state.tabs.find((t) => t.id === tabId);
@@ -176,11 +185,17 @@ export function useLocalPanels(scope: string | null, onFileSaved?: (tabId: strin
     },
     [scope],
   );
+  const retarget = useCallback(
+    (tabId: string, input: { title: string; source: PanelTab["source"] }) => {
+      if (scope) retargetLocalTab(scope, tabId, input);
+    },
+    [scope],
+  );
   const fileSaved = useCallback((tabId: string, path: string) => onFileSaved?.(tabId, path), [onFileSaved]);
   const activeTab = useMemo(() => state.tabs.find((t) => t.id === state.activeTabId) ?? null, [state]);
 
   return useMemo(
-    () => ({ state, loaded: true, activeTab, open, focus, close, saveView, fileSaved }),
-    [state, activeTab, open, focus, close, saveView, fileSaved],
+    () => ({ state, loaded: true, activeTab, open, focus, close, saveView, fileSaved, retarget }),
+    [state, activeTab, open, focus, close, saveView, fileSaved, retarget],
   );
 }

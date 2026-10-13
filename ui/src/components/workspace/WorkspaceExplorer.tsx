@@ -18,6 +18,15 @@ import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
 import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
 import { fileTabTitle, usePageTabs } from "@/components/panels/page-tabs-context";
+import {
+  WORKSPACE_SORT_DIR_STORAGE,
+  WORKSPACE_SORT_KEY_STORAGE,
+  readWorkspaceSortDir,
+  readWorkspaceSortKey,
+  sortWorkspaceEntries,
+  type WorkspaceSortDir,
+  type WorkspaceSortKey,
+} from "@/components/workspace/workspace-sort";
 import CloudFolderModal from "@/components/workspace/CloudFolderModal";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -223,24 +232,16 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Column sort state (persisted to localStorage)
-  type SortKey = "name" | "size" | "date";
-  type SortDir = "asc" | "desc";
-  const SORT_KEYS: SortKey[] = ["name", "size", "date"];
-  const SORT_DIRS: SortDir[] = ["asc", "desc"];
-  const [sortKey, setSortKeyRaw] = useState<SortKey>(() => {
-    const v = localStorage.getItem("workspace-sort-key");
-    return v && SORT_KEYS.includes(v as SortKey) ? (v as SortKey) : "date";
-  });
-  const [sortDir, setSortDirRaw] = useState<SortDir>(() => {
-    const v = localStorage.getItem("workspace-sort-dir");
-    return v && SORT_DIRS.includes(v as SortDir) ? (v as SortDir) : "desc";
-  });
-  const setSortKey = useCallback((k: SortKey) => { setSortKeyRaw(k); localStorage.setItem("workspace-sort-key", k); }, []);
+  // Column sort state (persisted to localStorage, shared with a file tab's previous and next: workspace-sort.ts)
+  type SortKey = WorkspaceSortKey;
+  type SortDir = WorkspaceSortDir;
+  const [sortKey, setSortKeyRaw] = useState<SortKey>(readWorkspaceSortKey);
+  const [sortDir, setSortDirRaw] = useState<SortDir>(readWorkspaceSortDir);
+  const setSortKey = useCallback((k: SortKey) => { setSortKeyRaw(k); localStorage.setItem(WORKSPACE_SORT_KEY_STORAGE, k); }, []);
   const setSortDir = useCallback((d: SortDir | ((prev: SortDir) => SortDir)) => {
     setSortDirRaw((prev) => {
       const next = typeof d === "function" ? d(prev) : d;
-      localStorage.setItem("workspace-sort-dir", next);
+      localStorage.setItem(WORKSPACE_SORT_DIR_STORAGE, next);
       return next;
     });
   }, []);
@@ -273,30 +274,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   }, [sortKey, setSortDir, setSortKey]);
 
-  const sortedEntries = useMemo(() => {
-    const sorted = [...entries];
-    sorted.sort((a, b) => {
-      // Directories always before files
-      if (a.kind !== b.kind) return a.kind === "directory" ? -1 : 1;
-      let cmp = 0;
-      switch (sortKey) {
-        case "name":
-          cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-          break;
-        case "size": {
-          const aVal = a.kind === "directory" ? (a.childCount ?? 0) : (a.size ?? 0);
-          const bVal = b.kind === "directory" ? (b.childCount ?? 0) : (b.size ?? 0);
-          cmp = aVal - bVal;
-          break;
-        }
-        case "date":
-          cmp = (a.modifiedAt || "").localeCompare(b.modifiedAt || "");
-          break;
-      }
-      return sortDir === "asc" ? cmp : -cmp;
-    });
-    return sorted;
-  }, [entries, sortKey, sortDir]);
+  const sortedEntries = useMemo(() => sortWorkspaceEntries(entries, sortKey, sortDir), [entries, sortKey, sortDir]);
 
   // Build a lookup: localSubPath -> mount, for the cloud icon
   const mountByPath = useMemo(() => {

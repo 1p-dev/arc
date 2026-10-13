@@ -11,6 +11,9 @@ import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane"
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
+import { readWorkspaceSortDir, readWorkspaceSortKey, sortWorkspaceEntries } from "@/components/workspace/workspace-sort";
+import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
+import { fileTabTitle } from "./page-tabs-context";
 import { ScrollMemory } from "./scroll-memory";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
@@ -355,7 +358,7 @@ function PanelTabContent({
   switch (tab.kind) {
     case "file":
       return workspaceId && path ? (
-        <>
+        <FileTabSteps tab={tab} workspaceId={workspaceId} path={path} panels={panels}>
         {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path })} /> : null}
         <ScrollMemory
           saved={typeof tab.view?.scroll === "number" ? tab.view.scroll : undefined}
@@ -375,7 +378,7 @@ function PanelTabContent({
             line={typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
           />
         </ScrollMemory>
-        </>
+        </FileTabSteps>
       ) : (
         <Unsupported tab={tab} />
       );
@@ -483,13 +486,10 @@ function FolderTab({
     [show],
   );
   const onFileKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    const el = event.target as HTMLElement;
-    // Arrow keys in a field, an editor or a menu are theirs.
-    if (el.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='slider']")) return;
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const direction = stepDirection(event);
+    if (!direction) return;
     event.preventDefault();
-    step(event.key === "ArrowLeft" ? neighbours?.prev : neighbours?.next);
+    step(direction < 0 ? neighbours?.prev : neighbours?.next);
   };
   const crumbs = openFile ? openFile.split("/") : [];
   // A folder in the open file's path goes back to the listing at that folder (operator, 2026-10-13).
@@ -573,6 +573,106 @@ function FolderTab({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** ← and → step through the files, unless the key belongs to a field, an editor or a menu under it. */
+function stepDirection(event: React.KeyboardEvent<HTMLElement>): -1 | 1 | 0 {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return 0;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return 0;
+  const el = event.target as HTMLElement;
+  if (el.closest("input, textarea, select, [contenteditable='true'], [role='menu'], [role='slider'], video, audio")) return 0;
+  return event.key === "ArrowLeft" ? -1 : 1;
+}
+
+/** The files in a file's folder, in the order the person's workspace listing shows them (workspace-sort.ts). */
+function useFolderNeighbours(workspaceId: string | null, path: string) {
+  const api = useJobsApi();
+  const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  const [files, setFiles] = useState<WorkspaceDirEntry[] | null>(null);
+  useEffect(() => {
+    if (!workspaceId) return;
+    let cancelled = false;
+    api
+      .listNamedWorkspaceFiles(workspaceId, dir, false)
+      .then((result) => {
+        if (cancelled) return;
+        const sorted = sortWorkspaceEntries(result.entries, readWorkspaceSortKey(), readWorkspaceSortDir());
+        setFiles(sorted.filter((entry) => entry.kind === "file"));
+      })
+      .catch(() => {
+        if (!cancelled) setFiles(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspaceId, dir]);
+  return useMemo(() => {
+    if (!files) return null;
+    const index = files.findIndex((file) => file.path === path);
+    return {
+      prev: index > 0 ? files[index - 1] : null,
+      next: index >= 0 && index < files.length - 1 ? files[index + 1] : null,
+      index,
+      count: files.length,
+    };
+  }, [files, path]);
+}
+
+/**
+ * Previous and next file on a page's file tab, on the band and with ← and →, so a folder can be gone through like a
+ * slideshow (operator, 2026-10-13: "the left right buttons on the preview should show", as the retired pop-up had).
+ * The next file takes this tab's place (`retarget`). Only a page's own tabs: a chat's tabs are the agent's to follow,
+ * and its Files tab has these already.
+ */
+function FileTabSteps({
+  tab,
+  workspaceId,
+  path,
+  panels,
+  children,
+}: {
+  tab: PanelTab;
+  workspaceId: string;
+  path: string;
+  panels: PanelsApi;
+  children: ReactNode;
+}) {
+  const { retarget } = panels;
+  const neighbours = useFolderNeighbours(retarget ? workspaceId : null, path);
+  const slot = usePanelControlsSlot();
+  const step = useCallback(
+    (to: WorkspaceDirEntry | null | undefined) => {
+      if (!to || !retarget) return;
+      retarget(tab.id, { title: fileTabTitle(to.path), source: { workspaceId, path: to.path } });
+    },
+    [retarget, tab.id, workspaceId],
+  );
+  if (!retarget) return <>{children}</>;
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const direction = stepDirection(event);
+    if (!direction) return;
+    event.preventDefault();
+    step(direction < 0 ? neighbours?.prev : neighbours?.next);
+  };
+  return (
+    // Focusable, so a click anywhere in the file puts the arrow keys here.
+    <div className="h-full outline-none" tabIndex={-1} onKeyDown={onKeyDown}>
+      {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
+        <PanelBandControls slot={slot ?? null}>
+          <button type="button" onClick={() => step(neighbours.prev)} disabled={!neighbours.prev} className={PANEL_BAND_BUTTON} title="Previous file (←)" aria-label="Previous file">
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {neighbours.index + 1} / {neighbours.count}
+          </span>
+          <button type="button" onClick={() => step(neighbours.next)} disabled={!neighbours.next} className={PANEL_BAND_BUTTON} title="Next file (→)" aria-label="Next file">
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </PanelBandControls>
+      ) : null}
+      {children}
     </div>
   );
 }
