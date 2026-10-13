@@ -52,7 +52,7 @@ const getConfigPath = (): string => resolveEasyConfigPath();
 const statePath = easyStatePath;
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { createReadStream, readFileSync } from "fs";
-import { appendFile, lstat, mkdir, readFile, readdir, rename, rm, stat, truncate, writeFile } from "fs/promises";
+import { appendFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, truncate, writeFile } from "fs/promises";
 import type { IncomingMessage, ServerResponse } from "http";
 import * as path from "path";
 
@@ -1083,6 +1083,30 @@ async function ensureWorkspaceUploadTarget(
   }
 }
 
+/**
+ * The file a read serves, judged by what is on disk: its real path, every
+ * symlink followed, must stay inside the root's real path. The lexical check
+ * before it only catches `..` in the request; a symlink inside the tree that
+ * leads out of it (planted, or swapped in after a link to the file was shared)
+ * passed it and was followed (planning/panels B29). Workspaces hold no
+ * symlinks out by design: mounts are synced copies.
+ */
+async function realFileWithin(
+  root: string,
+  abs: string,
+): Promise<{ ok: true; path: string } | { ok: false; status: 403 | 404 }> {
+  let realRoot: string;
+  let realTarget: string;
+  try {
+    [realRoot, realTarget] = await Promise.all([realpath(root), realpath(abs)]);
+  } catch {
+    return { ok: false, status: 404 };
+  }
+  return realTarget !== realRoot && isWithin(realRoot, realTarget)
+    ? { ok: true, path: realTarget }
+    : { ok: false, status: 403 };
+}
+
 async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> {
   // Handle CORS preflight (triggered by the Authorization header).
   if (req.method === "OPTIONS") {
@@ -1133,10 +1157,18 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
     res.end("Forbidden");
     return;
   }
+  const contained = await realFileWithin(workspaceBase, abs);
+  if (!contained.ok) {
+    res.writeHead(contained.status, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end(contained.status === 403 ? "Forbidden" : "File not found");
+    return;
+  }
+  // Read through the real path from here on, so the file served is the one just checked.
+  const realAbs = contained.path;
 
   let fileStat: Awaited<ReturnType<typeof stat>>;
   try {
-    fileStat = await stat(abs);
+    fileStat = await stat(realAbs);
     if (!fileStat.isFile()) {
       res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
       res.end("Not a file");
@@ -1149,7 +1181,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
 
   const wantsPowerPointPreview = url.searchParams.get("preview") === "pdf";
-  let responsePath = abs;
+  let responsePath = realAbs;
   let mime = workspaceFileMime(abs);
   let fileSize = fileStat.size;
   if (wantsPowerPointPreview) {
@@ -1159,7 +1191,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
       return;
     }
     try {
-      responsePath = await renderPowerPointPreviewPdf(abs);
+      responsePath = await renderPowerPointPreviewPdf(realAbs);
       const previewStat = await stat(responsePath);
       mime = "application/pdf";
       fileSize = previewStat.size;
@@ -1287,10 +1319,17 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     res.end("Forbidden");
     return;
   }
+  const contained = await realFileWithin(mediaRoot, abs);
+  if (!contained.ok) {
+    res.writeHead(contained.status, { ...CORS_HEADERS, "Content-Type": "text/plain" });
+    res.end(contained.status === 403 ? "Forbidden" : "File not found");
+    return;
+  }
+  const realAbs = contained.path;
 
   let fileStat: Awaited<ReturnType<typeof stat>>;
   try {
-    fileStat = await stat(abs);
+    fileStat = await stat(realAbs);
     if (!fileStat.isFile()) {
       res.writeHead(400, { ...CORS_HEADERS, "Content-Type": "text/plain" });
       res.end("Not a file");
@@ -1313,7 +1352,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     "Content-Disposition": buildContentDisposition(basename(abs), "inline"),
     "Cache-Control": "private, max-age=86400, immutable",
   });
-  createReadStream(abs).pipe(res);
+  createReadStream(realAbs).pipe(res);
 }
 
 async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
