@@ -2,7 +2,7 @@
 name: interactive-page
 tags: [interactive, page, html, form, picker, preview, ui, drawing, upload, drag-drop, choice, widget]
 description: "Build an interactive web page (HTML + CSS + JS) that the operator opens in a tab beside the chat, interacts with, and that sends results back into your chat session. Use when chat markdown can't render what you need: pickers, custom forms, drawing pads, file drops, choice grids, drag-drop, audio controls, anything that's a real UI not just text."
-keywords: ["interactive page", "choice page", "custom UI", "form", "picker", "html ui", "page callback", "hosted page", "Player One.message", "Player One.reply"]
+keywords: ["interactive page", "choice page", "custom UI", "form", "picker", "html ui", "page callback", "hosted page", "Easy.message", "Easy.reply"]
 metadata:
   {"easy": {"emoji": "🪟"}}
 disable-model-invocation: true
@@ -40,9 +40,9 @@ The page includes the shim and calls back.
 ### Page-side API (`window.Player One`)
 
 ```js
-Player One.message(text, data?)  // free-form: lands as a normal user turn in your chat
-Player One.reply(text, data?)    // structured: lands wrapped in [[e:web-page-reply mount=<id>]]
-Player One.post({ kind, text, data })  // raw form
+Easy.message(text, data?)  // free-form: lands as a normal user turn in your chat
+Easy.reply(text, data?)    // structured: lands wrapped in [[e:web-page-reply mount=<id>]]
+Easy.post({ kind, text, data })  // raw form
 ```
 
 `data` is any JSON-serialisable value (object, array, primitive). Cap: 256 KB total body. Returns a promise that resolves to `{ ok: true, kind, injected: true }` or rejects with an error message.
@@ -70,7 +70,7 @@ workspace_write_file(id, "style.css", "...")
 workspace_write_file(id, "main.js", `
 document.querySelectorAll("button[data-color]").forEach(btn => {
   btn.addEventListener("click", () => {
-    Player One.reply("Picked " + btn.dataset.color, { hex: btn.dataset.color });
+    Easy.reply("Picked " + btn.dataset.color, { hex: btn.dataset.color });
   });
 });
 `)
@@ -90,7 +90,7 @@ result carries the sentence in its `notice` field.
 
 ## What lands in your chat
 
-`Player One.message("text", { foo: 1 })` →
+`Easy.message("text", { foo: 1 })` →
 
 ```
 text
@@ -101,7 +101,7 @@ text
 ```
 ```
 
-`Player One.reply("Picked #FF6B6B", { hex: "#FF6B6B" })` →
+`Easy.reply("Picked #FF6B6B", { hex: "#FF6B6B" })` →
 
 ```
 [[e:web-page-reply mount=<guid>]]
@@ -138,7 +138,7 @@ What this does NOT cover: anyone with the URL can fetch the page (it's the opera
 
 ## Limits
 
-- 256 KB max JSON body per post (text + data). For larger payloads, the page should `workspace_write_file` via a separate mechanism, then `Player One.reply` a pointer.
+- 256 KB max JSON body per post (text + data). For larger payloads, the page should `workspace_write_file` via a separate mechanism, then `Easy.reply` a pointer.
 - Multipart/file-upload POSTs are not supported on this endpoint. Encode small files as base64 in `data`, or use a separate upload path.
 - The mount is persistent across runtime restart. The post-token lives in `<stateDir>/site-mounts.json`.
 
@@ -146,8 +146,8 @@ What this does NOT cover: anyone with the URL can fetch the page (it's the opera
 
 | The user does… | Page calls… | You handle… |
 |---|---|---|
-| Picks one of N options | `Player One.reply(label, { choice: key })` | Read `[[e:web-page-reply]]` marker + JSON, branch on `choice` |
-| Fills a form and submits | `Player One.reply("Submitted", values)` | Treat `values` as the answer to your earlier ask |
-| Pastes/uploads a file | `Player One.message("Added file", { name, base64 })` | Decode and process in workspace |
-| Triggers a side action | `Player One.message("Clicked export")` | React in your next turn |
-| Drags items into order | `Player One.reply("Reordered", { order: [...] })` | Persist the new order |
+| Picks one of N options | `Easy.reply(label, { choice: key })` | Read `[[e:web-page-reply]]` marker + JSON, branch on `choice` |
+| Fills a form and submits | `Easy.reply("Submitted", values)` | Treat `values` as the answer to your earlier ask |
+| Pastes/uploads a file | `Easy.message("Added file", { name, base64 })` | Decode and process in workspace |
+| Triggers a side action | `Easy.message("Clicked export")` | React in your next turn |
+| Drags items into order | `Easy.reply("Reordered", { order: [...] })` | Persist the new order |
