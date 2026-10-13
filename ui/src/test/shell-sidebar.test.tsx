@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -357,12 +357,24 @@ describe("the one icon and the aside", () => {
     expect(aside()).toHaveAttribute("data-sidebar-state", "hidden");
     const icon = screen.getByRole("button", { name: "Show sidebar" });
     expect(icon.parentElement!.className).toBe("absolute left-3 top-2.5 z-50");
-    fireEvent.click(icon);
+    fireEvent.click(icon, { detail: 1 });
     expect(state()).toContain("|override|peek");
     expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
-    fireEvent.click(icon);
+    fireEvent.click(icon, { detail: 1 });
     expect(state()).toContain("|override|peek");
     expect(aside()).toHaveAttribute("data-sidebar-state", "peek");
+  });
+
+  it("lets the keyboard put the floating sidebar away: Escape closes it and gives the focus back to the icon (2026-10-13 audit)", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "wide preview" }));
+    const icon = screen.getByRole("button", { name: "Show sidebar" });
+    fireEvent.click(icon, { detail: 0 });
+    expect(state()).toContain("|override|peek");
+    act(() => icon.focus());
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(state()).toContain("|override|rest");
+    expect(document.activeElement).toBe(icon);
   });
 
   it("never pins from a press inside the floating sidebar while tabs are open, nor writes the persisted choice", () => {

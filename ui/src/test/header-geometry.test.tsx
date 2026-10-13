@@ -197,11 +197,17 @@ describe("the one sidebar icon", () => {
     // Beside tabs it is a round item on the floating row's surface, like the chat's centred pill.
     expect(restore.className).toContain("shell-float");
     expect(restore.className).not.toContain("md:bg-transparent");
-    fireEvent.click(restore);
+    fireEvent.click(restore, { detail: 1 });
     expect(screen.getByTestId("state")).toHaveTextContent("override+peek");
-    // A second click is ignored rather than closing it under the pointer.
-    fireEvent.click(restore);
+    // Out, the icon says so (the 2026-10-13 accessibility audit).
+    expect(restore).toHaveAttribute("aria-expanded", "true");
+    expect(restore).toHaveAccessibleName("Hide sidebar");
+    // A second pointer click is ignored rather than closing it under the pointer.
+    fireEvent.click(restore, { detail: 1 });
     expect(screen.getByTestId("state")).toHaveTextContent("override+peek");
+    // A keyboard press (a click with no pointer) puts it away again.
+    fireEvent.click(restore, { detail: 0 });
+    expect(screen.getByTestId("state")).toHaveTextContent(/^override$/);
     expect(localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY)).toBe("0");
   });
 

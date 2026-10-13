@@ -1370,7 +1370,8 @@ function ChatArtifactWorkspaceView({
                   // not the rounded pill), in a shorter bar (no extra vertical
                   // padding -- the bar height is the button height).
                   <div className="flex items-center justify-between border-b border-border">
-                    <div className="flex items-center">
+                    {/* The phone's two views, said as tabs, with the one on screen selected (the 2026-10-13 audit). */}
+                    <div className="flex items-center" role="tablist" aria-label="Chat and tabs">
                       {([
                         { value: "chat", label: "Chat", icon: true },
                         { value: "canvas", label: "Preview", icon: false },
@@ -1378,6 +1379,8 @@ function ChatArtifactWorkspaceView({
                         <button
                           key={t.value}
                           type="button"
+                          role="tab"
+                          aria-selected={mobileTab === t.value}
                           onClick={() => setMobileTab(t.value)}
                           className={cn(
                             "shrink-0 flex items-center gap-1.5 px-2.5 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap",
@@ -1484,6 +1487,9 @@ function ChatArtifactWorkspaceView({
                       <PanelResizeHandle
                         disabled={!rightPanelVisible}
                         onDragging={setDividerDragging}
+                        // Named, and a stop for the keyboard only while there is a split to move (the 2026-10-13 audit).
+                        aria-label="Resize the chat and the tabs"
+                        tabIndex={rightPanelVisible ? 0 : -1}
                         className={cn(
                           "flex w-px bg-border",
                           "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
@@ -1535,6 +1541,7 @@ function ChatArtifactWorkspaceView({
                             ? `Show the tabs (${panels.state.tabs.length}) (${PANEL_SHORTCUT_LABEL})`
                             : `Open the files (${PANEL_SHORTCUT_LABEL})`
                       }
+                      aria-expanded={hasTabs}
                       aria-label={
                         hasTabs
                           ? "Hide the tabs"

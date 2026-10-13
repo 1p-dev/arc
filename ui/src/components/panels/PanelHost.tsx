@@ -82,8 +82,40 @@ export default function PanelHost({
   }, []);
   const retractBandSoon = useCallback(() => {
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setBandRevealed(false), BAND_RETRACT_MS);
+    hideTimer.current = setTimeout(() => {
+      // Keyboard focus in the band holds it out: retracting would move what the person is on off the screen.
+      if (hostRef.current?.querySelector("[data-panels-band]")?.contains(document.activeElement)) return;
+      setBandRevealed(false);
+    }, BAND_RETRACT_MS);
   }, []);
+  // Focus leaving the band entirely lets it go, as the pointer leaving does; moving between its controls does not.
+  const onBandBlur = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>) => {
+      if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+      retractBandSoon();
+    },
+    [retractBandSoon],
+  );
+
+  // Closing a tab removes what had focus; it moves to the tab now shown, or to the chat when none is left
+  // (the 2026-10-13 accessibility audit). Only when focus was in the tabs, so a close the agent made moves nothing.
+  const closeTab = useCallback(
+    (tabId: string) => {
+      const host = hostRef.current;
+      const hadFocus = Boolean(host?.contains(document.activeElement));
+      const last = state.tabs.length <= 1;
+      close(tabId);
+      if (!hadFocus) return;
+      requestAnimationFrame(() => {
+        const next = last
+          ? document.querySelector<HTMLElement>(".composer-root textarea, .composer-root [contenteditable='true']")
+          : (hostRef.current?.querySelector<HTMLElement>("[data-panels-tab] button[aria-current='true']") ??
+            hostRef.current?.querySelector<HTMLElement>("[data-panels-band] button"));
+        next?.focus();
+      });
+    },
+    [close, state.tabs.length],
+  );
   useEffect(() => {
     if (!fullscreen) setBandRevealed(false);
   }, [fullscreen]);
@@ -111,14 +143,15 @@ export default function PanelHost({
       <ResponsiveTabHeader
         data-panels-band=""
         data-revealed={fullscreen ? String(bandRevealed) : undefined}
-        aria-label="Tabs"
+        role="group"
+        aria-label="Tabs beside the chat"
         overflowLabel="More tabs"
         // The overflow menu is for tabs; a lone title is not one.
         overflowTabs={state.tabs.length >= 2}
         onPointerEnter={fullscreen ? revealBand : undefined}
         onPointerLeave={fullscreen ? retractBandSoon : undefined}
         onFocus={fullscreen ? revealBand : undefined}
-        onBlur={fullscreen ? retractBandSoon : undefined}
+        onBlur={fullscreen ? onBandBlur : undefined}
         className={cn(
           BAND_HEIGHT,
           // The page gutter is for pages; beside the chat the strip starts near the panel's edge.
@@ -159,7 +192,7 @@ export default function PanelHost({
             {activeTab ? (
               <button
                 type="button"
-                onClick={() => close(activeTab.id)}
+                onClick={() => closeTab(activeTab.id)}
                 className={PANEL_BAND_BUTTON}
                 title="Close this tab"
                 aria-label={`Close this tab (${activeTab.title})`}
@@ -181,29 +214,40 @@ export default function PanelHost({
                   key={tab.id}
                   asChild
                   active={active}
+                  // The visible tab is said by its title button, which takes the focus; the wrapper is only layout.
+                  aria-current={undefined}
                   className="group/tab gap-0.5 pr-1.5 sm:pr-2"
                   // A middle click closes a tab, as a browser's does.
                   onAuxClick={(event) => {
                     if (event.button === 1) {
                       event.preventDefault();
-                      close(tab.id);
+                      closeTab(tab.id);
                     }
                   }}
                 >
                   <div data-panels-tab={tab.id}>
-                    <button type="button" className="min-w-0 max-w-[14rem] truncate text-left" title={tab.title} onClick={() => focus(tab.id)}>
+                    <button
+                      type="button"
+                      className="min-w-0 max-w-[14rem] truncate text-left"
+                      title={tab.title}
+                      aria-current={active ? "true" : undefined}
+                      onClick={() => focus(tab.id)}
+                    >
                       {tab.title}
                     </button>
                     <button
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation();
-                        close(tab.id);
+                        closeTab(tab.id);
                       }}
                       className={cn(
                         "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
-                        // Always on the visible tab, on hover for the others, as a browser does.
-                        active ? "" : "opacity-0 group-hover/tab:opacity-100",
+                        // Always on the visible tab, on hover for the others, as a browser does. Hidden, it takes no
+                        // press either: on a touch screen an invisible close would close a tab by surprise.
+                        active
+                          ? ""
+                          : "pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 focus-visible:pointer-events-auto",
                       )}
                       aria-label={`Close ${tab.title}`}
                       title="Close tab"
@@ -259,7 +303,7 @@ export default function PanelHost({
               {...(visible ? {} : { inert: "" })}
             >
               <PanelControlsSlotProvider slot={visible ? slot : null}>
-                <PanelTabContent tab={tab} visible={visible} panels={panels} sessionKey={sessionKey} />
+                <PanelTabContent tab={tab} visible={visible} panels={panels} sessionKey={sessionKey} closeTab={closeTab} />
               </PanelControlsSlotProvider>
             </div>
           );
@@ -280,8 +324,20 @@ function safeHref(url: string | undefined): string | undefined {
   }
 }
 
-function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; visible: boolean; panels: PanelsApi; sessionKey?: string }) {
-  const onClose = useCallback(() => panels.close(tab.id), [panels, tab.id]);
+function PanelTabContent({
+  tab,
+  visible,
+  panels,
+  sessionKey,
+  closeTab,
+}: {
+  tab: PanelTab;
+  visible: boolean;
+  panels: PanelsApi;
+  sessionKey?: string;
+  closeTab: (tabId: string) => void;
+}) {
+  const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
   const { workspaceId, path, url } = tab.source;
 
@@ -354,13 +410,25 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
 function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: string; panels: PanelsApi }) {
   const saved = typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : null;
   const [openFile, setOpenFile] = useState<string | null>(saved);
+  // What had focus (a row in the listing, the way back) goes inert or away as the file opens or closes; focus
+  // follows to the way back, or to the listing (the 2026-10-13 accessibility audit). Not on a restore.
+  const focusAfterShowRef = useRef(false);
+  const listingRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const show = useCallback(
     (filePath: string | null) => {
+      focusAfterShowRef.current = Boolean(document.activeElement && listingRef.current?.closest("[data-panel-tab]")?.contains(document.activeElement));
       setOpenFile(filePath);
       panels.saveView(tab.id, { selected: filePath });
     },
     [panels, tab.id],
   );
+  useEffect(() => {
+    if (!focusAfterShowRef.current) return;
+    focusAfterShowRef.current = false;
+    if (openFile) backRef.current?.focus();
+    else listingRef.current?.focus();
+  }, [openFile]);
   // The folder the listing shows, saved so a reload or the flap brings it back there, and told to the agent.
   const [startFolder] = useState(() => (typeof tab.view?.folder === "string" ? tab.view.folder : (tab.source.path ?? "")));
   const shownFolderRef = useRef(startFolder);
@@ -382,7 +450,13 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
   };
   return (
     <div className="relative h-full">
-      <div className={cn("absolute inset-0", openFile && "invisible pointer-events-none")} {...(openFile ? { inert: "" } : {})}>
+      <div
+        ref={listingRef}
+        tabIndex={-1}
+        aria-label="Files"
+        className={cn("absolute inset-0 outline-none", openFile && "invisible pointer-events-none")}
+        {...(openFile ? { inert: "" } : {})}
+      >
         <WorkspaceExplorer
           ref={explorer}
           namedWorkspaceId={workspaceId}
@@ -397,6 +471,7 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
         <div className="absolute inset-0 flex flex-col">
           <div data-panels-file-crumbs="" className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-xs text-muted-foreground">
             <button
+              ref={backRef}
               type="button"
               onClick={() => show(null)}
               className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-medium text-foreground hover:bg-accent"

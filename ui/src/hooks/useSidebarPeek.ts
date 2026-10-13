@@ -115,6 +115,14 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
       const aside = asideRef.current;
       return aside !== null && within(sidebarRestingBox(aside), x, y);
     };
+    // Keyboard focus inside the open sidebar holds it, whatever the pointer does: closing it under the focus left
+    // the focus in an inert column (the 2026-10-13 accessibility audit). Escape, or focus moving out, closes it.
+    const focusInside = () => {
+      const aside = asideRef.current;
+      return aside !== null && aside.contains(document.activeElement);
+    };
+    const inPortalledPopup = (node: Element | null) =>
+      Boolean(node?.closest("[data-radix-popper-content-wrapper], [role='menu'], [role='dialog']"));
 
     const onPointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
@@ -139,10 +147,10 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
           window.clearTimeout(openTimer);
           openTimer = null;
         }
-        if (isOpen && closeTimer === null) {
+        if (isOpen && closeTimer === null && !focusInside()) {
           closeTimer = window.setTimeout(() => {
             closeTimer = null;
-            close();
+            if (!focusInside()) close();
           }, PEEK_CLOSE_MS);
         }
       }
@@ -188,10 +196,31 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
     const onContextMenu = (event: MouseEvent) => {
       if (inPeekingAside(event.target)) pin();
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !peekingRef.current) return;
+      // A menu the sidebar opened takes its own Escape first.
+      if (document.querySelector("[data-radix-popper-content-wrapper]")) return;
+      const hadFocus = focusInside() || iconRef.current === document.activeElement;
+      clearTimers();
+      close();
+      if (hadFocus) iconRef.current?.focus();
+    };
+    const onFocusOut = (event: FocusEvent) => {
+      if (!peekingRef.current) return;
+      const aside = asideRef.current;
+      const next = event.relatedTarget instanceof Element ? event.relatedTarget : null;
+      // Focus moving on inside the sidebar, into a menu it opened, or back to the icon keeps it out.
+      if (!aside || !next || aside.contains(next) || inPortalledPopup(next) || next === iconRef.current) return;
+      clearTimers();
+      close();
+    };
 
     document.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("contextmenu", onContextMenu, true);
+    document.addEventListener("keydown", onKeyDown);
+    const aside = asideRef.current;
+    aside?.addEventListener("focusout", onFocusOut);
     window.addEventListener("blur", onLeaveWindow);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
@@ -199,6 +228,8 @@ export function useSidebarPeek({ iconRef, asideRef }: SidebarPeekOptions): void 
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("contextmenu", onContextMenu, true);
+      document.removeEventListener("keydown", onKeyDown);
+      aside?.removeEventListener("focusout", onFocusOut);
       window.removeEventListener("blur", onLeaveWindow);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };

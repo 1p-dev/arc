@@ -249,14 +249,14 @@ describe("person-side preview control", () => {
 
     // Mobile has no edge tab, and the Chat/Preview bar only exists once the
     // panel is open -- so before the click there is no route in.
-    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Preview" })).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
 
     expect(await screen.findByTestId("workspace-browser")).toBeInTheDocument();
     // The tab bar is now present and sitting on Preview, so Chat is one tap back.
-    expect(screen.getByRole("button", { name: "Preview" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Preview" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Chat" })).toBeInTheDocument();
   });
 
   it("stamps the first-open flag so the discovery pulse stops", async () => {

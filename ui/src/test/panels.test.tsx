@@ -90,8 +90,10 @@ describe("the band", () => {
     render(<PanelHost panels={panels} />);
     const tabs = [...document.querySelectorAll<HTMLElement>("[data-tab-header-tabs] [data-panels-tab]")];
     expect(tabs.map((t) => t.querySelector("button")?.textContent)).toEqual(["Report", "Site"]);
-    // The shared ResponsiveTab: the current tab carries aria-current and the underline.
-    expect(tabs[1].getAttribute("aria-current")).toBe("page");
+    // The shared ResponsiveTab's underline; the current tab is said by its title button, which takes the focus.
+    expect(tabs[1].getAttribute("aria-current")).toBeNull();
+    expect(tabs[1].querySelector("button")?.getAttribute("aria-current")).toBe("true");
+    expect(document.querySelector("[data-panels-band]")?.getAttribute("role")).toBe("group");
     expect(tabs[1].className).toContain("border-primary");
     fireEvent.click(tabs[0].querySelector("button")!);
     expect(panels.focus).toHaveBeenCalledWith("t1");
@@ -102,6 +104,8 @@ describe("the band", () => {
     expect(closeSite.className).not.toContain("opacity-0");
     const closeReport = screen.getByRole("button", { name: "Close Report" });
     expect(closeReport?.className).toContain("opacity-0");
+    // Hidden, it takes no press either, so a touch cannot close a tab by surprise (2026-10-13 audit).
+    expect(closeReport?.className).toContain("pointer-events-none");
     fireEvent.click(closeReport!);
     expect(panels.close).toHaveBeenLastCalledWith("t1");
     expect(panels.focus).toHaveBeenCalledTimes(1);
@@ -293,6 +297,29 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     urlPaneProps.length = 0;
     render(<PanelHost panels={api({ tabs: [{ ...site, view: { url: "/__files__/other/x.html" } }], activeTabId: "t1", rev: 1 })} />);
     expect(urlPaneProps.at(-1)?.url).toBe("/__files__/site/");
+  });
+
+  it("moves the focus to the tab now shown when a focused close button closes its tab (2026-10-13 audit)", async () => {
+    const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
+    render(<PanelHost panels={panels} />);
+    const closeReport = screen.getByRole("button", { name: "Close Report" });
+    closeReport.focus();
+    fireEvent.click(closeReport);
+    await act(async () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    expect(document.activeElement?.textContent).toBe("Site");
+  });
+
+  it("keeps the focus with the open file and the listing in a Files tab (2026-10-13 audit)", async () => {
+    const panels = api({ tabs: [folder], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    const row = screen.getByRole("button", { name: "the listing" });
+    row.focus();
+    fireEvent.click(row);
+    await act(async () => {});
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the files" }));
+    await act(async () => {});
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Files");
   });
 
   it("saves the folder the listing moves to, not the one it starts in, and starts where it was saved (phase 2)", () => {

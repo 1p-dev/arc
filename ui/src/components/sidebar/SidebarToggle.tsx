@@ -76,13 +76,15 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
       );
     }
     const shown = !hidden && !overrideHidden;
-    const label = shown ? "Hide sidebar" : "Show sidebar";
+    // Beside tabs the float is the sidebar on screen, so the icon says whether it is out (the 2026-10-13 audit).
+    const out = overrideHidden ? peeking : shown;
+    const label = out ? "Hide sidebar" : "Show sidebar";
     return (
       <button
         ref={ref}
         type="button"
         data-sidebar-toggle
-        onClick={() => {
+        onClick={(event) => {
           // During a preview the icon drives the preview's own hide (B10), as
           // the avatar did before the bar went: hiding flattens the composer
           // and the thread and the sidebar comes back when the preview ends,
@@ -90,14 +92,15 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
           // While tabs hold the sidebar's room it only floats (planning/panels, operator 2026-10-13): resting on the
           // icon has floated it already, so a click is ignored, and only opens it when nothing did (a keyboard press).
           // Toggling it closed under the pointer made it flick shut and float back.
-          if (overrideHidden) { if (!peeking) setPeeking(true); }
+          // A keyboard press (a click with no pointer, detail 0) toggles it, so the keyboard can put it away again.
+          if (overrideHidden) { if (!peeking) setPeeking(true); else if (event.detail === 0) setPeeking(false); }
           else if (previewActive && !hidden) requestHide();
           // Pinning ends a peek in the same commit (SidebarCollapseContext).
           else setHidden((current) => !current);
         }}
         aria-label={label}
         title={label}
-        aria-expanded={shown}
+        aria-expanded={out}
         className={cn(overrideHidden ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS, className)}
       >
         <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

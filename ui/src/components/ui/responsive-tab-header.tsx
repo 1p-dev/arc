@@ -327,6 +327,9 @@ function ResponsiveTabHeader({
         <div
           data-tab-header-action-slot
           aria-hidden={actionsCollapsed || undefined}
+          // Hidden actions take no focus either: aria-hidden alone left them reachable by Tab, unseen and unnamed
+          // (the 2026-10-13 accessibility audit). The collapsed copy is offered elsewhere.
+          {...(actionsCollapsed ? { inert: "" } : {})}
           className={cn(
             "relative ml-auto flex w-max shrink-0 items-center transition-opacity duration-100 ease-out motion-reduce:transition-none",
             actionSlotCollapsed && "w-0",

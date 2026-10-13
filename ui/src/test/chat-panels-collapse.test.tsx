@@ -171,8 +171,11 @@ describe("the flap that collapses the tabs", () => {
     await act(async () => {});
     expect(screen.getByTestId("panel-host")).toBeTruthy();
 
+    // The flap says whether the tabs are out (2026-10-13 audit).
+    expect(screen.getByRole("button", { name: "Hide the tabs" })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Hide the tabs" }));
     expect(screen.queryByTestId("panel-host")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the tabs (2)" })).toHaveAttribute("aria-expanded", "false");
     expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBe("1");
     // The tabs stay with the chat: collapsing closes none of them.
     expect(mocks.gateway.request).not.toHaveBeenCalledWith("panels.close", expect.anything());
