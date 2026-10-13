@@ -13,6 +13,8 @@ import {
   getMessageOffsetIndexCacheStatsForTests,
   getSessionTranscriptStats,
   listIndexHeaders,
+  NOTHING_BELOW_MAX_BYTES,
+  NOTHING_BELOW_MAX_ROWS,
   readHistoryPage,
   recordSessionTranscriptMutation,
 } from "./chat-history-index.js";
@@ -2296,6 +2298,147 @@ describe("gateway chat history index turn-aligned backward windows", () => {
     const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, after: 0, maxBytes: budget });
     expect(seqs(page.messages)).toEqual([1, 2]);
     expect(page).toMatchObject({ throughSeq: 2, hasMore: true });
+  });
+});
+
+// A session opens with model and effort markers that render nothing. A window
+// whose oldest row is the first prompt must not report more history for them:
+// the client would fetch a page that comes back empty, and the chat holds its
+// reveal until it does.
+describe("gateway chat history index: nothing renders below the window", () => {
+  const TS = "2026-06-01T10:00:00.000Z";
+  const piModel = (provider: string, modelId: string): Entry => ({
+    type: "model_change",
+    provider,
+    modelId,
+    timestamp: TS,
+  });
+  const piThinking = (thinkingLevel: string): Entry => ({
+    type: "thinking_level_change",
+    thinkingLevel,
+    timestamp: TS,
+  });
+  const snapModel = (provider: string, modelId: string, pad?: string): Entry => ({
+    type: "custom",
+    customType: "model-snapshot",
+    data: { timestamp: 1748772000000, provider, modelApi: "x", modelId, ...(pad ? { pad } : {}) },
+  });
+  const snapThinking = (thinkingLevel: string): Entry => ({
+    type: "custom",
+    customType: "thinking-snapshot",
+    data: { timestamp: 1748772000000, thinkingLevel },
+  });
+  /** The session-open prefix as the runner writes it: the session's own
+   * overrides, then the first run's snapshots of the same values. */
+  const openPrefix = (): Entry[] => [
+    piModel("xai", "grok-4.3"),
+    piThinking("low"),
+    snapModel("xai", "grok-4.3"),
+    snapThinking("low"),
+  ];
+  const olderFrom = (page: { oldestSeq: number | null; lineage?: string | null }, limit = 50) =>
+    readHistoryPage(SESSION, transcriptPath, {
+      limit,
+      before: page.oldestSeq!,
+      beforeLineage: page.lineage ?? undefined,
+    });
+
+  it("reports no more history when only the marker prefix lies below the first prompt", () => {
+    writeTranscript([
+      ...openPrefix(),
+      msg("e1", null, "user", "one"), //       seq 5
+      msg("e2", "e1", "assistant", "two"), //  seq 6
+      msg("e3", "e2", "user", "three"), //     seq 7
+      msg("e4", "e3", "assistant", "four"), // seq 8
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 4 });
+    expect(seqs(page.messages)).toEqual([5, 6, 7, 8]);
+    expect(page).toMatchObject({ oldestSeq: 5, hasMore: false, throughSeq: 8 });
+
+    // Load-older from the window agrees: nothing renders below it.
+    const older = olderFrom(page);
+    expect(older.messages).toEqual([]);
+    expect(older).toMatchObject({ oldestSeq: null, hasMore: false });
+  });
+
+  it("reports no more history when the turn alignment reaches the first prompt", () => {
+    writeTranscript([
+      ...openPrefix(),
+      msg("e1", null, "user", "make a page"), //                              seq 5
+      msg("e2", "e1", "assistant", `<!doctype html>${"x".repeat(4_000)}`), // seq 6
+    ]);
+    const all = readHistoryPage(SESSION, transcriptPath, { limit: 100 }).messages;
+    const budget = Buffer.byteLength(JSON.stringify(all.slice(-1)), "utf8") + 120;
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([5, 6]);
+    expect(page).toMatchObject({ oldestSeq: 5, hasMore: false });
+    expect(olderFrom(page)).toMatchObject({ messages: [], hasMore: false });
+  });
+
+  it("keeps more history when one older row renders", () => {
+    writeTranscript([
+      ...openPrefix(),
+      msg("e1", null, "user", "earlier"), //  seq 5
+      msg("e2", "e1", "user", "now"), //      seq 6
+      msg("e3", "e2", "assistant", "ok"), //  seq 7
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 2 });
+    expect(seqs(page.messages)).toEqual([6, 7]);
+    expect(page).toMatchObject({ oldestSeq: 6, hasMore: true });
+
+    // The load-older page that row arrives on has only the prefix below it.
+    const older = olderFrom(page, 1);
+    expect(seqs(older.messages)).toEqual([5]);
+    expect(older).toMatchObject({ oldestSeq: 5, hasMore: false });
+  });
+
+  it("keeps more history when the rows below pass the row allowance", () => {
+    const markers = Array.from({ length: NOTHING_BELOW_MAX_ROWS + 1 }, () => snapModel("xai", "grok-4.3"));
+    writeTranscript([...markers, msg("e1", null, "user", "one"), msg("e2", "e1", "assistant", "two")]);
+    const promptSeq = NOTHING_BELOW_MAX_ROWS + 2;
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 2 });
+    expect(seqs(page.messages)).toEqual([promptSeq, promptSeq + 1]);
+    expect(page).toMatchObject({ oldestSeq: promptSeq, hasMore: true });
+
+    // As before the check existed: load-older walks the markers to an empty page.
+    expect(olderFrom(page)).toMatchObject({ messages: [], hasMore: false });
+  });
+
+  it("keeps more history when the rows below pass the byte allowance", () => {
+    const pad = "p".repeat(Math.ceil(NOTHING_BELOW_MAX_BYTES / 2));
+    writeTranscript([
+      snapModel("xai", "grok-4.3", pad),
+      snapModel("xai", "grok-4.3", pad),
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 2 });
+    expect(seqs(page.messages)).toEqual([3, 4]);
+    expect(page).toMatchObject({ oldestSeq: 3, hasMore: true });
+    expect(olderFrom(page)).toMatchObject({ messages: [], hasMore: false });
+  });
+
+  it("leaves an entry window to its plain range", () => {
+    writeTranscript([
+      ...openPrefix(),
+      msg("e1", null, "user", "one"),
+      msg("e2", "e1", "assistant", "two"),
+      msg("e3", "e2", "user", "three"),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, {
+      limit: 3,
+      sessionKey: "agent:main:main",
+      aroundEntryId: "e2",
+      aroundTs: Date.parse(TS),
+    });
+    expect(seqs(page.messages)).toEqual([5, 6, 7]);
+    expect(page.hasMore).toBe(true);
   });
 });
 

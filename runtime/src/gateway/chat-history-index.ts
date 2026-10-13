@@ -2457,11 +2457,20 @@ type OffsetRow = {
   usageCacheWrite?: number | null;
 };
 
+/** The offset columns a row is rendered from. */
+const OFFSET_ROW_COLUMNS = `seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
+              toolCallId, toolName, toolResultIsError,
+              usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite`;
+
 type ReadSeqRangeResult = {
   messages: unknown[];
   firstSeq: number | null;
   lastSeq: number | null;
   budgetLimited: boolean;
+  /** A backward read checked every row below `firstSeq` and none of them
+   * renders. False whenever it did not check: forward reads, empty reads, a
+   * window that starts at seq 1, or a check that hit its allowance. */
+  nothingRendersBelow: boolean;
 };
 
 function isOffsetItemKind(value: unknown): value is OffsetItemKind {
@@ -2541,6 +2550,15 @@ function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
 const TURN_START_MAX_EXTRA_ROWS = 8;
 const TURN_START_MAX_OVERSHOOT_BYTES = 64 * 1024;
 
+/** How far a backward window looks below itself before it reports that no
+ * older history is left: at most this many rows, and at most this many bytes
+ * of their stored lines. A session opens with switch markers that render
+ * nothing, so a window whose oldest row is the first prompt would otherwise
+ * report `hasMore` and send the client for an empty page. Past either
+ * allowance the window keeps `hasMore`, as it did before the check existed. */
+export const NOTHING_BELOW_MAX_ROWS = 64;
+export const NOTHING_BELOW_MAX_BYTES = 32 * 1024;
+
 /** The typed system entries that open a turn of their own: the callbacks the
  * runtime delivers as a turn's input (`InputSystemEntry`), which the chat draws
  * as the card the agent's reply answers (a finished job, a timer, an answered
@@ -2603,7 +2621,9 @@ function opensTurn(row: OffsetRow, message: unknown): boolean {
  * between its first and last rows. Backward pages retain the newest suffix;
  * forward pages retain the oldest prefix. A backward page cut by its byte
  * budget mid-turn runs on to that turn's prompt (see `opensTurn` and the
- * allowance above), so it never begins with a reply whose prompt is missing. */
+ * allowance above), so it never begins with a reply whose prompt is missing.
+ * A backward page also says when nothing below it renders (see
+ * `NOTHING_BELOW_MAX_ROWS`), so the session-open prefix is not more history. */
 function readSeqRange(
   header: IndexHeader,
   startSeq: number,
@@ -2614,9 +2634,7 @@ function readSeqRange(
   const { sessionId, transcriptPath } = header;
   const rows = getEasyDb()
     .prepare(
-      `SELECT seq, byteStart, byteLen, kind, role, timestampMs, entryId, turnNo,
-              toolCallId, toolName, toolResultIsError,
-              usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite
+      `SELECT ${OFFSET_ROW_COLUMNS}
          FROM chat_history_offsets
          WHERE sessionId = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC`,
     )
@@ -2775,6 +2793,35 @@ function readSeqRange(
       return message;
     };
 
+    /** Might a row below `seq` render? Reads those rows newest first, through
+     * `renderRow`, and answers false only when every one of them renders
+     * nothing. More rows than `NOTHING_BELOW_MAX_ROWS`, or more stored bytes
+     * than `NOTHING_BELOW_MAX_BYTES`, and it answers true without finishing. */
+    const mayRenderBelow = (seq: number): boolean => {
+      const count = seq - 1;
+      if (count > NOTHING_BELOW_MAX_ROWS) {
+        return true;
+      }
+      const below = db
+        .prepare(
+          `SELECT ${OFFSET_ROW_COLUMNS}
+             FROM chat_history_offsets
+             WHERE sessionId = ? AND seq BETWEEN 1 AND ? ORDER BY seq DESC`,
+        )
+        .all(...sqlParams(sessionId, count)) as OffsetRow[];
+      if (below.length !== count || below.some((row, index) => !isValidOffsetRow(row, snapshot.size, count - index))) {
+        rejectCorruptOffsets(sessionId);
+      }
+      let bytes = 0;
+      for (const row of below) {
+        bytes += row.byteLen;
+        if (bytes > NOTHING_BELOW_MAX_BYTES || renderRow(row) != null) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     const selectedRows = direction === "forward" ? rows : [...rows].toReversed();
     const selectedMessages: Array<{ row: OffsetRow; message: unknown }> = [];
     let outputBytes = 2;
@@ -2802,6 +2849,9 @@ function readSeqRange(
       }
       markProcessed(row.seq);
     }
+    // The row the byte budget stopped at renders, and it stays below the
+    // window unless the turn alignment takes it in.
+    let renderedRowBelow = budgetLimited;
 
     // Turn alignment. A backward window that the byte budget cut inside a turn
     // would begin with a reply whose prompt is missing: the chat paints the
@@ -2846,18 +2896,40 @@ function readSeqRange(
         // Rows below the turn start are still unread only if it was not the
         // first row of the range.
         budgetLimited = (run.at(-1)?.row.seq ?? startSeq) > startSeq;
+        renderedRowBelow = false;
       }
     }
 
     if (selectedMessages.length > 0 && direction === "backward") {
       selectedMessages.reverse();
     }
-    return {
+    const result: ReadSeqRangeResult = {
       messages: selectedMessages.map((entry) => entry.message),
       firstSeq: firstProcessedSeq,
       lastSeq: lastProcessedSeq,
       budgetLimited,
+      nothingRendersBelow: false,
     };
+
+    // Nothing below. A session opens with rows that render nothing (the
+    // model and effort markers of the session-open prefix), so a backward
+    // window whose oldest row is the session's first prompt still has rows
+    // under it. Reporting `hasMore` for them sends the client for a page that
+    // comes back empty, and the chat holds its reveal until it does. Read the
+    // rows below the window through the same renderer and report when none of
+    // them shows anything; load-older from this window would walk the same
+    // rows to an empty page, so the two agree. An empty read skips the check:
+    // the caller walks older past it anyway.
+    if (
+      direction === "backward" &&
+      result.messages.length > 0 &&
+      !renderedRowBelow &&
+      result.firstSeq !== null &&
+      result.firstSeq > 1
+    ) {
+      result.nothingRendersBelow = !mayRenderBelow(result.firstSeq);
+    }
+    return result;
   });
 }
 
@@ -4135,7 +4207,13 @@ function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: Hi
     return { messages: [], hasMore: false, oldestSeq: null, ...meta };
   }
   let startSeq = Math.max(1, endSeq - limit + 1);
-  let { messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward", opts.maxBytes);
+  let { messages, firstSeq, budgetLimited, nothingRendersBelow } = readSeqRange(
+    header,
+    startSeq,
+    endSeq,
+    "backward",
+    opts.maxBytes,
+  );
   // A window can render nothing while real older messages still exist below it:
   // switch markers occupy seqs but are suppressed unless they mark a change
   // (baseline/duplicate markers, and the whole session-open marker prefix,
@@ -4148,15 +4226,23 @@ function readHistoryPageOnce(sessionId: string, transcriptPath: string, opts: Hi
   while (messages.length === 0 && !budgetLimited && startSeq > 1) {
     endSeq = startSeq - 1;
     startSeq = Math.max(1, endSeq - limit + 1);
-    ({ messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward", opts.maxBytes));
+    ({ messages, firstSeq, budgetLimited, nothingRendersBelow } = readSeqRange(
+      header,
+      startSeq,
+      endSeq,
+      "backward",
+      opts.maxBytes,
+    ));
   }
   if (messages.length === 0) {
     // Reached seq 1 with nothing renderable: the true start of history.
     return { messages: [], hasMore: false, oldestSeq: null, ...meta };
   }
+  // Rows below the window that all render nothing (the session-open marker
+  // prefix) are no more history: load-older from here would come back empty.
   return {
     messages,
-    hasMore: budgetLimited || startSeq > 1,
+    hasMore: !nothingRendersBelow && (budgetLimited || startSeq > 1),
     oldestSeq: firstSeq,
     ...meta,
     throughSeq: endSeq,
