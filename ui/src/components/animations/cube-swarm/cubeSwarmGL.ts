@@ -368,35 +368,48 @@ function hexRgb(hex: string): [number, number, number] {
 
 type Uniforms = Record<string, WebGLUniformLocation | null>;
 
-function compile(gl: WebGL2RenderingContext, vs: string, fs: string): WebGLProgram | null {
-  const shader = (type: number, src: string) => {
-    const s = gl.createShader(type);
-    if (!s) return null;
-    gl.shaderSource(s, src);
-    gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-      console.error(gl.getShaderInfoLog(s));
-      gl.deleteShader(s);
-      return null;
-    }
-    return s;
-  };
-  const v = shader(gl.VERTEX_SHADER, vs);
-  const f = shader(gl.FRAGMENT_SHADER, fs);
-  if (!v || !f) return null;
+type PendingProgram = { prog: WebGLProgram; vs: WebGLShader; fs: WebGLShader };
+
+/**
+ * Start compiling and linking a program without asking how it went: a status
+ * query waits for the driver, and on Windows (ANGLE to HLSL) these shaders take
+ * long enough to compile that the wait shows as a stutter. finishProgram asks
+ * once the work is done (KHR_parallel_shader_compile), or straight away where
+ * the extension is missing.
+ */
+function startProgram(gl: WebGL2RenderingContext, vsSrc: string, fsSrc: string): PendingProgram | null {
+  const vs = gl.createShader(gl.VERTEX_SHADER);
+  const fs = gl.createShader(gl.FRAGMENT_SHADER);
   const prog = gl.createProgram();
-  if (!prog) return null;
-  gl.attachShader(prog, v);
-  gl.attachShader(prog, f);
-  gl.linkProgram(prog);
-  gl.deleteShader(v);
-  gl.deleteShader(f);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    console.error(gl.getProgramInfoLog(prog));
-    gl.deleteProgram(prog);
+  if (!vs || !fs || !prog) {
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    if (prog) gl.deleteProgram(prog);
     return null;
   }
-  return prog;
+  gl.shaderSource(vs, vsSrc);
+  gl.compileShader(vs);
+  gl.shaderSource(fs, fsSrc);
+  gl.compileShader(fs);
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  return { prog, vs, fs };
+}
+
+function finishProgram(gl: WebGL2RenderingContext, p: PendingProgram): WebGLProgram | null {
+  const ok = gl.getProgramParameter(p.prog, gl.LINK_STATUS);
+  if (!ok) {
+    for (const sh of [p.vs, p.fs]) {
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
+    }
+    console.error(gl.getProgramInfoLog(p.prog));
+  }
+  gl.deleteShader(p.vs);
+  gl.deleteShader(p.fs);
+  if (ok) return p.prog;
+  gl.deleteProgram(p.prog);
+  return null;
 }
 
 function locations(gl: WebGL2RenderingContext, prog: WebGLProgram, names: string[]): Uniforms {
@@ -556,21 +569,36 @@ export interface CubeSwarmGL {
   setTheme(theme: CubeSwarmTheme): void;
   /** Advance by `dt` seconds to `time` and draw, each school at its visibility in `streams` (0 to 1). */
   frame(time: number, dt: number, streams: ArrayLike<number>): void;
+  /** "compiling" until the shaders are linked, then "ready", or "broken" if they failed. */
+  state(): "compiling" | "ready" | "broken";
   /** Delete every GL object. The caller loses the context itself. */
   dispose(): void;
 }
 
-/** Build the swarm on a WebGL2 context, or answer null when its shaders will not compile. */
+/**
+ * Build the swarm on a WebGL2 context, or answer null when the context cannot
+ * even make shaders. The programs link in the background where the driver
+ * allows it; until they are ready (or if they fail) frame() draws nothing and
+ * state() says why.
+ */
 export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTheme): CubeSwarmGL | null {
-  const cubeProg = compile(gl, VERT, FRAG);
-  const glowProg = compile(gl, GLOW_VERT, GLOW_FRAG);
-  if (!cubeProg || !glowProg) {
-    if (cubeProg) gl.deleteProgram(cubeProg);
-    if (glowProg) gl.deleteProgram(glowProg);
+  const parallel = gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
+  const pendingCube = startProgram(gl, VERT, FRAG);
+  const pendingGlow = startProgram(gl, GLOW_VERT, GLOW_FRAG);
+  if (!pendingCube || !pendingGlow) {
+    for (const p of [pendingCube, pendingGlow]) {
+      if (!p) continue;
+      gl.deleteShader(p.vs);
+      gl.deleteShader(p.fs);
+      gl.deleteProgram(p.prog);
+    }
     return null;
   }
-  const cu = locations(gl, cubeProg, CUBE_UNIFORMS);
-  const gu = locations(gl, glowProg, GLOW_UNIFORMS);
+  let status: "compiling" | "ready" | "broken" = "compiling";
+  let cubeProg: WebGLProgram | null = null;
+  let glowProg: WebGLProgram | null = null;
+  let cu: Uniforms = {};
+  let gu: Uniforms = {};
 
   const rand = rng(4242);
   let braidPh = rand() * 6.283;
@@ -580,26 +608,58 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
   const capF = MAX_WIDTH / 2 / Math.tan((40 * Math.PI) / 180);
   const cap = Math.ceil(SCHOOL.density * 1.3 * loopPx(MAX_WIDTH, capF));
   const schools: School[] = [];
-  for (let i = 0; i < SCHOOLS; i++) {
-    const { vao, buffers } = schoolMesh(gl, cubeProg, cap, 2027 + i * 6113);
-    schools.push({
-      vao,
-      buffers,
-      cap,
-      count: 0,
-      shell: new Float64Array(CLASSES),
-      L: 0,
-      prev: 0,
-      lo: LO_MIN,
-      hi: LO_MIN,
-      pulsePh: rand() * 6.283,
-      swellPh: rand() * 6.283,
-      wanderPh: rand() * 6.283,
-      driftPh: rand() * 6.283,
-      pal: new Float32Array(12),
-    });
+  let glow: { vao: WebGLVertexArrayObject; buffers: WebGLBuffer[]; count: number } | null = null;
+  const schoolSeeds = Array.from({ length: SCHOOLS }, (_, i) => ({
+    seed: 2027 + i * 6113,
+    pulsePh: rand() * 6.283,
+    swellPh: rand() * 6.283,
+    wanderPh: rand() * 6.283,
+    driftPh: rand() * 6.283,
+  }));
+
+  /** True once the programs are linked and the meshes built; never blocks while the driver is still compiling. */
+  function ensureReady(): boolean {
+    if (status !== "compiling") return status === "ready";
+    if (parallel) {
+      const done = (p: PendingProgram) => gl.getProgramParameter(p.prog, parallel.COMPLETION_STATUS_KHR) === true;
+      if (!done(pendingCube!) || !done(pendingGlow!)) return false;
+    }
+    cubeProg = finishProgram(gl, pendingCube!);
+    glowProg = finishProgram(gl, pendingGlow!);
+    if (!cubeProg || !glowProg) {
+      if (cubeProg) gl.deleteProgram(cubeProg);
+      if (glowProg) gl.deleteProgram(glowProg);
+      cubeProg = glowProg = null;
+      status = "broken";
+      return false;
+    }
+    cu = locations(gl, cubeProg, CUBE_UNIFORMS);
+    gu = locations(gl, glowProg, GLOW_UNIFORMS);
+    for (const sd of schoolSeeds) {
+      const { vao, buffers } = schoolMesh(gl, cubeProg, cap, sd.seed);
+      schools.push({
+        vao,
+        buffers,
+        cap,
+        count: 0,
+        shell: new Float64Array(CLASSES),
+        L: 0,
+        prev: 0,
+        lo: LO_MIN,
+        hi: LO_MIN,
+        pulsePh: sd.pulsePh,
+        swellPh: sd.swellPh,
+        wanderPh: sd.wanderPh,
+        driftPh: sd.driftPh,
+        pal: new Float32Array(12),
+      });
+    }
+    glow = glowMesh(gl, glowProg);
+    status = "ready";
+    applyTheme();
+    applyLayout();
+    return true;
   }
-  const glow = glowMesh(gl, glowProg);
 
   const key = normalise([-0.42, 0.82, 0.4]);
   const fill = normalise([0.62, -0.05, 0.78]);
@@ -630,7 +690,14 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
   }
   applyTheme();
 
-  function resize(layout: CubeSwarmLayout) {
+  let layout: CubeSwarmLayout | null = null;
+  function resize(next: CubeSwarmLayout) {
+    layout = next;
+    applyLayout();
+  }
+
+  function applyLayout() {
+    if (!layout) return;
     width = Math.max(1, layout.width);
     height = Math.max(1, layout.height);
     gl.canvas.width = Math.round(width * layout.dpr);
@@ -666,6 +733,7 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
   }
 
   function frame(time: number, dt: number, streams: ArrayLike<number>) {
+    if (!ensureReady() || !cubeProg || !glowProg || !glow) return;
     const W = width;
     const span = HI_MAX - LO_MIN;
     const v = SPEED * speedScale;
@@ -798,7 +866,11 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
     gl.uniform1f(gu.uWidth, glowWidth);
     gl.uniform1f(gu.uDark, dark ? 1 : 0);
     gl.bindVertexArray(glow.vao);
-    gl.drawElements(gl.TRIANGLES, glow.count, gl.UNSIGNED_SHORT, 0);
+    // Each strand's strip is its own run of indices; draw only those that show.
+    const perStrand = glow.count / SCHOOLS;
+    for (let i = 0; i < SCHOOLS; i++) {
+      if (glowStrand[i * 4 + 1] > 0) gl.drawElements(gl.TRIANGLES, perStrand, gl.UNSIGNED_SHORT, i * perStrand * 2);
+    }
     gl.bindVertexArray(null);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
@@ -813,6 +885,7 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
       applyTheme();
     },
     frame,
+    state: () => status,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -820,10 +893,19 @@ export function createCubeSwarmGL(gl: WebGL2RenderingContext, theme: CubeSwarmTh
         gl.deleteVertexArray(sc.vao);
         sc.buffers.forEach((b) => gl.deleteBuffer(b));
       }
-      gl.deleteVertexArray(glow.vao);
-      glow.buffers.forEach((b) => gl.deleteBuffer(b));
-      gl.deleteProgram(cubeProg);
-      gl.deleteProgram(glowProg);
+      if (glow) {
+        gl.deleteVertexArray(glow.vao);
+        glow.buffers.forEach((b) => gl.deleteBuffer(b));
+      }
+      if (status === "compiling") {
+        for (const p of [pendingCube, pendingGlow]) {
+          gl.deleteShader(p.vs);
+          gl.deleteShader(p.fs);
+          gl.deleteProgram(p.prog);
+        }
+      }
+      if (cubeProg) gl.deleteProgram(cubeProg);
+      if (glowProg) gl.deleteProgram(glowProg);
     },
   };
 }

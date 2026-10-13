@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTheme } from "next-themes";
 
-import { createCubeSwarmGL, type CubeSwarmGL, type CubeSwarmTheme } from "./cubeSwarmGL";
-import { createStreamFades, STREAM_COUNT } from "./streamFades";
+import type { CubeSwarmTheme } from "./cubeSwarmGL";
+import { STREAM_COUNT } from "./streamFades";
+import { createSwarmController, type SwarmController } from "./swarmController";
 
 /** The page colours the swarm was designed on, used when the real one cannot be read. */
 const FALLBACK_BG: Record<"light" | "dark", [number, number, number]> = {
@@ -33,13 +34,10 @@ function backgroundBehind(el: Element | null, dark: boolean): [number, number, n
  * and under each other (cubeSwarmGL.ts). `streams` is how many schools show
  * while active, 1 to 4; each arrives and leaves on its own (streamFades.ts).
  *
- * The canvas exists only while there is something to draw. A WebGL canvas is a
- * compositor layer for as long as it is laid out, and everything painted over
- * it (the composer, the transcript, popups) is then pushed on to layers of its
- * own whose text loses ClearType on Windows (2026-09-18). So the canvas and its
- * context are made when a run starts and given back once the last school has
- * faded out, and on unmount: a browser allows about sixteen live WebGL contexts
- * per page, and one left per chat opened froze the page (2026-09-16).
+ * Nothing is made until the chat's first run. From then on the controller
+ * (swarmController.ts) keeps one canvas and context for as long as the chat is
+ * mounted, draws in a worker where it can, and takes the canvas out of the
+ * render tree between runs.
  */
 export default function CubeSwarm({
   active,
@@ -56,109 +54,47 @@ export default function CubeSwarm({
 }) {
   const { resolvedTheme } = useTheme();
   const dark = resolvedTheme === "dark";
-  const [showing, setShowing] = useState(active);
-  const wrapperRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const wantRef = useRef({ active, streams, axisY, dark });
-  wantRef.current = { active, streams, axisY, dark };
-  // Set while a run's loop is alive; the prop effects poke it.
-  const liveRef = useRef<{ retarget: () => void; relayout: () => void; retheme: () => void } | null>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<SwarmController | null>(null);
+  const wantRef = useRef({ axisY, dark });
+  wantRef.current = { axisY, dark };
 
   useEffect(() => {
-    if (active && !showing) {
-      setShowing(true);
-      return;
+    const count = active ? Math.min(STREAM_COUNT, Math.max(1, streams)) : 0;
+    if (!controllerRef.current) {
+      const host = hostRef.current;
+      if (!count || !host) return;
+      controllerRef.current = createSwarmController(host, {
+        layout: () => ({
+          width: host.clientWidth,
+          height: host.clientHeight,
+          dpr: Math.min(window.devicePixelRatio || 1, 2),
+          axisY: wantRef.current.axisY,
+        }),
+        theme: (): CubeSwarmTheme => ({
+          dark: wantRef.current.dark,
+          background: backgroundBehind(host, wantRef.current.dark),
+        }),
+      });
     }
-    if (liveRef.current) liveRef.current.retarget();
-    // No context to draw with (no WebGL2): nothing will ever settle the
-    // loop, so leave the tree as soon as the run is over.
-    else if (!active && showing) setShowing(false);
-  }, [active, streams, showing]);
+    controllerRef.current.retarget(count);
+  }, [active, streams]);
 
   useEffect(() => {
-    liveRef.current?.relayout();
+    controllerRef.current?.relayout();
   }, [axisY]);
 
   useEffect(() => {
-    liveRef.current?.retheme();
+    controllerRef.current?.retheme();
   }, [dark]);
 
-  useEffect(() => {
-    if (!showing) return;
-    const canvas = canvasRef.current;
-    const wrapper = wrapperRef.current;
-    if (!canvas || !wrapper) return;
-    const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, depth: true });
-    if (!gl) return;
-    const release = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
-    const theme = (): CubeSwarmTheme => ({ dark: wantRef.current.dark, background: backgroundBehind(wrapper, wantRef.current.dark) });
-    const engine: CubeSwarmGL | null = createCubeSwarmGL(gl, theme());
-    if (!engine) {
-      release();
-      return;
-    }
-
-    const fades = createStreamFades();
-    let raf = 0;
-    let last = 0;
-    let time = 0;
-    let finished = false;
-    const target = () => (wantRef.current.active ? Math.min(STREAM_COUNT, Math.max(1, wantRef.current.streams)) : 0);
-    const relayout = () =>
-      engine.resize({
-        width: wrapper.clientWidth,
-        height: wrapper.clientHeight,
-        dpr: Math.min(window.devicePixelRatio || 1, 2),
-        axisY: wantRef.current.axisY,
-      });
-    const ro = new ResizeObserver(relayout);
-    ro.observe(wrapper);
-    relayout();
-
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      engine.dispose();
-      release();
-      liveRef.current = null;
-    };
-
-    const tick = (now: number) => {
-      const dtMs = last ? Math.min(100, Math.max(0, now - last)) : 0;
-      last = now;
-      time += dtMs / 1000;
-      const alive = fades.step(now, dtMs);
-      engine.frame(time, dtMs / 1000, fades.eased);
-      if (!alive) {
-        finish();
-        setShowing(false);
-        return;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    const start = () => {
-      if (!raf) raf = requestAnimationFrame(tick);
-    };
-
-    liveRef.current = {
-      retarget: () => {
-        fades.retarget(target(), performance.now());
-        start();
-      },
-      relayout,
-      retheme: () => engine.setTheme(theme()),
-    };
-    fades.retarget(target(), performance.now());
-    start();
-    return finish;
-  }, [showing]);
-
-  if (!showing) return null;
-  return (
-    <div ref={wrapperRef} className={className} style={{ position: "absolute", inset: 0 }}>
-      <canvas ref={canvasRef} style={{ display: "block", width: "100%", height: "100%" }} />
-    </div>
+  useEffect(
+    () => () => {
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+    },
+    [],
   );
+
+  return <div ref={hostRef} className={className} style={{ position: "absolute", inset: 0 }} />;
 }
