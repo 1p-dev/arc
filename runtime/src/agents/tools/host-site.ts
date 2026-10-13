@@ -13,9 +13,10 @@
  * through to the ephemeral single-file logic. Token collisions are
  * astronomically unlikely (16-byte random hex on both sides).
  *
- * Use for multi-file sites that need sibling assets (CSS, JS, images, fonts)
- * to resolve relative to each other -- the case a single-file tab cannot
- * cover (sibling refs 404). Lighter than the full
+ * Use for sites a panels file tab cannot show: run-time fetches and module
+ * imports, links between pages, storage, forms or pop-ups, results posted
+ * back into chat, or a link to share (a file tab runs an HTML page with its
+ * own CSS, JS and pictures, sandboxed). Lighter than the full
  * `website-builder` dev-server workflow when you just want to host static
  * files the agent has written into a workspace.
  *
@@ -1213,8 +1214,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
     description:
       "(Formerly named host_site -- if earlier turns or memories mention host_site, this is the same tool.) " +
       "Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. " +
-      "Use for multi-file sites (HTML + CSS + JS + images + fonts) where sibling assets need " +
-      "to resolve relative to each other -- the case a single-file tab cannot cover. The browser " +
+      "Use for a site a panels file tab cannot show: scripts that fetch or import files at run time, pages that link " +
+      "to each other, storage, forms or pop-ups, or a link to share. An HTML file with its own CSS, JS and images opens " +
+      "in a file tab without hosting. The browser " +
       'loads index.html by default; relative refs like <link href="style.css"> and <img src="logo.png"> ' +
       "resolve under the mount. JS runs in a real browser context (no preview-sandbox limitations). " +
       "Mounts are persistent across gateway restart by default; pass ttlMinutes to auto-expire. " +
@@ -1223,7 +1225,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
       "and call Easy.message(text, data) / Easy.reply(text, data) to send something back into your chat session. " +
       "See the interactive-page skill for the full pattern. Pass interactive:false for a pure static site. " +
       "The GUID is the access token -- anyone with the URL can fetch. Hand it only to the operator. " +
-      "For ANY hosting request first ask the operator: permanent hosting, or just testing for now? " +
+      "Before hosting, ask the operator: permanent, or just testing for now? Showing a file in a tab is not hosting. " +
       "Testing = mount (static) or a dev server (temporary, dies on restart). Permanent = host-app for a server " +
       "(autostarts on boot, respawns on crash, stable URL) or mount+promote for a static site. " +
       "host-app with NO port registers a permanent background service (daemon, no HTTP) -- same supervision, no URL; " +

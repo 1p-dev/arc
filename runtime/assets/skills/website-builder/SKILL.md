@@ -88,13 +88,14 @@ you:  [[e:web-page-reply]] arrives in chat with the structured brief
       hosting({ action: "unmount", id: <options-page id> })
       workspace_create("the-real-site")  // a FRESH workspace — see below
       ...scaffold the actual site from the brief...
-      hosting({ action: "mount", workspaceId: <real-site id> })
-      panels({ action: "update", tabId: <the picker's tab>, title: "<site name>", url: <the new URL>, workspaceId: <real-site id> })  // ALWAYS point the tab at it
+      panels({ action: "close", tabId: <the picker's tab> })
+      panels({ action: "open", kind: "file", title: "<site name>", workspaceId: <real-site id>, path: "index.html" })  // its CSS, JS and pictures load with it
+      // only when the site needs hosting (see "Hard boundary"): hosting mount, then a url tab on the mount instead
 ```
 
 **Build the real site in its own workspace, not the picker's.** The picker's tab live-reloads on that workspace's file changes. If you reuse the picker's workspace, the moment you start writing the real site the tab refreshes against the now-unmounted picker mount and shows "file not found", and the operator is left staring at an error until you point the tab somewhere else.
 
-**After mounting the real site you MUST point a tab at the new mount.** Unmounting the picker does not change its tab. Update the picker's tab to the new address and title (or open a new `url` tab and close the picker's): every new mount needs a tab pointed at it. Same rule after any later remount.
+**Always show the real site in a tab.** Unmounting the picker does not change its tab, and a tab keeps its kind, so close the picker's tab and open the real site: a `file` tab on its `index.html`, or, when it needs hosting, a `url` tab on the new mount. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
 
@@ -103,6 +104,8 @@ Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo websit
 Before you host anything real, ask the operator one question: **do you want this
 hosted permanently, or is this just for testing right now?** It is their call,
 not yours to assume, and it decides which path you take.
+
+Showing something in a tab is not hosting. An HTML file with its own CSS, JS and pictures beside it opens in a `panels` `file` tab with no question asked, and "workspace only" still means show it in a tab. Ask this only when you are about to host.
 
 **Testing (temporary).** A throwaway preview while you iterate: a `hosting`
 static `mount` or the dev-server workflow below. Tell the operator plainly that
@@ -161,21 +164,21 @@ How to offer:
 
 **Skip the offer when:**
 - The operator has already explicitly asked *you* to do it ("you build it", "do it here")
-- The task really is trivial — a single self-contained HTML page they're not going to iterate on
+- The task really is small: an HTML page with its own CSS and JS that needs no dev server
 - You are already a dedicated coder/designer agent (you *are* the specialist)
 
 ## When to use this skill
 
 - The user says "build me a website", "make a landing page", "create a web app"
 - The user wants to iterate on a site visually with live feedback
-- The user wants a multi-file web project (not a single HTML artifact)
+- The user wants a project that needs a dev server, npm packages or routing
 - The user asks to "set up a website project" or "start a new site"
 
-For single-file HTML artifacts (one-shot, no dev server needed), open the file in a `panels` `file` tab instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
+For an HTML page, game or demo with its own CSS and JS and no dev server needed, open the HTML file in a `panels` `file` tab instead. This skill is for projects that benefit from a real dev server (hot reload, multiple files, npm dependencies, routing).
 
 **Hard boundary:**
-- `panels` `file` tab = single self-contained file only (no sibling CSS/JS/images)
-- `hosting` = multi-file static site (HTML + CSS + JS + images) served from a workspace dir at `/__files__/<guid>/`. Pick this when the page has sibling assets but does NOT need npm/HMR.
+- `panels` `file` tab = an HTML file and the CSS, JS and pictures it links beside it. No hosting, no question.
+- `hosting` = a static site served from a workspace dir at `/__files__/<guid>/`. Pick this for scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share, or stylesheets that load others (`url()`, `@import`), and it does NOT need npm/HMR. A `file` tab runs the page sandboxed, so those do not work there.
 - Full dev server (this skill, sections below) = npm dependencies, framework routing, HMR
 - `panels` `url` tab = already-hosted/running site
 
@@ -183,14 +186,14 @@ For single-file HTML artifacts (one-shot, no dev server needed), open the file i
 
 | If the site needs… | Use | Why |
 |---|---|---|
-| One self-contained HTML file, no sibling files | `panels` `file` tab | Zero infra, one tool call |
-| Multiple files (HTML + CSS + JS + images), no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, sibling refs resolve, browser-native JS — no preview-sandbox gotchas |
+| An HTML file, alone or with its own CSS, JS and pictures | `panels` `file` tab | Zero infra, one tool call |
+| Run-time fetches or imports, links between pages, storage, forms or pop-ups, or a link to share; no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, nothing sandboxed |
 | npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, runtime hosting, full toolchain |
 | An already-running URL | `panels` `url` tab | Just show it |
 
 ## Static multi-file via hosting
 
-When the operator wants a multi-page or asset-rich site but you do NOT need a build step, this is the lightest option. Files live in a workspace; the runtime serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
+When a site needs a real web server (pages that link to each other, scripts that fetch or import files at run time, storage, forms, or a link to share) but you do NOT need a build step, this is the lightest option. Files live in a workspace; the runtime serves them at a GUID URL on the existing `/__files__/` route (no new ingress).
 
 ```
 workspace_create("brochure-site")
@@ -224,7 +227,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
 - Static mounts persist across runtime restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
-- JS runs normally in a real browser context, unlike a `file` tab, where inline JS can misbehave in the preview sandbox.
+- JS runs unsandboxed: storage, forms, pop-ups, run-time fetches and module imports all work, unlike in a `file` tab.
 
 ### Want the page to send results back to your chat?
 
@@ -403,18 +406,13 @@ If Refero Styles doesn't fit the brief (e.g. the operator wants regional taste, 
 
 | Scenario | Approach |
 |---|---|
-| Quick demo, single self-contained page, no dependencies | `workspace_write_file` + a `panels` `file` tab on `index.html` |
-| Multi-page site, npm packages, routing, sibling assets, HMR | This skill (full dev server workflow) |
+| Quick demo or game, one page with its own CSS and JS, no dependencies | `workspace_write_file` + a `panels` `file` tab on `index.html` |
+| npm packages, framework routing, HMR | This skill (full dev server workflow) |
 | Existing running project the user wants to preview | a `panels` `url` tab on the running server URL |
 
-### Known limitation: `file` tabs and sibling assets
+### `file` tabs and the files beside an HTML page
 
-A `file` tab renders HTML through a single-file preview path, so **relative references to sibling files (`href="styles.css"`, `src="script.js"`, `src="logo.png"`) fail to load** — they 404 inside the tab. The HTML renders unstyled.
-
-Until the fix lands, pick one:
-
-- **Inline everything** into the single HTML file (`<style>` and `<script>` blocks) — fine for quick demos, not for real pages.
-- **Use the full dev-server workflow above** (Vite or `npx serve`) — relative assets resolve correctly because the dev server is a real web server.
+A `file` tab loads the stylesheets, scripts, pictures and media an HTML file links relatively (`href="styles.css"`, `src="script.js"`, `src="logo.png"`), and redraws when any of them changes. The page runs sandboxed: no localStorage or cookies, no alert or confirm, no form posts or pop-ups, and no module `import`s, run-time fetches, links to other pages or files a stylesheet loads itself (`url()`, `@import`). Wrap storage in try/catch so the page still starts, or host the folder when it needs any of those.
 
 Do not use absolute production URLs (`https://example.com/styles.css`) as a workaround — it leaks the prod domain into the workspace source.
 

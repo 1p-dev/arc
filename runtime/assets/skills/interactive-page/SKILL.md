@@ -24,7 +24,7 @@ Build a small web page that the operator uses, then have it post results back in
 ## When NOT to use
 
 - The answer is a single short string and you can just ask for it with a `form` card.
-- The page is purely informational (no interaction back to you) — use `hosting({ interactive: false })`, or a `panels` file tab for a one-file demo.
+- The page is purely informational (no interaction back to you): open its HTML file in a `panels` file tab (its own CSS, JS and pictures load), and use `hosting({ interactive: false })` only when it fetches or imports files at run time, links between pages, needs storage or forms, or needs a link to share.
 - You need multi-user state or persistent server logic — that's a real app, not this.
 
 ## The contract

@@ -3,6 +3,8 @@ import { useLocation } from "react-router-dom";
 import { ArrowUpRight, Download, Loader2 } from "lucide-react";
 
 import FileViewer from "@/components/workspace/FileViewer";
+import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
+import { useGateway } from "@/gateway/hooks";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
 import { useRiderPreviewFile } from "@/components/rider/useRiderPreviewFile";
 import { usePresentation } from "@/contexts/PresentationContext";
@@ -52,6 +54,24 @@ export default function RiderView() {
   const item = useMemo(() => parseRiderViewerQuery(location.search), [location.search]);
   const page = item?.source.kind === "url" ? item.source : null;
   const file = useRiderPreviewFile(page ? null : (item?.source ?? null));
+  // A workspace file's own neighbours (an HTML page's CSS, JS and pictures, a Markdown file's pictures) load from its
+  // folder through signed links, as in a file tab (planning/panels ruling 43).
+  const gateway = useGateway();
+  const workspaceSource = item?.source.kind === "workspace" ? item.source : null;
+  const mdLinkResolver = useMemo(() => {
+    if (!workspaceSource || !gateway?.httpBaseUrl) return undefined;
+    const { workspaceId, path } = workspaceSource;
+    return {
+      baseDir: dirnameOf(path),
+      onOpenPath: () => undefined,
+      resolveAssetUrl: async (assetPath: string) => {
+        const u = new URL("/__jobs__/workspace-file", gateway.httpBaseUrl);
+        u.searchParams.set("workspaceId", workspaceId);
+        u.searchParams.set("path", assetPath);
+        return gateway.signedUrl(u.toString());
+      },
+    };
+  }, [workspaceSource, gateway]);
 
   const title = item?.name || file.fileName || "Preview";
   useEffect(() => {
@@ -137,6 +157,7 @@ export default function RiderView() {
             fileName={file.fileName}
             directUrl={file.directUrl}
             className="h-full"
+            mdLinkResolver={mdLinkResolver}
           />
         )}
       </div>

@@ -28,7 +28,7 @@ import { isPowerPointMime } from "@/lib/file-mime";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
+import { buildPreviewRefreshUrl, shouldReloadFilePreview, shouldReloadHtmlFilePreview } from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
 import { MissingFileOr } from "@/components/MissingFileNotice";
@@ -325,14 +325,16 @@ export default function FilePreviewPane({
     (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== target.workspaceId) return;
-      if (!shouldReloadFilePreview(event.payload, target.path)) return;
+      // A page also redraws when a file beside it changes: its CSS, JS and pictures are drawn with it.
+      const reloads = isHtmlFile ? shouldReloadHtmlFilePreview(event.payload, target.path) : shouldReloadFilePreview(event.payload, target.path);
+      if (!reloads) return;
       if (editingRef.current) {
         setChangedOnDisk(true);
         return;
       }
       bumpRevision();
     },
-    [target.workspaceId, target.path, bumpRevision],
+    [target.workspaceId, target.path, bumpRevision, isHtmlFile],
   );
 
   useOrchestrationEvents(handleEvent);

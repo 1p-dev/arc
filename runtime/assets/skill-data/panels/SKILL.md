@@ -13,11 +13,11 @@ disable-model-invocation: true
 
 In the web chat, the `panels` tool shows things in tabs beside the conversation. The person sees one tab at a time; with two or more, a strip of tab titles shows above them. While any tab is open the sidebar hides and the chat narrows beside the tabs. Tabs are stored per chat, so they come back after a reload and on any device with the chat open. The person can switch tabs and close them.
 
-Show what you make. Open a tab without being asked for a draft, report, page, flow or dashboard the person will read or iterate on; a file they only need to keep goes in the reply as a link.
+Show what you make. When you make or change something the person would look at (a page, a document, a picture, a game, a draft, a flow, a dashboard), open it in a tab without being asked. Only a file they need just to keep goes in the reply as a link. Never tell them to download files and open them locally.
 
 ## Which kind
 
-- **`file`** (`workspaceId`, `path`): one workspace file. Documents, Markdown, PDF, Word, Excel, images, video, code, and an HTML page that is self-contained in one file. The tab follows the file: your later writes and edits refresh it, so do not open it again after each change. An HTML file's own stylesheets, scripts and pictures beside it load with it; what a script fetches while it runs, and what a stylesheet loads itself, do not, so host the folder for a full site (`hosting-router`).
+- **`file`** (`workspaceId`, `path`): one workspace file. Documents, Markdown, PDF, Word, Excel, images, video, code, and HTML pages, games and demos. The tab follows the file: your later writes and edits refresh it, so do not open it again after each change. An HTML file's own stylesheets, scripts and pictures beside it load with it, and the tab redraws when any of them changes. The page runs sandboxed, so host the folder (`hosting-router`) when it needs scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share; a page that only might use storage should wrap it in try/catch.
 - **`folder`** (`workspaceId`, optional `path`): the workspace's file browser, for the person to look around in.
 - A **`file`** tab can point at lines: pass `line` (and `lineEnd`) to open a text file with those lines highlighted and scrolled to, when you want the person to look at a particular place. Audio and video files play in a file tab.
 - A YouTube or Vimeo address opened as a **`url`** tab plays in its player inside the tab; give the page's normal address, the tab turns it into the player.

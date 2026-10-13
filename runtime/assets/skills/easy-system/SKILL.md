@@ -62,20 +62,20 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 - **Communication.** Reach the operator via Telegram / Slack / WhatsApp / email / Discord / Signal / iMessage / LINE / in-app. `ASK OPERATOR:` and `operator_notify` route by urgency.
 - **Sandboxing.** Tool profiles, allow / deny lists, and security groups let you forge scoped customer-facing agents safely.
 - **Learning.** Skills can be edited; new skills can be authored. What the agent learns lands in the right store so future sessions already know.
-- **Interactive UI.** `ui_show` cards for choices, confirmations and forms in chat, `panels` for tabs beside the chat (files, folders, sites, the managed browser, flows, the agent templates, provider approvals), `panel_command` for steering an open flow or agent catalogue tab, `hosting` for publishing a multi-file workspace dir at a GUID URL (with optional interactive-page wiring so the page can post back into chat via `Easy.message()` / `Easy.reply()`).
+- **Interactive UI.** `ui_show` cards for choices, confirmations and forms in chat, `panels` for tabs beside the chat (files, folders, sites, the managed browser, flows, the agent templates, provider approvals), `panel_command` for steering an open flow or agent catalogue tab, `hosting` for publishing a workspace folder as a site at a GUID URL (with optional interactive-page wiring so the page can post back into chat via `Easy.message()` / `Easy.reply()`).
 - **Hosted pages with chat callback.** When chat text isn't enough — colour pickers, choice grids, custom forms, drag-rearrange, drop zones — write HTML/CSS/JS into a workspace, call `hosting`, and the page becomes a live UI that posts results back into the agent's session. See the `interactive-page` skill.
 
 ## Tabs beside the chat
 
-In the web chat, the `panels` tool shows things in tabs beside the conversation: a workspace file (documents, Markdown, PDF, Office files, images, code, a self-contained HTML page), a folder, a hosted site or any web page, the managed browser, a flow, the agent templates or a provider approval. Open one without being asked for anything the person will read or iterate on.
+In the web chat, the `panels` tool shows things in tabs beside the conversation: a workspace file (documents, Markdown, PDF, Office files, images, code, an HTML page with its own CSS and JS), a folder, a hosted site or any web page, the managed browser, a flow, the agent templates or a provider approval. Open one without being asked for anything the person will read or iterate on.
 
-A `file` tab is for **single files**. If the page depends on multiple files, sibling assets, framework routing, or a running dev server, host it with `hosting` (or point at the already-running address) and open a `url` tab on it.
+A `file` tab shows one file, and an HTML file brings its own CSS, JS and pictures. If the page fetches files at run time, needs framework routing, or a running dev server, host it with `hosting` (or point at the already-running address) and open a `url` tab on it.
 
 For pages that the operator interacts with and that should post results back into chat (choice pages, custom forms, pickers, drop zones, drawing pads, anything visual), use `hosting` and include the `__easy.js` shim — full pattern in the `interactive-page` skill.
 
 **Document editing**: a file tab constrains Markdown and text to a readable width. For HTML files, include your own width styling.
 
-**Hosting from a workspace**: `hosting` publishes a workspace directory at `/__files__/<guid>/` (multi-file, sibling assets resolve, JS runs in a real browser context). Open it in a `url` tab with the mount's `workspaceId`, and the tab reloads as you edit. Persistent across runtime restart; pass `ttlMinutes` to auto-expire. Default interactive-page wiring lets the page post results back to the agent's chat — see the `interactive-page` skill.
+**Hosting from a workspace**: `hosting` publishes a workspace directory at `/__files__/<guid>/` (run-time fetches and imports, links between pages, storage and forms all work; JS runs unsandboxed). Open it in a `url` tab with the mount's `workspaceId`, and the tab reloads as you edit. Persistent across runtime restart; pass `ttlMinutes` to auto-expire. Default interactive-page wiring lets the page post results back to the agent's chat (the `interactive-page` skill).
 
 **Auto-refresh**: once a file is open in a tab, later writes to it refresh the tab — do not open it again after each change.
 

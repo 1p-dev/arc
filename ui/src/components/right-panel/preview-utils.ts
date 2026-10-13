@@ -59,6 +59,20 @@ export function shouldReloadFilePreview(
 }
 
 /**
+ * An HTML page in a file tab draws the CSS, JS and pictures beside it (planning/panels ruling 43), so a change to any
+ * file in its folder can change what it shows: the agent editing only `style.css` must reach the open page too.
+ */
+export function shouldReloadHtmlFilePreview(
+  payload: WorkspaceFileUpdatePayload | undefined,
+  targetPath: string,
+): boolean {
+  if (shouldReloadFilePreview(payload, targetPath)) return true;
+  const target = normaliseWorkspacePreviewPath(targetPath);
+  const folder = target.includes("/") ? target.slice(0, target.lastIndexOf("/") + 1) : "";
+  return workspaceEventPaths(payload).some((path) => normaliseWorkspacePreviewPath(path).startsWith(folder));
+}
+
+/**
  * URL previews watch a whole hosted workspace rather than one file. They still
  * ignore legacy pathless watcher noise, while any identified customer file or
  * an explicit full sync remains a valid reload signal.

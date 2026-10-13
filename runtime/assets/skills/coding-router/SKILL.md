@@ -47,8 +47,8 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Web or HTML output? Inspect the SHAPE before you show it — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 
-- **Single self-contained HTML file** (no sibling references) → a `panels` `file` tab.
-- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`hosting`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then a `panels` `url` tab on the mount. **Never a `file` tab for HTML that references sibling files** — it renders that one file alone, so the CSS/JS/assets all 404 (the common failure).
+- **An HTML file, alone or with its own CSS, JS and pictures** → a `panels` `file` tab, no hosting.
+- **A static app with scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share** → **`hosting`** on the *folder* (static mount at `/__files__/<guid>/`, **relative** paths), then a `panels` `url` tab on the mount. A `file` tab runs the page sandboxed.
 - **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `hosting` `host-app` (or a dev server) + a `panels` `url` tab.
 
 For anything beyond a one-file tab, load **`website-builder`** (via `hosting-router`) — it owns building + serving + the temp-vs-permanent decision. Don't improvise the deploy.

@@ -90,15 +90,15 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 
 In the web chat, the `panels` tool shows workspace content in tabs beside the conversation. Use it generously: it's what makes Easy feel collaborative rather than transactional. The `panels` skill has the whole contract (kinds, titles, reusing and closing tabs, what the person did with them); what follows is the workspace side.
 
-- **A file** (`kind: "file"`, `workspaceId`, `path`): documents, Markdown, PDF, Office files, images, video, code. An HTML file renders alone, so it must be self-contained: relative sibling assets like `styles.css`, `main.js`, `logo.png`, fonts, or framework routing fail in a file tab.
+- **A file** (`kind: "file"`, `workspaceId`, `path`): documents, Markdown, PDF, Office files, images, video, code. An HTML file opens with the CSS, JS and pictures it links beside it, and runs sandboxed: what its scripts fetch or import at run time, links between pages, storage, forms and framework routing need `hosting` and a url tab.
 - **A folder** (`kind: "folder"`, `workspaceId`, optional `path`): the workspace file browser, for the operator to look around in.
-- **A site** (`kind: "url"`, `url`): any address the operator's browser can reach (a dev server, a deployed page, a framework app, a hosting mount). If the experience depends on multiple files, routing, a framework dev server, or HMR, show it this way rather than as a file. A `url` tab does **not** host files for you: start or expose the site first, then open the resulting address.
+- **A site** (`kind: "url"`, `url`): any address the operator's browser can reach (a dev server, a deployed page, a framework app, a hosting mount). If the experience needs routing, a framework dev server, HMR, or anything a file tab's sandbox stops (run-time fetches or imports, links between pages, storage, forms, pop-ups), show it this way rather than as a file. A `url` tab does **not** host files for you: start or expose the site first, then open the resulting address.
 
 ### `hosting(action, workspaceId, dirPath?, ttlMinutes?, interactive?)`
 
 Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/images served live from the workspace — edits show up on next browser reload, no rebuild step. Open the returned address in a `url` tab with the mount's `workspaceId`, and the tab reloads whenever a file in that workspace changes.
 
-- **When to use over a file tab** — the page needs sibling files (CSS, JS, images, fonts) that resolve relative to each other, OR you want the page to post results back into chat.
+- **When to use over a file tab**: the page needs scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share. A file tab runs the page sandboxed.
 - **Always-relative paths** — the page lives under `/__files__/<guid>/`, not at the domain root. Every `href`, `src`, `import`, and `fetch()` must be relative (no leading slash) or it 404s.
 - **Persistent by default** — survives runtime restart, but treat a plain mount as a preview until it is promoted to permanent hosting (`hosting-router`, `website-builder`). Pass `ttlMinutes` for auto-expiry. `hosting({ action: "unmount", id })` to revoke.
 - **Interactive page wiring (on by default)** — the mount exposes `/__easy.js` (a generated JS shim) and `/__post__` (POST endpoint). Include `<script src="__easy.js"></script>` and the page can call `Easy.message(text, data?)` or `Easy.reply(text, data?)` to send a turn into the agent's chat session. Use for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Pass `interactive: false` for a pure static mount. Full pattern in the `interactive-page` skill.
@@ -108,9 +108,9 @@ Publishes a workspace directory at `/__files__/<guid>/`. Multi-file HTML/CSS/JS/
 Open one without being asked when the user:
 
 - Asks to edit a **document, letter, report, article** or any written text → a file tab
-- Asks to build a **website, page, landing page, or web app** → `hosting` then a url tab for multi-file; a file tab only for a single self-contained HTML file
+- Asks to build a **website, page, landing page, or web app** → a file tab on the HTML file (its CSS and JS load with it); `hosting` and a url tab only for a full site that fetches at run time
 - Asks to work on something together ("let's edit together", "use a canvas", "we'll work on this together") → a file tab on the draft
-- Asks to build a **dashboard, visualisation, or interactive demo** → `hosting` and a url tab if multi-file, a file tab if single file
+- Asks to build a **dashboard, visualisation, or interactive demo** → a file tab; `hosting` and a url tab only if it fetches files at run time
 - Asks for a **choice page, custom form, picker, drop zone, or other interactive UI** that needs to send results back → `hosting` (default interactive wiring) + the `interactive-page` skill
 
 ### Write-then-show pattern
@@ -131,7 +131,7 @@ Once a file is open in a tab, every later write or edit refreshes it. Open a tab
 
 - Markdown and plain text files in a file tab get automatic readable width (~720px, centred). No special styling needed.
 - For HTML files, include your own readable width (e.g. `max-width: 720px; margin: 0 auto; padding: 2rem;`). HTML controls its own layout.
-- If the HTML needs sibling CSS/JS/images, stop and switch to `hosting` and a url tab.
+- An HTML file's own CSS, JS and pictures load in the file tab; switch to `hosting` and a url tab only when its scripts fetch files at run time.
 - The file tab is the user's editing surface. Treat it like a word processor.
 
 ## Workspace links in chat
@@ -188,7 +188,7 @@ Workspaces can be pinned for quick access. The default workspace and every agent
 - **Document workshop.** Open a draft in a tab beside the chat. Agent writes, you react, it rewrites. No tool ping-pong.
 - **Live site build.** A url tab on a dev server while the coder edits source. You see changes live.
 - **Memory-aware workspace.** Attach Fold to a workspace that holds a company's past PRs + notes. The agent can now cite prior work precedents when writing new material.
-- **Multi-file dashboard.** Write several files, host them, show the entry point in a url tab, iterate across them.
+- **Multi-file dashboard.** Write several files and open the HTML file in a file tab (it redraws as you change any of them); host only if it fetches data at run time or needs storage or forms.
 - **Customer-facing output workspace.** Build a dedicated workspace that holds artifacts destined for a customer. Easy to browse, easy to cloud-sync, easy to hand off.
 
 ## Related skills

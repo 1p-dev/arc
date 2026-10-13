@@ -6,7 +6,7 @@ Four tools put something in front of the operator, and they are not interchangea
 
 | The output | Tool | What it does |
 |---|---|---|
-| One self-contained file | `workspace_preview` | Opens one workspace file in the pane. HTML is served single-file, so a sibling `style.css`, `main.js` or image does not load |
+| One workspace file, an HTML page with its own CSS, JS and pictures included | `panels` `file` tab | Opens the file in a tab beside the chat. An HTML page's relatively linked stylesheets, scripts, pictures and media load and redraw on change; the page runs sandboxed, so run-time fetches and module imports, links between pages, storage, forms, pop-ups and what a stylesheet loads itself (`url()`, `@import`) need hosting |
 | A multi-file directory | `hosting` action `mount` | Publishes a workspace directory at `/__files__/<id>/`, read live from disk on every request |
 | A process that keeps running | `hosting` action `host-app` | Registers a supervised child process, optionally with a stable public address |
 | An address that already answers | `preview_url` | Opens it in the pane and hosts nothing |

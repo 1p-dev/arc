@@ -42,12 +42,12 @@ Whatever you host, record it in `nano-services` (the registry) so health checks 
 - "Where's my X page in the platform UI?" -> a deep-link to an existing page, `web-ui-pages`. Nothing is being published.
 - "How does Easy itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
 
-## Pick the method by the output's SHAPE (don't just open the file)
+## Pick the method by the output's SHAPE
 
 Before showing or hosting web output (especially a coding harness's), inspect what was made:
 
-- **Single self-contained HTML file** → a `panels` `file` tab.
-- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`hosting` static mount on the folder** + a `panels` `url` tab on the mount. **Never a `file` tab** here — it renders the one file alone and every sibling asset 404s.
+- **An HTML file, alone or with its own CSS, JS and pictures beside it** → a `panels` `file` tab. No hosting and no question first.
+- **A static site with scripts that fetch or `import` other files at run time, pages that link to each other, browser storage, forms or pop-ups, results posted back into chat (`interactive-page`), or a link to share** → **`hosting` static mount on the folder** + a `panels` `url` tab on the mount. A `file` tab runs the page sandboxed.
 - **Framework / running server** (Vite, Next, a dev/build server) → `hosting` `host-app` + a `panels` `url` tab.
 
 `website-builder` has the full steps; load it for anything past a one-file preview.

@@ -200,6 +200,12 @@ function writePanelsCollapsed(sessionKey: string | undefined, collapsed: boolean
 }
 
 /** A tab's title from a path or a host: its last part, at most 24 characters (the runtime's limit). */
+/** A name for a tab as it is, words with slashes included ("Before/after demo"), cut to the band's 24 characters. */
+function clipTabTitle(name: string): string {
+  const chars = [...name.replace(/\s+/g, " ").trim()];
+  return chars.length <= 24 ? chars.join("") : `${chars.slice(0, 23).join("")}…`;
+}
+
 function tabTitleFor(pathOrName: string): string {
   const name = pathOrName.replace(/\/+$/, "").split("/").pop() || pathOrName || "Preview";
   const chars = [...name];
@@ -232,17 +238,21 @@ function displayAssistantText(text: string): string {
 const PANELS_NOTE = [
   "## Showing work beside the chat",
   "",
-  "This web chat shows tabs beside the conversation. To give the operator a document,",
-  "a demo, a page, code or data, write it as a file in a workspace with",
-  "workspace_write_file, then show it in a tab.",
+  "This web chat shows tabs beside the conversation. When you make or change something",
+  "the operator would look at (a page, a document, a picture, a game, a demo), write it",
+  "to a workspace and open it in a tab without being asked. A link in your reply does",
+  "not replace the tab. Never tell them to download files and open them locally.",
   "",
   "- Open a file with panels(action: \"open\", kind: \"file\", title, workspaceId, path).",
-  "  The tab updates in real time as you change that file. For HTML, a file tab suits a",
-  "  page that is self-contained in one file. Write runtime-safe code (guard NaN and",
-  "  Infinity, clamp to valid ranges, avoid runtime exceptions).",
-  "- For multi-file websites, framework apps, routing, or dev servers, host the site",
-  "  and open it with panels(action: \"open\", kind: \"url\", title, url). A url tab is",
-  "  for already-running pages, not raw workspace files.",
+  "  The tab updates in real time as you change that file. An HTML file opens with the",
+  "  CSS, JS and pictures beside it, so a page with separate files needs no hosting.",
+  "  It runs sandboxed: no storage, forms, pop-ups, module imports, run-time fetches or",
+  "  links between pages. Write runtime-safe code (guard NaN and Infinity, clamp to",
+  "  valid ranges, avoid runtime exceptions, wrap storage in try/catch).",
+  "- Host the site when it needs any of those, posts results back into chat",
+  "  (interactive-page), or the operator wants a link to share; and for a framework app",
+  "  or dev server. Then open it with panels(action: \"open\", kind: \"url\", title, url).",
+  "  A url tab is for already-running pages, not raw workspace files.",
   "- To let the operator browse several files, open the folder instead:",
   "  panels(action: \"open\", kind: \"folder\", title, workspaceId, path?)",
   "- Every tab needs a short title (at most 24 characters) naming the thing shown.",
@@ -911,7 +921,7 @@ function ChatArtifactWorkspaceView({
   // When the link encodes ?workspaceId=<id>, the pane will live-reload on
   // file changes in that workspace.
   const handlePreviewUrlOpen = useCallback(
-    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string; cacheBust?: boolean }) => {
+    (target: { url: string; mode?: "standard" | "wide"; workspaceId?: string; cacheBust?: boolean; title?: string }) => {
       // The panel has no pane to mount it in, so the page gets a viewer window
       // of its own, exactly as a file does -- the same URL pane, floating
       // controls included, which is what a managed browser session needs.
@@ -921,6 +931,7 @@ function ChatArtifactWorkspaceView({
         openRiderPreview({
           kind: "url",
           url: target.cacheBust ? withPreviewCacheBuster(target.url) : target.url,
+          ...(target.title && !target.cacheBust ? { title: target.title } : {}),
         });
         return;
       }
@@ -931,7 +942,8 @@ function ChatArtifactWorkspaceView({
       void panels
         .open({
           kind: target.cacheBust ? "browser" : "url",
-          title: target.cacheBust ? "Browser" : tabTitleFor(hostOf(target.url)),
+          // A link's own words name the tab ("Button Dash"), else the site it is on.
+          title: target.cacheBust ? "Browser" : target.title ? clipTabTitle(target.title) : tabTitleFor(hostOf(target.url)),
           source: { url: target.url, ...(target.workspaceId && !target.cacheBust ? { workspaceId: target.workspaceId } : {}) },
         })
         .then((result) => {

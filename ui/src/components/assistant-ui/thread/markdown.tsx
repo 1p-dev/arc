@@ -34,6 +34,7 @@ import {
   type WorkspaceOpenTarget,
 } from "@/lib/workspace-link";
 import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
+import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -257,6 +258,64 @@ function transformMarkdownUrl(url: string): string {
 
 export type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 
+/** A path on this site resolved against the runtime's address, for a new browser tab; anything else as it is. */
+function onRuntime(url: string, base: string | undefined): string {
+  if (!url.startsWith("/") || url.startsWith("//") || !base) return url;
+  try {
+    return new URL(url, base).toString();
+  } catch {
+    return url;
+  }
+}
+
+/** A runtime link's words, when they are words: not empty and not an address written out as its own text. */
+function linkWords(children: React.ReactNode, href: string): string {
+  const text = textFromNode(children).replace(/\s+/g, " ").trim();
+  return text && text !== href && !/^(https?:\/\/|\/)/i.test(text) ? text : "";
+}
+
+/**
+ * A runtime link around something other than words (a picture of the page): the picture stays and a click opens the
+ * page or file beside the chat, as its chip would.
+ */
+function RuntimeLinkAround({
+  page,
+  file,
+  onPreviewUrlOpen,
+  onWorkspaceOpen,
+  label,
+  children,
+}: {
+  page?: PreviewUrlOpenTarget;
+  file?: WorkspaceOpenTarget;
+  onPreviewUrlOpen?: (target: PreviewUrlOpenTarget) => void;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  // The thread's handlers first, as the chips read them: a handler passed down can be stale.
+  const fromThread = useContext(MessageCallbacksContext);
+  const openPage = fromThread.onPreviewUrlOpen ?? onPreviewUrlOpen;
+  const openFile = fromThread.onWorkspaceOpen ?? onWorkspaceOpen;
+  const open = page && openPage ? () => openPage(page) : file && openFile ? () => openFile(file) : undefined;
+  if (!open) return <>{children}</>;
+  return (
+    <button type="button" onClick={open} aria-label={`Open ${label}`} className="not-prose inline cursor-pointer appearance-none border-0 bg-transparent p-0 text-left">
+      {children}
+    </button>
+  );
+}
+
+/** A URL's origin, or "" when there is none to read. */
+function originOf(url: string | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Target for a `preview-url://...` markdown link: an external URL the operator
  * can click in chat to open in the wide (or standard) preview pane. Used by
@@ -274,6 +333,8 @@ export interface PreviewUrlOpenTarget {
    *  the preview pane auto-reloads the iframe whenever files in that
    *  workspace change. */
   workspaceId?: string;
+  /** The link's words, for the tab's name ("Button Dash" rather than "Preview"). */
+  title?: string;
 }
 
 function parsePreviewUrlHref(href: string): PreviewUrlOpenTarget | null {
@@ -805,6 +866,7 @@ function PreviewUrlChip({
   onOpen?: (target: PreviewUrlOpenTarget) => void;
 }) {
   const fromThread = useContext(MessageCallbacksContext).onPreviewUrlOpen;
+  const gateway = useGateway();
   const open = fromThread ?? onOpen;
   const body = <LinkChipBody icon={PanelRightOpen} label={label} />;
   const ariaLabel = `Open ${label}`;
@@ -815,8 +877,10 @@ function PreviewUrlChip({
       </button>
     );
   }
+  // Nowhere beside the chat to open it: a new browser tab, a path on this site resolved against the runtime.
+  const href = onRuntime(target.url, gateway?.httpBaseUrl);
   return (
-    <a href={target.url} target="_blank" rel="noopener noreferrer" title={target.url} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
+    <a href={href} target="_blank" rel="noopener noreferrer" title={target.url} aria-label={ariaLabel} className={LINK_CHIP_CLASS}>
       {body}
     </a>
   );
@@ -903,6 +967,9 @@ const MarkdownTextInner = ({
   // it to the browser; marking the link here is the page half of that rule, so
   // the two layers agree instead of one silently overriding the other.
   const { sidebar: linksLeaveTheWebView } = usePresentation();
+  // This site's own origins (the page's and the runtime's), for links to the runtime's paths (lib/site-link.ts).
+  const gateway = useGateway();
+  const siteOrigins = [typeof window === "undefined" ? "" : window.location.origin, originOf(gateway?.httpBaseUrl)].filter(Boolean);
   const hasChatLocationMarkers =
     cleanText.includes('"fromEntryId"') && cleanText.includes('"toEntryId"');
   return (
@@ -958,6 +1025,43 @@ const MarkdownTextInner = ({
 
           if (!href) {
             return <span className="text-foreground">{children}</span>;
+          }
+
+          // A path of the runtime's on this site (a hosted page, a workspace file, a served picture): never the app's
+          // router. A hosted page opens as a tab beside the chat and a workspace file as a file tab, through the same
+          // handlers as their chips (operator, 2026-10-13: the preview link went to "page not found").
+          const sitePath = sitePathOf(href, siteOrigins);
+          if (sitePath) {
+            const words = linkWords(children, href);
+            const pictured = !textFromNode(children).trim() && children != null;
+            if (isHostedSitePath(sitePath)) {
+              const target = { url: sitePath, ...(words ? { title: words } : {}) };
+              if (pictured) {
+                return (
+                  <RuntimeLinkAround page={target} onPreviewUrlOpen={onPreviewUrlOpen} label={words || "the page"}>
+                    {children}
+                  </RuntimeLinkAround>
+                );
+              }
+              return <PreviewUrlChip target={target} label={words || "Preview"} onOpen={onPreviewUrlOpen} />;
+            }
+            const file = workspaceFileTargetOf(sitePath);
+            if (file) {
+              if (pictured) {
+                return (
+                  <RuntimeLinkAround file={file} onWorkspaceOpen={onWorkspaceOpen} label={words || "the file"}>
+                    {children}
+                  </RuntimeLinkAround>
+                );
+              }
+              return <WorkspaceLinkChip target={file} label={words || file.path?.split("/").pop() || "File"} onOpen={onWorkspaceOpen} />;
+            }
+            const resolved = onRuntime(sitePath, gateway?.httpBaseUrl);
+            return (
+              <a {...props} href={resolved} target="_blank" rel="noopener noreferrer" className="text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80">
+                {children}
+              </a>
+            );
           }
 
           // Relative SPA path (e.g. `/jobs/<id>`, `/manage/memories`). The
