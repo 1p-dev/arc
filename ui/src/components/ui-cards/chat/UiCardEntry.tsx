@@ -3,8 +3,9 @@
  * BUILD.md S5 to S7, DECISIONS 41), registered beside `UserPromptCardWrapper`
  * in `AssistantMessage.tsx`'s segments. It reads the card id from the tool
  * result, reads the record once per card per page (chat/cardRecords.ts), and
- * draws the surface from the lazy chunk inside a frame whose height is
- * reserved before the record arrives. The runtime says when the card moves
+ * draws the surface from the card chunk (chat/cardsChunk.ts, its download
+ * started as the mount first draws, beside the read) in a mount whose height
+ * is reserved until the card draws. The runtime says when the card moves
  * (`ui.cards.changed`: an answer, a reopen, a dismiss, the agent's
  * `ui_update`), and the page reads the record again once, so an open page, a
  * reload and a second tab all show the same state with nothing stored
@@ -19,14 +20,13 @@
  * revision draws in place: the same mount, the same engine, and never the
  * placeholder again (planning/ui-cards/lanes/layout-3.md, fault 2).
  */
-import { Suspense, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
 import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-hold";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useGateway } from "@/gateway/hooks";
-import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import type { UiPress } from "../UiSurface";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
@@ -35,6 +35,7 @@ import { CardHead } from "./CardHead";
 import { asksForInput, cardFrame } from "./frame";
 import { cardHead, withHeadLine } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
+import { loadCardsChunk, useCardsChunk } from "./cardsChunk";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { declaredContext } from "./pressContext";
 import { pressPreviewText } from "./preview";
@@ -46,9 +47,6 @@ import "../styles/tokens.css";
 import "../styles/surfaces.css";
 import "../styles/chat.css";
 import { rememberedHeight, rememberHeight } from "./heights";
-
-const LazyUiSurface = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.UiSurface })));
-const LazyAnsweredTag = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.AnsweredTag })));
 
 export type UiCardEntryProps = {
   args: Record<string, unknown>;
@@ -113,12 +111,26 @@ const noop = () => {};
 const MOUNT_CLASS = "ui-card uc-mount";
 const FRAME_CLASS = "ui-card uc-mount uc-frame";
 
+/** The place a card holds until it draws when this browser has never seen it draw: a sensible height. */
+const PLACE_HEIGHT = 96;
+
 /**
- * Holds the card's place before the record arrives, and while the chunk loads: the height the card drew at
- * when this browser last showed it (chat/heights.ts), so a reload moves nothing below it; else a sensible height.
+ * Marks the card's place while the record and the chunk load. The mount holds the place (`minHeight` on the mount, the
+ * box the remembered height was measured on, frame padding included), so a framed card gaining its frame with the
+ * record does not grow by the padding (planning/ui-cards/lanes/settle.md, cause 4). The marker lies over that place out
+ * of the flow: its box is the place, for whatever looks for a card still loading, and it adds no height.
  */
-function Skeleton({ height }: { height?: number }) {
-  return <div data-ui-cards="skeleton" aria-busy="true" className="min-h-24" style={height ? { minHeight: height } : undefined} />;
+function Skeleton() {
+  return <div data-ui-cards="skeleton" aria-busy="true" className="absolute inset-0" />;
+}
+
+/** What a card that cannot be drawn shows in its place. */
+function CouldNotDraw() {
+  return (
+    <div role="note" data-ui-cards="mount-error" className="text-xs text-muted-foreground">
+      This card could not be drawn.
+    </div>
+  );
 }
 
 /** A press on its way. `reopens`: the answered tag's cross, which withdraws the answer rather than giving one. */
@@ -147,6 +159,13 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   // Which secrets that answer carried: an answered form reads them back as "secret" (components/field.tsx).
   const secretNames = useAuiState((s) => lastCardSecrets(s.thread.messages as never, uiId));
   const answeredSecrets = useMemo(() => (secretNames ? secretNames.split(" ") : undefined), [secretNames]);
+  // The card chunk, its download started as the card first mounts, beside the record's read: the card draws in the
+  // commit the later of the two arrives, never a chunk's download after the record (chat/cardsChunk.ts).
+  const chunkLoad = useCardsChunk();
+  const chunk = chunkLoad.status === "ready" ? chunkLoad.chunk : null;
+  useEffect(() => {
+    if (uiId) loadCardsChunk();
+  }, [uiId]);
   // Read once per page; after that the runtime's `ui.cards.changed` says when the card moved (chat/cardRecords.ts).
   useEffect(() => {
     if (uiId) ensureCardRecord(gateway, uiId, sessionKey);
@@ -178,21 +197,29 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   const record = load.status === "ready" ? load.record : null;
   // What the surface draws: the record, with the line of a card shown before recipes under its title by the head's one rule (chat/head.ts).
   const drawnCard = useMemo(() => (record ? withHeadLine(record) : null), [record]);
-  // The height this browser last saw the card draw at holds its place while it loads; once drawn, it is remembered.
-  const [remembered] = useState(() => (uiId ? rememberedHeight(uiId) : undefined));
-  const loaded = record !== null;
+  // The card draws once its record and the chunk are both in, in one commit.
+  const drawn = record !== null && chunk !== null;
+  // Until then the mount holds the height this browser last saw the card draw at, at this mount's width (chat/heights.ts),
+  // read before the first paint: the width is the mount's own, known once it is laid out.
+  const [reserve, setReserve] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el || !uiId || el.querySelector('[data-ui-cards="surface"]')) return;
+    setReserve(rememberedHeight(uiId, el.getBoundingClientRect().width));
+  }, [uiId]);
+  // Once drawn, the card's height is remembered, unrounded, at its width; the placeholder's own height never is.
   useEffect(() => {
     const el = frame.current;
-    if (!el || !uiId || !loaded || typeof ResizeObserver === "undefined") return;
+    if (!el || !uiId || !drawn || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      // Only a card that has drawn its surface: the placeholder's own height is never remembered.
-      if (el.querySelector('[data-ui-cards="surface"]')) rememberHeight(uiId, el.getBoundingClientRect().height);
+      if (!el.querySelector('[data-ui-cards="surface"]')) return;
+      const box = el.getBoundingClientRect();
+      rememberHeight(uiId, box.width, box.height);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [uiId, loaded]);
-  // Once its record is in, the page has drawn this card: a later mount of it draws at rest.
-  const drawn = record !== null;
+  }, [uiId, drawn]);
+  // Once drawn, the page has drawn this card: a later mount of it draws at rest.
   useEffect(() => {
     if (drawn) markDrawn([toolCallId, uiId]);
   }, [drawn, toolCallId, uiId]);
@@ -310,7 +337,8 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   // Its context, or the answer's: of several controls raising that action (a Shortlist on each row), the one pressed.
   const settledContext = ownAnswer !== undefined ? passed?.context : answeredBy ? answeredContext : undefined;
   const pressContext = sending ? activePress!.context : record?.state === "pending" || tag === "answered" ? settledContext : undefined;
-  // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
+  // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with the
+  // record; the place is held on the mount, frame padding included, so the frame changes nothing until the card draws.
   const framing = record ? cardFrame(record) : "bare";
   // The change of mind: the tag's round x, and a deck's Start over (DECISIONS 93), on an answered card this chat owns.
   const reopenable = tag === "answered" && !questionRevealed(record?.spec, record?.data);
@@ -333,73 +361,66 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       // Grown from its placeholder taller than the room left, the card keeps the reply's start in view (thread/reply-start-hold.ts).
       {...{ [HOLD_REPLY_START]: "" }}
       className={framing === "frame" ? FRAME_CLASS : MOUNT_CLASS}
+      // The place held until the card draws, on the box its height was measured on; gone in the commit that draws it.
+      style={drawn || chunkLoad.status === "error" ? undefined : { minHeight: reserve ?? PLACE_HEIGHT }}
     >
-      {record ? (
-        <ErrorBoundary
-          label="ui-card"
-          fallback={
-            <div role="note" data-ui-cards="mount-error" className="text-xs text-muted-foreground">
-              This card could not be drawn.
-            </div>
-          }
-        >
-          <Suspense fallback={<Skeleton height={remembered} />}>
-            <CardEntrance animate={entrance}>
-              {head ? <CardHead head={head} /> : null}
-              <LazyUiSurface
-                key={surfaceEpoch}
-                card={drawnCard ?? record}
-                onAction={send}
-                captureSecret={vault.captureSecret /* secret-scan-ok */}
-                readOnly={readOnly}
-                density={density}
-                answered={answered}
-                answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
-                sending={inFlight}
-                pressContext={pressContext}
-                reopen={reopenable && owner ? reopen : undefined}
-                live
-              />
-              {/*
-                The footer is a line only when there is something to show: a refused press. While a press is on
-                its way the pressed button carries the spinner and the line stays empty, read to a screen reader
-                only, so a card that answers in place never grows and shrinks under the person (DECISIONS 41).
-                The region exists before its text changes, so the announcement is heard.
-              */}
-              <div role="status" data-ui-cards="footer" className={activePress?.refusal ? "mt-2 text-xs" : undefined}>
-                {activePress?.refusal ? (
-                  <p data-ui-cards="refusal" className="m-0 truncate text-destructive">
-                    {activePress.refusal}
-                  </p>
-                ) : sending ? (
-                  <span data-ui-cards="sending" className="sr-only">
-                    {activePress!.preview.split("\n")[0]}
-                  </span>
-                ) : null}
-              </div>
-            </CardEntrance>
+      {chunkLoad.status === "error" ? (
+        <CouldNotDraw />
+      ) : record && chunk ? (
+        <ErrorBoundary label="ui-card" fallback={<CouldNotDraw />}>
+          <CardEntrance animate={entrance}>
+            {head ? <CardHead head={head} /> : null}
+            <chunk.UiSurface
+              key={surfaceEpoch}
+              card={drawnCard ?? record}
+              onAction={send}
+              captureSecret={vault.captureSecret /* secret-scan-ok */}
+              readOnly={readOnly}
+              density={density}
+              answered={answered}
+              answeredSecrets={answeredSecrets /* secret-scan-ok: vault field names, never values */}
+              sending={inFlight}
+              pressContext={pressContext}
+              reopen={reopenable && owner ? reopen : undefined}
+              live
+            />
             {/*
-              The answered tag sits in the card's head, top right (styles/chat.css), outside the entrance so its place
-              never moves. Its own boundary: the first tag a page draws loads lazily, and that must never take the drawn
-              card back to its placeholder (a shared boundary showed the 96 px skeleton for React's 500 ms reveal).
+              The footer is a line only when there is something to show: a refused press. While a press is on
+              its way the pressed button carries the spinner and the line stays empty, read to a screen reader
+              only, so a card that answers in place never grows and shrinks under the person (DECISIONS 41).
+              The region exists before its text changes, so the announcement is heard.
             */}
-            {tag ? (
-              <Suspense fallback={null}>
-                <LazyAnsweredTag
-                  id="answered"
-                  text={tag === "closed" ? "Closed" : "Answered"}
-                  reopenable={reopenable}
-                  onAction={withdraw}
-                  readOnly={!owner}
-                  density={density}
-                  live
-                />
-              </Suspense>
-            ) : null}
-          </Suspense>
+            <div role="status" data-ui-cards="footer" className={activePress?.refusal ? "mt-2 text-xs" : undefined}>
+              {activePress?.refusal ? (
+                <p data-ui-cards="refusal" className="m-0 truncate text-destructive">
+                  {activePress.refusal}
+                </p>
+              ) : sending ? (
+                <span data-ui-cards="sending" className="sr-only">
+                  {activePress!.preview.split("\n")[0]}
+                </span>
+              ) : null}
+            </div>
+          </CardEntrance>
+          {/*
+            The answered tag sits in the card's head, top right (styles/chat.css), outside the entrance so its place
+            never moves. It comes from the chunk the card is drawn from, so it is there in the commit that needs it
+            and never takes the drawn card back to its placeholder.
+          */}
+          {tag ? (
+            <chunk.AnsweredTag
+              id="answered"
+              text={tag === "closed" ? "Closed" : "Answered"}
+              reopenable={reopenable}
+              onAction={withdraw}
+              readOnly={!owner}
+              density={density}
+              live
+            />
+          ) : null}
         </ErrorBoundary>
       ) : (
-        <Skeleton height={remembered} />
+        <Skeleton />
       )}
     </div>
   );

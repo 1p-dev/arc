@@ -5,12 +5,16 @@
  */
 import { Suspense } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import { useCardsChunk } from "./cardsChunk";
 import type { CardHeadText } from "./head";
 
 /**
  * The line in inline Markdown (bold, code, links through the allow-list), as a form's description is drawn: a
  * confirm's "**1,204 subscribers**" keeps its bold. The renderer is the card chunk's, which the card itself loads, so
- * it is reached lazily and the chat page carries nothing new; a line with no Markdown in it is drawn as it is.
+ * it is reached lazily and the chat page carries nothing new; a line with no Markdown in it is drawn as it is. In the
+ * chat mount the head is drawn with the card, once the chunk is in (chat/cardsChunk.ts), and takes the renderer from it
+ * directly: a lazy view suspends on its first render even when its module is in, and the plain line it shows meanwhile
+ * can wrap differently from the drawn one.
  */
 const LazyInlineMarkdown = lazyWithRetry(() => import("../host/cards-chunk").then((m) => ({ default: m.InlineMarkdown })));
 const MARKDOWN = /[*_`[]/;
@@ -19,12 +23,16 @@ const plain = (source: string) => source.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
 
 export function CardHead({ head }: { head: CardHeadText }) {
   const summary = head.summary;
+  const chunk = useCardsChunk();
+  const InlineMarkdown = chunk.status === "ready" ? chunk.chunk.InlineMarkdown : null;
   return (
     <div data-ui-cards="head" className="uc-head">
       {head.title ? <h3 className="uc-head-title">{head.title}</h3> : null}
       {summary ? (
         <p className="uc-head-sub">
-          {MARKDOWN.test(summary) ? (
+          {MARKDOWN.test(summary) && InlineMarkdown ? (
+            <InlineMarkdown source={summary} />
+          ) : MARKDOWN.test(summary) ? (
             // Its own boundary: a lazy view suspends on its first render, and must not hide the card beside it.
             <Suspense fallback={plain(summary)}>
               <LazyInlineMarkdown source={summary} />

@@ -349,15 +349,23 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   );
 });
 
-/** Renders one surface: a resolver is created on mount and disposed on unmount. */
+/**
+ * Renders one surface. Its resolver is made by the first read, during the first render, so the first commit already
+ * draws the card's root: made in the store's subscribe, which React runs in a passive effect, the first commit had no
+ * root and drew the empty line, and on a busy page the browser painted it (the card fell from 648 to 77 px for 30 to
+ * 130 ms, planning/ui-cards/lanes/settle.md). Subscribing watches it; unsubscribing disposes it, and the next read
+ * makes another (React's rehearsal of a remount). A render React throws away before committing leaves its resolver to
+ * the surface, which the engine disposes with the card (UiSurface.tsx makes the engine in render the same way).
+ */
 export const SurfaceView: FC<{ surface: EngineSurface }> = ({ surface }) => {
+  const { live } = useContext(HostContext);
   // One box per surface, on purpose: the resolver inside it belongs to that surface.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const box = useMemo(() => ({ resolver: undefined as ReturnType<typeof createResolver> | undefined }), [surface]);
+  const resolverOf = useCallback(() => (box.resolver ??= createResolver(surface)), [surface, box]);
   const subscribe = useCallback(
     (onChange: () => void) => {
-      const resolver = createResolver(surface);
-      box.resolver = resolver;
+      const resolver = resolverOf();
       const stop = watchSignal(resolver.rootNode, onChange);
       return () => {
         stop();
@@ -365,11 +373,13 @@ export const SurfaceView: FC<{ surface: EngineSurface }> = ({ surface }) => {
         if (box.resolver === resolver) box.resolver = undefined;
       };
     },
-    [surface, box],
+    [resolverOf, box],
   );
-  const getSnapshot = useCallback(() => (box.resolver ? readSignal(box.resolver.rootNode) : undefined), [box]);
+  const getSnapshot = useCallback(() => readSignal(resolverOf().rootNode), [resolverOf]);
   const root = useSyncExternalStore(subscribe, getSnapshot);
-  if (!root) return <div data-ui-cards="empty">Nothing to show yet.</div>;
+  // No root (yet): in a chat the card draws nothing rather than a line that comes and goes under the person; a gallery
+  // or a preview says so.
+  if (!root) return live ? null : <div data-ui-cards="empty">Nothing to show yet.</div>;
   return (
     <SurfaceContext.Provider value={surface}>
       <NodeView node={root} />

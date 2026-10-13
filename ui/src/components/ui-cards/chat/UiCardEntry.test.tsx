@@ -188,7 +188,7 @@ function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI
 
 const PREVIEW = "Delete the draft?: confirm\nname: Ada";
 
-// The first tests here wait for the lazy cards chunk's cold load, which takes over a second on a loaded machine.
+// The first tests here wait for the cards chunk's cold load, which takes over a second on a loaded machine.
 const confirmButton = () => screen.findByRole("button", { name: "Confirm" }, { timeout: 15_000 });
 const answerRow = (uiId = UI_ID) => ({ role: "user", content: `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->` });
 
@@ -922,7 +922,7 @@ describe("the chat mount", () => {
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
   });
 
-  it("holds a reloaded card's place at the height this browser last saw it draw at (DECISIONS 41)", async () => {
+  it("holds a reloaded card's place at the height this browser last saw it draw at, on the mount (DECISIONS 41)", async () => {
     const gateway = new FakeGateway();
     // The read is held open: the page shows the placeholder, sized from the remembered height.
     let release: () => void = () => {};
@@ -934,12 +934,15 @@ describe("the chat mount", () => {
       if (method === "ui.cards.get") await held;
       return plain(method, params);
     });
-    window.localStorage.setItem("aa:ui-cards:heights", JSON.stringify({ [UI_ID]: 412 }));
+    // jsdom lays nothing out: the mount is 0 px wide, and the card was remembered at no width it can match, so the
+    // nearest is taken. The widths themselves are pinned in heights.test.ts and UiCardEntry.settle.test.tsx.
+    window.localStorage.setItem("aa:ui-cards:heights", JSON.stringify({ [`${UI_ID}@720`]: 411.875 }));
     mount(gateway);
     await waitFor(() => expect(document.querySelector('[data-ui-cards="mount"] [data-ui-cards="skeleton"]')).not.toBeNull());
-    expect(document.querySelector<HTMLElement>('[data-ui-cards="skeleton"]')?.style.minHeight).toBe("412px");
+    expect(document.querySelector<HTMLElement>('[data-ui-cards="mount"]')?.style.minHeight).toBe("411.875px");
     release();
     await screen.findByRole("button", { name: "Confirm" });
+    expect(document.querySelector<HTMLElement>('[data-ui-cards="mount"]')?.style.minHeight).toBe("");
   });
 
   it("draws nothing for a call that names no card, a refused call or a card the runtime no longer knows, and a note when the read fails", async () => {

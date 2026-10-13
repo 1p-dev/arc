@@ -5,7 +5,7 @@
 // input writes back through `onChange`, an undeclared event reaches the host
 // as the component sent it, the host's bindings reach every component, and an
 // unknown component is reported, never thrown.
-import { Children, isValidElement } from "react";
+import { Children, StrictMode, isValidElement, useLayoutEffect, type ReactNode } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentProps, UiEvent } from "../components/contract";
@@ -301,5 +301,82 @@ describe("the binding over the node layer", () => {
     engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } }]);
     render(<SurfaceView surface={engine.surface(SURFACE)!} />);
     expect(screen.getByText("Nothing to show yet.")).toBeInTheDocument();
+  });
+
+  it("in a chat, draws nothing at all for a surface whose root has not arrived, rather than a line that comes and goes", () => {
+    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } }]);
+    const { container } = render(
+      <HostProvider value={{ onAction: () => {}, readOnly: true, density: "comfortable", live: true }}>
+        <SurfaceView surface={engine.surface(SURFACE)!} />
+      </HostProvider>,
+    );
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText("Nothing to show yet.")).toBeNull();
+  });
+});
+
+describe("the surface's first commit (planning/ui-cards/lanes/settle.md)", () => {
+  const SPEC: WireComponent[] = [
+    { id: "root", component: "Column", children: ["greeting"] },
+    { id: "greeting", component: "Text", text: { path: "/name" } },
+  ];
+
+  /** What the page holds when the commit that first draws the surface lands: before any passive effect, as a busy browser may paint it. */
+  function firstCommitOf(tree: ReactNode): string {
+    const commits: string[] = [];
+    function FirstCommit() {
+      useLayoutEffect(() => {
+        commits.push(document.body.innerHTML);
+      }, []);
+      return null;
+    }
+    render(
+      <>
+        {tree}
+        <FirstCommit />
+      </>,
+    );
+    return commits[0];
+  }
+
+  it("draws the card's root in the first commit, never the empty line first", () => {
+    // The resolver was made in the store's subscribe, a passive effect: the first commit drew "Nothing to show yet.", and a
+    // busy browser painted it (the operator's card fell from 648 to 77 px for 30 to 130 ms).
+    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    engine.process(messages(SPEC, { name: "Ada" }));
+    const first = firstCommitOf(<SurfaceView surface={engine.surface(SURFACE)!} />);
+    expect(first).toContain("Ada");
+    expect(first).not.toContain("Nothing to show yet.");
+    expect(first).not.toContain('data-ui-cards="empty"');
+  });
+
+  it("draws the root in the first commit in a chat too, and nothing else", () => {
+    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    engine.process(messages(SPEC, { name: "Ada" }));
+    const first = firstCommitOf(
+      <HostProvider value={{ onAction: () => {}, readOnly: true, density: "comfortable", live: true }}>
+        <SurfaceView surface={engine.surface(SURFACE)!} />
+      </HostProvider>,
+    );
+    expect(first).toContain('data-view="Column"');
+    expect(first).toContain("Ada");
+  });
+
+  it("keeps a working resolver through React's rehearsal of a remount, and disposes it on unmount", () => {
+    // StrictMode subscribes, unsubscribes (disposing the first resolver) and subscribes again: the second read makes another.
+    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
+    engine.process(messages(SPEC, { name: "Ada" }));
+    const view = render(
+      <StrictMode>
+        <SurfaceView surface={engine.surface(SURFACE)!} />
+      </StrictMode>,
+    );
+    expect(screen.getByText("Ada")).toBeInTheDocument();
+    setData(engine, "/name", "Grace");
+    expect(screen.getByText("Grace")).toBeInTheDocument();
+    view.unmount();
+    // Disposed: the data model moves on without anything drawn listening.
+    expect(() => setData(engine, "/name", "Ada")).not.toThrow();
   });
 });

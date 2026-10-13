@@ -8,8 +8,9 @@
  * (the answered tag's first draw on the page included) puts the placeholder back. And the answered or closed tag is
  * for a card that waited for input (final actions, or fields to fill), never for a card that only shows something.
  *
- * Its own file on purpose: the tag is a lazy view, and the first one a page draws is the one that suspended, so
- * the cases run on a page that has drawn none yet, the tag's first draw first.
+ * Its own file on purpose: the tag was a lazy view, and the first one a page drew was the one that suspended, so
+ * the cases run on a page that has drawn none yet, the tag's first draw first. It now comes from the chunk the card
+ * is drawn from (chat/cardsChunk.ts), and these keep it so.
  */
 import { useSyncExternalStore } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
