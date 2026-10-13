@@ -29,7 +29,7 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#browser-processes` | Resources: Browser | Managed Chrome profiles, tabs, agent use and the ownership-proved process footprint. |
 | `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
-| `/admin/branding` | Branding | The installation name and description, display logo, app icon and the three colours: what everyone sees. |
+| `/admin/branding` | Branding | The installation name and description, display logo and app icon: what everyone sees. |
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage: Overview | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. |

@@ -4,16 +4,14 @@
  * branding/ never imports site-settings (keeps the dependency one-way and
  * avoids an import cycle). Callers pass a plain settings-shaped object; this
  * decodes the display-logo and square-icon dataURLs into raw bytes and stamps
- * the version. The dataURLs are the current at-rest representation; when we
+ * the version. No colour is part of the brand: the manifest's colours are the
+ * page neutral on every tenant (planning/ui-shell B66, 2026-10-13). The dataURLs are the current at-rest representation; when we
  * later move the masters to hosted files, only this adapter changes.
  */
 
 export interface BrandSource {
   siteName: string;
   siteDescription: string;
-  accentColor?: string;
-  /** The header's background colour; the manifest's theme and background colours follow it. */
-  topbarColor?: string;
   /** Decoded proportional display-logo bytes, or null when unset. */
   logo: Buffer | null;
   /** Decoded square site-icon source, or null when the generated initial is used. */
@@ -29,8 +27,6 @@ export interface BrandSource {
 export interface BrandSettingsLike {
   siteName: string;
   siteDescription: string;
-  accentColor?: string;
-  topbarColor?: string;
   siteLogoDataUrl?: string;
   siteIconDataUrl?: string;
   topbarLogoDataUrl?: string;
@@ -57,8 +53,6 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
   return {
     siteName: s.siteName,
     siteDescription: s.siteDescription,
-    accentColor: s.accentColor,
-    topbarColor: s.topbarColor,
     logo: decodeDataUrl(s.siteLogoDataUrl),
     icon: decodeDataUrl(s.siteIconDataUrl),
     topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),

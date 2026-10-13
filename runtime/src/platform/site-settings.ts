@@ -73,6 +73,19 @@ function resolveHelpUrl(): string | undefined {
   }
 }
 
+/**
+ * Branding's three colours, retired on 2026-10-13 (operator ruling,
+ * planning/ui-shell B66): `topbarColor` (the installed app's status strip,
+ * theme colour and manifest colours), `accentColor` (an inline `--brand-icon`
+ * override) and `topbarIconColor` (nothing since the top bar went). They are
+ * not settings any more. A patch naming them is accepted and changes nothing,
+ * so an old cached Branding page or an agent following an old skill gets no
+ * error; a stored value is never read (`normaliseSiteSettings` builds from
+ * known keys only), so it reaches neither the settings RPC, the pre-auth
+ * `settings.json`, the brand source nor `instance.overview`, and the next
+ * settings write leaves it out of the file. No migration: until that write,
+ * a runtime rollback still finds the colours.
+ */
 export interface SiteSettings {
   siteName: string;
   siteDescription: string;
@@ -83,22 +96,6 @@ export interface SiteSettings {
   /** Light-on-dark wordmark for the navy topbar. Falls back to
    *  siteLogoDataUrl on the topbar when unset. */
   topbarLogoDataUrl?: string;
-  /** Operator-chosen topbar background colour (hex, hsl, etc).
-   *  Falls back to the brand navy when unset. */
-  topbarColor?: string;
-  /** Operator-chosen accent colour. Applied at runtime as a CSS
-   *  variable override on `--brand-icon`, so every highlight
-   *  surface (pills, sidebar nav icons, the right-panel toggle,
-   *  the voice button, sparkle icons) follows the operator's
-   *  brand instead of the default indigo #5354D8. Falls back to
-   *  the figma-token default when unset. */
-  accentColor?: string;
-  /** Manual override for the topbar icon / text colour. UI plumbs this
-   *  through as a hex; the client reads it via the `--topbar-icon-color`
-   *  CSS variable so the frosted search box and Notes / Inbox / Jobs
-   *  buttons render with the operator's chosen colour instead of the
-   *  auto-contrast `--foreground` derived from the topbar luminance. */
-  topbarIconColor?: string;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -230,13 +227,6 @@ function cleanRasterDataUrl(value: unknown): string | undefined {
   return img;
 }
 
-function cleanTopbarColor(value: unknown): string | undefined {
-  // Accept any short-ish CSS colour string. The UI sends a 7-char hex
-  // from the native <input type="color"> by default, but a tenant might
-  // paste in an hsl()/rgb() literal from a brand guide.
-  return cleanOptionalString(value, 64);
-}
-
 function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const settings: StoredSiteSettings = {
@@ -262,21 +252,6 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   if (topbarLogo) {
     settings.topbarLogoDataUrl = topbarLogo;
   }
-  const topbarColor = cleanTopbarColor(value.topbarColor);
-  if (topbarColor) {
-    settings.topbarColor = topbarColor;
-  }
-  // Same validation shape as topbarColor — short CSS-colour string
-  // accepted as-is. UI sends a 7-char hex from the native picker by
-  // default; operators may paste hsl()/rgb() from a brand guide.
-  const accentColor = cleanTopbarColor(value.accentColor);
-  if (accentColor) {
-    settings.accentColor = accentColor;
-  }
-  const topbarIconColor = cleanTopbarColor(value.topbarIconColor);
-  if (topbarIconColor) {
-    settings.topbarIconColor = topbarIconColor;
-  }
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
   if (completedAt) {
     settings.brandingCompletedAt = completedAt;
@@ -299,14 +274,7 @@ export async function readSiteSettings(stateDir: string): Promise<StoredSiteSett
  * its validator rejects) deletes the stored key, while an absent key leaves it
  * alone.
  */
-type ClearableSiteSettingKey =
-  | "siteLogoDataUrl"
-  | "siteIconDataUrl"
-  | "topbarLogoDataUrl"
-  | "topbarColor"
-  | "accentColor"
-  | "topbarIconColor"
-  | "brandingCompletedAt";
+type ClearableSiteSettingKey = "siteLogoDataUrl" | "siteIconDataUrl" | "topbarLogoDataUrl" | "brandingCompletedAt";
 
 /**
  * A patch for `writeSiteSettings`.
@@ -340,6 +308,9 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   }
   // `userName`, `userRole` and `userAvatarDataUrl` are not settings any more
   // (`LEGACY_OPERATOR_SITE_SETTING_KEYS`): a patch naming them changes nothing.
+  // Nor are Branding's retired colours (`topbarColor`, `accentColor`,
+  // `topbarIconColor`; see `SiteSettings`): a patch naming them is still
+  // answered ok, and `current` never held them, so they leave the file here.
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
@@ -369,42 +340,6 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
       merged.topbarLogoDataUrl = topbarLogo;
     } else {
       delete merged.topbarLogoDataUrl;
-    }
-  }
-
-  // Operator-chosen topbar colour. Empty/null reverts to default brand navy.
-  if ("topbarColor" in raw) {
-    const colour = cleanTopbarColor(raw.topbarColor);
-    if (colour) {
-      merged.topbarColor = colour;
-    } else {
-      delete merged.topbarColor;
-    }
-  }
-
-  // Operator-chosen accent colour. Drives `--brand-icon` at runtime on
-  // the client (Layout.tsx effect). Empty/null reverts to the figma
-  // default indigo (#5354D8). Same validator as topbar — short CSS
-  // colour string accepted as-is.
-  if ("accentColor" in raw) {
-    const accent = cleanTopbarColor(raw.accentColor);
-    if (accent) {
-      merged.accentColor = accent;
-    } else {
-      delete merged.accentColor;
-    }
-  }
-
-  // Operator-chosen topbar icon colour. Drives `--topbar-icon-color` at
-  // runtime on the client (Layout.tsx effect). Empty/null reverts to
-  // the auto-contrast heuristic that topbar-dark / topbar-light flip
-  // based on the topbar's relative luminance.
-  if ("topbarIconColor" in raw) {
-    const iconColour = cleanTopbarColor(raw.topbarIconColor);
-    if (iconColour) {
-      merged.topbarIconColor = iconColour;
-    } else {
-      delete merged.topbarIconColor;
     }
   }
 

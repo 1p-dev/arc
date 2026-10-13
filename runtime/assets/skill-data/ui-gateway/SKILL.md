@@ -27,6 +27,6 @@ What is running and what you can do to it. Three sections, separated by rules: t
 ## Deep material
 
 - The `heal-models-providers` skill -- stale model lists, provider failures, when flushing actually helps.
-- The `ui-site` skill -- the instance's name, logo and colours, which are on Admin → Branding.
+- The `ui-site` skill -- the instance's name, logo and app icon, which are on Admin → Branding.
 
 Coverage is partial: the cache flush is a real tool call; the restart, the toggles and the versions are the operator's to press and read.

@@ -82,10 +82,11 @@ export const LEGACY_USER_AVATAR_FILE = "user-avatar.png";
 export const TOPBAR_LOGO_FILE = "topbar-logo.png";
 
 /**
- * The default theme colour, used when the tenant has not chosen a topbar
- * colour: the light page neutral (`--background` in ui/src/index.css), as
- * ui/index.html's light theme-color. The navy header is gone (planning/ui-shell
- * rulings B2 and B3), so an installed app's status bar and launch screen sit on
- * the page (#873). A manifest has one colour, so it takes the light one.
+ * The manifest's theme and background colour on every tenant: the light page
+ * neutral (`--background` in ui/src/index.css), as ui/index.html's light
+ * theme-color. The navy header is gone (planning/ui-shell rulings B2 and B3)
+ * and so is Branding's Topbar colour (B66, 2026-10-13), so an installed app's
+ * status bar and launch screen sit on the page (#873). A manifest has one
+ * colour, so it takes the light one.
  */
 export const DEFAULT_THEME_COLOR = "#fcfcfa";

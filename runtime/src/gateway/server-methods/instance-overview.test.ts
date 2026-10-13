@@ -161,6 +161,9 @@ beforeEach(() => {
   mocks.readSiteSettings.mockResolvedValue({
     siteName: "Acme",
     siteDescription: "",
+    // Branding's accent was retired on 2026-10-13 (planning/ui-shell B66), and
+    // readSiteSettings no longer returns one. A stray one here proves the
+    // overview does not read it either.
     accentColor: "#123456",
     siteLogoDataUrl: "data:image/png;base64,AA",
   });
@@ -188,9 +191,16 @@ describe("instance.overview payload", () => {
       bootedAtMs: 1_700_000_000_000,
     });
     expect(typeof overview.server.uptimeMs).toBe("number");
-    expect(overview.site).toEqual({ name: "Acme", accentColor: "#123456", hasLogo: true });
+    expect(overview.site).toEqual({ name: "Acme", hasLogo: true });
     expect(overview.sessions).toEqual({ count: 4 });
     expect(overview.models).toEqual({ default: "anthropic/claude-sonnet" });
+  });
+
+  it("sends no site accent colour: the field is omitted, which Easy Rider reads as None (B66)", async () => {
+    const overview = await buildInstanceOverview(client({ role: "operator" }));
+
+    expect(overview.site).not.toHaveProperty("accentColor");
+    expect(Object.keys(overview.site).toSorted()).toEqual(["hasLogo", "name"]);
   });
 
   it("gives each agent the avatar URL agents.list gives, relative and versioned", async () => {
@@ -244,7 +254,7 @@ describe("instance.overview payload", () => {
     // The rest of the payload is unaffected: this is a missing roster, not a
     // broken read.
     expect(overview.sessions).toEqual({ count: 4 });
-    expect(overview.site).toEqual({ name: "Acme", accentColor: "#123456", hasLogo: true });
+    expect(overview.site).toEqual({ name: "Acme", hasLogo: true });
   });
 
   it("treats a health cache whose agents are not an array as an empty roster", async () => {

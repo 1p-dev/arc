@@ -588,7 +588,7 @@
      * top bar (planning/ui-shell, Phase 3b), so the status bar and the page
      * read as one surface. The rest stays the card colour for the side
      * insets. In the app shell StatusBarFill paints the same strip, in the
-     * tenant's Topbar colour when Branding sets one. */
+     * same page background (Branding has no Topbar colour since B66). */
     background:
       linear-gradient(hsl(var(--background)), hsl(var(--background))) top left / 100% env(safe-area-inset-top, 0px) no-repeat,
       hsl(var(--card));

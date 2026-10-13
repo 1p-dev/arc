@@ -80,4 +80,31 @@ describe("BrandingSettingsForm image handling", () => {
       expect(patch).not.toHaveProperty(key);
     }
   });
+
+  it("has no Colours section, and Save sends no colour keys (retired on 2026-10-13, B66)", async () => {
+    const update = vi.fn(() => Promise.resolve());
+    state.update = update;
+    render(<BrandingSettingsForm />);
+
+    expect(screen.queryByRole("heading", { name: "Colours" })).not.toBeInTheDocument();
+    for (const label of ["Topbar", "Topbar icons", "Accent"]) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(`${label} hex`)).not.toBeInTheDocument();
+    }
+    expect(document.querySelector('input[type="color"]')).toBeNull();
+    // What the page keeps: the identity fields and both images.
+    expect(screen.getByRole("heading", { name: "Identity" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Display logo image file")).toBeInTheDocument();
+    expect(screen.getByLabelText("App icon image file")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Easy")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("AI agent orchestration platform")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    const patch = (update.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
+      expect(patch).not.toHaveProperty(key);
+    }
+    expect(patch).toMatchObject({ siteName: "Easy", siteDescription: "AI agent orchestration platform" });
+  });
 });

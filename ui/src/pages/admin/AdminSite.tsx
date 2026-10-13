@@ -20,12 +20,12 @@ const BRANDING_ASSIST_DEF = defineAssist({
   title: "Branding",
   coverage: {
     level: "partial",
-    notes: "The name, logo and colours are config you can change with confirmation.",
+    notes: "The name, description, logo and app icon are config you can change with confirmation.",
   },
   summary:
     "Admin > Branding: the installation name and description, the display logo (sign-in screen, dashboard, " +
-    "link previews) and the app icon, " +
-    "and the topbar, accent and topbar-icon colours. The operator's own name and picture are on their contact " +
+    "link previews) and the app icon. There are no brand colours: the app keeps its own neutral theme. " +
+    "The operator's own name and picture are on their contact " +
     "card in Contacts (linked from here and from Admin > User); the theme is on Admin > User.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "Branding", placeholder: "Ask about branding…" },
@@ -42,11 +42,11 @@ export default function AdminSite() {
           title="Branding"
           titleAction={(
             <AssistExplainButton
-              prompt="Explain the Branding page: where the name, logo and colours actually show up, and who sees them."
+              prompt="Explain the Branding page: where the name, logo and app icon actually show up, and who sees them."
               title="Help with branding"
             />
           )}
-          description="The name, logo and colours this installation shows everyone."
+          description="The name, logo and app icon this installation shows everyone."
         />
 
         <BrandingSection />

@@ -7,9 +7,9 @@
  * key with `if ("<key>" in raw)`, so:
  *
  *   - a value writes it (after that key's validator),
- *   - an explicit `null` DELETES it -- the operator clearing a brand colour,
- *     an avatar, a role -- because the validator returns undefined and the
- *     `else` branch deletes,
+ *   - an explicit `null` DELETES it -- the operator clearing an image or the
+ *     branding-completed stamp -- because the validator returns undefined and
+ *     the `else` branch deletes,
  *   - an absent key leaves the stored value alone.
  *
  * The runtime has always done this. The TYPE could not say so: the patch
@@ -23,12 +23,16 @@
  * Only the non-image keys are exercised for the clear. The image keys take the
  * identical `in raw` / validator / delete shape, and driving them would mean
  * transcoding a real logo through sharp for no extra coverage of the rule.
+ * These pins used Branding's colours until they were retired on 2026-10-13
+ * (planning/ui-shell B66); what a patch naming them does now is pinned at the
+ * end of this file.
  */
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readSiteSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
+import { siteSettingsHandlers } from "../../runtime/src/gateway/server-methods/site-settings.js";
+import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
 let stateDir: string;
 
@@ -57,59 +61,47 @@ describe("site settings defaults", () => {
 
 describe("a site settings patch", () => {
   it("merges the keys it carries and leaves the rest of the record standing", async () => {
-    await writeSiteSettings(stateDir, { siteName: "Acme", accentColor: "#5354D8" });
-    const next = await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a" });
+    await writeSiteSettings(stateDir, { siteName: "Acme" });
+    const next = await writeSiteSettings(stateDir, { brandingCompletedAt: "2026-08-29T00:00:00.000Z" });
 
     expect(next.siteName).toBe("Acme");
-    expect(next.topbarColor).toBe("#0b1b3a");
-    expect(next.accentColor).toBe("#5354D8");
+    expect(next.brandingCompletedAt).toBe("2026-08-29T00:00:00.000Z");
     // The description was never patched, so it is still the default.
     expect(next.siteDescription).toBe("AI agent orchestration platform");
   });
 
   it("clears a stored key when the patch carries an explicit null", async () => {
-    await writeSiteSettings(stateDir, {
-      topbarColor: "#0b1b3a",
-      accentColor: "#5354D8",
-      topbarIconColor: "#ffffff",
-      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
-    });
-    expect(storedFile()).toMatchObject({
-      topbarColor: "#0b1b3a",
-      accentColor: "#5354D8",
-      topbarIconColor: "#ffffff",
-      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
-    });
+    await writeSiteSettings(stateDir, { brandingCompletedAt: "2026-08-29T00:00:00.000Z" });
+    expect(storedFile()).toMatchObject({ brandingCompletedAt: "2026-08-29T00:00:00.000Z" });
 
-    const cleared = await writeSiteSettings(stateDir, {
-      topbarColor: null,
-      accentColor: null,
-      topbarIconColor: null,
-      brandingCompletedAt: null,
-    });
+    const cleared = await writeSiteSettings(stateDir, { brandingCompletedAt: null });
 
-    for (const key of ["topbarColor", "accentColor", "topbarIconColor", "brandingCompletedAt"] as const) {
-      expect(cleared, key).not.toHaveProperty(key);
-      expect(storedFile(), key).not.toHaveProperty(key);
-    }
-    // And a re-read does not resurrect them from anywhere.
+    expect(cleared).not.toHaveProperty("brandingCompletedAt");
+    expect(storedFile()).not.toHaveProperty("brandingCompletedAt");
+    // And a re-read does not resurrect it from anywhere.
     expect(await readSiteSettings(stateDir)).toEqual(cleared);
   });
 
-  it("treats an empty string as a clear, the way the UI's cleared input arrives", async () => {
-    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a" });
-    const cleared = await writeSiteSettings(stateDir, { topbarColor: "   " });
-    expect(cleared).not.toHaveProperty("topbarColor");
+  it("treats an empty string as a clear for a clearable key", async () => {
+    await writeSiteSettings(stateDir, { brandingCompletedAt: "2026-08-29T00:00:00.000Z" });
+    const cleared = await writeSiteSettings(stateDir, { brandingCompletedAt: "   " });
+    expect(cleared).not.toHaveProperty("brandingCompletedAt");
   });
 
   it("leaves a stored key alone when the patch omits it -- the inversion", async () => {
     // Without this, "null clears" would be indistinguishable from "every write
     // is a full replacement", and the pin above would prove nothing.
-    await writeSiteSettings(stateDir, { topbarColor: "#0b1b3a", accentColor: "#5354D8" });
+    await writeSiteSettings(stateDir, {
+      siteDescription: "Acme's agents",
+      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
+    });
     const next = await writeSiteSettings(stateDir, { siteName: "Acme" });
-    expect(next.topbarColor).toBe("#0b1b3a");
-    expect(next.accentColor).toBe("#5354D8");
-    expect(storedFile()).toMatchObject({ topbarColor: "#0b1b3a", accentColor: "#5354D8" });
+    expect(next.siteDescription).toBe("Acme's agents");
+    expect(next.brandingCompletedAt).toBe("2026-08-29T00:00:00.000Z");
+    expect(storedFile()).toMatchObject({
+      siteDescription: "Acme's agents",
+      brandingCompletedAt: "2026-08-29T00:00:00.000Z",
+    });
   });
 
   it("neither writes nor answers the operator's own name, role or picture, and carries what an older install stored", async () => {
@@ -152,5 +144,97 @@ describe("a site settings patch", () => {
     await writeSiteSettings(stateDir, { siteName: "Acme" });
     const blanked = await writeSiteSettings(stateDir, { siteName: "   " });
     expect(blanked.siteName).toBe("Easy");
+  });
+});
+
+/**
+ * Branding's three colours, retired on 2026-10-13 (operator ruling,
+ * planning/ui-shell B66). A patch that still names them, from an old cached
+ * Branding page or an agent following an old skill, must be answered ok and
+ * change nothing; a value an older install stored is never read, never sent
+ * (the settings RPC and the pre-auth `/__branding__/settings.json` both send
+ * `toClientSettings`), and leaves the file on the next write. No migration.
+ */
+describe("Branding's retired colours", () => {
+  const RETIRED = ["topbarColor", "accentColor", "topbarIconColor"] as const;
+  const COLOURS = { topbarColor: "#0b1b3a", accentColor: "#5354D8", topbarIconColor: "#ffffff" };
+
+  it("accepts a patch that still carries them, and stores and answers none of them", async () => {
+    const next = await writeSiteSettings(stateDir, { siteName: "Acme", ...COLOURS } as never);
+
+    expect(next.siteName).toBe("Acme");
+    for (const key of RETIRED) {
+      expect(next, key).not.toHaveProperty(key);
+      expect(storedFile(), key).not.toHaveProperty(key);
+      expect(await readSiteSettings(stateDir), key).not.toHaveProperty(key);
+    }
+    expect(storedFile()).toMatchObject({ siteName: "Acme" });
+  });
+
+  it("accepts a patch that clears them with null, the way an old Branding page saves", async () => {
+    const next = await writeSiteSettings(stateDir, {
+      siteName: "Acme",
+      topbarColor: null,
+      accentColor: null,
+      topbarIconColor: null,
+    } as never);
+    expect(next.siteName).toBe("Acme");
+    for (const key of RETIRED) {
+      expect(storedFile(), key).not.toHaveProperty(key);
+    }
+  });
+
+  it("answers ok through site.settings.set itself, with no colour in the reply", async () => {
+    const previous = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
+    try {
+      let reply: { ok: boolean; payload: unknown; error: unknown } | undefined;
+      await siteSettingsHandlers["site.settings.set"]({
+        params: { settings: { siteName: "Acme", ...COLOURS } },
+        respond: (ok: boolean, payload: unknown, error: unknown) => {
+          reply = { ok, payload, error };
+        },
+      } as never);
+
+      expect(reply?.ok).toBe(true);
+      expect(reply?.error).toBeUndefined();
+      const settings = (reply?.payload as { settings: Record<string, unknown> }).settings;
+      expect(settings.siteName).toBe("Acme");
+      for (const key of RETIRED) {
+        expect(settings, key).not.toHaveProperty(key);
+        expect(storedFile(), key).not.toHaveProperty(key);
+      }
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = previous;
+      }
+    }
+  });
+
+  it("ignores a stored value on read, sends it nowhere, and drops it on the next write", async () => {
+    nodeFs.writeFileSync(
+      nodePath.join(stateDir, "site-settings.json"),
+      JSON.stringify({ siteName: "Acme", siteDescription: "d", ...COLOURS }),
+    );
+
+    const read = await readSiteSettings(stateDir);
+    const preAuth = toClientSettings(read, null, { includeHelpUrl: false });
+    const rpc = toClientSettings(read, null);
+    for (const key of RETIRED) {
+      expect(read, key).not.toHaveProperty(key);
+      expect(preAuth, key).not.toHaveProperty(key);
+      expect(rpc, key).not.toHaveProperty(key);
+    }
+    // Reading changes nothing on disk: there is no migration, so a rollback
+    // before the next save still finds them.
+    expect(storedFile()).toMatchObject(COLOURS);
+
+    await writeSiteSettings(stateDir, { siteDescription: "Acme's agents" });
+    for (const key of RETIRED) {
+      expect(storedFile(), key).not.toHaveProperty(key);
+    }
+    expect(storedFile()).toMatchObject({ siteName: "Acme", siteDescription: "Acme's agents" });
   });
 });

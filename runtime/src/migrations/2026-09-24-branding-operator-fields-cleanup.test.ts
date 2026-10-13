@@ -66,10 +66,16 @@ function settingsFile(): string {
   return path.join(stateDir, "site-settings.json");
 }
 
+// `brandingCompletedAt` stands for a live setting. `accentColor` is one of
+// Branding's colours, retired on 2026-10-13 (planning/ui-shell B66) with no
+// migration of its own: it stays inert in the file until the next settings
+// write, so this cleanup must leave it exactly as it found it.
+const OTHER_SETTINGS = { brandingCompletedAt: "2026-09-01T00:00:00.000Z", accentColor: "#5354D8" };
+
 function writeBranding(settings: Record<string, unknown>): void {
   fs.writeFileSync(
     settingsFile(),
-    JSON.stringify({ siteName: "Acme", siteDescription: "Example", accentColor: "#5354D8", ...settings }, null, 2),
+    JSON.stringify({ siteName: "Acme", siteDescription: "Example", ...OTHER_SETTINGS, ...settings }, null, 2),
   );
 }
 
@@ -157,7 +163,7 @@ describe("the Branding operator fields cleanup", () => {
     for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {
       expect(stored, key).not.toHaveProperty(key);
     }
-    expect(stored).toMatchObject({ siteName: "Acme", siteDescription: "Example", accentColor: "#5354D8" });
+    expect(stored).toMatchObject({ siteName: "Acme", siteDescription: "Example", ...OTHER_SETTINGS });
     expect(fs.existsSync(oldAvatar)).toBe(false);
     expect(await readLegacyOperatorSiteSettings(stateDir)).toEqual({});
     expect(lines.filter((line) => line.startsWith(`${BRANDING_OPERATOR_FIELDS_CLEANUP_ID}: removed`))).toEqual([

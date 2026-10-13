@@ -87,7 +87,7 @@ const SITE_ASSIST_DEF = defineAssist({
       "and Restart Runtime are operator actions, and the version display is read-only.",
   },
   summary:
-    "Admin → Branding: installation branding (name, logo, accent colour), the workspace user name, the " +
+    "Admin → Branding: installation branding (name, description, display logo, app icon), the workspace user name, the " +
     "Advanced and Development toggles, a Flush Caches button (clears model/provider caches, no " +
     "restart), a light Restart Runtime, and read-only component versions.",
   skills: ["ui-site"],
@@ -103,7 +103,7 @@ const SITE_ASSIST_DEF = defineAssist({
       label: "Update my branding",
       mode: "draft",
       prompt:
-        "Help me update my installation branding -- the name, logo and accent colour. Tell me exactly " +
+        "Help me update my installation branding -- the name, description, logo and app icon. Tell me exactly " +
         "what you'll change before saving.",
     },
     {
@@ -168,7 +168,7 @@ function useGatewayRestart() {
  * description, then the body.
  */
 const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
-  Branding: "Explain the Branding page: where the name, logo and colours actually show up, who sees them, and what the theme changes.",
+  Branding: "Explain the Branding page: where the name, logo and app icon actually show up, who sees them, and what the theme changes.",
   Runtime: "Explain the Runtime page: what the runtime does for me, what restarting it interrupts, and when I would need to.",
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
@@ -181,7 +181,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   Branding: {
     icon: Globe,
     title: "Branding",
-    description: "How this installation looks: its name, logo and accent colour, the theme, and the name you go by in the workspace.",
+    description: "How this installation looks: its name, logo and app icon, the theme, and the name you go by in the workspace.",
   },
   Runtime: {
     icon: Wrench,

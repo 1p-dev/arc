@@ -118,8 +118,9 @@ describe("StatusBarFill hands its colour to the shell", () => {
 describe("the status bar without a top bar (planning/ui-shell, Phase 3b)", () => {
   const layout = read("src/components/Layout.tsx");
 
-  it("continues the page background into the strip, or the tenant's Topbar colour when Branding sets one", () => {
-    expect(layout).toContain('const statusBarColour = siteSettings.topbarColor || "hsl(var(--background))";');
+  it("continues the page background into the strip on every tenant: Branding has no Topbar colour any more (B66)", () => {
+    expect(layout).toContain('const statusBarColour = "hsl(var(--background))";');
+    expect(layout).not.toContain("topbarColor");
     expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
     // The bar and everything that coloured it are gone.
     expect(layout).not.toMatch(/<header\b/);

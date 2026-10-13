@@ -42,11 +42,12 @@ export function brandSourceHash(src: BrandSource): string {
   const h = crypto.createHash("sha256");
   h.update(src.siteName).update("\0");
   h.update(src.siteDescription).update("\0");
-  h.update(src.accentColor ?? "").update("\0");
-  // The manifest's colours follow the topbar colour (#873). Adding it changed
-  // every stored hash once, so each instance rewrites its manifest on the next
-  // reconcile rather than keeping the old accent-coloured one.
-  h.update(src.topbarColor ?? "").update("\0");
+  // The accent and topbar colours were hashed here until Branding's colours
+  // were retired (planning/ui-shell B66, 2026-10-13). Dropping them changed
+  // every stored hash once, so each instance re-materialises on its next boot
+  // reconcile; that rewrite is what turns a once-coloured tenant's manifest
+  // to the neutral default. File names and the `?v=` version (updatedAt) do
+  // not change, so no URL moves.
   h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
   h.update(src.icon ?? Buffer.from("noicon")).update("\0topbar\0");
   h.update(src.topbarLogo ?? Buffer.from("notopbar"));
@@ -134,7 +135,6 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
   const manifest = buildWebManifest({
     siteName: src.siteName,
     siteDescription: src.siteDescription,
-    themeColor: src.topbarColor,
     version: src.version,
     hasIconAssets,
   });

@@ -93,11 +93,11 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
         /*
-         * The accent: the primary tone by default (planning/ui-shell
-         * ruling 7 and B24), the tenant's accent colour when one is set.
-         * It was once the design's indigo; that and the navy are retired.
-         * Use `text-brand-icon` for anything meant to follow the tenant's
-         * accent.
+         * The accent: the primary tone in each theme (planning/ui-shell
+         * ruling 7 and B24). It was once the design's indigo; that and the
+         * navy are retired, and so is the tenant's own accent colour
+         * (B66, 2026-10-13). Use `text-brand-icon` for anything meant to
+         * read as the accent.
          */
         "brand-icon": "hsl(var(--brand-icon))",
       },

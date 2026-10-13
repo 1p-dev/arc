@@ -33,26 +33,12 @@ export interface SiteSettings {
    *  `/__branding__/topbar-logo.png`). The heavy dataURL is no longer sent on
    *  the wire; render from `topbarLogoUrl` instead. */
   hasTopbarLogo?: boolean;
-  /** Operator-chosen topbar color (any CSS color string — hex, hsl, etc.),
-   *  set via Settings → Branding → Topbar. There is no top bar any more
-   *  (planning/ui-shell, B1 as overturned, B2): it is stored and kept in the
-   *  form, and colours only the strip under an installed phone app's status
-   *  bar and the browser's theme colour (Layout's StatusBarFill). When
-   *  undefined those follow the page background. */
-  topbarColor?: string;
-  /** Operator-chosen accent color. Hex string from a native color
-   *  picker by default. When set we override the `--brand-icon` CSS
-   *  variable on :root so every highlight surface in the app (pills,
-   *  sidebar nav icons, the right-panel toggle, voice button, sparkle
-   *  FAB) follows the operator's brand instead of the default
-   *  neutral (the primary tone; planning/ui-shell ruling 7). */
-  accentColor?: string;
-  /** Optional manual override for the topbar icon / text colour. Hex
-   *  string, same shape as accentColor. Stored and kept in the Branding
-   *  form (planning/ui-shell, B2), but it colours nothing now: the bar whose
-   *  icons it coloured is gone (B1 as overturned), and the status bar's own
-   *  text is the system's. */
-  topbarIconColor?: string;
+  /*
+   * The three Branding colours (`topbarColor`, `accentColor`,
+   * `topbarIconColor`) were retired on 2026-10-13 (planning/ui-shell B66):
+   * nothing in the shell is tenant-coloured. A runtime that still returns
+   * them is ignored by `normaliseSettings`, which keeps known keys only.
+   */
   /** Deployment-provided help-centre URL (HELP_URL env var on the runtime).
    *  When set, the sidebar Help item opens this instead of the built-in
    *  default. Not operator-editable: the plugin injects it into the settings
@@ -79,9 +65,6 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.hasSiteIcon === "boolean") settings.hasSiteIcon = value.hasSiteIcon;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.hasTopbarLogo === "boolean") settings.hasTopbarLogo = value.hasTopbarLogo;
-  if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
-  if (typeof value.accentColor === "string" && value.accentColor.trim()) settings.accentColor = value.accentColor.trim();
-  if (typeof value.topbarIconColor === "string" && value.topbarIconColor.trim()) settings.topbarIconColor = value.topbarIconColor.trim();
   // http(s) only, mirroring the server-side guard — this URL is handed to
   // window.open(), so anything else is dropped rather than trusted.
   if (typeof value.helpUrl === "string" && /^https?:\/\//i.test(value.helpUrl.trim())) settings.helpUrl = value.helpUrl.trim();
@@ -99,50 +82,6 @@ function payloadSettings(payload: unknown): SiteSettings | null {
   if (!payload || typeof payload !== "object") return null;
   const settings = (payload as { settings?: unknown }).settings;
   return settings ? normaliseSettings(settings) : null;
-}
-
-/*
- * Local-device stopgap for `topbarIconColor`. The runtime plugin needs
- * a server-side change to accept and persist the field; until that
- * plugin bundle is rebuilt + redeployed, the field gets stripped on
- * save and the picker visibly reverts. Mirroring the operator's choice
- * into localStorage means the picker sticks on this device immediately
- * (survives reload, optimistic update doesn't revert), and the moment
- * the plugin starts returning the field server-side, the server value
- * wins via `mergeLocalOverrides` below — no migration step needed.
- */
-const TOPBAR_ICON_COLOR_STORAGE_KEY = "easy:topbar-icon-color";
-
-function readLocalTopbarIconColor(): string | undefined {
-  if (typeof window === "undefined") return undefined;
-  try {
-    const raw = window.localStorage.getItem(TOPBAR_ICON_COLOR_STORAGE_KEY);
-    if (!raw) return undefined;
-    const trimmed = raw.trim();
-    return trimmed || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeLocalTopbarIconColor(value: string | null | undefined): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (value) window.localStorage.setItem(TOPBAR_ICON_COLOR_STORAGE_KEY, value);
-    else window.localStorage.removeItem(TOPBAR_ICON_COLOR_STORAGE_KEY);
-  } catch {
-    /* private-mode storage refusal, etc. — silently fall through */
-  }
-}
-
-function mergeLocalOverrides(s: SiteSettings): SiteSettings {
-  // Server value wins when present; localStorage fills the gap only
-  // when the runtime plugin hasn't been redeployed with the new field
-  // yet (it strips unknown keys on save, so `s.topbarIconColor` is
-  // `undefined` even after the operator picked one).
-  if (s.topbarIconColor) return s;
-  const local = readLocalTopbarIconColor();
-  return local ? { ...s, topbarIconColor: local } : s;
 }
 
 interface SiteSettingsContextValue {
@@ -172,9 +111,6 @@ interface SiteSettingsContextValue {
     siteLogoDataUrl?: string | null;
     siteIconDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
-    topbarColor?: string | null;
-    accentColor?: string | null;
-    topbarIconColor?: string | null;
   }) => Promise<void>;
 }
 
@@ -183,7 +119,7 @@ const SiteSettingsContext = createContext<SiteSettingsContextValue | null>(null)
 export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
-  const [settings, setSettings] = useState<SiteSettings>(() => mergeLocalOverrides({ ...defaults }));
+  const [settings, setSettings] = useState<SiteSettings>(() => ({ ...defaults }));
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -200,7 +136,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (!res.ok) throw new Error(res.error?.message || "Could not load site settings");
         const next = payloadSettings(res.payload);
-        if (next) setSettings(mergeLocalOverrides(next));
+        if (next) setSettings(next);
         setReady(true);
       })
       .catch((error) => {
@@ -216,22 +152,11 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     siteLogoDataUrl?: string | null;
     siteIconDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
-    topbarColor?: string | null;
-    accentColor?: string | null;
-    topbarIconColor?: string | null;
   }) => {
-    // Mirror the topbar icon-colour pick into localStorage so the
-    // operator's choice survives a reload even when the runtime plugin
-    // hasn't been redeployed with server-side support. See
-    // `mergeLocalOverrides` above.
-    if ("topbarIconColor" in patch) {
-      writeLocalTopbarIconColor(patch.topbarIconColor);
-    }
-
     let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
       optimistic = normaliseSettings({ ...prev, ...patch });
-      return mergeLocalOverrides(optimistic);
+      return optimistic;
     });
 
     if (status !== "connected") {
@@ -244,7 +169,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     }
     const saved = payloadSettings(res.payload);
     if (saved) {
-      setSettings(mergeLocalOverrides(saved));
+      setSettings(saved);
     }
   }, [gateway, settings, status]);
 

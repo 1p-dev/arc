@@ -65,6 +65,7 @@ import {
   BRANDING_DIRNAME,
   LEGACY_USER_AVATAR_FILE,
   TOPBAR_LOGO_FILE,
+  DEFAULT_THEME_COLOR,
 } from "../../runtime/src/branding/spec.js";
 import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
 
@@ -84,16 +85,17 @@ async function exists(p: string): Promise<boolean> {
 }
 
 describe("branding/manifest", () => {
-  it("emits raster icons + the chosen theme colour when icon assets exist", () => {
+  it("emits raster icons + the page-neutral theme colour when icon assets exist", () => {
     const m = buildWebManifest({
       siteName: "Meadow",
       siteDescription: "desc",
-      themeColor: "#202451",
       version: 42,
       hasIconAssets: true,
     });
     expect(m.name).toBe("Meadow");
-    expect(m.theme_color).toBe("#202451");
+    // Branding's colours were retired on 2026-10-13 (planning/ui-shell B66):
+    // every tenant's manifest wears the light page neutral.
+    expect(m.theme_color).toBe(DEFAULT_THEME_COLOR);
     const icons = m.icons as Array<{ src: string; type: string }>;
     expect(icons.map((i) => i.type)).toEqual(["image/png", "image/png", "image/png"]);
     expect(icons.every((i) => i.src.includes("?v=42"))).toBe(true);
@@ -109,9 +111,51 @@ describe("branding/manifest", () => {
     const icons = m.icons as Array<{ type: string }>;
     expect(icons).toHaveLength(1);
     expect(icons[0].type).toBe("image/svg+xml");
-    // The header's default navy (#873), for the launch screen as well.
-    expect(m.theme_color).toBe("#232351");
-    expect(m.background_color).toBe("#232351");
+    // The light page neutral (#873, B66), for the launch screen as well. The
+    // header's navy this used to expect was retired with the header.
+    expect(DEFAULT_THEME_COLOR).toBe("#fcfcfa");
+    expect(m.theme_color).toBe(DEFAULT_THEME_COLOR);
+    expect(m.background_color).toBe(DEFAULT_THEME_COLOR);
+  });
+});
+
+describe("branding/http fallback manifest", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await makeTmpDir();
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("serves the page neutral before the first materialise, whatever colour a stale reader still passes", async () => {
+    // No manifest on disk, so the handler builds one from the meta. The meta
+    // carried the topbar colour until Branding's colours were retired (B66).
+    const handler = createBrandingHttpHandler(dir, async () => ({
+      siteName: "Acme",
+      siteDescription: "desc",
+      topbarColor: "#202451",
+      accentColor: "#5354d8",
+      version: 3,
+      hasLogo: false,
+      hasIconAssets: false,
+    }) as never);
+    let status = 0;
+    let body = "";
+    const res = {
+      writeHead: (code: number) => {
+        status = code;
+      },
+      end: (chunk?: string | Buffer) => {
+        body = chunk === undefined ? "" : String(chunk);
+      },
+    };
+    expect(await handler({ url: `/__branding__/${MANIFEST_FILE}`, method: "GET" }, res as never)).toBe(true);
+    expect(status).toBe(200);
+    const manifest = JSON.parse(body) as Record<string, unknown>;
+    expect(manifest.name).toBe("Acme");
+    expect(manifest.theme_color).toBe(DEFAULT_THEME_COLOR);
+    expect(manifest.background_color).toBe(DEFAULT_THEME_COLOR);
   });
 });
 
@@ -130,16 +174,26 @@ describe("branding/source", () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
-      accentColor: "#202451",
       siteLogoDataUrl: PNG_DATA_URL,
       siteIconDataUrl: `data:image/png;base64,${Buffer.from("icon").toString("base64")}`,
       updatedAt: 1234,
     });
     expect(src.siteName).toBe("Meadow");
-    expect(src.accentColor).toBe("#202451");
     expect(src.version).toBe(1234);
     expect(src.logo).toBeInstanceOf(Buffer);
     expect(src.icon).toEqual(Buffer.from("icon"));
+  });
+
+  it("carries no colour, and hashes alike with or without one, from settings that still hold the retired ones", () => {
+    // An older settings object may still carry Branding's retired colours
+    // (planning/ui-shell B66). They are not part of the brand any more.
+    const plain = { siteName: "Meadow", siteDescription: "desc" };
+    const coloured = { ...plain, topbarColor: "#202451", accentColor: "#5354d8", topbarIconColor: "#ffffff" };
+    const src = brandSourceFromSettings(coloured);
+    for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
+      expect(src, key).not.toHaveProperty(key);
+    }
+    expect(brandSourceHash(src)).toBe(brandSourceHash(brandSourceFromSettings(plain)));
   });
 
   it("changes the source hash when either independent image changes", () => {
@@ -175,9 +229,6 @@ describe("branding/materialise", () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
-      accentColor: "#5354d8",
-      // The manifest's colours follow the topbar colour, not the accent (#873).
-      topbarColor: "#202451",
       siteLogoDataUrl: PNG_DATA_URL,
       updatedAt: 7,
     });
@@ -188,7 +239,9 @@ describe("branding/materialise", () => {
     expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
     expect(manifest.name).toBe("Meadow");
-    expect(manifest.theme_color).toBe("#202451");
+    // The page neutral on every tenant (#873, B66).
+    expect(manifest.theme_color).toBe(DEFAULT_THEME_COLOR);
+    expect(manifest.background_color).toBe(DEFAULT_THEME_COLOR);
     expect(manifest.icons[0].type).toBe("image/svg+xml");
 
     expect(index.hasLogo).toBe(true);
@@ -396,11 +449,10 @@ describe("branding/reconcile", () => {
     const second = await reconcileBranding(dir, src);
     expect(second.regenerated).toBe(false);
 
-    // A real change (different accent) forces regeneration again.
+    // A real change (a new name) forces regeneration again.
     const changed = brandSourceFromSettings({
-      siteName: "Meadow",
+      siteName: "Meadow Ltd",
       siteDescription: "desc",
-      accentColor: "#ff0000",
       siteLogoDataUrl: PNG_DATA_URL,
       siteIconDataUrl: PNG_DATA_URL,
       updatedAt: 10,
@@ -634,12 +686,14 @@ describe("site-settings site-logo format migration", () => {
       siteName: "Legacy",
       siteDescription: "legacy desc",
       topbarLogoDataUrl: PNG_DATA_URL,
-      topbarColor: "#111111",
-      accentColor: "#222222",
-      topbarIconColor: "#eeeeee",
       updatedAt: 2,
     });
     expect(settings).not.toHaveProperty("logoScale");
+    // Branding's colours were retired on 2026-10-13 (planning/ui-shell B66):
+    // a stored value is not read, like logoScale before them.
+    for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
+      expect(settings, key).not.toHaveProperty(key);
+    }
     // The operator's own fields are not Branding's: read only by the move onto
     // their card, never as a setting.
     for (const key of ["userName", "userRole", "userAvatarDataUrl"]) {

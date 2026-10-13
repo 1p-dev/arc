@@ -58,7 +58,13 @@ export type InstanceOverviewUser = { id: string; username: string };
 
 export type InstanceOverview = {
   server: { version: string; commit?: string; builtAt?: string; uptimeMs: number; bootedAtMs: number };
-  site: { name: string; accentColor?: string; hasLogo: boolean };
+  /**
+   * `accentColor` was here until Branding's colours were retired
+   * (planning/ui-shell B66, 2026-10-13). It is omitted now, exactly as it
+   * always was for a tenant that never set one, which Easy Rider's
+   * `OverviewSite` reads as `accent_color: None`.
+   */
+  site: { name: string; hasLogo: boolean };
   agents: InstanceOverviewAgent[];
   sessions: { count: number };
   models?: { default?: string };
@@ -169,11 +175,7 @@ async function buildSite(): Promise<InstanceOverview["site"]> {
   try {
     const settings = await readSiteSettings(stateDir);
     const client = toClientSettings(settings, await readBrandingIndex(stateDir), { includeHelpUrl: false });
-    const site: InstanceOverview["site"] = { name: settings.siteName, hasLogo: client.hasSiteLogo };
-    if (settings.accentColor) {
-      site.accentColor = settings.accentColor;
-    }
-    return site;
+    return { name: settings.siteName, hasLogo: client.hasSiteLogo };
   } catch {
     // Branding is decoration. An unreadable settings file must not deny a
     // companion the version and agent roster it connected for.

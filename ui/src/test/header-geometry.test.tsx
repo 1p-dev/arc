@@ -65,9 +65,22 @@ describe("there is no top bar", () => {
     expect(css).not.toContain("--topbar-icon-color");
   });
 
-  it("mounts the status strip on every page of the shell, in the page background unless Branding sets a Topbar colour", () => {
-    expect(layout).toContain('const statusBarColour = siteSettings.topbarColor || "hsl(var(--background))";');
+  it("leaves --brand-icon to the theme: no tenant accent is written over it (B66)", () => {
+    // Branding's Accent colour used to be written inline on <html> as
+    // --brand-icon. It was retired on 2026-10-13, so index.css's per-theme
+    // value (the primary tone, B24) is the only one.
+    expect(layout).not.toContain("accentColor");
+    expect(layout).not.toContain("colorToHslTriplet");
+    expect(layout).not.toMatch(/setProperty\(\s*["']--brand-icon["']/);
+    expect(layout).not.toMatch(/removeProperty\(\s*["']--brand-icon["']/);
+    const css = read("index.css");
+    expect(css).toMatch(/--brand-icon:\s*40 4% 14%;/);
+  });
+
+  it("mounts the status strip on every page of the shell, always in the page background (B66)", () => {
+    expect(layout).toContain('const statusBarColour = "hsl(var(--background))";');
     expect(layout).toContain('<StatusBarFill background="none" color={statusBarColour} />');
+    expect(layout).not.toContain("topbarColor");
     // Not gated on a phone or on Admin: there is no bar for it to continue.
     const at = layout.indexOf("<StatusBarFill");
     expect(layout.lastIndexOf("isMobile && !isAdminSurface", at)).toBe(-1);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, Upload, X } from "lucide-react";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { BrandMark } from "@/components/BrandMark";
@@ -19,88 +19,6 @@ interface BrandingSettingsFormProps {
   onComplete?: () => void;
   saveLabel?: string;
   showDescriptionField?: boolean;
-}
-
-function getPreviewTextColor(hex: string | undefined): string {
-  if (!hex) return "#ffffff";
-  const raw = hex.startsWith("#") ? hex.slice(1) : hex;
-  if (raw.length !== 3 && raw.length !== 6) return "#ffffff";
-  const norm = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
-  const r = parseInt(norm.slice(0, 2), 16) / 255;
-  const g = parseInt(norm.slice(2, 4), 16) / 255;
-  const b = parseInt(norm.slice(4, 6), 16) / 255;
-  if ([r, g, b].some((v) => Number.isNaN(v))) return "#ffffff";
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance < 0.55 ? "#ffffff" : "#111110";
-}
-
-/**
- * One colour setting: swatch picker, hex box, reset, and an optional live
- * preview. The three colours on the Branding page were three near-identical
- * copies of this markup, which is how they drifted apart.
- */
-function ColourField({
-  label,
-  description,
-  value,
-  onChange,
-  fallback,
-  placeholder,
-  resetLabel = "Reset to default",
-  preview,
-}: {
-  label: string;
-  description: string;
-  value: string | undefined;
-  onChange: (next: string | undefined) => void;
-  /** Shown in the swatch when nothing is set. */
-  fallback: string;
-  placeholder: string;
-  resetLabel?: string;
-  preview?: ReactNode;
-}) {
-  const valid = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
-  return (
-    <div className="grid gap-3 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)] sm:items-start">
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-foreground">{label}</div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Native colour input: the system picker (eyedropper on macOS, full
-            wheel) plus a hex box so a value can be pasted from a brand guide.
-            Both drive the same state. */}
-        <label className="inline-flex cursor-pointer items-center gap-2">
-          <input
-            type="color"
-            value={valid}
-            onChange={(e) => onChange(e.target.value)}
-            className="h-10 w-10 cursor-pointer overflow-hidden rounded-full border border-border bg-transparent p-0"
-            aria-label={label}
-          />
-          <span className="sr-only">Pick</span>
-        </label>
-        <input
-          type="text"
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value.trim() || undefined)}
-          placeholder={placeholder}
-          className="h-9 w-32 rounded-full border border-border bg-background px-4 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-          aria-label={`${label} hex`}
-        />
-        {value ? (
-          <button
-            type="button"
-            onClick={() => onChange(undefined)}
-            className="text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
-          >
-            {resetLabel}
-          </button>
-        ) : null}
-        {preview}
-      </div>
-    </div>
-  );
 }
 
 function ImageUploadSlot({
@@ -248,9 +166,6 @@ export function BrandingSettingsForm({
   // asset; sending `null` for an untouched field would clear it.
   const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(undefined);
   const [topbarLogoTouched, setTopbarLogoTouched] = useState(false);
-  const [topbarColor, setTopbarColor] = useState<string | undefined>(settings.topbarColor);
-  const [accentColor, setAccentColor] = useState<string | undefined>(settings.accentColor);
-  const [topbarIconColor, setTopbarIconColor] = useState<string | undefined>(settings.topbarIconColor);
   const [cropFile, setCropFile] = useState<{
     file: File;
     target: "site" | "icon" | "topbar";
@@ -267,9 +182,6 @@ export function BrandingSettingsForm({
     setSiteIconTouched(false);
     setTopbarLogoDataUrl(undefined);
     setTopbarLogoTouched(false);
-    setTopbarColor(settings.topbarColor);
-    setAccentColor(settings.accentColor);
-    setTopbarIconColor(settings.topbarIconColor);
     // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon/hasTopbarLogo),
     // NOT the dataURL fields — those are stripped from the wire and always
     // undefined, so they'd never fire this effect to clear the *Touched flags
@@ -277,7 +189,6 @@ export function BrandingSettingsForm({
   }, [
     settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasSiteIcon,
     settings.hasTopbarLogo,
-    settings.topbarColor, settings.accentColor, settings.topbarIconColor,
   ]);
 
   const validateAndStart = useCallback((
@@ -320,9 +231,6 @@ export function BrandingSettingsForm({
       if (showSite) {
         patch.siteName = nextName;
         patch.siteDescription = nextDescription;
-        patch.topbarColor = topbarColor ?? null;
-        patch.accentColor = accentColor ?? null;
-        patch.topbarIconColor = topbarIconColor ?? null;
       }
       // Only write image assets (display logo, app icon, topbar wordmark) when the
       // operator actually changed them this session. Their dataURLs are stripped
@@ -341,7 +249,7 @@ export function BrandingSettingsForm({
     }
   }, [
     companyName, description, logoDataUrl, logoTouched, siteIconDataUrl, siteIconTouched,
-    topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
+    topbarLogoDataUrl, topbarLogoTouched,
     onComplete, settings.brandingCompletedAt, showSite, update,
   ]);
 
@@ -468,66 +376,9 @@ export function BrandingSettingsForm({
       </div>
       </div>
 
-      {/* Colours. One heading, three fields under it: the sub-settings used to
-          be h3s under an h3 parent, so nothing read as belonging to anything. */}
-      {showSite && (
-        <div className="space-y-5 border-t border-border pt-6">
-          <div>
-            <h2 className="text-base font-semibold text-foreground mb-0.5">Colours</h2>
-            <p className="text-xs text-muted-foreground">
-              Applied across the app when you save. Leave any empty to use the default.
-            </p>
-          </div>
-
-          <ColourField
-            label="Topbar"
-            description="There is no top bar any more. This now colours only the strip under the status bar in the installed phone app, and the browser's theme colour. Leave it empty to match the page."
-            value={topbarColor}
-            onChange={setTopbarColor}
-            fallback="#FCFCFA"
-            placeholder="#FCFCFA"
-            preview={(
-              <div
-                className="inline-flex min-w-[140px] items-center gap-2 rounded-full border border-border px-4 py-2"
-                style={{ backgroundColor: topbarColor || "hsl(var(--background))" }}
-                aria-label="Topbar preview"
-              >
-                <span
-                  className="text-[11px] font-bold uppercase tracking-wider"
-                  style={{ color: getPreviewTextColor(topbarColor) }}
-                >
-                  Preview
-                </span>
-              </div>
-            )}
-          />
-
-          {/* Directly under Topbar because it existed to correct that
-              colour's automatic black-or-white icon choice. Kept so a saved
-              colour is not lost (planning/ui-shell, B2). */}
-          <ColourField
-            label="Topbar icons"
-            description="Not used at the moment: there is no top bar for these icons any more. A saved colour is kept."
-            value={topbarIconColor}
-            onChange={setTopbarIconColor}
-            fallback="#111110"
-            placeholder="auto"
-            resetLabel="Reset to auto"
-          />
-
-          {/* Drives --brand-icon at runtime via the Layout effect, so every
-              highlight surface follows the operator's brand. */}
-          <ColourField
-            label="Accent"
-            description="Drives the accent everywhere: sidebar icons, pills, primary buttons, focus rings and status dots."
-            value={accentColor}
-            onChange={setAccentColor}
-            fallback="#262523"
-            placeholder="#262523"
-          />
-        </div>
-      )}
-
+      {/* The Colours section (Topbar, Topbar icons, Accent) went on 2026-10-13
+          (planning/ui-shell B66): nothing in the shell is tenant-coloured, so
+          the page is identity only, and Save sends no colour keys. */}
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-6">
         <Button type="button" onClick={handleSave} disabled={!canSave || saving}>
           <Check className="mr-2 h-4 w-4" />

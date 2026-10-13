@@ -339,7 +339,7 @@ export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
   carry("state", ".env", "Environment variables the instance loads at boot.", { secret: true }),
   carry("state", "operator.json", "The operator's own channel identities."),
-  carry("state", "site-settings.json", "Site name, colours and page settings."),
+  carry("state", "site-settings.json", "Site name, description and brand images."),
   carry("state", "branding", "Logos and the web manifest."),
   carry("state", "plugin-state.json", "Per-agent tool settings."),
   carry("state", "dynamic-tools", "Agent-built tools."),

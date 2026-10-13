@@ -62,7 +62,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Easy by code or to download. |
-| `/admin/branding` | Admin > Installation > Branding | none | The name, logo, app icon and colours everyone sees. |
+| `/admin/branding` | Admin > Installation > Branding | none | The name, logo and app icon everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |

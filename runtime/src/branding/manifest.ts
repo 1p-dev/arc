@@ -9,8 +9,6 @@ import { DEFAULT_THEME_COLOR, ICONS } from "./spec.js";
 export interface ManifestInput {
   siteName: string;
   siteDescription: string;
-  /** The header's colour: the operator's topbar colour, or the default navy when unset. */
-  themeColor?: string;
   /** Cache-busting version (the brand's updatedAt). */
   version: number;
   /** Whether square icon derivatives exist (drives rasters vs the SVG initial). */
@@ -28,10 +26,12 @@ export function buildWebManifest(input: ManifestInput): Record<string, unknown> 
     description: input.siteDescription,
     start_url: "/",
     display: "standalone",
-    // Both are the header's colour (#873): theme_color is the status bar an
-    // installed app shows over the header, background_color its launch screen.
-    background_color: input.themeColor || DEFAULT_THEME_COLOR,
-    theme_color: input.themeColor || DEFAULT_THEME_COLOR,
+    // Both are the light page neutral on every tenant (#873, planning/ui-shell
+    // B66): theme_color is the status bar an installed app shows over the
+    // page, background_color its launch screen. Inside the app StatusBarFill
+    // points theme-color at the current theme's page background.
+    background_color: DEFAULT_THEME_COLOR,
+    theme_color: DEFAULT_THEME_COLOR,
     // Manifest icons = the spec icons that carry a `purpose` (the PWA "any"
     // icons + the Android maskable icon). apple-touch is linked via <link>,
     // not the manifest, so it's excluded here.

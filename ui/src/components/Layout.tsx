@@ -8,10 +8,8 @@ import { MOBILE_ASSIST_TABS_HEIGHT_PX, useMobileAssistTabsVisible } from "@/site
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { SiteAssistSidebarFloat } from "@/site-assist/SiteAssistSidebarFloat";
-import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
-import { colorToHslTriplet } from "@/lib/brand-color";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
@@ -229,34 +227,14 @@ function AppShellLayout() {
     "/admin/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
-  const { settings: siteSettings } = useSiteSettings();
-
-  // Accent-color runtime override. The operator's branding choice
-  // turns into an `H S% L%` triplet that we slap onto :root as
-  // `--brand-icon`, so every consumer that reads
-  // `hsl(var(--brand-icon))` (sidebar nav icons, pills, the right-
-  // panel toggle, voice button, sparkle FAB, status chips) picks up
-  // the brand without per-consumer rewires. Cleared on unmount or
-  // when the operator clears their accent setting so the default in
-  // index.css (the primary tone per theme, B24) wins again.
-  useEffect(() => {
-    const triplet = colorToHslTriplet(siteSettings.accentColor);
-    const root = document.documentElement;
-    if (triplet) {
-      root.style.setProperty("--brand-icon", triplet);
-    } else {
-      root.style.removeProperty("--brand-icon");
-    }
-    return () => { root.style.removeProperty("--brand-icon"); };
-  }, [siteSettings.accentColor]);
-
   // The strip under an installed phone app's status bar and the theme colour
-  // (planning/ui-shell, Phase 3b, B2): the page background, so the status bar
-  // and the page read as one surface now that there is no bar between them,
-  // unless the tenant's Branding sets a Topbar colour, which colours that
-  // strip and nothing else any more. StatusBarFill resolves it per theme, and
-  // paints the strip dark where iOS's white clock would not read on it.
-  const statusBarColour = siteSettings.topbarColor || "hsl(var(--background))";
+  // (planning/ui-shell, Phase 3b): the page background, so the status bar and
+  // the page read as one surface now that there is no bar between them.
+  // StatusBarFill resolves it per theme, and paints the strip dark where iOS's
+  // white clock would not read on it. No tenant colour reaches it, nor
+  // `--brand-icon`: Branding's colours went on 2026-10-13 (B66), so both keep
+  // the theme tokens index.css defines.
+  const statusBarColour = "hsl(var(--background))";
 
   const searchScopeTitles: Record<string, string> = {
     agents: "Search Agents",

@@ -25,7 +25,7 @@ const USER_ASSIST_DEF = defineAssist({
   summary:
     "Admin > User: a link to the operator's own contact card in Contacts, where their name, the line under it " +
     "and their picture are edited (shown in the sidebar user card, beside their chat messages and to their " +
-    "connections), plus the browser-local light/dark theme. The installation's own name, logo and colours are " +
+    "connections), plus the browser-local light/dark theme. The installation's own name, logo and app icon are " +
     "on Admin > Branding.",
   skills: ["ui-site"],
   panel: { autoOpen: true, title: "User", placeholder: "Ask about your name or theme…" },

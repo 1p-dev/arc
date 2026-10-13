@@ -7,25 +7,28 @@ import { brandSourceFromSettings } from "./source.js";
 import { DEFAULT_THEME_COLOR } from "./spec.js";
 
 // #873: an installed iPhone app's status bar and launch screen sit on the
-// page, so the manifest's colours are the operator's topbar colour or the
-// light page neutral. They used to be the navy header's (planning/ui-shell
-// rulings B2 and B3 retired it), and before that the accent and a beige
-// background.
+// page, so the manifest's colours are the light page neutral on every tenant.
+// They used to be the operator's topbar colour when Branding set one (retired
+// with the other Branding colours on 2026-10-13, planning/ui-shell B66), before
+// that the navy header's (rulings B2 and B3), and before that the accent and a
+// beige background.
 
 const base = { siteName: "Easy", siteDescription: "AI you get to keep.", version: 1, hasIconAssets: false };
 
 describe("web manifest colours", () => {
-  it("are the light page neutral when no topbar colour is set", () => {
+  it("are the light page neutral", () => {
     const manifest = buildWebManifest(base);
     expect(DEFAULT_THEME_COLOR).toBe("#fcfcfa");
     expect(manifest.theme_color).toBe(DEFAULT_THEME_COLOR);
     expect(manifest.background_color).toBe(DEFAULT_THEME_COLOR);
   });
 
-  it("follow the operator's topbar colour", () => {
-    const manifest = buildWebManifest({ ...base, themeColor: "#fdf6e3" });
-    expect(manifest.theme_color).toBe("#fdf6e3");
-    expect(manifest.background_color).toBe("#fdf6e3");
+  it("stay the page neutral even when a caller still passes a colour", () => {
+    // An older caller's `themeColor` is not part of ManifestInput any more; a
+    // stray one must not reach the manifest.
+    const manifest = buildWebManifest({ ...base, themeColor: "#fdf6e3" } as Parameters<typeof buildWebManifest>[0]);
+    expect(manifest.theme_color).toBe(DEFAULT_THEME_COLOR);
+    expect(manifest.background_color).toBe(DEFAULT_THEME_COLOR);
   });
 
   it("match the theme-color ui/index.html gives the page in light and dark mode", () => {
@@ -38,16 +41,25 @@ describe("web manifest colours", () => {
   });
 });
 
-describe("brand source and the topbar colour", () => {
+describe("brand source and the retired Branding colours (B66)", () => {
   const settings = { siteName: "Easy", siteDescription: "AI you get to keep." };
+  // Settings as an older file may still hold them: readSiteSettings drops them,
+  // and a caller that passes them anyway must not reach the brand.
+  const coloured = { ...settings, topbarColor: "#232351", accentColor: "#5354d8" } as typeof settings;
 
-  it("carries the topbar colour from site settings", () => {
-    expect(brandSourceFromSettings({ ...settings, topbarColor: "#101010" }).topbarColor).toBe("#101010");
+  it("carries no colour from site settings", () => {
+    const src = brandSourceFromSettings(coloured);
+    expect(src).not.toHaveProperty("topbarColor");
+    expect(src).not.toHaveProperty("accentColor");
   });
 
-  it("re-materialises the manifest when the topbar colour changes", () => {
-    const navy = brandSourceHash(brandSourceFromSettings({ ...settings, topbarColor: "#232351" }));
-    const cream = brandSourceHash(brandSourceFromSettings({ ...settings, topbarColor: "#fdf6e3" }));
-    expect(navy).not.toBe(cream);
+  it("hashes the same with or without the old colours, so they never trigger a re-materialise", () => {
+    expect(brandSourceHash(brandSourceFromSettings(coloured))).toBe(brandSourceHash(brandSourceFromSettings(settings)));
+  });
+
+  it("still re-materialises when the name changes", () => {
+    const before = brandSourceHash(brandSourceFromSettings(settings));
+    const after = brandSourceHash(brandSourceFromSettings({ ...settings, siteName: "Acme" }));
+    expect(after).not.toBe(before);
   });
 });

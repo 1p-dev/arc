@@ -24,9 +24,6 @@ import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE, TOPBAR_LOGO_FILE } from ".
 export interface BrandMeta {
   siteName: string;
   siteDescription: string;
-  accentColor?: string;
-  /** The header's colour, which the manifest's theme and background colours follow. */
-  topbarColor?: string;
   /** Cache-busting version (brand updatedAt). */
   version: number;
   /** Whether a custom logo has been materialised. */
@@ -108,7 +105,6 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
             buildWebManifest({
               siteName: meta.siteName,
               siteDescription: meta.siteDescription,
-              themeColor: meta.topbarColor,
               version: meta.version,
               hasIconAssets: meta.hasIconAssets,
             }),
