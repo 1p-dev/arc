@@ -88,7 +88,6 @@ vi.mock("@/components/assistant-ui/thread", () => ({
 }));
 vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
-vi.mock("@/components/chat-artifacts/ArtifactPane", () => ({ default: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -123,6 +122,7 @@ vi.mock("@/components/panels/PanelHost", () => ({ default: () => <div data-testi
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({
     state: mocks.panelsState,
+    loaded: true,
     activeTab: null,
     open: mocks.panelsOpen,
     focus: vi.fn(),

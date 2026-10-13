@@ -42,8 +42,6 @@ import "@/components/flowdown/flowdown.css";
 interface FlowdownPaneProps {
   frame: FlowdownStackFrame;
   mode: PreviewMode;
-  /** The standard/wide switch of the single-slot pane; absent in a tab (planning/panels B6). */
-  onToggleMode?: () => void;
   onClose: () => void;
 }
 
@@ -191,7 +189,7 @@ function formatRel(ms: number | undefined | null): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
-export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: FlowdownPaneProps) {
+export default function FlowdownPane({ frame, mode, onClose }: FlowdownPaneProps) {
   const {
     flowdownTarget,
     popFlowdownSubflow,
@@ -623,7 +621,6 @@ export default function FlowdownPane({ frame, mode, onToggleMode, onClose }: Flo
         onZoomOut={() => canvasRef.current?.zoomOut()}
         onZoomFit={() => canvasRef.current?.zoomToFit()}
         onRefresh={refresh}
-        onToggleWide={onToggleMode}
         onClose={onClose}
         zoomPercent={Math.round(zoom * 100)}
         isWide={mode === "wide"}

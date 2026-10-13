@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useGateway } from "@/gateway/hooks";
-import { applyLocally, loadPanels, readPanels, subscribePanels, watchPanels } from "./panels-store";
+import { applyLocally, loadPanels, panelsLoaded, readPanels, subscribePanels, watchPanels } from "./panels-store";
 import { EMPTY_PANELS, type PanelsState, type PanelTab, type PanelTabView } from "./types";
 
 export type PanelOpenInput = { kind: PanelTab["kind"]; title: string; source: PanelTab["source"] };
 
 export type PanelsApi = {
   state: PanelsState;
+  /** The runtime has answered once (or failed to): the tabs shown are the chat's, not the empty start. */
+  loaded: boolean;
   activeTab: PanelTab | null;
   /** The person opens something (a transcript link, the chat's Preview button). */
   open: (input: PanelOpenInput) => Promise<{ ok: boolean; message?: string; code?: string }>;
@@ -17,6 +19,7 @@ export type PanelsApi = {
 
 const noopApi: PanelsApi = {
   state: EMPTY_PANELS,
+  loaded: true,
   activeTab: null,
   open: async () => ({ ok: false, message: "No chat yet." }),
   focus: () => undefined,
@@ -94,9 +97,11 @@ export function usePanels(sessionKey: string | undefined | null): PanelsApi {
   );
 
   const activeTab = useMemo(() => state.tabs.find((t) => t.id === state.activeTabId) ?? null, [state]);
+  // Read with the state: the first answer always publishes a new state object, so this re-renders with it.
+  const loaded = key ? panelsLoaded(key) : true;
 
   return useMemo(
-    () => (key ? { state, activeTab, open, focus, close, saveView } : noopApi),
-    [key, state, activeTab, open, focus, close, saveView],
+    () => (key ? { state, loaded, activeTab, open, focus, close, saveView } : noopApi),
+    [key, state, loaded, activeTab, open, focus, close, saveView],
   );
 }

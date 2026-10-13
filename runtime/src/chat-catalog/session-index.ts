@@ -1333,6 +1333,25 @@ export function sessionIndexSetPanels(sessionKey: string, panelsJson: string): b
   return Number(result.changes) > 0;
 }
 
+/**
+ * Make sure a chat has its catalogue row, changing nothing in one that exists.
+ * For a chat started from a page before its first message (the Forge gallery,
+ * the flow editor), whose tabs need the row to live in (planning/panels).
+ */
+export function sessionIndexEnsureRow(sessionKey: string): void {
+  if (!sessionKey) {
+    return;
+  }
+  const ts = now();
+  getDb()
+    .prepare(
+      `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(sessionKey) DO NOTHING`,
+    )
+    .run(...sqlParams(sessionKey, deriveAgentId(sessionKey), ts, ts));
+}
+
 /** Update kind on a session. Creates the row first if needed. */
 export function sessionIndexSetKind(sessionKey: string, kind: string | null): void {
   const db = getDb();

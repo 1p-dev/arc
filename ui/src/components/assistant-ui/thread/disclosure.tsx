@@ -1,6 +1,6 @@
 // Shared disclosure / animation primitives: expanded-state stores that survive
 // streaming remounts, the hooks that read them, an animated collapse wrapper,
-// a copy-to-clipboard <pre>, and the artifact streaming indicator.
+// and a copy-to-clipboard <pre>.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
@@ -153,10 +153,3 @@ export const CopyablePre = ({
   );
 };
 
-/** Shown when the assistant is streaming an artifact block. */
-export const ArtifactStreamingIndicator = () => (
-  <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2.5">
-    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-    <span className="text-sm text-muted-foreground">Generating artifact...</span>
-  </div>
-);

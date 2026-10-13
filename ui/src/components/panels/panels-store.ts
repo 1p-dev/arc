@@ -75,11 +75,18 @@ export async function loadPanels(gateway: Gateway, sessionKey: string): Promise<
   try {
     const res = await gateway.request("panels.get", { sessionKey });
     const state = res.ok ? readPanelsState(res.payload) : null;
+    const firstRead = !entry.loaded;
     entry.loaded = true;
     if (state && (state.rev !== entry.state.rev || !sameTabs(state, entry.state))) publish(entry, state);
-    else if (state) publish(entry, entry.state);
+    // The first answer always reaches the page, tabs or none: the chat waits for it to paint at its final width.
+    else if (firstRead) publish(entry, { ...entry.state });
   } catch {
-    // A read that fails keeps the copy; the next event or reconnect reads again.
+    // A read that fails keeps the copy; the next event or reconnect reads
+    // again. The chat stops waiting for it all the same.
+    if (!entry.loaded) {
+      entry.loaded = true;
+      publish(entry, { ...entry.state });
+    }
   } finally {
     entry.inflight = false;
     if (entry.again) {

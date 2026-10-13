@@ -108,7 +108,7 @@ export const ROUTING_CARD_TITLE = "Easy Routing";
 
 /** Renders a parsed subagent-context message as a structured card. */
 export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {
-  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   const storeKey = `subagent-${data.taskLabel || "default"}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const [instructionsOpen, toggleInstructions] = useStableToggle(`${storeKey}-instructions`);
@@ -189,7 +189,6 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
             <div className="mt-1.5 pl-4 text-sm leading-relaxed text-foreground/90 [&_p]:my-1">
               <MarkdownText
                 text={breakSentences(data.remainder)}
-                onArtifactOpen={onArtifactOpen}
                 onWorkspaceOpen={onWorkspaceOpen}
                 onPreviewUrlOpen={onPreviewUrlOpen}
               />
@@ -211,7 +210,7 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const [open, setOpen] = useState(false);
   const agents = useAgentList();
-  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
 
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
@@ -322,7 +321,6 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
                       <div className="text-[13.5px] text-foreground leading-relaxed mt-1 break-words [&_p]:my-1 [&_>:first-child]:mt-0 [&_>:last-child]:mb-0">
                         <MarkdownText
                           text={isExpanded ? ev.result : previewText}
-                          onArtifactOpen={onArtifactOpen}
                           onWorkspaceOpen={onWorkspaceOpen}
                           onPreviewUrlOpen={onPreviewUrlOpen}
                         />

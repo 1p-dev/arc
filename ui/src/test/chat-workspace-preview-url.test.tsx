@@ -59,6 +59,7 @@ const mocks = vi.hoisted(() => ({
   },
   threadProps: [] as Record<string, unknown>[],
   panelsOpen: vi.fn(async () => ({ ok: true })),
+  panelsLoaded: true,
 }));
 
 vi.mock("sonner", () => ({
@@ -86,7 +87,6 @@ vi.mock("@/components/assistant-ui/thread", () => ({
 }));
 vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
-vi.mock("@/components/chat-artifacts/ArtifactPane", () => ({ default: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -121,6 +121,7 @@ vi.mock("@/components/panels/PanelHost", () => ({ default: () => null }));
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({
     state: { tabs: [], activeTabId: null, rev: 0 },
+    loaded: mocks.panelsLoaded,
     activeTab: null,
     open: mocks.panelsOpen,
     focus: vi.fn(),
@@ -205,5 +206,19 @@ describe("preview-url wiring in the chat workspace (#645)", () => {
     await act(async () => onWorkspaceOpen({ workspaceId: "ws-1", path: "Makefile" }));
     expect(mocks.panelsOpen.mock.calls.map((call) => (call as unknown as [{ kind: string }])[0].kind)).toEqual(["folder", "file"]);
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it("keeps the chat behind its opening loader until its tabs are known, so it paints at its final width", async () => {
+    mocks.panelsLoaded = false;
+    try {
+      const view = render(workspace());
+      await waitFor(() => expect(mocks.threadProps.length).toBeGreaterThan(0));
+      expect(mocks.threadProps.at(-1)?.historyLoading).toBe(true);
+      mocks.panelsLoaded = true;
+      view.rerender(workspace());
+      expect(mocks.threadProps.at(-1)?.historyLoading).toBe(false);
+    } finally {
+      mocks.panelsLoaded = true;
+    }
   });
 });

@@ -3,8 +3,6 @@ import {
   Download,
   GripVertical,
   Loader2,
-  Maximize2,
-  Minimize2,
   MoreVertical,
   Pencil,
   Scissors,
@@ -28,7 +26,7 @@ import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/co
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
 import { buildPreviewRefreshUrl, shouldReloadFilePreview } from "./preview-utils";
-import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
+import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
 // MIME helpers (same logic as WorkspaceFileModal)
@@ -115,12 +113,12 @@ function decodeText(base64: string): string {
 interface FilePreviewPaneProps {
   target: PreviewTarget;
   mode: PreviewMode;
-  /** The standard/wide switch of the single-slot pane; absent in a tab, which has no modes (planning/panels B6). */
-  onToggleMode?: () => void;
   onClose: () => void;
   refreshNonce?: number;
-  /** Where a Markdown link to another workspace file goes. A tab opens the file in a tab of its own. */
-  onOpenPath?: (path: string) => void;
+  /** Where a Markdown link to another workspace file goes: a file tab opens it in a tab of its own, a Files tab in place. */
+  onOpenPath: (path: string) => void;
+  /** The file was renamed: where the pane goes to follow it. A file tab moves to the new path; without it, `onOpenPath`. */
+  onRenamed?: (path: string) => void;
 }
 
 const EVENT_DEBOUNCE_MS = 250;
@@ -128,10 +126,10 @@ const EVENT_DEBOUNCE_MS = 250;
 export default function FilePreviewPane({
   target,
   mode,
-  onToggleMode,
   onClose,
   refreshNonce = 0,
   onOpenPath,
+  onRenamed,
 }: FilePreviewPaneProps) {
   // Inside the panels host the controls go on the band (planning/panels B5); elsewhere the pill floats as before.
   const bandSlot = usePanelControlsSlot();
@@ -139,7 +137,6 @@ export default function FilePreviewPane({
   const gateway = useGateway();
   const api = useJobsApi();
   const isMobile = useIsMobile();
-  const { openPreview, setPreviewDownload } = useRightPanel();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -177,13 +174,7 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
-  const handleOpenPath = useCallback(
-    (path: string) => {
-      if (onOpenPath) onOpenPath(path);
-      else openPreview({ workspaceId: target.workspaceId, path }, mode);
-    },
-    [onOpenPath, openPreview, target.workspaceId, mode],
-  );
+  const handleOpenPath = onOpenPath;
 
   const resolveAssetUrl = useCallback(
     async (assetPath: string) => {
@@ -358,15 +349,6 @@ export default function FilePreviewPane({
     }
   }, [api, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
 
-  // Mobile hides the controls pill; the Chat/Preview tab bar offers this same
-  // download instead.
-  useEffect(() => {
-    setPreviewDownload(() => {
-      void handleDownload();
-    });
-    return () => setPreviewDownload(null);
-  }, [handleDownload, setPreviewDownload]);
-
   const handleRename = useCallback(async () => {
     const next = window.prompt("Rename file", fileName)?.trim();
     if (!next || next === fileName) return;
@@ -378,11 +360,11 @@ export default function FilePreviewPane({
       await api.renameNamedWorkspacePath(target.workspaceId, target.path, next);
       // Follow the file to its new path, or the live-reload effect 404s.
       const dir = dirnameOf(target.path);
-      openPreview({ workspaceId: target.workspaceId, path: dir ? `${dir}/${next}` : next }, mode);
+      (onRenamed ?? onOpenPath)(dir ? `${dir}/${next}` : next);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to rename.");
     }
-  }, [api, fileName, target.workspaceId, target.path, openPreview, mode]);
+  }, [api, fileName, target.workspaceId, target.path, onRenamed, onOpenPath]);
 
   const handleDelete = useCallback(async () => {
     if (!window.confirm(`Delete "${fileName}"?`)) return;
@@ -570,21 +552,6 @@ export default function FilePreviewPane({
           >
             <Download className="h-4 w-4" aria-hidden="true" />
           </button>
-          {onToggleMode ? (
-            <button
-              type="button"
-              onClick={onToggleMode}
-              className={PREVIEW_CONTROL_BUTTON}
-              title={mode === "wide" ? "Standard view" : "Wide view"}
-              aria-label={mode === "wide" ? "Use standard preview" : "Use wide preview"}
-            >
-              {mode === "wide" ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-          ) : null}
           <button
             type="button"
             onClick={onClose}

@@ -7,7 +7,6 @@ import { createContext } from "react";
 import { EMPTY_TELEPHONY_CALL_INDEX, type TelephonyCallIndex } from "@/lib/telephony-calls";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 
-export const ArtifactStreamingContext = createContext(false);
 
 /** Discriminators (matched against a system notice's `type` and its
  *  `data.source`) that the current surface hides from its own stream.
@@ -92,7 +91,6 @@ export const TelephonyCallsContext = createContext<TelephonyCallsContextValue>({
 });
 
 export interface MessageCallbacks {
-  onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Open an external URL in the wide/standard preview pane (the
    *  `preview-url://` markdown link convention). Distinct from workspace://
@@ -104,13 +102,6 @@ export interface MessageCallbacks {
    *  panel, which shows it in its own overlay (SIDEBAR.md, "Previews"); left
    *  undefined everywhere else, where such an image stays an inert `<img>`. */
   onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;
-  /** Show a generated document in a viewer of the surface's choosing instead
-   *  of opening the artifact canvas. Set only by the Easy Rider side panel,
-   *  where there is no canvas to open: the artifact's card offers "View" and a
-   *  click on it opens a native viewer window on the finished document
-   *  (SIDEBAR.md, "Previews"). Left undefined everywhere else, where the card
-   *  keeps its "Open" and the canvas keeps its job. */
-  onArtifactView?: (artifactId: string) => void;
   /** Fork the chat keeping all messages up to (and including) the given transcript seqs. */
   onForkAtMessage?: (transcriptSeqs: number[]) => void;
   /** Delete the message(s) identified by their transcript seq number(s). */

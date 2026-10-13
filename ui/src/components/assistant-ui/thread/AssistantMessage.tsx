@@ -44,7 +44,6 @@ import {
 } from "@/lib/progress-entries";
 import { PROGRESS_IN_PROGRESS_GRACE_MS } from "@/lib/progress-queue";
 import {
-  ArtifactStreamingContext,
   CompactLayoutContext,
   CurrentReplyContext,
   LatestTodoCallContext,
@@ -64,7 +63,6 @@ import {
 import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
 import { SmartText } from "./smart-text";
 import { isA2AControlMessage } from "./a2a-control";
-import { ArtifactStreamingIndicator } from "./disclosure";
 import { PROGRESS_DISSOLVE_MS } from "@/lib/progress-line-motion";
 import { ProgressLine } from "./ProgressLine";
 import { ProgressLog, ProgressLogToggle } from "./ProgressLog";
@@ -341,7 +339,6 @@ function useLinger(flag: boolean, ms: number): boolean {
 
 export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
-  const artifactStreaming = useContext(ArtifactStreamingContext);
   const squeezed = useContext(CompactLayoutContext);
   // Room for the avatar outside the reading column; without it the in-row
   // header (the phone layout) serves at every window size, so nothing sits
@@ -513,10 +510,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const hasAnyContent = visibleSegments.length > 0 || logEntries.length > 0;
 
   const isLast = message.isLast;
-  // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
-  // run doesn't flash the indicator on the next run's initial empty message.
-  const showArtifactIndicator = isLast && isRunning && artifactStreaming && hasAnyContent;
-
   const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
   const teamChat = customMeta?.teamChat as UiTeamChatRecord | undefined;
   const teamChatText = teamChat
@@ -545,7 +538,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     );
   }
-  if (!hasAnyContent && !isRunning && !showArtifactIndicator) return null;
+  if (!hasAnyContent && !isRunning) return null;
 
   // Builds the element for one segment. Kept as a plain helper so each segment
   // can be wrapped in its own ErrorBoundary below -- this only CREATES elements,
@@ -663,7 +656,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   // As the first content lands the line moves house, from beside the avatar
   // to the footer, and goes at once rather than blurring away under the new
   // text (operator, 2026-09-06: "instant vanish" over that).
-  const starting = isRunning && visibleSegments.length === 0 && !showArtifactIndicator;
+  const starting = isRunning && visibleSegments.length === 0;
   if (starting) {
     return (
       <div className="flex items-start gap-3" data-reply-starting="true">
@@ -701,7 +694,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   }
 
   // Settled, and nothing in the body: see the branch below.
-  const stepsOnly = !isRunning && visibleSegments.length === 0 && !showArtifactIndicator && !failedAttempt;
+  const stepsOnly = !isRunning && visibleSegments.length === 0 && !failedAttempt;
 
   // The footer: the progress line while the reply runs, then the settled
   // row (time, steps, model, usage, actions) and the log it opens.
@@ -882,11 +875,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
               {renderSegment(seg)}
             </ErrorBoundary>
           ))}
-          {showArtifactIndicator && (
-            <div className="mt-2">
-              <ArtifactStreamingIndicator />
-            </div>
-          )}
         </div>
         {footer}
       </MessagePrimitive.Root>

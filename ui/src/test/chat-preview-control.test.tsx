@@ -14,6 +14,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import type { WorkspaceRef } from "@/gateway/jobsApi";
 
 const SESSION_KEY = "agent:main:chat-preview";
 const WORKSPACE_ID = "ws-main";
@@ -81,7 +82,6 @@ vi.mock("@/components/assistant-ui/thread", () => ({
   default: ({ topLeft }: { topLeft?: ReactNode }) => <div>{topLeft}</div>,
 }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
-vi.mock("@/components/chat-artifacts/ArtifactPane", () => ({ default: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
   AgentRuntimeProvider: ({ children }: { children: ReactNode }) => children,
 }));
@@ -167,13 +167,19 @@ vi.mock("@/monitors/hooks", () => ({
 import { clearSessionIndexReadCache } from "@/gateway/sessionIndexReadCache";
 import { resetPanelsStoreForTest } from "@/components/panels/panels-store";
 
-function renderChat({ namedWorkspaceId }: { namedWorkspaceId?: string } = {}) {
+function renderChat({
+  namedWorkspaceId,
+  jobId,
+  workspaces,
+}: { namedWorkspaceId?: string; jobId?: string; workspaces?: WorkspaceRef[] } = {}) {
   return render(
     <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <ChatArtifactWorkspace
         agentName="main"
         sessionKey={SESSION_KEY}
         namedWorkspaceId={namedWorkspaceId}
+        jobId={jobId}
+        workspaces={workspaces}
       />
     </MemoryRouter>,
   );
@@ -288,5 +294,33 @@ describe("person-side preview control", () => {
     expect(mocks.gateway.request.mock.calls.filter(([method]) => method === "panels.open")).toHaveLength(2);
     await waitFor(() => expect(mocks.panels.tabs).toHaveLength(1));
     expect(mocks.sidebar.setPreviewActive.mock.calls.length).toBeGreaterThanOrEqual(before);
+  });
+
+  it("opens a job's workspace at the job's own folder, named by its label (ruling 29)", async () => {
+    renderChat({
+      jobId: "job-7",
+      workspaces: [{ provider: "local", uri: "/w", workspaceId: "ws-job", path: "jobs/2026/Oct/report", label: "Report files" }],
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open files" }));
+
+    expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", {
+      sessionKey: SESSION_KEY,
+      kind: "folder",
+      title: "Report files",
+      source: { workspaceId: "ws-job", path: "jobs/2026/Oct/report" },
+    });
+  });
+
+  it("has no flap and no launcher when the chat has neither tabs nor a workspace (ruling 27)", async () => {
+    renderChat();
+    await waitFor(() => expect(screen.getByTestId("chat-header-controls")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Open the files" })).toBeNull();
+  });
+
+  it("offers the flap to open the files when the chat has a workspace and no tabs", async () => {
+    renderChat({ namedWorkspaceId: WORKSPACE_ID });
+    fireEvent.click(await screen.findByRole("button", { name: "Open the files" }));
+    expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", expect.objectContaining({ kind: "folder" }));
   });
 });

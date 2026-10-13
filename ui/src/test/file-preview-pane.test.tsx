@@ -7,9 +7,7 @@ import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 const mocks = vi.hoisted(() => {
   const signedUrl = vi.fn<(url: string) => Promise<string>>();
   const downloadNamedWorkspaceFile = vi.fn();
-  const setPreviewDownload = vi.fn();
   return {
-    setPreviewDownload,
     signedUrl,
     downloadNamedWorkspaceFile,
     gateway: {
@@ -38,9 +36,6 @@ vi.mock("@/gateway/useOrchestrationEvents", () => ({
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/contexts/ClipboardContext", () => ({ useClipboard: () => ({ setClipboard: vi.fn() }) }));
-vi.mock("@/components/right-panel/RightPanelContext", () => ({
-  useRightPanel: () => ({ openPreview: vi.fn(), setPreviewDownload: mocks.setPreviewDownload }),
-}));
 vi.mock("@/components/right-panel/preview-pill-position", () => ({
   usePillPosition: () => [{ bottom: 12, right: 12 }, vi.fn()],
   savePillPos: vi.fn(),
@@ -70,8 +65,8 @@ describe("FilePreviewPane", () => {
       <FilePreviewPane
         target={{ workspaceId: "ws-1", path: "slides/deck.pptx" }}
         mode="wide"
-        onToggleMode={() => {}}
         onClose={() => {}}
+        onOpenPath={() => {}}
       />,
     );
     await act(async () => {
@@ -146,26 +141,5 @@ describe("FilePreviewPane", () => {
     expect(url.searchParams.get("filename")).toBe("deck.pptx");
     expect(url.searchParams.has("preview")).toBe(false);
     click.mockRestore();
-  });
-
-  it("registers the same download for the mobile tab bar, and clears it on close", async () => {
-    await renderDeck();
-    const registered = mocks.setPreviewDownload.mock.calls.at(-1)?.[0] as (() => void) | null;
-    expect(typeof registered).toBe("function");
-    const clicked: string[] = [];
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clicked.push(this.href);
-      });
-
-    registered?.();
-
-    expect(clicked).toHaveLength(1);
-    expect(new URL(clicked[0]).searchParams.get("download")).toBe("1");
-    click.mockRestore();
-
-    cleanup();
-    expect(mocks.setPreviewDownload).toHaveBeenLastCalledWith(null);
   });
 });

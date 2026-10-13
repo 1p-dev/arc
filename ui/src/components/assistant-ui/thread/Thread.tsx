@@ -29,7 +29,7 @@ import { RemoteReplyWaitingLine } from "@/components/chat/RemoteReplyWaitingLine
 import { StuckReplyLine } from "@/components/chat/StuckReplyLine";
 import { chatRoute } from "@/components/assistant-ui/entry-navigation";
 import { findLatestTodoCallRenderKey } from "@/components/chat/todo-visibility";
-import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
+import { CompactLayoutContext, HiddenSystemNoticesContext, HomeQuickActionsSlotContext, LatestTodoCallContext, MessageCallbacksContext, NowContext, type MessageCallbacks,
   CurrentReplyContext,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
@@ -272,7 +272,6 @@ interface ThreadProps {
    *  up; the viewport is re-pinned to the bottom across the change when the
    *  operator is already at the bottom. */
   aboveComposer?: ReactNode;
-  onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Called when the user clicks a `preview-url://...` markdown link --
    *  opens the given external URL in the wide/standard preview pane. */
@@ -281,14 +280,7 @@ interface ThreadProps {
    *  Set by the Easy Rider side panel, which shows it in its own overlay;
    *  undefined everywhere else, where the picture is not clickable. */
   onImagePreviewOpen?: (target: { url: string; fileName?: string }) => void;
-  /** Called when the user clicks "View" on a generated document's card. Set by
-   *  the Easy Rider side panel, which has no canvas and opens a native viewer
-   *  window on the document instead; undefined everywhere else, where the card
-   *  opens the canvas as it always has. */
-  onArtifactView?: (artifactId: string) => void;
   onNewChat?: () => void;
-  /** True when the assistant is streaming an artifact block (content stripped from chat). */
-  artifactStreaming?: boolean;
   /** When true, vertically centre the composer when the thread has no messages. */
   centerOnEmpty?: boolean;
   /** True while the session's history is still being fetched. Gates the opened
@@ -627,13 +619,10 @@ const Thread = ({
   readOnly = false,
   readOnlyNotice,
   aboveComposer,
-  onArtifactOpen,
   onWorkspaceOpen,
   onPreviewUrlOpen,
   onImagePreviewOpen,
-  onArtifactView,
   onNewChat,
-  artifactStreaming,
   centerOnEmpty,
   historyLoading,
   historyLoadingStartedAt,
@@ -701,17 +690,15 @@ const Thread = ({
   // when they actually do -- avoiding message component remounts.
   const callbacks = useMemo<MessageCallbacks>(
     () => ({
-      onArtifactOpen,
       onWorkspaceOpen,
       onPreviewUrlOpen,
       onImagePreviewOpen,
-      onArtifactView,
       ...offeredTranscriptActions(
         { onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage },
         { readOnly: !!readOnly, remoteAgent: agentIsRemote },
       ),
     }),
-    [onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onArtifactView, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly, agentIsRemote],
+    [onWorkspaceOpen, onPreviewUrlOpen, onImagePreviewOpen, onForkAtMessage, onDeleteMessage, onRewindToMessage, onReplayMessage, readOnly, agentIsRemote],
   );
 
   // Track whether the thread is empty (no messages) for centered layout.
@@ -1322,7 +1309,6 @@ const Thread = ({
   const topLeftClearsSidebarIcon = !isMobile && !riderPanel && (sidebarOff || sidebarHidden);
 
   return (
-    <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <OutboardAvatarsContext.Provider value={outboardAvatarRoom}>
@@ -1669,7 +1655,6 @@ const Thread = ({
     </OutboardAvatarsContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
-    </ArtifactStreamingContext.Provider>
   );
 };
 

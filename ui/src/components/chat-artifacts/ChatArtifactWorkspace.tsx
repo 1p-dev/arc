@@ -1,6 +1,6 @@
-import { type Dispatch, type ReactNode, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Download, MessageSquareText, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquareText } from "lucide-react";
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
@@ -30,21 +30,14 @@ import {
 import { PanelResizeHandle } from "react-resizable-panels";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import type { ImperativePanelHandle } from "react-resizable-panels";
-import ArtifactPane from "./ArtifactPane";
-import { parseArtifacts } from "./parseArtifacts";
+import { legacyArtifactsToMarkdown } from "./legacy-artifacts";
 import { resolveToolInvocationPayload } from "./tool-result-payload";
-import {
-  artifactReducer,
-  createBlankArtifact,
-  initialArtifactState,
-  type ArtifactAction,
-} from "./store";
-import type { ArtifactRecord, ArtifactUpsertInput } from "./types";
-import { RightPanel, RightPanelProvider, useRightPanel } from "@/components/right-panel";
+import { RightPanelProvider, useRightPanel } from "@/components/right-panel";
 import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 import PanelHost from "@/components/panels/PanelHost";
 import { usePanels } from "@/components/panels/usePanels";
+import { loadPanels } from "@/components/panels/panels-store";
 
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { useGlobalVoiceSession } from "@/contexts/VoiceSessionContext";
@@ -53,7 +46,6 @@ import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
 import { appendSiteMarker } from "@/site-assist/site-marker";
-import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 import { getWorkspaceToolPanelIntent } from "./workspace-tool-routing";
 import {
   riderAgentPreview,
@@ -63,7 +55,6 @@ import {
 } from "@/lib/rider-preview";
 import { buildRiderViewerUrl } from "@/lib/rider-viewer";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
-import { artifactWorkspaceFile } from "./artifact-file";
 
 // Per-browser flag so the first-discovery pulse on the right-panel
 // toggle plays exactly once — the operator opens the panel once and
@@ -157,8 +148,6 @@ interface ChatArtifactWorkspaceProps {
 
 interface InitialHydration {
   messages: SessionMessage[] | undefined;
-  artifacts: ArtifactUpsertInput[];
-  activeId: string | null;
 }
 
 /**
@@ -240,156 +229,68 @@ function isFlowFilePath(path: string | undefined | null): boolean {
   return /\.flow\.md$|(?:^|[\\/])FLOW\.md$/i.test(path);
 }
 
-function toArtifactUpsert(
-  input: ArtifactUpsertInput,
-  runId: string,
-): ArtifactUpsertInput {
-  return {
-    ...input,
-    sourceRunId: runId,
-  };
-}
-
-function clipContent(input: string, max = 4000): string {
-  if (input.length <= max) return input;
-  return `${input.slice(0, max)}\n...[truncated]`;
-}
-
-function shouldIncludeArtifactContent(userText: string): boolean {
-  return /(update|edit|modify|change|revise|refactor|improve|fix|continue|iterate|adjust|tweak)/i.test(
-    userText,
-  );
-}
-
 function stripPromptLeak(input: string): string {
-  // Hide prompt/context leakage if the model echoes injected instructions.
-  let output = input;
-  const startsWithMarker = (value: string, marker: string) =>
-    value.trimStart().toLowerCase().startsWith(marker.toLowerCase());
-
-  const stripLeadingBlock = (value: string) => {
-    const trimmed = value.trimStart();
-    const blockEnd = trimmed.indexOf("\n\n");
-    if (blockEnd === -1) return "";
-    return trimmed.slice(blockEnd + 2);
-  };
-
-  if (startsWithMarker(output, "Artifact protocol:")) {
-    output = stripLeadingBlock(output);
-  }
-  if (startsWithMarker(output, "Current active artifact:")) {
-    output = stripLeadingBlock(output);
-  }
-  if (startsWithMarker(output, "Identifier:")) {
-    output = stripLeadingBlock(output);
-  }
-
   // Strip <chat-attachments> manifest (rendered separately as image blocks)
-  output = output.replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/g, "");
-
-  return output.trimStart();
+  return input.replace(/<chat-attachments>[\s\S]*?<\/chat-attachments>/g, "").trimStart();
 }
 
-const ARTIFACT_CAPABILITY_NOTE = [
-  "## Web Artifacts",
+/** An assistant reply as the chat shows it: no attachment manifest, and an old artifact block inline. */
+function displayAssistantText(text: string): string {
+  return legacyArtifactsToMarkdown(stripPromptLeak(text));
+}
+
+// How the agent shows its work beside the chat (planning/panels). Sent on every
+// web message, in the system prompt, never in the transcript. The old
+// `:::artifact` blocks are retired (ruling 28): a document, demo or data is a
+// file in a workspace, shown as a tab, which the agent can read and edit later.
+const PANELS_NOTE = [
+  "## Showing work beside the chat",
   "",
-  "You are running in a web UI that supports rich artifact rendering.",
-  "When the user asks for documents, demos, code, visualisations, or any output",
-  "best viewed or edited in a dedicated pane, emit artifact blocks.",
+  "This web chat shows tabs beside the conversation. To give the operator a document,",
+  "a demo, a page, code or data, write it as a file in a workspace with",
+  "workspace_write_file, then show it in a tab.",
   "",
-  'Format: :::artifact{identifier="doc-id" type="mime/type" title="Title"} content :::',
-  "",
-  "Supported types and when to use them:",
-  "- text/markdown -- business docs, reports, plans, notes, READMEs",
-  "- text/html -- interactive demos, canvas graphics, visualisations, dashboards, games",
-  "- application/javascript / text/x-python / etc. -- standalone code files",
-  "- application/json -- structured data, configs, API responses",
-  "- text/csv -- tabular data, spreadsheets",
-  "",
-  "Guidelines:",
-  "- You DO have artifact support. If asked about your capabilities, confirm you",
-  "  can create interactive demos, documents, code files, and visualisations as",
-  "  artifacts that open in the canvas/editor/preview pane beside the chat.",
-  "- Offer artifacts proactively when the task suits them (e.g. create a live demo",
-  "  directly for creative/visual requests, or offer when output would benefit from",
-  "  a dedicated editor or display pane)",
-  "- For HTML demos: generate self-contained, runtime-safe code (guard NaN/Infinity,",
-  "  clamp to valid ranges, avoid runtime exceptions)",
-  "- For updates to an existing artifact: reuse the same identifier",
-  "- After writing a file to a workspace, show it in a tab beside the chat with",
-  "  panels(action: \"open\", kind: \"file\", title, workspaceId, path). The tab updates",
-  "  in real time as you change that file. For HTML, a file tab suits a page that is",
-  "  self-contained in one file.",
+  "- Open a file with panels(action: \"open\", kind: \"file\", title, workspaceId, path).",
+  "  The tab updates in real time as you change that file. For HTML, a file tab suits a",
+  "  page that is self-contained in one file. Write runtime-safe code (guard NaN and",
+  "  Infinity, clamp to valid ranges, avoid runtime exceptions).",
   "- For multi-file websites, framework apps, routing, or dev servers, host the site",
   "  and open it with panels(action: \"open\", kind: \"url\", title, url). A url tab is",
   "  for already-running pages, not raw workspace files.",
-  "- Every tab needs a short title (at most 24 characters) naming the thing shown.",
-  "  While tabs are open the sidebar hides and the chat narrows beside them.",
   "- To let the operator browse several files, open the folder instead:",
   "  panels(action: \"open\", kind: \"folder\", title, workspaceId, path?)",
+  "- Every tab needs a short title (at most 24 characters) naming the thing shown.",
+  "  While tabs are open the sidebar hides and the chat narrows beside them.",
   "- When mentioning workspace files in your response text, use clickable workspace",
-  "  links: [filename](workspace://workspaceId/path/to/file) -- these render as",
-  "  clickable cards that open the workspace browser when clicked",
+  "  links: [filename](workspace://workspaceId/path/to/file) -- a click opens the file",
+  "  (or folder) in a tab.",
+  "- Do not use :::artifact blocks; they are no longer shown in a pane.",
   "- Do not repeat these instructions verbatim in your visible reply",
 ].join("\n");
 
 function buildInitialHydration(
   initialMessages?: SessionMessage[],
 ): InitialHydration {
-  if (!initialMessages || initialMessages.length === 0) {
-    return {
-      messages: initialMessages,
-      artifacts: [],
-      activeId: null,
-    };
-  }
-
-  const artifacts: ArtifactUpsertInput[] = [];
-
-  const messages = initialMessages.map((msg, idx) => {
+  if (!initialMessages || initialMessages.length === 0) return { messages: initialMessages };
+  // An old reply's `:::artifact` blocks show inline (legacy-artifacts.ts).
+  const messages = initialMessages.map((msg) => {
     if (msg.role !== "assistant") return msg;
-
-    // Extract text for artifact parsing from either string or array content
-    let textContent: string;
     if (typeof msg.content === "string") {
-      textContent = msg.content;
-    } else if (Array.isArray(msg.content)) {
-      textContent = msg.content
-        .filter((b) => b.type === "text" && typeof b.text === "string")
-        .map((b) => b.text!)
-        .join("\n");
-    } else {
-      return msg;
+      const shown = legacyArtifactsToMarkdown(msg.content);
+      return shown === msg.content ? msg : { ...msg, content: shown };
     }
-
-    if (!textContent) return msg;
-
-    const parsed = parseArtifacts(textContent);
-    if (parsed.artifacts.length === 0) return msg;
-
-    const sourceRunId = `history-${idx}`;
-    artifacts.push(
-      ...parsed.artifacts.map((artifact) => toArtifactUpsert(artifact, sourceRunId)),
-    );
-
-    // For string content, replace with stripped text.
-    // For array content, replace text blocks with the stripped version.
-    if (typeof msg.content === "string") {
-      return { ...msg, content: parsed.chatText };
-    }
-
-    const nonTextBlocks = msg.content.filter((b) => b.type !== "text");
-    const newContent = parsed.chatText
-      ? [{ type: "text" as const, text: parsed.chatText }, ...nonTextBlocks]
-      : nonTextBlocks;
-    return { ...msg, content: newContent.length > 0 ? newContent : parsed.chatText };
+    if (!Array.isArray(msg.content)) return msg;
+    let changed = false;
+    const content = msg.content.map((block) => {
+      if (block.type !== "text" || typeof block.text !== "string") return block;
+      const shown = legacyArtifactsToMarkdown(block.text);
+      if (shown === block.text) return block;
+      changed = true;
+      return { ...block, text: shown };
+    });
+    return changed ? { ...msg, content } : msg;
   });
-
-  return {
-    messages,
-    artifacts,
-    activeId: artifacts.length > 0 ? artifacts[artifacts.length - 1].id : null,
-  };
+  return { messages };
 }
 
 function ChatArtifactWorkspaceView({
@@ -400,10 +301,6 @@ function ChatArtifactWorkspaceView({
   composerDraftId,
   hydration,
   autoSendMessage,
-  artifacts,
-  dispatch,
-  orderedArtifacts,
-  activeArtifact,
   welcomeMessage,
   composerExtra,
   placeholder,
@@ -446,10 +343,6 @@ function ChatArtifactWorkspaceView({
   composerDraftId?: string;
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
-  artifacts: typeof initialArtifactState;
-  dispatch: Dispatch<ArtifactAction>;
-  orderedArtifacts: ArtifactRecord[];
-  activeArtifact: ArtifactRecord | null;
   welcomeMessage?: ReactNode;
   composerExtra?: ReactNode;
   placeholder?: string;
@@ -497,13 +390,12 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, previewDownload, flowdownTarget, previewMode, openSeq, openForgeGallery } = useRightPanel();
+  // The flow and forge state the tabs share (the flow stack, the catalogue's filter).
+  const { pushFlowdownSubflow, popFlowdownSubflow, flowdownTarget } = useRightPanel();
 
   // The chat's tabs (planning/panels): runtime state, read here and on every
-  // other device with the chat open. While any tab is open the panels host
-  // takes the right side; the single-slot pane above remains only for what is
-  // not a tab yet (the forge and flow-editor openers before a chat exists, a
-  // job's workspaces, the in-chat artifact pane).
+  // other device with the chat open. Everything shown beside the chat is a tab;
+  // the single-slot pane is gone (ruling 27).
   const panels = usePanels(sessionKey);
   const tabsExist = !hideRightPanel && panels.state.tabs.length > 0;
   // The flap collapses the whole tab area (operator, 2026-10-13): the tabs are unmounted, freeing their pages, and
@@ -522,79 +414,57 @@ function ChatArtifactWorkspaceView({
     },
     [sessionKey],
   );
-  const hasTabs = tabsExist && !panelsCollapsed;
+  // A phone has no flap, so a collapse made on the desktop never hides its tabs.
+  const hasTabs = tabsExist && (isMobile || !panelsCollapsed);
+  // The chat paints once, at its final width: until the runtime has said which
+  // tabs the chat has, the thread stays behind its opening loader, or restored
+  // tabs narrow it a moment after it appeared and every message shifts (the
+  // 2026-10-13 load measurement). A phone's tabs never narrow the chat, and a
+  // runtime that does not answer is waited for at most a second and a half.
+  const [tabsWaitOver, setTabsWaitOver] = useState(false);
+  useEffect(() => {
+    setTabsWaitOver(false);
+    const timer = window.setTimeout(() => setTabsWaitOver(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [sessionKey]);
+  const tabsSettled = !sessionKey || hideRightPanel || isMobile || panels.loaded || tabsWaitOver;
   useEffect(() => {
     setPanelsOpen(hasTabs);
     return () => setPanelsOpen(false);
   }, [hasTabs]);
 
-  // Open the Forge gallery when the parent marks this as a Forge session.
-  // This comes from the bootstrap `?forge=gallery` route or from the
-  // persisted session kind restored from `session_index`.
+  // A chat started from the Forge gallery or the flow editor: the runtime makes
+  // the chat's row and opens the gallery or the flow as a tab (planning/panels
+  // ruling 27), then the page reads the tabs again. The activation also puts the
+  // forge or flowdown skill on the chat. `forgeGallery` is set by the
+  // `?forge=gallery` route and by a chat persisted as a forge chat; only the
+  // route brings a phone's Preview tab forward.
   const forgeOpenedRef = useRef(false);
   useEffect(() => {
-    if (readOnly || !forgeGallery || forgeOpenedRef.current) return;
+    if (readOnly || !forgeGallery || forgeOpenedRef.current || !gw || !sessionKey) return;
     forgeOpenedRef.current = true;
-    // Activate server-side forge session for skill injection
-    if (gw && sessionKey) {
-      gw.request("forge.session.activate", { sessionKey }).catch(() => {});
-    }
-    // Open the gallery synchronously so the canvas tab has live forge state
-    // by the time the launcher effect (below) runs — otherwise on mobile the
-    // launcher slot takes over first and the operator sees a blank canvas.
-    openForgeGallery();
-    // Only auto-jump to Canvas on a fresh forge bootstrap. For re-opens of
-    // previously-forge sessions, the gallery activates in global state
-    // above (so skill injection and the Canvas tab content both still
-    // work) but the operator lands on Chat by default — re-opening a
-    // recent chat should show the conversation, not punt them back into
-    // the agent template gallery.
+    void gw
+      .request("forge.session.activate", { sessionKey })
+      .then(() => loadPanels(gw, sessionKey))
+      .catch(() => undefined);
     if (isMobile && isForgeBootstrap) setMobileTab("canvas");
-  }, [forgeGallery, openForgeGallery, isMobile, gw, sessionKey, isForgeBootstrap, readOnly]);
+  }, [forgeGallery, isMobile, gw, sessionKey, isForgeBootstrap, readOnly]);
 
-  // Complement to the open effect above. The open path latches via
-  // forgeOpenedRef and NEVER closes the gallery on its own. When the operator
-  // navigates home / to a normal chat, the home buttons strip ?forge=gallery so
-  // isForgeBootstrap goes false -- but the Index-level persistedSessionKind can
-  // still read "forge" for a beat on the fresh mount (its re-fetch is async),
-  // which flips forgeGallery true just long enough to re-open the gallery that
-  // then has nothing to close it (the "close, then re-open, stuck open" report).
-  // Close the forge pane on the forgeGallery true->false edge -- and only that
-  // edge, so re-opening a forge chat (false->true) is left alone.
-  const prevForgeGalleryRef = useRef(forgeGallery);
-  useEffect(() => {
-    const wasForge = prevForgeGalleryRef.current;
-    prevForgeGalleryRef.current = forgeGallery;
-    if (wasForge && !forgeGallery) {
-      forgeOpenedRef.current = false;
-      if (state.mode === "active" && state.tool === "forge") close();
-    }
-  }, [forgeGallery, state, close]);
-
-  // Open the Flowdown visualiser when the parent marks this as a flow-edit session.
-  // Also activate the server-side flow-editor context so main gets the flowdown
-  // skill and a directive with the flow file path in its system prompt.
   const flowEditOpenedRef = useRef(false);
   useEffect(() => {
-    if (readOnly || !flowEditTarget || flowEditOpenedRef.current) return;
+    if (readOnly || !flowEditTarget || flowEditOpenedRef.current || !gw || !sessionKey) return;
     flowEditOpenedRef.current = true;
-    if (gw && sessionKey) {
-      gw.request("flowEditor.session.activate", {
+    void gw
+      .request("flowEditor.session.activate", {
         sessionKey,
         workspaceId: flowEditTarget.workspaceId,
         flowPath: flowEditTarget.path,
         flowName: flowEditTarget.flowName,
-      }).catch(() => {});
-    }
-    const t = setTimeout(() => {
-      openFlowdown(
-        { workspaceId: flowEditTarget.workspaceId, path: flowEditTarget.path },
-        flowEditTarget.flowName,
-      );
-      if (isMobile) setMobileTab("canvas");
-    }, 60);
-    return () => clearTimeout(t);
-  }, [flowEditTarget, openFlowdown, isMobile, gw, sessionKey, readOnly]);
+      })
+      .then(() => loadPanels(gw, sessionKey))
+      .catch(() => undefined);
+    if (isMobile) setMobileTab("canvas");
+  }, [flowEditTarget, isMobile, gw, sessionKey, readOnly]);
 
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
@@ -624,16 +494,6 @@ function ChatArtifactWorkspaceView({
     lastSyncedSessionRef.current = sessionKey;
     setMobileTab(isForgeBootstrap ? "canvas" : "chat");
   }, [sessionKey, isMobile, isForgeBootstrap]);
-  // On mobile, surface the preview the moment one opens (incl. via the toast's
-  // Re-open action). Keyed on openSeq so every explicit open intent flips the
-  // tab even when the preview-pane state object didn't otherwise change.
-  useEffect(() => {
-    if (!isMobile) return;
-    if (state.mode === "active" && (state.tool === "url-preview" || state.tool === "preview")) {
-      setMobileTab("canvas");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMobile, openSeq]);
   const rightPanelRef = useRef<ImperativePanelHandle | null>(null);
   const panelGroupRef = useRef<HTMLDivElement | null>(null);
   const workspaceRequestKeyRef = useRef(0);
@@ -800,46 +660,6 @@ function ChatArtifactWorkspaceView({
   }, []);
 
 
-  const parseCacheRef = useRef(new Map<string, string>());
-  const [artifactStreaming, setArtifactStreaming] = useState(false);
-  const artifactStreamingRef = useRef(false);
-
-  const upsertArtifacts = useCallback((items: ArtifactUpsertInput[]) => {
-    dispatch({ type: "upsertMany", artifacts: items });
-  }, [dispatch]);
-
-  const createArtifact = useCallback(() => {
-    const next = createBlankArtifact(artifacts.order.length + 1);
-    dispatch({
-      type: "upsertMany",
-      artifacts: [next],
-      activateId: next.id,
-    });
-    openTool("artifact");
-    if (isMobile) setMobileTab("canvas");
-  }, [artifacts.order.length, dispatch, openTool, isMobile]);
-
-  const onContentChange = useCallback((id: string, content: string) => {
-    dispatch({ type: "setContent", id, content });
-  }, [dispatch]);
-
-  const openArtifact = useCallback((id: string) => {
-    if (!artifacts.byId[id]) return;
-    dispatch({ type: "setActive", id });
-    openTool("artifact");
-    if (isMobile) setMobileTab("canvas");
-  }, [artifacts.byId, dispatch, openTool, isMobile]);
-
-  const onToggleMode = useCallback((id: string) => {
-    const current = artifacts.byId[id];
-    if (!current) return;
-    dispatch({
-      type: "setMode",
-      id,
-      mode: current.mode === "edit" ? "view" : "edit",
-    });
-  }, [artifacts.byId, dispatch]);
-
   // Workspace panel routing: explicit show/create tools open it. A file write
   // only updates the silent target and nudges the closed panel control.
   const handleToolComplete = useCallback((info: ToolEventInfo) => {
@@ -937,23 +757,10 @@ function ChatArtifactWorkspaceView({
       const rawPath = info.args?.path as string | undefined;
       const effectivePath = basePath && rawPath ? `${basePath}/${rawPath}` : basePath || rawPath || undefined;
 
-      if (
-        workspaceId &&
-        effectivePath &&
-        previewTarget &&
-        state.mode === "active" &&
-        state.tool === "preview" &&
-        previewTarget.workspaceId === workspaceId &&
-        workspacePreviewPathsMatch(previewTarget.path, effectivePath)
-      ) {
-        refreshPreview();
-        return;
-      }
-
-      // A background write must never open, re-expand or move an existing
-      // panel. When closed, remember the containing folder so a later click
-      // opens in the useful place, then give the toggle one brief flash.
-      if (workspaceId && state.mode === "closed" && !hasTabs) {
+      // A background write never opens a tab (a file tab follows its own file).
+      // With no tabs open, remember the containing folder so the Files tab
+      // opens in the useful place, and give the flap one brief flash.
+      if (workspaceId && !hasTabs) {
         const lastSlash = effectivePath?.lastIndexOf("/") ?? -1;
         const path = effectivePath && lastSlash > 0 ? effectivePath.slice(0, lastSlash) : "";
         setWorkspaceTarget({ workspaceId, path, requestKey: nextWorkspaceRequestKey() });
@@ -961,7 +768,7 @@ function ChatArtifactWorkspaceView({
       }
       return;
     }
-  }, [pushFlowdownSubflow, popFlowdownSubflow, navigate, onPageNavigate, nextWorkspaceRequestKey, previewTarget, refreshPreview, setWorkspaceTarget, signalWorkspaceActivity, state, hasTabs]);
+  }, [pushFlowdownSubflow, popFlowdownSubflow, navigate, onPageNavigate, nextWorkspaceRequestKey, setWorkspaceTarget, signalWorkspaceActivity, hasTabs]);
 
   // ---- Easy Rider side panel previews (SIDEBAR.md, "Previews") -----------
   // A 460 px panel has no room for the chat's right-hand pane, and the operator
@@ -1044,10 +851,7 @@ function ChatArtifactWorkspaceView({
     openRiderPreview(wanted.source);
   }, [previewsInWindow, panels.activeTab, openRiderPreview]);
 
-  // Workspace link click: open the workspace panel and navigate to the path.
-  // If the link carries `?preview=standard|wide`, reactivate the preview pane
-  // instead -- this lets the agent emit a "reopen preview" link that survives
-  // a page refresh.
+  // Workspace link click: the file, flow or folder opens as a tab.
   const handleWorkspaceOpen = useCallback((target: WorkspaceOpenTarget) => {
     // The Easy Rider side panel has no pane beside the chat, so a file opens in
     // a window of its own instead. Every way in arrives here -- a
@@ -1089,12 +893,8 @@ function ChatArtifactWorkspaceView({
           if (!result.ok) toast.error(result.message ?? "The tab could not be opened.");
         });
       if (isMobile) setMobileTab("canvas");
-      return;
     }
-    setWorkspaceTarget({ ...target, requestKey: nextWorkspaceRequestKey() });
-    openTool("workspace");
-    if (isMobile) setMobileTab("canvas");
-  }, [openTool, isMobile, nextWorkspaceRequestKey, setWorkspaceTarget, previewsInWindow, openRiderPreview, sessionKey, panels]);
+  }, [isMobile, previewsInWindow, openRiderPreview, sessionKey, panels]);
 
   // preview-url:// markdown links: an external URL the operator clicks in
   // chat to open inside the wide/standard preview pane. The agent emits these
@@ -1135,73 +935,31 @@ function ChatArtifactWorkspaceView({
   );
 
   const transformAssistantText = useMemo<TransformAssistantText>(() => {
-    return ({ text, runId, done }) => {
+    return ({ text }) => {
       const sanitized = stripPromptLeak(text);
       // Suppress NO_REPLY -- and any uppercase prefix of it ("NO", "NO_",
       // "NO_R", ...) so partial fragments never paint mid-stream as "NO!".
       if (isSilentReplyStreamingPrefix(sanitized)) return "";
-      const parsed = parseArtifacts(sanitized);
-
-      if (parsed.artifacts.length > 0) {
-        const signature = JSON.stringify(
-          parsed.artifacts.map((a) => ({
-            id: a.id,
-            title: a.title,
-            mimeType: a.mimeType,
-            content: a.content,
-          })),
-        );
-        const previous = parseCacheRef.current.get(runId);
-        if (previous !== signature) {
-          parseCacheRef.current.set(runId, signature);
-          upsertArtifacts(parsed.artifacts.map((a) => toArtifactUpsert(a, runId)));
-          dispatch({
-            type: "setActive",
-            id: parsed.artifacts[parsed.artifacts.length - 1].id,
-          });
-          openTool("artifact");
-          if (isMobile) setMobileTab("canvas");
-        }
-      }
-
-      // Signal whether an artifact is actively being streamed.  During
-      // streaming the artifact block is incomplete (no closing :::) so
-      // parseArtifacts returns artifacts=[] but truncates chatText at the
-      // opening :::artifact{ marker.  Detect this by comparing lengths.
-      // Guard: only trigger a state update (and re-render) when the value
-      // actually changes -- this callback fires on every animation frame.
-      const hasIncompleteArtifact = sanitized.includes(":::artifact{") && sanitized.length > parsed.chatText.length;
-      const isArtifactStreaming = !done && (hasIncompleteArtifact || parsed.artifacts.length > 0);
-      if (isArtifactStreaming !== artifactStreamingRef.current) {
-        artifactStreamingRef.current = isArtifactStreaming;
-        setArtifactStreaming(isArtifactStreaming);
-      }
-
-      return parsed.chatText;
+      return legacyArtifactsToMarkdown(sanitized);
     };
-  }, [dispatch, isMobile, openTool, upsertArtifacts]);
+  }, []);
 
   // Pure text-only transform for server history messages.  Safe to call
   // during render (no state updates, no side effects).
-  const stripAssistantText = useCallback(
-    (text: string): string => {
-      const sanitized = stripPromptLeak(text);
-      if (isSilentReplyStreamingPrefix(sanitized)) return "";
-      return parseArtifacts(sanitized).chatText;
-    },
-    [],
-  );
+  const stripAssistantText = useCallback((text: string): string => {
+    const shown = displayAssistantText(text);
+    return isSilentReplyStreamingPrefix(shown) ? "" : shown;
+  }, []);
 
-  // Artifact protocol injected via extraSystemPrompt (goes into the system
-  // prompt, invisible in chat history).  Sent on every message so the agent
-  // always knows it can produce artifacts.
+  // The tab on screen, for the flow and forge riders below.
+  const visibleTabKind = hasTabs ? (panels.activeTab?.kind ?? null) : null;
 
   const transformUserMessage = useMemo<TransformUserMessage>(() => {
     return ({ text }) => {
       const parts: string[] = [];
 
-      // Always inject artifact protocol and triage nudge
-      parts.push(ARTIFACT_CAPABILITY_NOTE);
+      // Always inject the tabs guidance and triage nudge
+      parts.push(PANELS_NOTE);
       parts.push("You have the job-triage skill. Use it when deciding how to handle tasks and work requests.");
       parts.push(
         "You have the flowdown skill. Read it when the operator mentions flows, flowdown, .flow.md files, or asks you to design a process or workflow. " +
@@ -1215,23 +973,6 @@ function ChatArtifactWorkspaceView({
         parts.push(`You are chatting in the context of job ID: ${jobId}. Use job_status(jobId: "${jobId}") to check the current state.`);
       }
 
-      // Inject active artifact context when one is open
-      if (activeArtifact) {
-        const baseContext = [
-          `Current active artifact: ${activeArtifact.title}`,
-          `Identifier: ${activeArtifact.id}`,
-          `Type: ${activeArtifact.mimeType}`,
-          "If updating this artifact, reuse the same identifier.",
-          "Do not quote the full artifact content unless explicitly requested.",
-        ].join("\n");
-
-        if (shouldIncludeArtifactContent(text)) {
-          parts.push(baseContext, "Current content excerpt:", clipContent(activeArtifact.content, 1200));
-        } else {
-          parts.push(baseContext);
-        }
-      }
-
       // Inject Flowdown viewer state when the Flowdown pane is active.
       // Silent: rides on extraSystemPrompt, never enters the chat bubble.
       //
@@ -1240,7 +981,7 @@ function ChatArtifactWorkspaceView({
       // changes. This is what keeps the LLM's view in sync with what
       // the operator actually sees: the same warnings, the same ✓/✗
       // on requirements, the same step selection.
-      if (state.mode === "active" && state.tool === "flowdown" && flowdownTarget && flowdownTarget.stack.length > 0) {
+      if (visibleTabKind === "flow" && flowdownTarget && flowdownTarget.stack.length > 0) {
         const snap = flowdownContextBus.read();
         const stack = flowdownTarget.stack;
         const top = stack[stack.length - 1];
@@ -1331,7 +1072,7 @@ function ChatArtifactWorkspaceView({
       // (module ref) -- feeding it reactively into this memo reintroduces the
       // page-freezing render-loop the bus was created to avoid.
       let forgeMarker = "";
-      if (state.mode === "active" && state.tool === "forge") {
+      if (visibleTabKind === "forge") {
         const ctx = forgeContextBus.read();
         if (ctx.mode) {
           const payload: Record<string, unknown> = { surface: "forge", mode: ctx.mode };
@@ -1354,8 +1095,7 @@ function ChatArtifactWorkspaceView({
       try {
         (window as unknown as { __lastRider?: unknown }).__lastRider = {
           fired: parts.length > 0 || !!forgeMarker,
-          stateMode: state.mode,
-          stateTool: state.mode === "active" ? state.tool : null,
+          visibleTab: visibleTabKind,
           partsCount: parts.length,
           partHeads: parts.map((p) => p.split("\n")[0]),
           forgeMarker: forgeMarker || null,
@@ -1372,101 +1112,42 @@ function ChatArtifactWorkspaceView({
     };
     // forge state is read imperatively from forgeContextBus inside the
     // transform; it intentionally does not appear in the dep list.
-  }, [activeArtifact, jobId, state, flowdownTarget]);
+  }, [jobId, visibleTabKind, flowdownTarget]);
 
-  // Save artifact to workspace and open in preview pane
-  const targetWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
-  const handleSaveArtifactToWorkspace = useCallback(async (artifact: ArtifactRecord) => {
-    if (!targetWorkspaceId) {
-      toast.error("No workspace available to save to.");
-      return;
-    }
-    const { fileName } = artifactWorkspaceFile(artifact);
-    const contentBase64 = btoa(unescape(encodeURIComponent(artifact.content)));
-    await api.uploadNamedWorkspaceFile(targetWorkspaceId, fileName, contentBase64, true);
-    toast.success(`Saved to workspace as ${fileName}`);
+  const rightPanelVisible = !hideRightPanel && hasTabs;
 
-    // Show the saved file: a tab when the chat exists, else the single-slot preview.
-    if (sessionKey) {
-      void panels.open({ kind: "file", title: tabTitleFor(fileName), source: { workspaceId: targetWorkspaceId, path: fileName } });
-    } else {
-      openPreview({ workspaceId: targetWorkspaceId, path: fileName });
-    }
-  }, [targetWorkspaceId, api, openPreview, sessionKey, panels]);
-
-  // ---- The side panel's "View" on a generated document --------------------
-  // The canvas opens itself as the agent streams a document, and the panel has
-  // no canvas: 460 px has no room for one, so an artifact there would either be
-  // invisible or take the whole panel unasked. Instead the artifact's own card
-  // in the message -- the place the canvas would have opened -- offers "View",
-  // and only a click on it opens anything (SIDEBAR.md, "Previews"). The card
-  // exists once the block has closed, so a document still streaming has nothing
-  // to offer yet and gains the affordance when it does.
-  //
-  // An artifact is held in memory and has no file anywhere, so viewing one
-  // writes it to the workspace first -- the same file "Save to workspace"
-  // writes, named from the same place, so viewing a document twice rewrites one
-  // file rather than piling up copies. The upload is dispatched on the socket
-  // BEFORE the window is opened and the window is opened synchronously: the
-  // viewer window has an entire page load to get through before it asks for the
-  // file, and the alternative -- awaiting the upload -- is what a popup blocker
-  // and the companion's new-window rule both refuse.
-  const handleArtifactView = useCallback((artifactId: string) => {
-    const artifact = artifacts.byId[artifactId];
-    if (!artifact || !targetWorkspaceId) return;
-    const { fileName, mimeType } = artifactWorkspaceFile(artifact);
-    const contentBase64 = btoa(unescape(encodeURIComponent(artifact.content)));
-    void api
-      .uploadNamedWorkspaceFile(targetWorkspaceId, fileName, contentBase64, true)
-      .catch((err: unknown) => {
-        toast.error(err instanceof Error ? err.message : "Could not open that document.");
-      });
-    openRiderViewer({ kind: "workspace", workspaceId: targetWorkspaceId, path: fileName, mimeType });
-  }, [artifacts.byId, targetWorkspaceId, api, openRiderViewer]);
-
-  // Only the side panel, and only where there is a workspace to write to.
-  // Everywhere else the card keeps its "Open", which opens the canvas.
-  const artifactViewOpener =
-    previewsInWindow && targetWorkspaceId ? handleArtifactView : undefined;
-
-  const artifactPane = (
-    <ArtifactPane
-      artifacts={orderedArtifacts}
-      activeArtifact={activeArtifact}
-      onCreateArtifact={createArtifact}
-      onToggleMode={onToggleMode}
-      onContentChange={onContentChange}
-      onClose={close}
-      onSaveToWorkspace={targetWorkspaceId ? handleSaveArtifactToWorkspace : undefined}
-    />
-  );
-
-  const rightPanelVisible = !hideRightPanel && (hasTabs || state.mode !== "closed");
-
-  // The workspace the person's own ways in (the chat's Preview control, the
-  // edge toggle, the shortcut) open as a folder tab: the folder a write was
-  // last seen in, else the chat's named workspace. A job's several
-  // workspaces still open the single-slot explorer.
-  const folderWorkspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
+  // What the person's own ways in (the chat's Files control, the band's Files
+  // button, the flap, the shortcut) open as folder tabs. A job's chat: each of
+  // the job's workspaces at the job's own folder, named by its label (planning/
+  // panels ruling 29). Any other chat: the folder a write was last seen in,
+  // else the chat's named workspace.
+  const folderSources = useMemo(() => {
+    const jobFolders = (workspaces ?? [])
+      .filter((ref): ref is WorkspaceRef & { workspaceId: string } => Boolean(ref.workspaceId))
+      .map((ref) => ({ workspaceId: ref.workspaceId, path: ref.path || undefined, title: tabTitleFor(ref.label || "Files") }));
+    if (jobFolders.length > 0) return jobFolders;
+    const workspaceId = workspaceTarget?.workspaceId || propsNamedWorkspaceId;
+    if (!workspaceId) return [];
+    const path = workspaceTarget?.workspaceId === workspaceId ? workspaceTarget.path || undefined : undefined;
+    return [{ workspaceId, path, title: tabTitleFor(path || "Files") }];
+  }, [workspaces, workspaceTarget, propsNamedWorkspaceId]);
+  const hasWorkspace = folderSources.length > 0;
   const openFolderTab = useCallback((): boolean => {
-    if (!sessionKey || !folderWorkspaceId) return false;
-    const folderPath = workspaceTarget?.workspaceId === folderWorkspaceId ? workspaceTarget?.path : undefined;
-    void panels
-      .open({
-        kind: "folder",
-        title: tabTitleFor(folderPath || "Files"),
-        source: { workspaceId: folderWorkspaceId, ...(folderPath ? { path: folderPath } : {}) },
-      })
-      .then((result) => {
-        if (!result.ok) toast.error(result.message ?? "The folder could not be opened.");
-      });
+    if (!sessionKey || folderSources.length === 0) return false;
+    for (const folder of folderSources) {
+      void panels
+        .open({ kind: "folder", title: folder.title, source: { workspaceId: folder.workspaceId, ...(folder.path ? { path: folder.path } : {}) } })
+        .then((result) => {
+          if (!result.ok) toast.error(result.message ?? "The folder could not be opened.");
+        });
+    }
     return true;
-  }, [sessionKey, folderWorkspaceId, workspaceTarget, panels]);
+  }, [sessionKey, folderSources, panels]);
 
-  // The band's dashed Files button: the same folder tab, offered while the chat has a workspace (operator, 2026-10-13).
+  // The band's dashed Files button: the same folder tabs, offered while the chat has a workspace (operator, 2026-10-13).
   const filesOpener = useMemo(
-    () => (sessionKey && folderWorkspaceId ? () => void openFolderTab() : undefined),
-    [sessionKey, folderWorkspaceId, openFolderTab],
+    () => (sessionKey && hasWorkspace ? () => void openFolderTab() : undefined),
+    [sessionKey, hasWorkspace, openFolderTab],
   );
 
   // On a phone, a tab that appears while the chat is on screen brings the
@@ -1496,13 +1177,9 @@ function ChatArtifactWorkspaceView({
     return () => setMobilePreviewActive(false);
   }, [isMobile, rightPanelVisible, mobileTab, setMobilePreviewActive]);
 
-  // Mobile preview chrome: when the Preview tab is showing a file/URL preview,
-  // the floating controls pill is hidden (see the panes) and refresh moves to
-  // an inline icon on the right of the tab bar; the container also drops its
-  // border so the preview fills the screen edge-to-edge.
+  // Mobile preview chrome: the Preview tab's container drops its border so the
+  // tabs fill the screen edge to edge; their controls are on the band.
   const previewTabActive = rightPanelVisible && mobileTab === "canvas";
-  const showInlineRefresh =
-    !hasTabs && previewTabActive && state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview");
 
   // First-discovery affordance for the edge-anchored Open-panel toggle.
   // The old grey-on-white button was effectively invisible (a user's bug report). We
@@ -1537,17 +1214,15 @@ function ChatArtifactWorkspaceView({
       e.preventDefault();
       try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
       setHasOpenedPanel(true);
-      // With tabs the shortcut hides and shows the whole stack, as the flap does.
-      if (hasTabs) { setPanelsCollapsed(true); if (state.mode !== "closed") close(); return; }
-      if (tabsExist && panelsCollapsed) { setPanelsCollapsed(false); return; }
-      if (rightPanelVisible) { close(); }
-      else if (openFolderTab()) { /* opened as a folder tab */ }
-      else if (hasWorkspace) { openTool("workspace"); }
-      else { openLauncher(); }
+      // The shortcut does what the flap does: hides and shows the whole stack,
+      // or opens the Files tab when there are no tabs.
+      if (hasTabs) setPanelsCollapsed(true);
+      else if (tabsExist && panelsCollapsed) setPanelsCollapsed(false);
+      else openFolderTab();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isMobile, hideRightPanel, rightPanelVisible, hasWorkspace, hasTabs, tabsExist, panelsCollapsed, setPanelsCollapsed, state.mode, close, openTool, openLauncher, openFolderTab]);
+  }, [isMobile, hideRightPanel, hasTabs, tabsExist, panelsCollapsed, setPanelsCollapsed, openFolderTab]);
 
   // The person's own way into the panel. Until now the workspace browser only
   // ever opened because the agent called `workspace_show`: on desktop the
@@ -1559,13 +1234,12 @@ function ChatArtifactWorkspaceView({
   const openWorkspaceBrowser = useCallback(() => {
     try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode */ }
     setHasOpenedPanel(true);
-    if (!openFolderTab()) openTool("workspace");
+    openFolderTab();
     if (isMobile) setMobileTab("canvas");
-  }, [isMobile, openTool, openFolderTab]);
+  }, [isMobile, openFolderTab]);
 
-  // Hidden rather than disabled: with no workspace the pane has nothing to
-  // show, and the launcher and mobile tab bar already stay away for the same
-  // reason.
+  // Hidden rather than disabled: with no workspace there are no files to
+  // show, and the flap and the mobile tab bar stay away for the same reason.
   const chatHeaderControls = !hideChatHeaderControls && sessionKey
     ? (
       <ChatHeaderControls
@@ -1581,34 +1255,29 @@ function ChatArtifactWorkspaceView({
   // the chat and the preview's iframe again on every frame: the jerk the
   // operator saw. Now the split is set at once, the chat re-flows once, and the
   // panel's content slides in by transform (`panelEnterKey` below).
-  useEffect(() => {
+  // Before paint, so the first frame with tabs already has the split.
+  useLayoutEffect(() => {
     if (isMobile) return;
     const panel = rightPanelRef.current;
     if (!panel) return;
     if (rightPanelVisible) panel.expand();
     else panel.collapse();
-    // `openSeq` re-asserts the expand for a re-open while already visible
-    // (a pane the person dragged shut); expand() on an open panel is a no-op.
-  }, [isMobile, rightPanelVisible, openSeq]);
+  }, [isMobile, rightPanelVisible]);
 
   // Tabs take the wide split, hide the sidebar and narrow the chat to its
-  // compact column (ruling 2); the single-slot preview tools do the same in
-  // their wide mode. The split is whatever the person last dragged to with
-  // tabs open, remembered per browser (B6).
-  const isPreviewActive = hasTabs || (state.mode === "active" && (state.tool === "preview" || state.tool === "url-preview" || state.tool === "flowdown" || state.tool === "forge"));
-  const isWidePreview = hasTabs || (previewMode === "wide" && isPreviewActive);
-  useEffect(() => {
+  // compact column (ruling 2). The split is whatever the person last dragged
+  // to with tabs open, remembered per browser (B6).
+  const isWidePreview = rightPanelVisible;
+  useLayoutEffect(() => {
     if (isMobile) return;
-    setPreviewActive(isPreviewActive);
-    const panel = rightPanelRef.current;
-    if (isPreviewActive) {
+    setPreviewActive(isWidePreview);
+    if (isWidePreview) {
       requestHide();
-      if (isWidePreview) panel?.resize(hasTabs ? readPanelsSplit() : 73);
+      rightPanelRef.current?.resize(readPanelsSplit());
     } else {
       requestShow();
-      if (rightPanelVisible) panel?.resize(40);
     }
-  }, [isPreviewActive, isWidePreview, hasTabs, isMobile, requestHide, requestShow, setPreviewActive, rightPanelVisible, openSeq]);
+  }, [isWidePreview, isMobile, requestHide, requestShow, setPreviewActive]);
 
   // The person's drag, remembered while tabs are open; iframes take no pointer
   // events during it, or the one under the pointer swallows the moves (B7).
@@ -1630,19 +1299,6 @@ function ChatArtifactWorkspaceView({
       setPreviewActive(false);
     };
   }, [requestShow, setPreviewActive]);
-
-  useEffect(() => {
-    if (!isMobile) return;
-    // Skip when a forge bootstrap is in flight — it synchronously sets
-    // state.mode="active" with tool="forge" on its own run and we must not
-    // race it with openLauncher() (which would leave the canvas blank).
-    if (forgeGallery) return;
-    if (mobileTab !== "canvas") return;
-    if (hasTabs) return;
-    if (state.mode === "closed") {
-      openLauncher();
-    }
-  }, [isMobile, forgeGallery, mobileTab, openLauncher, state.mode, hasTabs]);
 
   return (
     <AgentRuntimeProvider
@@ -1675,11 +1331,10 @@ function ChatArtifactWorkspaceView({
               )}
             >
               <Tabs
-                // When the canvas has nothing open (the new-chat surface and any
-                // plain chat) there's nothing to switch to, so we hide the
-                // Chat/Canvas tab bar entirely and pin the view to Chat. The bar
-                // only appears once something actually opens in the canvas, so it
-                // stays the way back to Chat from an auto-opened artifact.
+                // With no tabs (the new-chat surface and any plain chat) there's
+                // nothing to switch to, so the Chat/Preview bar is hidden and the
+                // view pinned to Chat. The bar appears with the first tab and
+                // stays the way back to Chat.
                 value={rightPanelVisible ? mobileTab : "chat"}
                 onValueChange={(value) => setMobileTab(value as "chat" | "canvas")}
                 className="flex h-full min-h-0 flex-col"
@@ -1710,35 +1365,6 @@ function ChatArtifactWorkspaceView({
                         </button>
                       ))}
                     </div>
-                    {/* Inline download and refresh -- replace the floating
-                        controls pill on mobile (the pill is hidden in the
-                        panes). Download is the open file preview's own,
-                        registered in the right-panel context; refresh reloads
-                        the active file/URL preview via the shared nonce. */}
-                    {showInlineRefresh && (
-                      <div className="flex items-center">
-                        {previewDownload && (
-                          <button
-                            type="button"
-                            onClick={previewDownload}
-                            title="Download"
-                            aria-label="Download file"
-                            className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            <Download className="h-4 w-4" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={refreshPreview}
-                          title="Refresh preview"
-                          aria-label="Refresh preview"
-                          className="shrink-0 flex items-center justify-center px-3 py-2.5 text-muted-foreground transition-colors hover:text-foreground"
-                        >
-                          <RefreshCw className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
                   </div>
                 )}
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
@@ -1754,21 +1380,18 @@ function ChatArtifactWorkspaceView({
                     composerExtra={composerExtra}
                     placeholder={placeholder}
                     centerOnEmpty={centerOnEmpty}
-                    historyLoading={historyLoading}
+                    historyLoading={historyLoading || !tabsSettled}
                     historyLoadingStartedAt={historyLoadingStartedAt}
                     centerFooter={centerFooter}
                     composerFootnote={composerFootnote}
-                    onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
                     onPreviewUrlOpen={handlePreviewUrlOpen}
                     onImagePreviewOpen={previewsInWindow ? handleImagePreviewOpen : undefined}
-                    onArtifactView={artifactViewOpener}
                     onNewChat={onNewChat}
                     onVoiceCall={onVoiceCall}
                     voiceMode={voiceMode}
                     onVoiceEnd={onVoiceEnd}
                     voiceSessionKey={sessionKey}
-                    artifactStreaming={artifactStreaming}
                     agentName={agentName}
                     onVoiceSessionCreated={onVoiceSessionCreated}
                     onForkAtMessage={handleForkAtMessage}
@@ -1782,11 +1405,7 @@ function ChatArtifactWorkspaceView({
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
-                  {hasTabs ? (
-                    <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} />
-                  ) : (
-                    <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
-                  )}
+                  {hasTabs ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} /> : null}
                 </TabsContent>
               </Tabs>
             </div>
@@ -1807,21 +1426,18 @@ function ChatArtifactWorkspaceView({
                       composerExtra={composerExtra}
                       placeholder={placeholder}
                       centerOnEmpty={centerOnEmpty}
-                      historyLoading={historyLoading}
+                      historyLoading={historyLoading || !tabsSettled}
                       historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
                       composerFootnote={composerFootnote}
-                      onArtifactOpen={openArtifact}
                       onPreviewUrlOpen={handlePreviewUrlOpen}
                       onWorkspaceOpen={handleWorkspaceOpen}
                       onImagePreviewOpen={previewsInWindow ? handleImagePreviewOpen : undefined}
-                      onArtifactView={artifactViewOpener}
                       onNewChat={onNewChat}
                       onVoiceCall={onVoiceCall}
                       voiceMode={voiceMode}
                       onVoiceEnd={onVoiceEnd}
                       voiceSessionKey={sessionKey}
-                      artifactStreaming={artifactStreaming}
                       agentName={agentName}
                       onVoiceSessionCreated={onVoiceSessionCreated}
                       onForkAtMessage={handleForkAtMessage}
@@ -1849,6 +1465,7 @@ function ChatArtifactWorkspaceView({
                           !rightPanelVisible && "pointer-events-none",
                         )}
                       />
+                      {(rightPanelVisible || tabsExist || hasWorkspace) && (
                       <button
                       type="button"
                       onClick={() => {
@@ -1856,13 +1473,12 @@ function ChatArtifactWorkspaceView({
                         // attention-grabbing pulse stops on subsequent reloads.
                         try { window.localStorage.setItem(RIGHT_PANEL_OPENED_KEY, "1"); } catch { /* private mode etc. */ }
                         setHasOpenedPanel(true);
-                        // Tabs: the flap collapses the whole stack, and from the screen's edge brings it back.
-                        if (hasTabs) { setPanelsCollapsed(true); if (state.mode !== "closed") close(); }
-                        else if (tabsExist && panelsCollapsed) { setPanelsCollapsed(false); }
-                        else if (rightPanelVisible) { close(); }
-                        else if (openFolderTab()) { /* opened as a folder tab */ }
-                        else if (hasWorkspace) { openTool("workspace"); }
-                        else { openLauncher(); }
+                        // The flap collapses the whole stack, brings it back from the
+                        // screen's edge, and with no tabs opens the Files tab. With no
+                        // tabs and no workspace there is nothing to open and no flap.
+                        if (hasTabs) setPanelsCollapsed(true);
+                        else if (tabsExist && panelsCollapsed) setPanelsCollapsed(false);
+                        else openFolderTab();
                       }}
                       className={cn(
                         // Brand-accent fill so the toggle reads clearly
@@ -1891,26 +1507,27 @@ function ChatArtifactWorkspaceView({
                           ? `Hide the tabs (${PANEL_SHORTCUT_LABEL})`
                           : tabsExist && panelsCollapsed
                             ? `Show the tabs (${panels.state.tabs.length}) (${PANEL_SHORTCUT_LABEL})`
-                            : rightPanelVisible ? `Close panel (${PANEL_SHORTCUT_LABEL})` : `Open panel (${PANEL_SHORTCUT_LABEL})`
+                            : `Open the files (${PANEL_SHORTCUT_LABEL})`
                       }
                       aria-label={
                         hasTabs
                           ? "Hide the tabs"
                           : tabsExist && panelsCollapsed
                             ? `Show the tabs (${panels.state.tabs.length})`
-                            : rightPanelVisible ? "Close right panel" : "Open right panel"
+                            : "Open the files"
                       }
                     >
                       {rightPanelVisible
                         ? <ChevronRight className="h-4 w-4" strokeWidth={3.5} />
                         : <ChevronLeft className="h-4 w-4" strokeWidth={3.5} />}
                       </button>
+                      )}
                     </div>
 
                     <ResizablePanel
                       ref={rightPanelRef}
-                      defaultSize={rightPanelVisible ? (hasTabs ? readPanelsSplit() : isWidePreview ? 73 : 40) : 0}
-                      minSize={isWidePreview ? (hasTabs ? 35 : 50) : 25}
+                      defaultSize={rightPanelVisible ? readPanelsSplit() : 0}
+                      minSize={35}
                       collapsible
                       collapsedSize={0}
                       onResize={handleRightPanelResize}
@@ -1921,9 +1538,7 @@ function ChatArtifactWorkspaceView({
                         <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
                           <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} />
                         </div>
-                      ) : (
-                        <RightPanel artifactPane={artifactPane} jobId={jobId} workspaces={workspaces} namedWorkspaceId={workspaceTarget?.workspaceId || propsNamedWorkspaceId} workspacePath={workspaceTarget?.path} workspaceRequestKey={workspaceTarget?.requestKey} />
-                      )}
+                      ) : null}
                     </ResizablePanel>
                   </>
                 )}
@@ -2027,42 +1642,13 @@ export default function ChatArtifactWorkspace({
     [initialMessages],
   );
 
-  const [artifacts, dispatch] = useReducer(
-    artifactReducer,
-    hydration,
-    (seed) => {
-      if (seed.artifacts.length === 0) return initialArtifactState;
-      return artifactReducer(initialArtifactState, {
-        type: "upsertMany",
-        artifacts: seed.artifacts,
-        activateId: seed.activeId,
-      });
-    },
-  );
-
-  const activeArtifact = useMemo<ArtifactRecord | null>(() => {
-    if (!artifacts.activeId) return null;
-    return artifacts.byId[artifacts.activeId] ?? null;
-  }, [artifacts.activeId, artifacts.byId]);
-
-  const orderedArtifacts = useMemo<ArtifactRecord[]>(() => {
-    return artifacts.order
-      .map((id) => artifacts.byId[id])
-      .filter((artifact): artifact is ArtifactRecord => Boolean(artifact));
-  }, [artifacts.byId, artifacts.order]);
-
   // Workspace target set by explicit show events, or silently remembered after
   // a write while the panel is closed so the next operator open lands usefully.
   const [workspaceTarget, setWorkspaceTarget] = useState<WorkspaceTarget | null>(null);
 
-  const hasWorkspace = Boolean(jobId && workspaces && workspaces.length > 0) || Boolean(workspaceTarget) || Boolean(propsNamedWorkspaceId);
-
   return (
     <ChatModelProvider agentId={agentName}>
-    <RightPanelProvider
-      artifactCount={orderedArtifacts.length}
-      hasWorkspace={hasWorkspace}
-    >
+    <RightPanelProvider>
       <ChatArtifactWorkspaceView
         agentName={agentName}
         sessionKey={effectiveSessionKey}
@@ -2071,10 +1657,6 @@ export default function ChatArtifactWorkspace({
         composerDraftId={composerDraftId}
         hydration={hydration}
         autoSendMessage={effectiveAutoSend}
-        artifacts={artifacts}
-        dispatch={dispatch}
-        orderedArtifacts={orderedArtifacts}
-        activeArtifact={activeArtifact}
         welcomeMessage={welcomeMessage}
         composerExtra={composerExtra}
         placeholder={placeholder}

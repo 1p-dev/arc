@@ -63,10 +63,7 @@ describe("the preview controls wear the floating surface", () => {
     }
   });
 
-  it("the artifact buttons, the image zoom pill and the file modal arrows are opaque", () => {
-    const artifact = read("src/components/chat-artifacts/ArtifactPane.tsx");
-    expect(artifact).not.toMatch(/bg-white\b/);
-    expect(artifact.match(/shell-float/g)?.length).toBe(3);
+  it("the image zoom pill and the file modal arrows are opaque", () => {
     expect(read("src/components/workspace/viewers/ImageViewer.tsx")).not.toMatch(/backdrop-blur|bg-card\/\d/);
     expect(read("src/components/workspace/WorkspaceFileModal.tsx")).not.toMatch(/bg-background\/80 border border-border shadow-lg/);
   });
@@ -77,7 +74,6 @@ describe("no decorative cool hue is left in the swept files", () => {
     "src/components/right-panel/FilePreviewPane.tsx",
     "src/components/right-panel/UrlPreviewPane.tsx",
     "src/components/right-panel/forgePreviewShared.tsx",
-    "src/components/chat-artifacts/ArtifactPane.tsx",
     "src/components/workspace/CloudMountsPanel.tsx",
     "src/components/workspace/FoldPanel.tsx",
     "src/components/CreateAgentModal.tsx",

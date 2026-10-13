@@ -52,6 +52,7 @@ function tab(id: string, title: string): PanelTab {
 function api(state: PanelsState, overrides: Partial<PanelsApi> = {}): PanelsApi {
   return {
     state,
+    loaded: true,
     activeTab: state.tabs.find((t) => t.id === state.activeTabId) ?? null,
     open: vi.fn(async () => ({ ok: true })),
     focus: vi.fn(),

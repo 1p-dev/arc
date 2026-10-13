@@ -16,11 +16,12 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
-import { sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
+import { sessionIndexEnsureRow, sessionIndexGet, sessionIndexSetKind } from "../../chat-catalog/session-index.js";
 import type { GatewayRequestHandlers } from "../../gateway/server-methods/types.js";
 import { profilesReadyGate } from "../../infra/boot-state.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getPanelsService } from "../../panels/service.js";
 import { parseAgentIdFromKey } from "../../sessions/session-files.js";
 import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
@@ -103,6 +104,30 @@ export type AgentManagementHost = {
  * test runtimes) answers immediately, as the old missing-gate read did.
  */
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
+  // A chat started from a page (the Forge gallery, the flow editor) shows what
+  // it was started for as a tab beside the chat, opened as the person's own
+  // (planning/panels ruling 27). A refusal is logged and the chat goes on.
+  const openStartingTab = async (
+    sessionKey: string,
+    tab: { kind: "forge" | "flow"; title: string; source: Record<string, unknown> },
+  ): Promise<void> => {
+    try {
+      const service = getPanelsService();
+      // Already there (the gallery's own tab activates the forge session when it
+      // mounts): leave it, and leave the tab the person is looking at in front.
+      const open = service.get(sessionKey).state.tabs;
+      if (open.some((t) => t.kind === tab.kind && (tab.kind === "forge" || (t.source as { path?: string }).path === tab.source.path))) {
+        return;
+      }
+      const result = await service.open({ sessionKey, ...tab, opener: { actor: "operator" } });
+      if (!result.ok) {
+        api.logger.warn(`panels: the ${tab.kind} tab for ${sessionKey} was not opened: ${result.message}`);
+      }
+    } catch (err) {
+      api.logger.warn(`panels: the ${tab.kind} tab for ${sessionKey} failed: ${textFromUnknown(err)}`);
+    }
+  };
+
   api.registerGatewayMethod("agents.profiles", async ({ params, respond }: any) => {
     // Wait for startup profile hydration to complete before responding
     const profilesReady = profilesReadyGate();
@@ -474,12 +499,19 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
     forgeActiveSessions.set(sessionKey, Date.now());
 
-    // Title a pristine forge session "New Agent" for the sidebar. No durable
-    // kind-brand: reload-restore of the pane comes from
-    // session_index.currentPreview ({kind:"forge"}), not a session kind.
+    // Title a pristine forge session "New Agent" for the sidebar, and show the
+    // gallery as a tab beside the chat (planning/panels ruling 27): the row is
+    // made here, before the first message, so the tab has somewhere to live and
+    // a reload restores it like any other. A chat with messages keeps whatever
+    // tabs the person left, so a closed gallery stays closed.
     const existing = sessionIndexGet(sessionKey);
-    if ((!existing || existing.messageCount === 0) && !existing?.title) {
+    const pristine = !existing || existing.messageCount === 0;
+    if (pristine && !existing?.title) {
       await seedAuthoritativeSessionTitle({ sessionKey, title: "New Agent" });
+    }
+    if (pristine) {
+      sessionIndexEnsureRow(sessionKey);
+      await openStartingTab(sessionKey, { kind: "forge", title: "Agent templates", source: {} });
     }
 
     // Failsafe: clean entries older than 1 hour
@@ -538,6 +570,12 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         action: "kind",
         kind: "flow-editor",
         agentId: parseAgentIdFromKey(sessionKey) ?? "main",
+      });
+      // The flow being edited, as a tab beside the chat (planning/panels ruling 27).
+      await openStartingTab(sessionKey, {
+        kind: "flow",
+        title: flowName || flowPath.split("/").slice(-2, -1)[0] || "Flow",
+        source: { workspaceId, path: flowPath },
       });
     }
 

@@ -302,6 +302,10 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
           onClose={onClose}
           refreshNonce={refreshNonce}
           onOpenPath={openFileInTab}
+          onRenamed={(renamed) => {
+            openFileInTab(renamed);
+            panels.close(tab.id);
+          }}
         />
       ) : (
         <Unsupported tab={tab} />

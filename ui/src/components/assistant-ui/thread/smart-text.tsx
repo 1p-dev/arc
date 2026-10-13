@@ -73,7 +73,7 @@ interface SmartTextProps {
 }
 
 const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
-  const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
+  const { onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
   // A chat that has carried a telephone call marks spoken against chat-only
   // text (see VoiceQuote). Read before any early return: hooks are unconditional.
   const telephonyCalls = useContext(TelephonyCallsContext).index.calls;
@@ -106,7 +106,6 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
             key={i}
             text={p.content}
             allowHtml={allowHtml}
-            onArtifactOpen={onArtifactOpen}
             onWorkspaceOpen={onWorkspaceOpen}
             onPreviewUrlOpen={onPreviewUrlOpen}
           />
@@ -118,7 +117,6 @@ const SmartTextInner = ({ text, allowHtml = true }: SmartTextProps) => {
     <MarkdownText
       text={display}
       allowHtml={allowHtml}
-      onArtifactOpen={onArtifactOpen}
       onWorkspaceOpen={onWorkspaceOpen}
       onPreviewUrlOpen={onPreviewUrlOpen}
     />
