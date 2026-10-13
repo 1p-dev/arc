@@ -842,7 +842,21 @@ export default function UrlPreviewPane({
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card">
-      {inBand ? <PanelBandControls slot={bandSlot}>{controlButtons(PANEL_BAND_BUTTON)}</PanelBandControls> : null}
+      {inBand ? (
+        <PanelBandControls slot={bandSlot}>
+          {/* A press on the view-only screen bounces the controls, as it bounced the floating pill: the way to
+              Take control is right here (the operator's indicator, kept on the band). Re-keyed to replay. */}
+          <div
+            key={`browser-band-controls-${controlCueNonce}`}
+            data-testid="preview-controls"
+            className={`flex items-center gap-1 ${
+              controlCueNonce > 0 ? "animate-in zoom-in-95 duration-200 motion-reduce:animate-none" : ""
+            }`}
+          >
+            {controlButtons(PANEL_BAND_BUTTON)}
+          </div>
+        </PanelBandControls>
+      ) : null}
       {/* Floating glass controls. Hidden on mobile -- there the chat/preview
           tab bar carries an inline refresh and the tab itself is the way back,
           so the floating pill is just clutter. */}

@@ -229,15 +229,7 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
       );
     case "url":
       return url ? (
-        <UrlPreviewPane
-          url={url}
-          block={tab.source.blocked ?? null}
-          watchWorkspaceId={workspaceId ?? null}
-          refreshNonce={refreshNonce}
-          onClose={onClose}
-          browserLogin={false}
-          active={visible}
-        />
+        <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} />
       ) : (
         <Unsupported tab={tab} />
       );
@@ -268,11 +260,48 @@ function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; 
  * from a cached document otherwise.
  */
 function BrowserTab({ url, reloadAt, visible, onClose }: { url: string; reloadAt: number; visible: boolean; onClose: () => void }) {
-  const gateway = useGateway();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- a new document per reload is the point
   const freshUrl = useMemo(() => withPreviewCacheBuster(url), [url, reloadAt]);
-  // Only Easy's own browser-login view gets the controls and the clipboard bridge (the 2026-10-13 review).
-  const onEasysOwnSite = useMemo(() => {
+  const ownSite = useOnEasysOwnSite(url);
+  return <UrlPreviewPane url={freshUrl} refreshNonce={reloadAt} onClose={onClose} browserLogin={ownSite} active={visible} />;
+}
+
+/**
+ * A page. A page on Easy's own site that is the browser-login view still gets
+ * the browser controls, in case it was opened as a page; a page on any other
+ * origin never does, whatever its path looks like (the 2026-10-13 review).
+ */
+function PageTab({
+  url,
+  tab,
+  visible,
+  refreshNonce,
+  onClose,
+}: {
+  url: string;
+  tab: PanelTab;
+  visible: boolean;
+  refreshNonce: number;
+  onClose: () => void;
+}) {
+  const ownSite = useOnEasysOwnSite(url);
+  return (
+    <UrlPreviewPane
+      url={url}
+      block={tab.source.blocked ?? null}
+      watchWorkspaceId={tab.source.workspaceId ?? null}
+      refreshNonce={refreshNonce}
+      onClose={onClose}
+      browserLogin={ownSite}
+      active={visible}
+    />
+  );
+}
+
+/** Whether a URL is on Easy's own site: the page's origin or the gateway's. Only there do the browser controls and the clipboard bridge apply. */
+function useOnEasysOwnSite(url: string): boolean {
+  const gateway = useGateway();
+  return useMemo(() => {
     try {
       const origin = new URL(url, window.location.href).origin;
       const gatewayOrigin = gateway?.httpBaseUrl ? new URL(gateway.httpBaseUrl).origin : null;
@@ -281,7 +310,6 @@ function BrowserTab({ url, reloadAt, visible, onClose }: { url: string; reloadAt
       return false;
     }
   }, [url, gateway]);
-  return <UrlPreviewPane url={freshUrl} refreshNonce={reloadAt} onClose={onClose} browserLogin={onEasysOwnSite} active={visible} />;
 }
 
 /**

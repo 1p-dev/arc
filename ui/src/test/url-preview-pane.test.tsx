@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UrlPreviewPane from "@/components/right-panel/UrlPreviewPane";
+import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
 
 const mocks = vi.hoisted(() => ({
   eventHandler: undefined as ((event: Record<string, unknown>) => void) | undefined,
@@ -331,6 +332,23 @@ describe("UrlPreviewPane", () => {
     fireEvent.pointerDown(shield);
 
     expect(screen.getByTestId("preview-controls")).toHaveClass("zoom-in-95");
+  });
+
+  it("zooms the controls on the tab band too when a view-only browser is clicked (planning/panels)", () => {
+    // In a tab the controls sit on the band, not on the floating pill; the bounce must follow them there.
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    render(
+      <PanelControlsSlotProvider slot={slot}>
+        <UrlPreviewPane url="https://gateway.example/v1/browser-login/token/?mode=observe" onClose={() => {}} />
+      </PanelControlsSlotProvider>,
+    );
+    const controls = () => slot.querySelector('[data-testid="preview-controls"]');
+    expect(controls()).not.toBeNull();
+    expect(controls()).not.toHaveClass("zoom-in-95");
+    fireEvent.pointerDown(screen.getByTestId("view-only-browser-shield"));
+    expect(controls()).toHaveClass("zoom-in-95");
+    slot.remove();
   });
 
   it("lets the operator save completed remote-browser downloads to this device", async () => {

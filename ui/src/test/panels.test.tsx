@@ -184,6 +184,13 @@ describe("browser controls and the clipboard bridge (the 2026-10-13 review)", ()
     expect(last("id=other")).toMatchObject({ browserLogin: false, active: true });
   });
 
+  it("are given to a page tab on Easy's own site, so a browser-login view opened as a page keeps its controls", () => {
+    urlPaneProps.length = 0;
+    const own: PanelTab = { id: "t1", kind: "url", title: "Browser", source: { url: "https://gateway.test/v1/browser-login/a/?id=ownpage" }, openedBy: "agent", openedAt: 1 };
+    render(<PanelHost panels={api({ tabs: [own], activeTabId: "t1", rev: 1 })} />);
+    expect(last("id=ownpage")).toMatchObject({ browserLogin: true, active: true });
+  });
+
   it("are given to a browser tab only on Easy's own site", () => {
     urlPaneProps.length = 0;
     const own: PanelTab = { id: "t1", kind: "browser", title: "Browser", source: { url: "https://gateway.test/v1/browser-login/a/?id=own" }, openedBy: "agent", openedAt: 1 };

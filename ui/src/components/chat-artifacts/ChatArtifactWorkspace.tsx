@@ -166,9 +166,13 @@ interface InitialHydration {
  *   - Legacy single-file flows: `flows/email-assistant.flow.md`
  *   - Current per-directory flows: `flows/email-assistant/FLOW.md`
  */
-/** The split the person last dragged to with tabs open, per browser (planning/panels B6). */
-const PANELS_SPLIT_KEY = "easy:panels-split";
-const PANELS_SPLIT_DEFAULT = 60;
+/**
+ * The split the person last dragged to with tabs open, per browser (planning/panels B6). The default is the old wide
+ * preview's 73% (operator, 2026-10-13: 60 left too much chat beside the tab). The key's v2 drops any split saved
+ * against the first default, so everyone starts at 73 once.
+ */
+const PANELS_SPLIT_KEY = "easy:panels-split:v2";
+const PANELS_SPLIT_DEFAULT = 73;
 
 function readPanelsSplit(): number {
   try {
