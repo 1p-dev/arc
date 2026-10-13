@@ -22,6 +22,7 @@ import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import type { AgentEntry } from "@/monitors/agents";
+import { RUN_TABLE_GRID, RUN_TABLE_HEADER_FILL, RUN_TABLE_ROW_HOVER } from "./run-table-grid";
 import { agentDisplayName, type RunBarShape, type RunKind, type RunOutcome, type RunTone, type RunView } from "./run-rows";
 
 /**
@@ -30,8 +31,7 @@ import { agentDisplayName, type RunBarShape, type RunKind, type RunOutcome, type
  * folds to name and time over a full-width bar.
  */
 
-const GRID =
-  "grid grid-cols-[2rem_minmax(0,1fr)_auto_2rem] items-center gap-x-3 gap-y-2.5 md:grid-cols-[2rem_minmax(9rem,1.15fr)_minmax(13rem,2fr)_5.5rem_6rem_2rem] md:gap-x-4";
+const GRID = RUN_TABLE_GRID;
 
 const KIND: Record<Exclude<RunKind, "agent">, { label: string; icon: LucideIcon; tile: string }> = {
   job: { label: "Job", icon: Briefcase, tile: "bg-[hsl(var(--job)/0.12)] text-[hsl(var(--job))]" },
@@ -168,7 +168,8 @@ export function RunRow({ kind, title, href, agentId, agent, view, time, when, wh
       className={cn(
         GRID,
         BAR_TONE[view.tone],
-        "relative border-t border-border px-4 py-3 transition-colors first:border-t-0 hover:bg-muted/40 focus-within:bg-muted/40",
+        RUN_TABLE_ROW_HOVER,
+        "relative border-t border-border px-4 py-3 transition-colors first:border-t-0",
       )}
     >
       <div className="col-start-1 row-start-1">
@@ -253,8 +254,8 @@ export function RunTable({
   footer?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div aria-hidden className={cn(GRID, "hidden border-b border-border bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground md:grid")}>
+    <div className="overflow-hidden rounded-2xl bg-card shadow-surface">
+      <div aria-hidden className={cn(GRID, RUN_TABLE_HEADER_FILL, "hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground md:grid")}>
         <span />
         <span>Name</span>
         <span>{columns.progress}</span>
@@ -279,7 +280,7 @@ export function RunTableEmpty({ children, compact = false }: { children: ReactNo
 /** A quiet label row that starts a group inside the one list. */
 export function RunTableGroup({ label, meta }: { label: string; meta?: ReactNode }) {
   return (
-    <li className="flex items-baseline gap-2 border-t border-border bg-muted/30 px-4 py-1.5 text-xs first:border-t-0">
+    <li className={cn(RUN_TABLE_HEADER_FILL, "flex items-baseline gap-2 border-t border-border px-4 py-1.5 text-xs first:border-t-0")}>
       <span className="font-semibold text-foreground">{label}</span>
       {meta ? <span className="tabular-nums text-muted-foreground">{meta}</span> : null}
     </li>

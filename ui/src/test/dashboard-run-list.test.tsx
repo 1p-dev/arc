@@ -253,4 +253,16 @@ describe("Running and recent", () => {
     expect(screen.getByText("Nothing is running right now.")).toBeInTheDocument();
     expect(screen.getByText("Nothing finished in the last 24 hours.")).toBeInTheDocument();
   });
+
+  it("draws the table borderless with opaque fills under text (ruling 4)", () => {
+    renderRunning([card({})]);
+    const list = screen.getByRole("list", { name: "Running and recent" });
+    const table = list.parentElement as HTMLElement;
+    expect(table).toHaveClass("rounded-2xl", "bg-card", "shadow-surface");
+    expect(table.className).not.toMatch(/\bborder\b|border-border/);
+    for (const item of within(list).getAllByRole("listitem")) {
+      // A translucent fill (`bg-muted/30`) under text is what ruling 4 forbids.
+      expect(item.className).not.toMatch(/bg-muted\/\d/);
+    }
+  });
 });
