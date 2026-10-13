@@ -45,7 +45,10 @@ export type PanelsService = {
     source: Record<string, unknown>;
     opener: PanelOpener;
     focus?: boolean;
+    fresh?: boolean;
   }): Promise<PanelsServiceResult>;
+  /** The person edited and saved a file shown in a tab; the agent is told silently. */
+  fileSaved(params: { sessionKey: string; tabId: unknown; path: unknown }): PanelsServiceResult;
   focus(params: { sessionKey: string; tabId: unknown; opener: PanelOpener }): PanelsServiceResult;
   update(params: {
     sessionKey: string;
@@ -121,7 +124,7 @@ export function createPanelsService(
       return readPanels(sessionKey, now());
     },
 
-    async open({ sessionKey, kind, title, source, opener, focus }) {
+    async open({ sessionKey, kind, title, source, opener, focus, fresh }) {
       if (!isPanelTabKind(kind)) {
         return refuse("invalid_kind", `kind must be one of: ${PANEL_TAB_KINDS.join(", ")}.`);
       }
@@ -130,7 +133,7 @@ export function createPanelsService(
         return checked;
       }
       return commit(sessionKey, opener, (state) =>
-        openPanelTab(state, { kind, title, source: checked.source, actor: opener.actor, now: now(), focus }),
+        openPanelTab(state, { kind, title, source: checked.source, actor: opener.actor, now: now(), focus, fresh }),
       );
     },
 
@@ -160,6 +163,22 @@ export function createPanelsService(
 
     close({ sessionKey, tabId, opener }) {
       return commit(sessionKey, opener, (state) => closePanelTab(state, tabId));
+    },
+
+    fileSaved({ sessionKey, tabId, path }) {
+      const stored = readPanels(sessionKey, now());
+      if (!stored.exists) {
+        return NO_CHAT;
+      }
+      const tab = stored.state.tabs.find((t) => t.id === tabId);
+      if (!tab || (tab.kind !== "file" && tab.kind !== "folder")) {
+        return refuse("unknown_tab", "No file or Files tab with that id is open.");
+      }
+      if (typeof path !== "string" || !path || path.length > 1024 || /\p{Cc}/u.test(path)) {
+        return refuse("invalid_path", "path must be the saved file's path in the workspace.");
+      }
+      notices.recordSaved(sessionKey, tab, path, stored.state);
+      return { ok: true, state: stored.state, change: { type: "view", tab } };
     },
 
     saveView({ sessionKey, tabId, view }) {

@@ -58,7 +58,7 @@ beforeEach(() => {
   recorded = [];
   const notices: PanelNotices = {
     record: (sessionKey, change) => void recorded.push({ sessionKey, type: change.type }),
-    flushAll: async () => undefined,
+    flushAll: async () => undefined, recordSaved: () => undefined,
   };
   service = createPanelsService({
     now: () => 1000,
@@ -206,7 +206,7 @@ describe("the panels service", () => {
   it("records a site that refuses to be framed, so the tab shows the open-in-a-new-tab card", async () => {
     const blocking = createPanelsService({
       now: () => 1,
-      notices: { record: () => undefined, flushAll: async () => undefined },
+      notices: { record: () => undefined, flushAll: async () => undefined, recordSaved: () => undefined },
       sources: {
         fetchImpl: (async () => new Response(null, { status: 200, headers: { "x-frame-options": "DENY" } })) as never,
         lookupFn: (async () => [{ address: "93.184.216.34", family: 4 }]) as never,

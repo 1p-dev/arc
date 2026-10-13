@@ -3,7 +3,13 @@ import { useGateway } from "@/gateway/hooks";
 import { applyLocally, loadPanels, panelsLoaded, readPanels, subscribePanels, watchPanels } from "./panels-store";
 import { EMPTY_PANELS, type PanelsState, type PanelTab, type PanelTabView } from "./types";
 
-export type PanelOpenInput = { kind: PanelTab["kind"]; title: string; source: PanelTab["source"] };
+export type PanelOpenInput = {
+  kind: PanelTab["kind"];
+  title: string;
+  source: PanelTab["source"];
+  /** A new tab even when one already shows the same thing (the band's "+"). */
+  fresh?: boolean;
+};
 
 export type PanelsApi = {
   state: PanelsState;
@@ -20,6 +26,8 @@ export type PanelsApi = {
    * a moment are sent as one, and anything pending is sent when the chat goes.
    */
   saveView: (tabId: string, view: PanelTabView) => void;
+  /** The person edited and saved a file in a tab; the agent is told silently, so it reads the file again. */
+  fileSaved: (tabId: string, path: string) => void;
 };
 
 const SAVE_VIEW_AFTER_MS = 400;
@@ -32,6 +40,7 @@ const noopApi: PanelsApi = {
   focus: () => undefined,
   close: () => undefined,
   saveView: () => undefined,
+  fileSaved: () => undefined,
 };
 
 /**
@@ -57,7 +66,13 @@ export function usePanels(sessionKey: string | undefined | null): PanelsApi {
     async (input: PanelOpenInput) => {
       if (!key || !gateway) return { ok: false, message: "No chat yet." };
       try {
-        const res = await gateway.request("panels.open", { sessionKey: key, kind: input.kind, title: input.title, source: input.source });
+        const res = await gateway.request("panels.open", {
+          sessionKey: key,
+          kind: input.kind,
+          title: input.title,
+          source: input.source,
+          ...(input.fresh ? { fresh: true } : {}),
+        });
         const answer = res.payload as { ok?: boolean; message?: string; code?: string } | undefined;
         if (res.ok && answer?.ok) {
           void loadPanels(gateway, key);
@@ -125,12 +140,20 @@ export function usePanels(sessionKey: string | undefined | null): PanelsApi {
     };
   }, [sendView]);
 
+  const fileSaved = useCallback(
+    (tabId: string, path: string) => {
+      if (!key || !gateway) return;
+      void gateway.request("panels.fileSaved", { sessionKey: key, tabId, path }).catch(() => undefined);
+    },
+    [gateway, key],
+  );
+
   const activeTab = useMemo(() => state.tabs.find((t) => t.id === state.activeTabId) ?? null, [state]);
   // Read with the state: the first answer always publishes a new state object, so this re-renders with it.
   const loaded = key ? panelsLoaded(key) : true;
 
   return useMemo(
-    () => (key ? { state, loaded, activeTab, open, focus, close, saveView } : noopApi),
-    [key, state, loaded, activeTab, open, focus, close, saveView],
+    () => (key ? { state, loaded, activeTab, open, focus, close, saveView, fileSaved } : noopApi),
+    [key, state, loaded, activeTab, open, focus, close, saveView, fileSaved],
   );
 }

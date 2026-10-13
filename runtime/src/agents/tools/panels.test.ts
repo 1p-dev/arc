@@ -28,7 +28,8 @@ function fakeService(): PanelsService & { open: ReturnType<typeof vi.fn> } {
     update: async () => ({ ok: true as const, state, change: { type: "updated" as const, tab } }),
     close: () => ({ ok: false as const, code: "no_such_tab", message: "No tab." }),
     saveView: () => ({ ok: true as const, state, change: { type: "view" as const, tab } }),
-    notices: { record: () => undefined, flushAll: async () => undefined },
+    fileSaved: () => ({ ok: true as const, state, change: { type: "view" as const, tab } }),
+    notices: { record: () => undefined, flushAll: async () => undefined, recordSaved: () => undefined },
   } as PanelsService & { open: ReturnType<typeof vi.fn> };
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronRight, Expand, ExternalLink, FolderOpen, Shrink, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Expand, ExternalLink, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
@@ -33,7 +33,7 @@ import type { PanelTab } from "./types";
  * iframe moved or remounted reloads, and a noVNC session would drop.
  */
 
-const BAND_HEIGHT = "h-[52px]";
+const BAND_HEIGHT = "h-[calc(var(--subtab-height)+1px)]";
 /** How long the band stays down in full screen after the pointer leaves it. */
 const BAND_RETRACT_MS = 600;
 
@@ -46,7 +46,7 @@ export default function PanelHost({
   panels: PanelsApi;
   sessionKey?: string;
   className?: string;
-  /** Opens the chat's workspace as a Files tab; offered as the dashed "Files" button while none is open. */
+  /** Opens the chat's workspace in a new Files tab; offered as the dashed "+" at the end of the tabs. */
   onOpenFiles?: () => void;
 }) {
   const { state, activeTab, focus, close } = panels;
@@ -270,18 +270,19 @@ export default function PanelHost({
                 </span>,
               ]
             : []),
-          // The chat's files, one press away, at the end of the tabs while no Files tab is open (operator, 2026-10-13).
-          ...(onOpenFiles && !state.tabs.some((t) => t.kind === "folder")
+          // A "+" at the end of the tabs, always there: each press opens another Files tab, so the person can have
+          // several files open side by side, not just one (operator, 2026-10-13).
+          ...(onOpenFiles
             ? [
                 <ResponsiveTab
                   key="__files"
                   muted
                   onClick={onOpenFiles}
-                  className="my-auto ml-1 h-8 gap-1.5 rounded-md border border-dashed border-muted-foreground/40 px-2.5 py-0 text-muted-foreground hover:border-muted-foreground hover:text-foreground sm:px-2.5 sm:py-0"
-                  aria-label="Open the chat's files"
+                  className="my-auto ml-1 h-8 w-8 justify-center rounded-md border border-dashed border-muted-foreground/40 p-0 text-muted-foreground hover:border-muted-foreground hover:text-foreground sm:px-0 sm:py-0"
+                  aria-label="Open files in a new tab"
+                  title="Open files in a new tab"
                 >
-                  <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                  Files
+                  <Plus className="h-4 w-4" aria-hidden="true" />
                 </ResponsiveTab>,
               ]
             : []),

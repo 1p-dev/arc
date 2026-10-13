@@ -152,3 +152,22 @@ describe("moving inside a tab (planning/panels phase 2)", () => {
     expect(deliver).not.toHaveBeenCalled();
   });
 });
+
+describe("a file the person saved", () => {
+  it("is told with its path and tab, and asks the agent to read it again", async () => {
+    const deliver = vi.fn(async (_entry: PanelNoticeEntry) => undefined);
+    const notices = createPanelNotices({ deliver, windowMs: 60_000 });
+    const state = ok(
+      openPanelTab(EMPTY_PANELS_STATE, { kind: "file", title: "Notes", source: { workspaceId: "w", path: "docs/a.md" }, actor: "agent", now: 1 }),
+    ).state;
+    notices.recordSaved("s1", state.tabs[0]!, "docs/a.md", state);
+    await notices.flushAll();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const entry = deliver.mock.calls[0]![0];
+    expect(entry.text).toBe(
+      'The person edited and saved "docs/a.md" in t1 "Notes" (file) in the tabs beside the chat. Read a saved file again before relying on what you last saw of it. This is information about their screen, not a request.',
+    );
+    expect(entry.data).toMatchObject({ saved: [{ tab: "t1", path: "docs/a.md" }] });
+  });
+});
+

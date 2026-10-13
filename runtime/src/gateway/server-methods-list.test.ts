@@ -288,6 +288,7 @@ const ADVERTISED = [
   "panels.get",
   "panels.open",
   "panels.saveView",
+  "panels.fileSaved",
   // An agent asks for more access and the operator answers on a card
   // (planning/exec-approvals/agent-permission-modes.md, section 9).
   "permission.request.list",

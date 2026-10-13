@@ -200,3 +200,21 @@ describe("a saved view", () => {
     expect(state.tabs[0].view).toEqual({ folder: "docs" });
   });
 });
+
+describe("a fresh open (the band's +)", () => {
+  it("opens another tab for the same thing instead of reusing the open one", () => {
+    const first = applied(
+      openPanelTab(EMPTY_PANELS_STATE, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 1 }),
+    ).state;
+    const again = applied(
+      openPanelTab(first, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 2 }),
+    ).state;
+    expect(again.tabs).toHaveLength(1);
+    const fresh = applied(
+      openPanelTab(first, { kind: "folder", title: "Files", source: { workspaceId: "ws1" }, actor: "operator", now: 2, fresh: true }),
+    ).state;
+    expect(fresh.tabs.map((t) => t.id)).toEqual(["t1", "t2"]);
+    expect(fresh.activeTabId).toBe("t2");
+  });
+});
+

@@ -472,6 +472,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.focus",
     "panels.close",
     "panels.saveView",
+    "panels.fileSaved",
     // The rest of the session index and the typed Trash (plugin-migration
     // chunk 09). WRITE for every one of them, reads included: that is the
     // scope an unclassified plugin method resolved to before they became

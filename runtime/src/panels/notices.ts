@@ -1,5 +1,5 @@
 import type { PassiveEntryOutcome } from "../agents/session-input/passive-entry.js";
-import { describePanelTabView } from "./state.js";
+import { describePanelTabView, quotedValue } from "./state.js";
 import type { PanelChange, PanelsState, PanelTab } from "./types.js";
 
 /**
@@ -34,6 +34,8 @@ type Pending = {
   visibleTitle: string | null;
   /** Per tab moved inside: where it was when the window opened and where it is now. */
   moved: Map<string, { tab: TabRef; before: string | null; after: string | null }>;
+  /** Files the person edited and saved in a tab, by path. */
+  saved: Map<string, { tab: TabRef; path: string }>;
   timer: ReturnType<typeof setTimeout> | null;
   seq: number;
 };
@@ -48,6 +50,8 @@ export type PanelNoticeEntry = {
 export type PanelNotices = {
   /** A change the person made, with the state before it and after it. */
   record(sessionKey: string, change: PanelChange, before: PanelsState, after: PanelsState): void;
+  /** The person edited and saved a file in a tab (a file tab, or the file open in a Files tab). */
+  recordSaved(sessionKey: string, tab: PanelTab, path: string, state: PanelsState): void;
   /** Write every pending notice now. Tests and shutdown. */
   flushAll(): Promise<void>;
 };
@@ -62,7 +66,7 @@ function quoted(tab: TabRef): string {
 
 /** The entry's text and data for one window's net changes, or null when they cancel out. */
 export function composePanelNotice(
-  pending: Omit<Pending, "timer" | "seq" | "moved"> & { moved?: Pending["moved"] },
+  pending: Omit<Pending, "timer" | "seq" | "moved" | "saved"> & { moved?: Pending["moved"]; saved?: Pending["saved"] },
 ): { text: string; data: Record<string, unknown> } | null {
   const opened = [...pending.opened.values()];
   const closed = [...pending.closed.values()];
@@ -71,10 +75,14 @@ export function composePanelNotice(
   const moved = [...(pending.moved ?? new Map()).values()].filter(
     (m) => m.after && m.after !== m.before && !pending.opened.has(m.tab.id) && !pending.closed.has(m.tab.id),
   );
-  if (opened.length === 0 && closed.length === 0 && !switched && moved.length === 0) {
+  const saved = [...(pending.saved ?? new Map()).values()];
+  if (opened.length === 0 && closed.length === 0 && !switched && moved.length === 0 && saved.length === 0) {
     return null;
   }
   const parts: string[] = [];
+  if (saved.length > 0) {
+    parts.push(`edited and saved ${saved.map((s) => `${quotedValue(s.path)} in ${quoted(s.tab)}`).join(", ")}`);
+  }
   if (opened.length > 0) {
     parts.push(`opened ${opened.map(quoted).join(", ")}`);
   }
@@ -95,13 +103,16 @@ export function composePanelNotice(
         ? "The person switched tabs beside the chat."
         : `The person moved within a tab beside the chat: ${where}.`;
   const alsoWhere = where && (parts.length > 0 || switched) ? ` In the tabs: ${where}.` : "";
+  // A file the person changed is not what the agent last read: say so, so it reads it again before relying on it.
+  const reread = saved.length > 0 ? " Read a saved file again before relying on what you last saw of it." : "";
   return {
-    text: `${lead}${switched || parts.length > 0 ? visible : ""}${alsoWhere} This is information about their screen, not a request.`,
+    text: `${lead}${switched || opened.length > 0 || closed.length > 0 ? visible : ""}${alsoWhere}${reread} This is information about their screen, not a request.`,
     data: {
       opened: opened.map((t) => t.id),
       closed: closed.map((t) => t.id),
       visible: pending.visibleAfter,
       ...(moved.length > 0 ? { moved: moved.map((m) => m.tab.id) } : {}),
+      ...(saved.length > 0 ? { saved: saved.map((s) => ({ tab: s.tab.id, path: s.path })) } : {}),
     },
   };
 }
@@ -141,23 +152,35 @@ export function createPanelNotices(deps: {
     }
   };
 
+  const pendingFor = (sessionKey: string, before: PanelsState): Pending => {
+    let p = pending.get(sessionKey);
+    if (!p) {
+      seq += 1;
+      p = {
+        opened: new Map(),
+        closed: new Map(),
+        visibleBefore: before.activeTabId,
+        visibleAfter: before.activeTabId,
+        visibleTitle: null,
+        moved: new Map(),
+        saved: new Map(),
+        timer: null,
+        seq,
+      };
+      pending.set(sessionKey, p);
+    }
+    return p;
+  };
+  const arm = (sessionKey: string, p: Pending): void => {
+    if (!p.timer) {
+      p.timer = setTimeout(() => void flush(sessionKey), windowMs);
+      p.timer.unref?.();
+    }
+  };
+
   return {
     record(sessionKey, change, before, after) {
-      let p = pending.get(sessionKey);
-      if (!p) {
-        seq += 1;
-        p = {
-          opened: new Map(),
-          closed: new Map(),
-          visibleBefore: before.activeTabId,
-          visibleAfter: after.activeTabId,
-          visibleTitle: null,
-          moved: new Map(),
-          timer: null,
-          seq,
-        };
-        pending.set(sessionKey, p);
-      }
+      const p = pendingFor(sessionKey, before);
       if (change.type === "opened" && !change.existed) {
         p.opened.set(change.tab.id, ref(change.tab));
       } else if (change.type === "closed") {
@@ -180,10 +203,12 @@ export function createPanelNotices(deps: {
       }
       p.visibleAfter = after.activeTabId;
       p.visibleTitle = after.tabs.find((t) => t.id === after.activeTabId)?.title ?? null;
-      if (!p.timer) {
-        p.timer = setTimeout(() => void flush(sessionKey), windowMs);
-        p.timer.unref?.();
-      }
+      arm(sessionKey, p);
+    },
+    recordSaved(sessionKey, tab, path, state) {
+      const p = pendingFor(sessionKey, state);
+      p.saved.set(`${tab.id}\u0000${path}`, { tab: ref(tab), path });
+      arm(sessionKey, p);
     },
     async flushAll() {
       await Promise.all([...pending.keys()].map((key) => flush(key)));

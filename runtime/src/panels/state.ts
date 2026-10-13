@@ -80,6 +80,13 @@ export type OpenPanelInput<K extends PanelTabKind = PanelTabKind> = {
   now: number;
   /** Make it the visible tab. Defaults to true: opening something is showing it. */
   focus?: boolean;
+  /**
+   * A new tab even when one already shows the same thing: the band's "+",
+   * which opens another Files tab each time so the person can work on several
+   * files side by side (operator, 2026-10-13). Otherwise the same thing opened
+   * again reuses its tab.
+   */
+  fresh?: boolean;
 };
 
 export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelResult {
@@ -89,7 +96,9 @@ export function openPanelTab(state: PanelsState, input: OpenPanelInput): PanelRe
   }
   const focus = input.focus !== false;
   const key = panelSourceKey(input.kind, input.source);
-  const existing = state.tabs.find((tab) => tab.kind === input.kind && panelSourceKey(tab.kind, tab.source) === key);
+  const existing = input.fresh
+    ? undefined
+    : state.tabs.find((tab) => tab.kind === input.kind && panelSourceKey(tab.kind, tab.source) === key);
   if (existing) {
     // The same thing opened again: one tab, renamed and refreshed to the newest call.
     const tab = { ...existing, title: title.title, source: input.source } as PanelTab;
@@ -258,7 +267,7 @@ const DESCRIBED_VALUE_MAX = 200;
  * the [Open tabs] block, and cut to a bound so twelve long URLs cannot fill
  * every turn's context (the 2026-10-13 review).
  */
-function quotedValue(value: string | undefined): string {
+export function quotedValue(value: string | undefined): string {
   const text = value ?? "";
   const chars = [...text];
   return chars.length <= DESCRIBED_VALUE_MAX

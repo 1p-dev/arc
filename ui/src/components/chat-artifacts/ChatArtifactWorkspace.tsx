@@ -1157,13 +1157,18 @@ function ChatArtifactWorkspaceView({
     return [{ workspaceId, path, title: tabTitleFor(path || "Files") }];
   }, [workspaces, workspaceTarget, propsNamedWorkspaceId]);
   const hasWorkspace = folderSources.length > 0;
-  const openFolderTab = useCallback((): boolean => {
+  const openFolderTab = useCallback((options: { fresh?: boolean } = {}): boolean => {
     if (!sessionKey || folderSources.length === 0) return false;
     // Asking for the files shows them: a collapsed stack comes back even when the Files tab was already there.
     setPanelsCollapsed(false);
     for (const folder of folderSources) {
       void panels
-        .open({ kind: "folder", title: folder.title, source: { workspaceId: folder.workspaceId, ...(folder.path ? { path: folder.path } : {}) } })
+        .open({
+          kind: "folder",
+          title: folder.title,
+          source: { workspaceId: folder.workspaceId, ...(folder.path ? { path: folder.path } : {}) },
+          ...(options.fresh ? { fresh: true } : {}),
+        })
         .then((result) => {
           if (!result.ok) toast.error(result.message ?? "The folder could not be opened.");
         });
@@ -1171,9 +1176,9 @@ function ChatArtifactWorkspaceView({
     return true;
   }, [sessionKey, folderSources, panels, setPanelsCollapsed]);
 
-  // The band's dashed Files button: the same folder tabs, offered while the chat has a workspace (operator, 2026-10-13).
+  // The band's dashed "+": another Files tab each press, offered while the chat has a workspace (operator, 2026-10-13).
   const filesOpener = useMemo(
-    () => (sessionKey && hasWorkspace ? () => void openFolderTab() : undefined),
+    () => (sessionKey && hasWorkspace ? () => void openFolderTab({ fresh: true }) : undefined),
     [sessionKey, hasWorkspace, openFolderTab],
   );
 

@@ -11,6 +11,8 @@ import type { PanelsService, PanelsServiceResult } from "./service.js";
  *   `panels.close { sessionKey, tabId }` and `panels.saveView { sessionKey,
  *   tabId, view }`, WRITE: the person's own changes, made through the same
  *   service the agent's tool uses, and told to the agent silently.
+ * - `panels.fileSaved { sessionKey, tabId, path }`, WRITE: the person edited
+ *   and saved a file in a tab; the agent is told silently, so it reads it again.
  *
  * A refusal is an answer, not an error frame: `{ ok: false, code, message }`,
  * so the page can say what went wrong. Only a missing or malformed session key
@@ -22,6 +24,7 @@ export const PANELS_OPEN_METHOD = "panels.open";
 export const PANELS_FOCUS_METHOD = "panels.focus";
 export const PANELS_CLOSE_METHOD = "panels.close";
 export const PANELS_SAVE_VIEW_METHOD = "panels.saveView";
+export const PANELS_FILE_SAVED_METHOD = "panels.fileSaved";
 
 function readSessionKey(raw: unknown): string {
   const value = (raw as { sessionKey?: unknown } | null)?.sessionKey;
@@ -76,6 +79,7 @@ export function createPanelsHandlers(params: { service: () => PanelsService }): 
           title: p.title,
           source: p.source && typeof p.source === "object" ? (p.source as Record<string, unknown>) : {},
           opener: operator,
+          fresh: p.fresh === true,
         }),
       ),
     ),
@@ -87,6 +91,9 @@ export function createPanelsHandlers(params: { service: () => PanelsService }): 
     ),
     [PANELS_SAVE_VIEW_METHOD]: withSession((sessionKey, p) =>
       answer(params.service().saveView({ sessionKey, tabId: p.tabId, view: p.view })),
+    ),
+    [PANELS_FILE_SAVED_METHOD]: withSession((sessionKey, p) =>
+      answer(params.service().fileSaved({ sessionKey, tabId: p.tabId, path: p.path })),
     ),
   };
 }

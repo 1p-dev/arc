@@ -70,6 +70,7 @@ function api(state: PanelsState, overrides: Partial<PanelsApi> = {}): PanelsApi 
     focus: vi.fn(),
     close: vi.fn(),
     saveView: vi.fn(),
+    fileSaved: vi.fn(),
     ...overrides,
   };
 }
@@ -130,7 +131,7 @@ describe("the band", () => {
   it("keeps the corner's width clear on its right, so the bell never covers the band's controls", () => {
     render(<PanelHost panels={api({ tabs: [tab("t1", "A")], activeTabId: "t1", rev: 1 })} />);
     expect(document.querySelector("[data-panels-band]")?.className).toContain("pr-[calc(var(--shell-corner-w,44px)+20px)]");
-    expect(document.querySelector("[data-panels-band]")?.className).toContain("h-[52px]");
+    expect(document.querySelector("[data-panels-band]")?.className).toContain("h-[calc(var(--subtab-height)+1px)]");
   });
 });
 
@@ -339,17 +340,12 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     expect(screen.getByTestId("file-pane").textContent).toBe("a/b.md");
   });
 
-  it("offers a dashed Files button at the end of the tabs while no Files tab is open", () => {
+  it("ends the tabs with a dashed + that opens files in a new tab, there even with a Files tab open (2026-10-13)", () => {
     const onOpenFiles = vi.fn();
-    const { unmount } = render(
-      <PanelHost panels={api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t1", rev: 1 })} onOpenFiles={onOpenFiles} />,
-    );
-    const button = screen.getByRole("button", { name: "Open the chat's files" });
+    render(<PanelHost panels={api({ tabs: [folder, tab("t2", "Site")], activeTabId: "t2", rev: 1 })} onOpenFiles={onOpenFiles} />);
+    const button = screen.getByRole("button", { name: "Open files in a new tab" });
     expect(button.className).toContain("border-dashed");
     fireEvent.click(button);
     expect(onOpenFiles).toHaveBeenCalledTimes(1);
-    unmount();
-    render(<PanelHost panels={api({ tabs: [folder, tab("t2", "Site")], activeTabId: "t2", rev: 1 })} onOpenFiles={onOpenFiles} />);
-    expect(screen.queryByRole("button", { name: "Open the chat's files" })).toBeNull();
   });
 });
