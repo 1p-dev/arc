@@ -75,7 +75,7 @@ const STREAMS_FROM_URL: ReadonlySet<RiderPreviewKind> = new Set<RiderPreviewKind
 /**
  * The MIME type to judge a file by. A server that says `application/octet-stream`
  * has said nothing, so the filename wins there -- the same preference
- * `FilePreviewPane` and `WorkspaceFileModal` already apply to a download result.
+ * `FilePreviewPane` already applies to a download result.
  */
 export function riderPreviewMime(fileName: string, mimeType?: string): string {
   const given = (mimeType ?? "").split(";")[0].trim().toLowerCase();

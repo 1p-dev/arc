@@ -31,6 +31,7 @@ import { ImportedProfileRefresh } from "@/components/agents/ImportedProfileRefre
 import type { ChatKickoffState } from "@/lib/chatKickoff";
 import { useSession } from "@/contexts/SessionContext";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
+import { PageWithTabs } from "@/components/panels/PageWithTabs";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
@@ -605,6 +606,11 @@ function AgentDetailContent({
   );
 
   return (
+    // A file in the agent's workspace opens as a tab beside the page (planning/panels ruling 35).
+    <PageWithTabs
+      scope={agentId ? `agent:${agentId}` : null}
+      files={agentWorkspace ? { workspaceId: agentWorkspace.workspace.id, title: agentWorkspace.workspace.name } : null}
+    >
     <div className="flex min-w-0 flex-col h-full overflow-auto" style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
       <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
@@ -933,6 +939,7 @@ function AgentDetailContent({
 
       {/* Full-viewport editor modal */}
     </div>
+    </PageWithTabs>
   );
 }
 

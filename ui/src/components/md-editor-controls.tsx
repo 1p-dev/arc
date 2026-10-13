@@ -5,8 +5,8 @@ import { Code, Eye, Loader2, Save, X } from "lucide-react";
  * The controls a markdown editing surface puts around its editor: the textarea
  * for raw markdown, the rich/raw toggle and Save/Cancel. They live apart from
  * the editor itself so a surface can show them without loading it (#845):
- * WorkspaceFileModal is on every chat page, and its rich editor loads only when
- * a markdown file is being edited.
+ * the file tab (FilePreviewPane) is on every chat page, and its rich editor
+ * (FileTabRichEditor) loads only when a markdown file is being edited.
  */
 
 // ---------------------------------------------------------------------------

@@ -39,6 +39,7 @@ When a message carries the site-context marker, its fields are **authoritative f
 
 - Only the marker on the operator's **latest** message is current. Markers on older messages are the trail of where they *were* — a different `path` or `surface` on the previous message means they have moved; re-anchor to the new surface before answering.
 - The `web-ui-pages` skill maps UI paths to pages — load it to identify a location or to link the operator somewhere.
+- A `file` field (`workspaceId`, `path`, and `workspaceName` when known) means the operator started this conversation with "Chat about this file" on a file open beside the page: the conversation is about that workspace file. Read it with the workspace tools before answering, edit it there when asked (the tab beside the page shows each save as it lands), and treat "this file" or "it" as that file. `savedSinceLastMessage: true` means they saved their own edits to it since their previous message, so read it again before relying on what you saw.
 - A webchat message **without** a marker (e.g. the full chat view) tells you nothing about which page is open. Don't claim location knowledge there — ask, or link the page you mean. Other surfaces (Telegram, voice, email) never carry site-context at all; when their channel skill is loaded instead of webchat's, there is no "this page" to refer to.
 
 ## Coverage and per-surface skills

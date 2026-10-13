@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Expand, ExternalLink, Plus, Shrink, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
@@ -24,10 +24,10 @@ import type { PanelTab } from "./types";
  * The band (B3, B4) is 52px, the floating row's height, so the status corner's
  * bell sits at its right end without moving when the first tab opens: the band
  * keeps the corner's width clear on its right (`--shell-corner-w`, written by
- * the corner) and nothing floats over the preview (ruling 5). With one tab the
- * band shows its title; with two or more, the tab strip (ruling 4). The
+ * the corner) and nothing floats over the preview (ruling 5). Every tab, a lone
+ * one too, is a tab with its own close (ruling 4 as amended). The
  * visible tab's controls come from the tab itself through the controls slot
- * (`panel-controls-slot.tsx`), then fullscreen and close.
+ * (`panel-controls-slot.tsx`), then fullscreen.
  *
  * Every tab stays mounted and is only hidden when another is visible (B8): an
  * iframe moved or remounted reloads, and a noVNC session would drop.
@@ -42,12 +42,18 @@ export default function PanelHost({
   sessionKey,
   className,
   onOpenFiles,
+  onHide,
+  onChatAboutFile,
 }: {
   panels: PanelsApi;
   sessionKey?: string;
   className?: string;
   /** Opens the chat's workspace in a new Files tab; offered as the dashed "+" at the end of the tabs. */
   onOpenFiles?: () => void;
+  /** On a phone, where the tabs cover the page: the way back to it, first on the band (planning/panels ruling 35). */
+  onHide?: () => void;
+  /** Beside a page with no chat: "Chat about this file" on a file's band, which opens the side chat about it (ruling 37). */
+  onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
 }) {
   const { state, activeTab, focus, close } = panels;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -137,17 +143,24 @@ export default function PanelHost({
         <div data-panels-band-reveal="" aria-hidden="true" className="absolute inset-x-0 top-0 z-30 h-2" onPointerEnter={revealBand} />
       ) : null}
       {/* The band is the pages' own tab header (`ResponsiveTabHeader`, as on Automations and the other pages with
-          tabs): the same underline tabs, type and overflow menu, not a style of its own (operator, 2026-10-13). With
-          one tab it carries that tab's title instead of a strip (ruling 4); the tab's own controls, then open in a
-          new tab, full screen and close, sit at its right end. */}
+          tabs): the same underline tabs, type and overflow menu, not a style of its own (operator, 2026-10-13). The
+          visible tab's own controls, then open in a new tab and full screen, sit at its right end. Each tab closes from
+          its own close; the band's own close went with the bare title (operator, 2026-10-13). */}
       <ResponsiveTabHeader
         data-panels-band=""
         data-revealed={fullscreen ? String(bandRevealed) : undefined}
         role="group"
         aria-label="Tabs beside the chat"
         overflowLabel="More tabs"
-        // The overflow menu is for tabs; a lone title is not one.
+        // A lone tab needs no menu of more tabs.
         overflowTabs={state.tabs.length >= 2}
+        leading={
+          onHide ? (
+            <button type="button" onClick={onHide} className={PANEL_BAND_BUTTON} title="Back to the page" aria-label="Back to the page">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : undefined
+        }
         onPointerEnter={fullscreen ? revealBand : undefined}
         onPointerLeave={fullscreen ? retractBandSoon : undefined}
         onFocus={fullscreen ? revealBand : undefined}
@@ -189,87 +202,66 @@ export default function PanelHost({
             >
               {fullscreen ? <Shrink className="h-4 w-4" aria-hidden="true" /> : <Expand className="h-4 w-4" aria-hidden="true" />}
             </button>
-            {activeTab ? (
-              <button
-                type="button"
-                onClick={() => closeTab(activeTab.id)}
-                className={PANEL_BAND_BUTTON}
-                title="Close this tab"
-                aria-label={`Close this tab (${activeTab.title})`}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            ) : null}
           </div>
         }
       >
         {[
-          ...(state.tabs.length >= 2
-          ? state.tabs.map((tab) => {
-              const active = tab.id === state.activeTabId;
-              return (
-                // The pages' tab (underline, type, overflow) holding a title button and its close button side by
-                // side: one button cannot hold another. The wrapper is the shared tab; its padding is the title's.
-                <ResponsiveTab
-                  key={tab.id}
-                  asChild
-                  active={active}
-                  // The visible tab is said by its title button, which takes the focus; the wrapper is only layout.
-                  aria-current={undefined}
-                  className="group/tab gap-2 pr-1.5 sm:pr-2"
-                  // A middle click closes a tab, as a browser's does.
-                  onAuxClick={(event) => {
-                    if (event.button === 1) {
-                      event.preventDefault();
+          // Every tab is a tab with its own close, a lone one too: the operator closes it where its name is, which
+          // does what the band's close does (2026-10-13, amending ruling 4: one tab used to show a bare title).
+          ...state.tabs.map((tab) => {
+            const active = tab.id === state.activeTabId;
+            return (
+              // The pages' tab (underline, type, overflow) holding a title button and its close button side by
+              // side: one button cannot hold another. The wrapper is the shared tab; its padding is the title's.
+              <ResponsiveTab
+                key={tab.id}
+                asChild
+                active={active}
+                // The visible tab is said by its title button, which takes the focus; the wrapper is only layout.
+                aria-current={undefined}
+                className="group/tab gap-2 pr-1.5 sm:pr-2"
+                // A middle click closes a tab, as a browser's does.
+                onAuxClick={(event) => {
+                  if (event.button === 1) {
+                    event.preventDefault();
+                    closeTab(tab.id);
+                  }
+                }}
+              >
+                <div data-panels-tab={tab.id}>
+                  <button
+                    type="button"
+                    className="min-w-0 max-w-[14rem] truncate text-left"
+                    title={tab.title}
+                    data-panels-title={state.tabs.length === 1 ? "" : undefined}
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => focus(tab.id)}
+                  >
+                    {tab.title}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
                       closeTab(tab.id);
-                    }
-                  }}
-                >
-                  <div data-panels-tab={tab.id}>
-                    <button
-                      type="button"
-                      className="min-w-0 max-w-[14rem] truncate text-left"
-                      title={tab.title}
-                      aria-current={active ? "true" : undefined}
-                      onClick={() => focus(tab.id)}
-                    >
-                      {tab.title}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        closeTab(tab.id);
-                      }}
-                      className={cn(
-                        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
-                        // Always on the visible tab, on hover for the others, as a browser does. Hidden, it takes no
-                        // press either: on a touch screen an invisible close would close a tab by surprise.
-                        active
-                          ? ""
-                          : "pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 focus-visible:pointer-events-auto",
-                      )}
-                      aria-label={`Close ${tab.title}`}
-                      title="Close tab"
-                    >
-                      <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </ResponsiveTab>
-              );
-            })
-          : activeTab
-            ? [
-                <span
-                  key="title"
-                  data-panels-title=""
-                  className="flex items-center truncate px-2.5 text-xs font-medium text-foreground sm:text-sm"
-                  title={activeTab.title}
-                >
-                  {activeTab.title}
-                </span>,
-              ]
-            : []),
+                    }}
+                    className={cn(
+                      "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+                      // Always on the visible tab, on hover for the others, as a browser does. Hidden, it takes no
+                      // press either: on a touch screen an invisible close would close a tab by surprise.
+                      active
+                        ? ""
+                        : "pointer-events-none opacity-0 group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 focus-visible:pointer-events-auto",
+                    )}
+                    aria-label={`Close ${tab.title}`}
+                    title="Close tab"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </ResponsiveTab>
+            );
+          }),
           // A "+" at the end of the tabs, always there: each press opens another Files tab, so the person can have
           // several files open side by side, not just one (operator, 2026-10-13).
           ...(onOpenFiles
@@ -304,7 +296,14 @@ export default function PanelHost({
               {...(visible ? {} : { inert: "" })}
             >
               <PanelControlsSlotProvider slot={visible ? slot : null}>
-                <PanelTabContent tab={tab} visible={visible} panels={panels} sessionKey={sessionKey} closeTab={closeTab} />
+                <PanelTabContent
+                  tab={tab}
+                  visible={visible}
+                  panels={panels}
+                  sessionKey={sessionKey}
+                  closeTab={closeTab}
+                  onChatAboutFile={onChatAboutFile}
+                />
               </PanelControlsSlotProvider>
             </div>
           );
@@ -331,12 +330,14 @@ function PanelTabContent({
   panels,
   sessionKey,
   closeTab,
+  onChatAboutFile,
 }: {
   tab: PanelTab;
   visible: boolean;
   panels: PanelsApi;
   sessionKey?: string;
   closeTab: (tabId: string) => void;
+  onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
 }) {
   const onClose = useCallback(() => closeTab(tab.id), [closeTab, tab.id]);
   const refreshNonce = tab.reloadAt ?? 0;
@@ -354,6 +355,8 @@ function PanelTabContent({
   switch (tab.kind) {
     case "file":
       return workspaceId && path ? (
+        <>
+        {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path })} /> : null}
         <ScrollMemory
           saved={typeof tab.view?.scroll === "number" ? tab.view.scroll : undefined}
           onSave={(scroll) => panels.saveView(tab.id, { scroll })}
@@ -372,11 +375,16 @@ function PanelTabContent({
             line={typeof tab.source.line === "number" ? { start: tab.source.line, end: tab.source.lineEnd } : null}
           />
         </ScrollMemory>
+        </>
       ) : (
         <Unsupported tab={tab} />
       );
     case "folder":
-      return workspaceId ? <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} /> : <Unsupported tab={tab} />;
+      return workspaceId ? (
+        <FolderTab tab={tab} workspaceId={workspaceId} panels={panels} onChatAboutFile={onChatAboutFile} />
+      ) : (
+        <Unsupported tab={tab} />
+      );
     case "url":
       return url ? (
         <PageTab url={url} tab={tab} visible={visible} refreshNonce={refreshNonce} onClose={onClose} panels={panels} />
@@ -410,7 +418,17 @@ function PanelTabContent({
  * The open file is the tab's saved view (`selected`), so a reload comes back to it and the agent's [Open tabs] line
  * says which file the person is looking at.
  */
-function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: string; panels: PanelsApi }) {
+function FolderTab({
+  tab,
+  workspaceId,
+  panels,
+  onChatAboutFile,
+}: {
+  tab: PanelTab;
+  workspaceId: string;
+  panels: PanelsApi;
+  onChatAboutFile?: (file: { workspaceId: string; path: string }) => void;
+}) {
   const saved = typeof tab.view?.selected === "string" && tab.view.selected ? tab.view.selected : null;
   const [openFile, setOpenFile] = useState<string | null>(saved);
   // What had focus (a row in the listing, the way back) goes inert or away as the file opens or closes; focus
@@ -500,6 +518,7 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
       </div>
       {openFile ? (
         <div className="absolute inset-0 flex flex-col" onKeyDown={onFileKeyDown}>
+          {onChatAboutFile ? <ChatAboutFileButton onClick={() => onChatAboutFile({ workspaceId, path: openFile })} /> : null}
           {neighbours && neighbours.count > 1 && neighbours.index >= 0 ? (
             <PanelBandControls slot={slot}>
               <button type="button" onClick={() => step(neighbours.prev)} disabled={!neighbours.prev} className={PANEL_BAND_BUTTON} title="Previous file (←)" aria-label="Previous file">
@@ -555,6 +574,21 @@ function FolderTab({ tab, workspaceId, panels }: { tab: PanelTab; workspaceId: s
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * "Chat about this file" on the band, first among the file's controls: the side chat opens on a conversation about
+ * the file (planning/panels ruling 37). Offered beside a page with no chat; beside a chat, the chat is already there.
+ */
+function ChatAboutFileButton({ onClick }: { onClick: () => void }) {
+  const slot = usePanelControlsSlot();
+  return (
+    <PanelBandControls slot={slot ?? null}>
+      <button type="button" onClick={onClick} className={PANEL_BAND_BUTTON} title="Chat about this file" aria-label="Chat about this file">
+        <MessageSquare className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </PanelBandControls>
   );
 }
 

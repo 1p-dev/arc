@@ -186,6 +186,7 @@ export default function SiteAssistPanel() {
     sessionKey,
     ensureSessionKey,
     onSessionStarted,
+    aboutFile,
   } = useSiteAssist();
   const agents = useAgentList();
   const isMobile = useIsMobile();
@@ -235,23 +236,40 @@ export default function SiteAssistPanel() {
   // chat body waits on a session key that nothing was ever going to mint, so
   // it drew nothing at all.
   useEffect(() => {
-    if (isOpen && panelMode === "chat" && mainAgentId && !sessionKey) {
-      const key = ensureSessionKey(mainAgentId);
-      // Say out loud that this chat belongs to Default, rather than relying on
-      // AgentRuntimeProvider happening not to stamp the page's project onto a
-      // key it did not mint. Additive by construction: an existing chat is left
-      // alone and every failure is swallowed, so the panel opens either way and
-      // the column default remains the backstop.
-      void ensureSidebarChatInDefaultProject(
-        {
-          loadEntry: (sessionKeyToCheck) => loadSessionIndexEntry(gateway, sessionKeyToCheck),
-          assign: (sessionKeyToAssign, projectId) =>
-            assignInitialSessionProject(gateway, sessionKeyToAssign, projectId),
-        },
-        key,
-      );
-    }
-  }, [isOpen, panelMode, mainAgentId, sessionKey, ensureSessionKey, gateway]);
+    if (isOpen && panelMode === "chat" && mainAgentId && !sessionKey) ensureSessionKey(mainAgentId);
+  }, [isOpen, panelMode, mainAgentId, sessionKey, ensureSessionKey]);
+
+  // Say out loud that this chat belongs to Default, rather than relying on
+  // AgentRuntimeProvider happening not to stamp the page's project onto a key
+  // it did not mint. Additive by construction: an existing chat is left alone
+  // and every failure is swallowed, so the chat works either way and the column
+  // default remains the backstop. At the first message, not when the panel
+  // opens: the assignment writes the chat's catalogue row, and opening the side
+  // chat (or starting one about a file) must leave nothing behind until the
+  // person says something (planning/panels ruling 37).
+  const assignedRef = useRef<string | null>(null);
+  const assignToDefault = useCallback(() => {
+    if (!sessionKey || assignedRef.current === sessionKey) return;
+    assignedRef.current = sessionKey;
+    void ensureSidebarChatInDefaultProject(
+      {
+        loadEntry: (sessionKeyToCheck) => loadSessionIndexEntry(gateway, sessionKeyToCheck),
+        assign: (sessionKeyToAssign, projectId) => assignInitialSessionProject(gateway, sessionKeyToAssign, projectId),
+      },
+      sessionKey,
+    );
+  }, [sessionKey, gateway]);
+  const handleChatStarted = useCallback(
+    (key: string) => {
+      onSessionStarted(key);
+      assignToDefault();
+    },
+    [onSessionStarted, assignToDefault],
+  );
+  const handlePromptSentAndAssign = useCallback(() => {
+    handlePromptSent();
+    assignToDefault();
+  }, [handlePromptSent, assignToDefault]);
 
   if (!isOpen) return null;
 
@@ -346,6 +364,12 @@ export default function SiteAssistPanel() {
           <div className="text-sm font-semibold text-foreground truncate animate-in fade-in duration-100">
             {`${def.panel?.title ?? def.title} Chat`}
           </div>
+          {/* A conversation started from a file tab says which file it is about (planning/panels ruling 37). */}
+          {aboutFile ? (
+            <div className="truncate text-xs text-muted-foreground" title={aboutFile.path}>
+              About {aboutFile.path.split("/").pop() || aboutFile.path}
+            </div>
+          ) : null}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {sessionKey && (
@@ -396,10 +420,10 @@ export default function SiteAssistPanel() {
               sessionKey={sessionKey}
               transformUserMessage={transformUserMessage}
               onToolComplete={handleToolComplete}
-              onChatStarted={onSessionStarted}
+              onChatStarted={handleChatStarted}
               presenceSurface="site-assist"
             >
-              <PendingPromptBridge onSent={handlePromptSent} />
+              <PendingPromptBridge onSent={handlePromptSentAndAssign} />
               <Thread
                 squeezed
                 scrollToBottomSignal={promptSentSignal}

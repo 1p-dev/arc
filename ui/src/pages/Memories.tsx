@@ -67,6 +67,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
+import { PageWithTabs } from "@/components/panels/PageWithTabs";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import {
@@ -1836,7 +1837,9 @@ function MemoryDetail({
     return () => { cancelled = true; };
   }, [gw, slug, lastUpdated]);
 
+  // A file in the Space's Files tab opens as a tab beside the page (planning/panels ruling 35).
   return (
+    <PageWithTabs scope={`memory:${slug}`}>
     <PageShell>
       <div className="w-full">
         <button
@@ -1872,6 +1875,7 @@ function MemoryDetail({
         )}
       </div>
     </PageShell>
+    </PageWithTabs>
   );
 }
 

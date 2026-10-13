@@ -35,6 +35,9 @@ export function buildSiteMarker(turn: SiteAssistTurnSnapshot): string {
   };
   if (markers.length) payload.markers = markers;
   if (def.skills?.length) payload.skills = def.skills;
+  // A conversation started from a file tab's "Chat about this file" (planning/panels ruling 37): the file it is
+  // about, and whether the person saved it since the last message, on every turn.
+  if (turn.file) payload.file = turn.file;
   if (surfaceChanged) {
     payload.summary = def.summary;
     if (def.coverage.notes) payload.coverageNotes = def.coverage.notes;

@@ -50,9 +50,8 @@ describe("the preview controls wear the floating surface", () => {
     }
   });
 
-  it("the image zoom pill and the file modal arrows are opaque", () => {
+  it("the image zoom pill is opaque", () => {
     expect(read("src/components/workspace/viewers/ImageViewer.tsx")).not.toMatch(/backdrop-blur|bg-card\/\d/);
-    expect(read("src/components/workspace/WorkspaceFileModal.tsx")).not.toMatch(/bg-background\/80 border border-border shadow-lg/);
   });
 });
 

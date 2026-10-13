@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Download, FolderPlus, Loader2, Search as SearchIcon, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import PageShell from "@/components/PageShell";
+import { PageWithTabs } from "@/components/panels/PageWithTabs";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import WorkspaceActionsMenu from "@/components/workspace/WorkspaceActionsMenu";
@@ -142,7 +143,7 @@ export default function WorkspaceFiles() {
   const navigate = useNavigate();
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
   // sub-directory. `?file=<path>` (full workspace-relative path including
-  // filename) additionally auto-opens that file in the preview pane via
+  // filename) additionally opens that file as a tab beside the page via
   // the explorer's `navigateTo` imperative method; `?line=120-160` (or a
   // single line) scrolls that preview to the range -- the shape search hits
   // carry. `?tab=` picks the tab; file/path deep-links imply the Files tab.
@@ -331,24 +332,34 @@ export default function WorkspaceFiles() {
     }
   }, [detail, api, navigate]);
 
+  // Files open as tabs beside the page, kept per workspace in this browser (planning/panels ruling 35).
+  const withTabs = (content: ReactNode) => (
+    <PageWithTabs
+      scope={workspaceId ? `workspace:${workspaceId}` : null}
+      files={workspaceId && detail ? { workspaceId, title: detail.workspace.name } : null}
+    >
+      {content}
+    </PageWithTabs>
+  );
+
   if (!projectScopeReady || loadedScopeKey !== workspaceRequestKey || (loading && !detail)) {
-    return (
+    return withTabs(
       <PageShell>
         <div className="flex items-center gap-2 text-xs text-muted-foreground py-4">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Loading workspace...
         </div>
-      </PageShell>
+      </PageShell>,
     );
   }
 
   if (!detail) {
-    return (
+    return withTabs(
       <PageShell>
         <div className="flex items-center justify-center py-24 text-sm text-muted-foreground">
           Workspace not found.
         </div>
-      </PageShell>
+      </PageShell>,
     );
   }
 
@@ -360,7 +371,7 @@ export default function WorkspaceFiles() {
   const mountCount = (detail.mounts ?? []).length;
   const failingMounts = (detail.mounts ?? []).filter((m) => m.lastSync?.status === "failed").length;
 
-  return (
+  return withTabs(
     <PageShell>
       <div
         className="space-y-4"
@@ -559,6 +570,6 @@ export default function WorkspaceFiles() {
           />
         )}
       </div>
-    </PageShell>
+    </PageShell>,
   );
 }

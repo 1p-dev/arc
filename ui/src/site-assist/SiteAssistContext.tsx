@@ -68,7 +68,13 @@ interface StoredAssistState {
   /** Surface the previous assist turn was sent from -- lets the next turn
    *  tell the agent the operator has moved, across reloads too. */
   lastSent?: { defId: string; title: string; path: string };
+  /** The workspace file this conversation is about, when it was started from
+   *  a file tab's "Chat about this file" (planning/panels ruling 37). */
+  about?: AssistFileFocus;
 }
+
+/** A workspace file a side chat conversation is about. */
+export type AssistFileFocus = { workspaceId: string; path: string; workspaceName?: string };
 
 function loadStored(): StoredAssistState {
   try {
@@ -103,6 +109,14 @@ let sendSnapshot: SendSnapshot = {
 
 let lastSentLocation = loadStored().lastSent ?? null;
 
+/** The file the conversation is about, and whether the person saved it since the last message: both ride on the next turn's marker. */
+let fileFocus: AssistFileFocus | null = loadStored().about ?? null;
+let fileSavedSince = false;
+
+function sameFile(a: AssistFileFocus | null, b: { workspaceId: string; path: string }): boolean {
+  return !!a && a.workspaceId === b.workspaceId && a.path === b.path;
+}
+
 /** Visible `data-assist-surface` markers in DOM order (outermost first).
  *  The common fallback marking: any page, tab, or modal can set the
  *  attribute on its content root and the assistant knows where the
@@ -136,6 +150,8 @@ export interface SiteAssistTurnSnapshot {
    *  from the same page stay slim. Navigation alone never sends anything --
    *  the agent learns about moves from the marker on the next message. */
   surfaceChanged: boolean;
+  /** The workspace file the conversation is about, with whether it was saved since the previous message. */
+  file?: AssistFileFocus & { savedSinceLastMessage?: true };
 }
 
 /** Snapshot everything one assist turn needs, exactly once per send: the
@@ -150,7 +166,9 @@ export function takeSiteAssistTurn(): SiteAssistTurnSnapshot {
   lastSentLocation = { defId: def.id, title: def.title, path };
   saveStored({ lastSent: lastSentLocation, bootstrapped: true });
   if (!sendSnapshot.bootstrapped) sendSnapshot = { ...sendSnapshot, bootstrapped: true };
-  return { def, path, markers: collectSurfaceMarkers(), surfaceChanged };
+  const file = fileFocus ? { ...fileFocus, ...(fileSavedSince ? { savedSinceLastMessage: true as const } : {}) } : undefined;
+  fileSavedSince = false;
+  return { def, path, markers: collectSurfaceMarkers(), surfaceChanged, ...(file ? { file } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -221,6 +239,18 @@ interface SiteAssistContextValue {
   /** Wire to AgentRuntimeProvider's onChatStarted (belt and braces). */
   onSessionStarted: (sessionKey: string) => void;
 
+  /** The file the open conversation is about, if it was started from a file tab. */
+  aboutFile: AssistFileFocus | null;
+  /**
+   * "Chat about this file" (planning/panels ruling 37): open the side chat on
+   * a conversation about a workspace file. The conversation about that file
+   * comes back if it is the one open; any other file starts a new one. Only a
+   * key is made here: nothing is stored until the first message.
+   */
+  chatAboutFile: (file: AssistFileFocus) => void;
+  /** A file was saved in a tab: if the conversation is about it, the next message tells the agent to read it again. */
+  noteFileSaved: (file: { workspaceId: string; path: string }) => void;
+
   /** Register a definition while a surface is mounted; returns unregister.
    *  Prefer the useAssistDefinition / useAssistDefinitions hooks. */
   register: (def: SiteAssistDefinition, surface: AssistSurface) => () => void;
@@ -286,6 +316,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   const [sessionKey, setSessionKey] = useState<string | undefined>(() => loadStored().sessionKey);
   const sessionKeyRef = useRef(sessionKey);
   sessionKeyRef.current = sessionKey;
+  const [aboutFile, setAboutFile] = useState<AssistFileFocus | null>(() => fileFocus);
   const [userWidthPx, setUserWidthPx] = useState<number | undefined>(() => loadStored().widthPx);
   const [isResizing, setIsResizing] = useState(false);
   // Site assist is desktop-only for now. The floating button and the panel
@@ -520,6 +551,28 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
     saveStored({ sessionKey: key });
   }, []);
 
+  const chatAboutFile = useCallback((file: AssistFileFocus) => {
+    if (!sameFile(fileFocus, file) || !sessionKeyRef.current) {
+      // A new conversation: the panel mints its key when it opens, and the
+      // first message carries the surface brief and the ui-assistant load again.
+      fileFocus = file;
+      fileSavedSince = false;
+      lastSentLocation = null;
+      sendSnapshot = { ...sendSnapshot, bootstrapped: false };
+      sessionKeyRef.current = undefined;
+      setSessionKey(undefined);
+      setAboutFile(file);
+      saveStored({ sessionKey: undefined, about: file, lastSent: undefined, bootstrapped: false });
+    }
+    autoOpenedRef.current = false;
+    setPanelMode("chat");
+    setIsOpen(true);
+  }, []);
+
+  const noteFileSaved = useCallback((file: { workspaceId: string; path: string }) => {
+    if (sameFile(fileFocus, file)) fileSavedSince = true;
+  }, []);
+
   const value = useMemo<SiteAssistContextValue>(
     () => ({
       setRoutePathname,
@@ -544,6 +597,9 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       sessionKey,
       ensureSessionKey,
       onSessionStarted,
+      aboutFile,
+      chatAboutFile,
+      noteFileSaved,
       register,
     }),
     [
@@ -568,6 +624,9 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
       sessionKey,
       ensureSessionKey,
       onSessionStarted,
+      aboutFile,
+      chatAboutFile,
+      noteFileSaved,
       register,
     ],
   );
@@ -579,6 +638,11 @@ export function useSiteAssist(): SiteAssistContextValue {
   const ctx = useContext(SiteAssistContext);
   if (!ctx) throw new Error("useSiteAssist must be used within SiteAssistProvider");
   return ctx;
+}
+
+/** The side chat, or null where there is none (a test, the Easy Rider window). */
+export function useOptionalSiteAssist(): SiteAssistContextValue | null {
+  return useContext(SiteAssistContext);
 }
 
 /**

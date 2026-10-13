@@ -241,7 +241,7 @@ describe("person-side preview control", () => {
     const browser = await screen.findByTestId("workspace-browser");
     expect(browser).toHaveTextContent(`Workspace browser for ${WORKSPACE_ID}`);
     expect(mocks.explorerProps.at(-1)?.mode).toBe("compact");
-    // One tab: its title on the band, no tab strip.
+    // One tab: a lone tab on the band, named by its title.
     expect(document.querySelector("[data-panels-title]")?.textContent).toBe("Files");
   });
 

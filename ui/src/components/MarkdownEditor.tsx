@@ -3,8 +3,11 @@ import { useMemo, useEffect, useRef, type ReactNode } from "react";
 import {
   Plate,
   PlateContent,
+  PlateElement,
   ParagraphPlugin,
+  createPlatePlugin,
   usePlateEditor,
+  type PlateElementProps,
   useEditorRef,
   useEditorSelector,
   type PlateEditor,
@@ -29,6 +32,8 @@ import {
 import { LinkPlugin } from "@platejs/link/react";
 import { ListPlugin } from "@platejs/list/react";
 import { MarkdownPlugin } from "@platejs/markdown";
+import { TableCellHeaderPlugin, TableCellPlugin, TablePlugin, TableRowPlugin } from "@platejs/table/react";
+import remarkGfm from "remark-gfm";
 import {
   Heading1,
   Heading2,
@@ -50,7 +55,84 @@ const HrPlugin = HorizontalRulePlugin.configure({
   render: { node: () => <hr className="my-4 border-border" /> },
 });
 
-const plugins = [
+// Tables, as GitHub-flavoured Markdown writes them. Without them a table came in as lines of pipes in a paragraph
+// and a save from the rich view could flatten it (operator, 2026-10-13: "the main view doesn't seem to show
+// tables"). Read-only cells are styled as the chat's tables are; editing is typing in a cell.
+function TableElement({ children, ...props }: PlateElementProps) {
+  return (
+    <PlateElement {...props} className="my-4 overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <tbody>{children}</tbody>
+      </table>
+    </PlateElement>
+  );
+}
+
+function TableRowElement(props: PlateElementProps) {
+  return <PlateElement {...props} as="tr" />;
+}
+
+function TableCellElement(props: PlateElementProps) {
+  return <PlateElement {...props} as="td" className="border border-border px-3 py-1.5 align-top" />;
+}
+
+function TableHeaderCellElement(props: PlateElementProps) {
+  return <PlateElement {...props} as="th" className="border border-border bg-muted px-3 py-1.5 text-left font-semibold" />;
+}
+
+// An image, which had no element of its own: it showed as nothing, and a save wrote its alt text in again as a
+// title. A picture on the web shows; a path in the workspace shows as a chip naming it, since the editor does not
+// know the file it sits in. Void, so the cursor steps over it.
+function ImageElement({ children, ...props }: PlateElementProps) {
+  const url = typeof props.element.url === "string" ? props.element.url : "";
+  const caption = Array.isArray(props.element.caption) ? (props.element.caption as { text?: string }[]) : [];
+  const alt = caption.map((part) => part.text ?? "").join("");
+  return (
+    <PlateElement {...props} className="my-3">
+      <div contentEditable={false} className="select-none">
+        {/^(https?:|data:image\/)/i.test(url) ? (
+          <img src={url} alt={alt} className="max-w-full rounded-md" />
+        ) : (
+          <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
+            Image: {alt || url}
+          </span>
+        )}
+      </div>
+      {children}
+    </PlateElement>
+  );
+}
+
+const ImagePlugin = createPlatePlugin({
+  key: "img",
+  node: { isElement: true, isVoid: true, component: ImageElement },
+});
+
+type MdImage = { alt?: string | null; title?: string | null; url: string };
+
+/** An image's alt text and its own title, each kept as written (the library's rule turned the alt into a title). */
+const IMAGE_RULE = {
+  deserialize: (node: MdImage) => ({
+    caption: [{ text: node.alt ?? "" }],
+    children: [{ text: "" }],
+    type: "img",
+    url: node.url,
+    ...(node.title ? { title: node.title } : {}),
+  }),
+  serialize: (node: { caption?: { text: string }[]; title?: string; url: string }) => ({
+    children: [
+      {
+        alt: node.caption?.map((part) => part.text).join("") || undefined,
+        title: node.title ?? null,
+        type: "image",
+        url: node.url,
+      },
+    ],
+    type: "paragraph",
+  }),
+};
+
+export const MARKDOWN_EDITOR_PLUGINS = [
   ParagraphPlugin,
   H1Plugin,
   H2Plugin,
@@ -67,7 +149,15 @@ const plugins = [
   StrikethroughPlugin,
   CodePlugin,
   LinkPlugin,
-  MarkdownPlugin,
+  TablePlugin.withComponent(TableElement),
+  TableRowPlugin.withComponent(TableRowElement),
+  TableCellPlugin.withComponent(TableCellElement),
+  TableCellHeaderPlugin.withComponent(TableHeaderCellElement),
+  // GitHub-flavoured Markdown: tables, task lists, strikethrough and autolinks, as the chat and the read view parse it.
+  ImagePlugin,
+  MarkdownPlugin.configure({
+    options: { remarkPlugins: [remarkGfm], rules: { img: IMAGE_RULE } as unknown as Record<string, never> },
+  }),
 ];
 
 // -- Hook: create a Plate editor with markdown support ------------------------
@@ -84,7 +174,7 @@ export function useMarkdownEditor(initialValue: string) {
   // and the return is widened to null), so we pin the editor to the base
   // PlateEditor type which exposes getApi/tf as used below.
   return usePlateEditor({
-    plugins,
+    plugins: MARKDOWN_EDITOR_PLUGINS,
     value: (editor) =>
       editor.getApi(MarkdownPlugin).markdown.deserialize(stable),
   }) as PlateEditor;

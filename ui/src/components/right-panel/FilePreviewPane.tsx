@@ -34,7 +34,7 @@ import { encodeTextToBase64 } from "@/lib/file-edit";
 import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
 
 // ---------------------------------------------------------------------------
-// MIME helpers (same logic as WorkspaceFileModal)
+// MIME helpers
 // ---------------------------------------------------------------------------
 
 const CODE_EXT_OVERRIDES: Record<string, string> = {
@@ -401,9 +401,9 @@ export default function FilePreviewPane({
 
   const handleDownload = useCallback(async () => {
     // Direct-stream types (video/audio/image/PDF) can be arbitrarily large --
-    // download through the streaming endpoint like the preview itself does
-    // (WorkspaceFileModal's header button does the same); the base64 RPC caps
-    // at 1GB and buffers the whole file through one JSON-RPC frame.
+    // download through the streaming endpoint like the preview itself does;
+    // the base64 RPC caps at 1GB and buffers the whole file through one
+    // JSON-RPC frame.
     if (useDirectStream && signedUrl) {
       const u = new URL(signedUrl);
       // A PowerPoint preview URL serves a converted PDF. Downloads must keep

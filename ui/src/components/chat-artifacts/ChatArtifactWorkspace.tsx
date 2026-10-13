@@ -37,6 +37,7 @@ import { setMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { setPanelsOpen } from "@/lib/panels-open-store";
 import { setPanelsToggle } from "@/lib/panels-toggle-store";
 import PanelHost from "@/components/panels/PanelHost";
+import { CHAT_SPLIT, readPanelsSplit, savePanelsSplit } from "@/components/panels/panels-split";
 import { usePanels } from "@/components/panels/usePanels";
 import { loadPanels } from "@/components/panels/panels-store";
 
@@ -151,36 +152,6 @@ interface ChatArtifactWorkspaceProps {
 
 interface InitialHydration {
   messages: SessionMessage[] | undefined;
-}
-
-/**
- * Is this path a Flowdown flow file? Matches both naming conventions:
- *   - Legacy single-file flows: `flows/email-assistant.flow.md`
- *   - Current per-directory flows: `flows/email-assistant/FLOW.md`
- */
-/**
- * The split the person last dragged to with tabs open, per browser (planning/panels B6). The default is the old wide
- * preview's 73% (operator, 2026-10-13: 60 left too much chat beside the tab). The key's v2 drops any split saved
- * against the first default, so everyone starts at 73 once.
- */
-const PANELS_SPLIT_KEY = "easy:panels-split:v2";
-const PANELS_SPLIT_DEFAULT = 73;
-
-function readPanelsSplit(): number {
-  try {
-    const value = Number(window.localStorage.getItem(PANELS_SPLIT_KEY));
-    return Number.isFinite(value) && value >= 35 && value <= 85 ? value : PANELS_SPLIT_DEFAULT;
-  } catch {
-    return PANELS_SPLIT_DEFAULT;
-  }
-}
-
-function savePanelsSplit(size: number): void {
-  try {
-    window.localStorage.setItem(PANELS_SPLIT_KEY, String(Math.round(Math.min(85, Math.max(35, size)))));
-  } catch {
-    // Storage unavailable: the split is not remembered.
-  }
 }
 
 /** Whether a chat had tabs when this browser last read them, so it paints at its final width before the runtime answers. */
@@ -1344,7 +1315,7 @@ function ChatArtifactWorkspaceView({
     setPreviewActive(isWidePreview);
     if (isWidePreview) {
       requestHide();
-      rightPanelRef.current?.resize(readPanelsSplit());
+      rightPanelRef.current?.resize(readPanelsSplit(CHAT_SPLIT));
     } else {
       requestShow();
     }
@@ -1355,7 +1326,7 @@ function ChatArtifactWorkspaceView({
   const [dividerDragging, setDividerDragging] = useState(false);
   const handleRightPanelResize = useCallback(
     (size: number) => {
-      if (hasTabs && dividerDragging && size > 0) savePanelsSplit(size);
+      if (hasTabs && dividerDragging && size > 0) savePanelsSplit(CHAT_SPLIT, size);
     },
     [hasTabs, dividerDragging],
   );
@@ -1546,7 +1517,7 @@ function ChatArtifactWorkspaceView({
 
                     <ResizablePanel
                       ref={rightPanelRef}
-                      defaultSize={rightPanelVisible ? readPanelsSplit() : 0}
+                      defaultSize={rightPanelVisible ? readPanelsSplit(CHAT_SPLIT) : 0}
                       minSize={35}
                       collapsible
                       collapsedSize={0}

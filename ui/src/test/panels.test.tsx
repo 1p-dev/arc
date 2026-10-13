@@ -89,13 +89,14 @@ function api(state: PanelsState, overrides: Partial<PanelsApi> = {}): PanelsApi 
 }
 
 describe("the band", () => {
-  it("shows one tab's title and no tab strip, with fullscreen and close", () => {
+  it("shows a lone tab as a tab with its own close, and the band has no close of its own", () => {
     const panels = api({ tabs: [tab("t1", "Q3 report")], activeTabId: "t1", rev: 1 });
     render(<PanelHost panels={panels} />);
-    expect(document.querySelectorAll("[data-tab-header-tabs] button")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-tab-header-tabs] [data-panels-tab]")).toHaveLength(1);
     expect(document.querySelector("[data-panels-title]")?.textContent).toBe("Q3 report");
     expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Close this tab (Q3 report)" }));
+    expect(screen.queryByRole("button", { name: /^Close this tab/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close Q3 report" }));
     expect(panels.close).toHaveBeenCalledWith("t1");
   });
 

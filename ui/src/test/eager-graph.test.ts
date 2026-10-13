@@ -35,7 +35,7 @@ const EDITOR_FILES = [
   "src/components/notes/NoteSticker.tsx",
   "src/components/notes/NotesPopoverEditor.tsx",
   "src/components/notes/NotesDrawerEditor.tsx",
-  "src/components/workspace/WorkspaceRichMarkdownEditor.tsx",
+  "src/components/right-panel/FileTabRichEditor.tsx",
 ];
 /** The page `/` and every chat URL render. */
 const HOME_ROUTE = "src/pages/Index.tsx";
@@ -58,12 +58,12 @@ describe("the eager graph", () => {
   });
 
   it("keeps the editor off the home and chat pages too", () => {
-    // The chat's markdown renderer reaches FileViewer, and the right panel's
-    // workspace explorer reaches WorkspaceFileModal: both edit markdown, and
-    // both now load the editor only to do so.
+    // The chat's markdown renderer reaches FileViewer, and the tabs beside
+    // the chat reach the file tab's editor (FileTabEditor): both edit
+    // markdown, and both load the rich editor only to do so.
     const home = graph.routes[HOME_ROUTE];
     expect(home.files).toContain("src/components/workspace/FileViewer.tsx");
-    expect(home.files).toContain("src/components/workspace/WorkspaceFileModal.tsx");
+    expect(home.files).toContain("src/components/right-panel/FileTabEditor.tsx");
     expect(home.files.filter((file) => EDITOR_FILES.includes(file))).toEqual([]);
     expect(home.packages.filter((name) => EDITOR_PACKAGES.test(name))).toEqual([]);
   });

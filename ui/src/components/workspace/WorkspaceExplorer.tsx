@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
 import {
   useJobsApi,
   type WorkspaceDirEntry,
@@ -12,19 +13,17 @@ import {
 import { useClipboard } from "@/contexts/ClipboardContext";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
-import { Check, ChevronDown, ChevronUp, Clipboard, Copy, Download, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Pencil, Scissors, Trash2, Upload } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Clipboard, Copy, Download, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
 import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
 import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
-import WorkspaceFileModal from "@/components/workspace/WorkspaceFileModal";
+import { fileTabTitle, usePageTabs } from "@/components/panels/page-tabs-context";
 import CloudFolderModal from "@/components/workspace/CloudFolderModal";
-import { useBrowserBackStack } from "@/hooks/useBrowserBackStack";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fileKindIcon } from "@/components/workspace/fileTypes";
-import type { RowAction } from "@/components/RowActionsMenu";
 import { mountPathRelation } from "@/components/workspace/cloudMountPaths";
 import DownloadConfirmModal from "@/components/workspace/DownloadConfirmModal";
 import { MissingFileOr } from "@/components/MissingFileNotice";
@@ -188,39 +187,30 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [downloadingDirPath, setDownloadingDirPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [previewEntry, setPreviewEntry] = useState<WorkspaceDirEntry | null>(null);
-  // Line range the preview should scroll to / highlight -- set only by
-  // search-hit deep links (navigateTo with opts.line); any other open clears it.
-  const [previewLine, setPreviewLine] = useState<{ start: number; end?: number } | null>(null);
-  // Browser Back/Forward for the fullscreen file modal: opening or navigating to
-  // a file pushes a same-URL history entry, so Back walks back through viewed
-  // files (incl. relative-link hops) and a final Back closes the modal.
-  const modalBack = useBrowserBackStack<WorkspaceDirEntry>({
-    key: "aaModalPreview",
-    onRestore: (entry) => {
-      setPreviewEntry(entry);
-      setPreviewLine(null);
-    },
-    onClose: () => {
-      setPreviewEntry(null);
-      setPreviewLine(null);
-    },
-  });
+  // A file opens as a tab (planning/panels rulings 25 and 35; the full-screen pop-up is retired): in the host's
+  // own Files tab, beside the page when it has tabs, or on the workspace's own page, which has them.
+  const pageTabs = usePageTabs();
+  const navigate = useNavigate();
   const openPreviewEntry = useCallback((entry: WorkspaceDirEntry, line?: { start: number; end?: number } | null) => {
-    // A host that shows files itself (the Files tab beside the chat) gets the file instead of the modal.
-    if (onOpenFile && entry.kind === "file") {
+    if (entry.kind !== "file") return;
+    if (onOpenFile) {
       onOpenFile(entry, line ?? null);
       return;
     }
-    modalBack.push(entry);
-    setPreviewEntry(entry);
-    setPreviewLine(line ?? null);
-  }, [modalBack, onOpenFile]);
-  const closePreviewModal = useCallback(() => {
-    modalBack.reset();
-    setPreviewEntry(null);
-    setPreviewLine(null);
-  }, [modalBack]);
+    if (!namedWorkspaceId) {
+      // A job's workspace on another provider has no Workspace to open it in (planning/panels ruling 29).
+      toast.info("This workspace's files can't be opened here. Download the file from its row's menu.");
+      return;
+    }
+    if (pageTabs) {
+      const lines = line ? { line: line.start, ...(line.end != null ? { lineEnd: line.end } : {}) } : {};
+      pageTabs.open({ kind: "file", title: fileTabTitle(entry.path), source: { workspaceId: namedWorkspaceId, path: entry.path, ...lines } });
+      return;
+    }
+    const params = new URLSearchParams({ file: entry.path });
+    if (line) params.set("line", line.end != null ? `${line.start}-${line.end}` : String(line.start));
+    navigate(`/workspaces/${encodeURIComponent(namedWorkspaceId)}?${params.toString()}`);
+  }, [onOpenFile, namedWorkspaceId, pageTabs, navigate]);
   const pendingFileOpenRef = useRef<string | null>(null);
   const pendingOpenLineRef = useRef<{ start: number; end?: number } | null>(null);
   const [cloudEntry, setCloudEntry] = useState<WorkspaceDirEntry | null>(null);
@@ -701,71 +691,6 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       toast.error(friendlyError(err, "Failed to rename."));
       return false;
     }
-  };
-
-  // Rename from the fullscreen preview: rows rename inline, but the preview
-  // has no row to edit, so a prompt carries the same operation. On success the
-  // open preview must follow the file to its new path or the next reload 404s.
-  const renamePreviewEntry = async (entry: WorkspaceDirEntry) => {
-    const next = window.prompt("Rename file", entry.name)?.trim();
-    if (!next || next === entry.name) return;
-    if (next.includes("/") || next.includes("\\")) {
-      toast.error("Name cannot contain slashes.");
-      return;
-    }
-    if (await onRenameEntry(entry, next)) {
-      const dir = parentPath(entry.path);
-      setPreviewEntry({ ...entry, name: next, path: dir ? `${dir}/${next}` : next });
-    }
-  };
-
-  // The fullscreen preview's ⋮ menu mirrors the file row's menu -- same
-  // actions, same gating (WorkspaceEntry builds the row copy of this list).
-  const buildPreviewActions = (entry: WorkspaceDirEntry | null): RowAction[] => {
-    if (!entry || entry.kind !== "file") return [];
-    const entryProtected = isPathProtected(protectedPaths, protectedExact, entry.path);
-    const actions: RowAction[] = [
-      {
-        key: "download",
-        label: downloadingPath === entry.path ? "Downloading..." : "Download",
-        icon: Download,
-        disabled: downloadingPath === entry.path,
-        onSelect: () => { void onDownload(entry); },
-      },
-    ];
-    const editGroupStart = actions.length;
-    if (isNamed && !entryProtected) {
-      actions.push({ key: "rename", label: "Rename", icon: Pencil, onSelect: () => { void renamePreviewEntry(entry); } });
-      actions.push({ key: "cut", label: "Cut", icon: Scissors, onSelect: () => onCutSingle(entry) });
-    }
-    if (isNamed) {
-      actions.push({ key: "copy", label: "Copy", icon: Copy, onSelect: () => onCopySingle(entry) });
-    }
-    if (actions.length > editGroupStart) {
-      actions[editGroupStart].separatorBefore = true;
-    }
-    if (isNamed && !entryProtected) {
-      actions.push({
-        key: "delete",
-        label: "Delete",
-        icon: Trash2,
-        destructive: true,
-        onSelect: () => {
-          void onDeleteEntry(entry).then((deleted) => {
-            if (!deleted) return;
-            // Keep browsing: hop to the nearest sibling file (next, else
-            // previous); close only when the deleted file was the last one.
-            // Open file lists refresh via the workspace.files.updated event.
-            const files = sortedEntries.filter((e) => e.kind === "file");
-            const idx = files.findIndex((e) => e.path === entry.path);
-            const nearest = idx === -1 ? undefined : files[idx + 1] ?? files[idx - 1];
-            if (nearest) openPreviewEntry(nearest);
-            else closePreviewModal();
-          });
-        },
-      });
-    }
-    return actions;
   };
 
   const onPaste = async () => {
@@ -1502,18 +1427,6 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           </WorkspaceDropZone>
         )}
       </div>
-
-      <WorkspaceFileModal
-        jobId={isNamed ? undefined : jobId}
-        namedWorkspaceId={namedWorkspaceId}
-        entry={previewEntry}
-        line={previewLine}
-        workspaceSelector={isNamed ? undefined : workspaceSelector}
-        onClose={closePreviewModal}
-        siblingFiles={sortedEntries.filter((e) => e.kind === "file")}
-        onNavigate={openPreviewEntry}
-        actions={buildPreviewActions(previewEntry)}
-      />
 
       {/* Big-download confirm: totals + largest files before building the zip */}
       <DownloadConfirmModal

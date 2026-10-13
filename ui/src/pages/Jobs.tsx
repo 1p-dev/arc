@@ -15,6 +15,7 @@ import { readJobsTab, sweepJobsTabStorage, writeJobsTab } from "@/lib/jobs-tab-s
 import JobTaskBoard from "@/components/JobTaskBoard";
 import JobDotsMenu from "@/components/JobDotsMenu";
 import JobWorkspacePanel from "@/components/JobWorkspacePanel";
+import { PageWithTabs } from "@/components/panels/PageWithTabs";
 import JobTeamPanel from "@/components/JobTeamPanel";
 import PlanReview from "@/components/PlanReview";
 import TaskDetail from "@/components/TaskDetail";
@@ -957,6 +958,8 @@ export default function Jobs() {
   }
 
   return (
+    // A file in the job's workspace opens as a tab beside the page (planning/panels ruling 35).
+    <PageWithTabs scope={`job:${job.id}`}>
     <PageShell stickyHeader={stickyHeader} fullBleedHeader scrollRef={pageScrollRef}>
       <div className="space-y-5">
       {/* Attention banner (Needs input / Needs attention) -- shared with the Team-tab layout above. */}
@@ -1073,5 +1076,6 @@ export default function Jobs() {
         />
       )}
     </PageShell>
+    </PageWithTabs>
   );
 }

@@ -3,12 +3,11 @@
 // ---------------------------------------------------------------------------
 
 import { useLocation } from "react-router-dom";
-import { PanelRight } from "lucide-react";
+import { MessageSquare, PanelRight, Settings } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
-import { EASY_MARK_DATA_URI } from "@/lib/easy-mark";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat), resumed-session routes, and the Easy Rider side panel,
@@ -58,8 +57,10 @@ export default function SiteAssistButton() {
 
   return (
     <button
+      type="button"
       onClick={open}
       title={covered ? `Help: ${activeDefinition.title}` : "Help"}
+      aria-label={covered ? `Open Help: ${activeDefinition.title}` : "Open Help"}
       // !fixed: the old search-border-glow set `position: relative` on its
       // host and, being later in the cascade, beat the plain `fixed` utility,
       // which knocked the FAB out of fixed positioning. The ring used now
@@ -77,21 +78,19 @@ export default function SiteAssistButton() {
           compositor-only ring (.spin-glow-ring in index.css), because this
           launcher is on every page. */}
       {covered && <span aria-hidden className="spin-glow-ring" />}
-      {/* Logo face on its own clipping layer -- the glow ring sits outside
-          the button edge and must not be clipped. z-[1] lifts the face above
-          the ring (z-0): in some browsers a masked gradient paints OVER
-          in-flow content and swallows the button (the composer hit the same
-          thing -- see composer.tsx's queue-button wrapper, which pairs its
-          glow with a z-[1] child). The mark SVG is transparent, so the
-          primary-tone circle shows through. */}
-      <span className="absolute inset-0 z-[1] rounded-full overflow-hidden flex items-center justify-center">
-        <img
-          src={EASY_MARK_DATA_URI}
-          alt=""
-          aria-hidden
-          draggable={false}
-          className="w-full h-full object-contain scale-110 pointer-events-none select-none"
-        />
+      {/* The face is a chat bubble wearing Admin's cog: the side chat is the site's own helper, there to set
+          things up (operator, 2026-10-13, in place of the Easy mark). The two icons are the phone tab bar's Chat
+          and Admin, so the launcher says what it opens in the site's own words. The cog sits in a disc of the
+          button's colour, which cuts it out of the bubble's corner. z-[1] lifts the face above the ring (z-0):
+          in some browsers a masked gradient paints over in-flow content and swallows the button (the composer
+          hit the same thing; see composer.tsx's queue-button wrapper). */}
+      <span aria-hidden className="absolute inset-0 z-[1] flex items-center justify-center text-primary-foreground">
+        <span className="relative">
+          <MessageSquare className="h-6 w-6" strokeWidth={2} />
+          <span className="absolute -bottom-1.5 -right-2 flex items-center justify-center rounded-full bg-primary p-px">
+            <Settings className="h-3.5 w-3.5" strokeWidth={2.25} />
+          </span>
+        </span>
       </span>
     </button>
   );
