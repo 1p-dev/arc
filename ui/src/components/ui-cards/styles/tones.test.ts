@@ -157,7 +157,7 @@ describe("every text and mark on a fill (shell check, faults 4, 5 and 6)", () =>
     for (const tone of ["danger", "brand"]) expect(selectors).toContain(`.ui-card .uc-btn[data-tone="${tone}"][data-variant="primary"]`);
     expect(selectors).toContain('.ui-card .uc-btn[data-done="true"][data-variant="primary"]');
     expect(selectors).toContain('.ui-card .uc-btn[data-done="true"]:disabled');
-    expect(selectors).toContain('.ui-card .uc-choice[aria-checked="true"] .uc-choice-tick');
+    expect(selectors).toContain('.ui-card .uc-choice[data-checked] .uc-choice-tick');
     expect(selectors).toContain(".ui-card .uc-response-tick");
     expect(pairs.length).toBeGreaterThanOrEqual(40);
   });
@@ -232,7 +232,7 @@ describe("the answered button's Done (shell check, fault 6)", () => {
 
   it("gives every mark on the success fill the same ink: a ticked choice, a done step, the quiz's tick and the answer bubble's", () => {
     for (const selector of [
-      '.ui-card .uc-choice[aria-checked="true"] .uc-choice-tick',
+      '.ui-card .uc-choice[data-checked] .uc-choice-tick',
       '.ui-card .uc-steplist-item[data-state="done"] .uc-steplist-mark',
       ".ui-card .uc-reveal-mark",
       ".ui-card .uc-response-tick",

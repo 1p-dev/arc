@@ -18,11 +18,13 @@ export type AnsweredTagProps = {
  * The tag an answered card carries, with the small round x ("Change answer")
  * that reopens it. The x is a real button with that accessible name; it is
  * absent when the card is read-only. `text` and `reopenable` are the names the
- * chat mount (chat/UiCardEntry.tsx) already uses.
+ * chat mount (chat/UiCardEntry.tsx) already uses. The tag is no live region: it
+ * is drawn with its word, which a screen reader does not announce, so the
+ * mount says the word through the card's footer region, there before it.
  */
 export default function AnsweredTag({ text, reopenable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
-    <span className="uc-answered" role="status" data-view="AnsweredTag">
+    <span className="uc-answered" data-view="AnsweredTag">
       <ChromeIcon name="check" size="sm" />
       {typeof text === "string" && text ? text : "Answered"}
       {reopenable && !readOnly ? (

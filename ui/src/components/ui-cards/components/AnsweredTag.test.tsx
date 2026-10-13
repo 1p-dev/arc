@@ -14,6 +14,13 @@ describe("AnsweredTag", () => {
     expect(h.onAction).toHaveBeenCalledWith({ name: "reopen" });
   });
 
+  // The accessibility audit of 2026-10-13 (lane cards-a11y), item 5: drawn with its word, a status region is not heard;
+  // the chat mount says the answer through the card's footer region, which is there before it (chat/UiCardEntry.tsx).
+  it("is no live region of its own", () => {
+    const { container } = render(<AnsweredTag {...host("tag")} />);
+    expect(container.querySelector('[role="status"], [aria-live]')).toBeNull();
+  });
+
   it("takes the card's own word and drops the x when read-only or not reopenable", () => {
     const { rerender } = render(<AnsweredTag {...host("tag", { readOnly: true })} text="Booked" />);
     expect(screen.getByText("Booked")).toBeInTheDocument();

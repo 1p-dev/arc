@@ -256,7 +256,9 @@ describe("the chat mount with a vault field", () => {
     expect(JSON.stringify(gateway.request.mock.calls)).not.toContain(TICKET);
     expect(String(sent.message)).not.toContain(TICKET_ID);
     expect(container.innerHTML).not.toContain(SECRET);
-    expect(await screen.findByText(/Stored in the vault/)).toBeInTheDocument();
+    // The field says it through its own region, and draws it for the eye.
+    expect(await screen.findByText(/Stored in the vault/, { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.getByText(/Stored in the vault/, { selector: ".uc-vault-saved" })).toBeInTheDocument();
   });
 
   it("keeps the card open with the server's reason when staging fails, and sends nothing", async () => {

@@ -206,6 +206,8 @@ const stripCards = (dialog: HTMLElement) => [...(strip(dialog)?.children ?? [])]
 const place = (dialog: HTMLElement) => dialog.querySelector(".uc-overlay-count")?.textContent ?? null;
 /** The card in place: the one a screen reader is given, and the keyboard reaches. */
 const inPlace = (dialog: HTMLElement) => stripCards(dialog).filter((card) => card.getAttribute("aria-hidden") !== "true");
+/** A flashcard's open control, which turns it and takes the keyboard: the card is a group named by its place (lane cards-a11y). */
+const openOf = (card: Element | undefined) => card?.querySelector(":scope > .uc-rcard-open") as HTMLElement;
 
 describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", () => {
   it("lays its cards out one after another in their own order, with no fan, from 320 to 699 px; the fan from 700", { timeout: 30000 }, async () => {
@@ -253,7 +255,8 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     const { dialog } = await openSites(12);
     expect(place(dialog)).toBe("1 / 12");
     expect(inPlace(dialog)).toHaveLength(1);
-    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Card 1 of 12");
+    // A card that only shows is named by its words and its place (lane cards-a11y).
+    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Site 1, Card 1 of 12");
     expect(inPlace(dialog)[0]).toHaveAttribute("tabindex", "0");
     for (const card of stripCards(dialog).slice(1)) {
       expect(card).toHaveAttribute("aria-hidden", "true");
@@ -281,7 +284,8 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     fireEvent.click(next);
     expect(scrolls.at(-1)).toEqual({ left: placeOf(1), behavior: "smooth" });
     expect(place(dialog)).toBe("2 / 12");
-    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Card 2 of 12");
+    // A card that only shows is named by its words and its place (lane cards-a11y).
+    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Site 2, Card 2 of 12");
     // The press keeps its focus (it is pressed again for the next card).
     expect(document.activeElement).toBe(next);
     fireEvent.click(previous);
@@ -322,7 +326,8 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     expect(place(dialog)).toBe("2 / 12");
     see({ 1: 0.3, 2: 0.7 });
     expect(place(dialog)).toBe("3 / 12");
-    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Card 3 of 12");
+    // A card that only shows is named by its words and its place (lane cards-a11y).
+    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Site 3, Card 3 of 12");
     // Nothing of the strip's layout was read while it moved: the observer reports, the strip reads nothing.
     expect(layoutReads).toBe(0);
     expect(scrolls).toHaveLength(0);
@@ -594,7 +599,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
 
   // The fan, at 700 px and over, on a touch screen (a tablet, a touch laptop): a sideways swipe on the opened card went
   // back a page at 768 and 1280 while that card was contained both ways.
-  const OPENED = '.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open])';
+  const OPENED = ".ui-card .uc-rcard:is([data-turn], [data-open])";
   for (const width of [768, 1280]) {
     it(`stops none on the fan's opened card at ${width} px: contained up and down only, nothing in the overlay stopping a swipe`, async () => {
       screenW.value = width;
@@ -603,7 +608,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
       expect(strip(dialog)).toBeNull();
       const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[1];
       fireEvent.click(card);
-      expect(card).toHaveAttribute("aria-pressed", "true");
+      expect(card.querySelector(":scope > .uc-rcard-open")).toHaveAttribute("aria-pressed", "true");
       const rules = allRules();
       expect(overscroll(card, rules)).toEqual({ x: "auto", y: "contain", from: { x: OPENED, y: OPENED } });
       // The whole overlay: the fan's stage and its bar, the view switch among them.
@@ -754,7 +759,8 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
     expect(place(dialog)).toBe("2 / 3 · Knew 1 · Not yet 0");
     expect(strip(dialog)?.scrollLeft).toBe(placeOf(1));
     for (const card of stripCards(dialog)) expect(card).toHaveAttribute("data-turn", "front");
-    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Card 2 of 3, press to turn over");
+    expect(inPlace(dialog)[0]).toHaveAttribute("aria-label", "Card 2 of 3");
+    expect(openOf(inPlace(dialog)[0])).toHaveAttribute("aria-label", "Question B, press to turn over");
   });
 
   it("turns the card in place with a tap or Enter, marks it with the tick, and steps to the next card not marked", async () => {
@@ -772,8 +778,9 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
     expect(scrolls.at(-1)).toEqual({ left: placeOf(1), behavior: "smooth" });
     expect(place(dialog)).toBe("2 / 3 · Knew 1 · Not yet 0");
     expect(inPlace(dialog)[0]).toHaveAttribute("data-turn", "front");
-    await waitFor(() => expect(document.activeElement).toBe(inPlace(dialog)[0]));
-    fireEvent.keyDown(inPlace(dialog)[0], { key: "Enter" });
+    await waitFor(() => expect(document.activeElement).toBe(openOf(inPlace(dialog)[0])));
+    // Enter on the open control, a native button, is its click.
+    fireEvent.click(openOf(inPlace(dialog)[0]));
     await waitFor(() => expect(inPlace(dialog)[0]).toHaveAttribute("data-turn", "back"));
   });
 
@@ -818,9 +825,9 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
       for (const key of ["ArrowRight", "ArrowLeft"]) expect(fireEvent.keyDown(field, { key }), key).toBe(true);
       expect(onChange).not.toHaveBeenCalled();
       expect(card).toHaveAttribute("data-turn", "back");
-      // From the card itself the arrows still mark it.
-      card.focus();
-      fireEvent.keyDown(card, { key: "ArrowRight" });
+      // From the card's own control the arrows still mark it.
+      openOf(card).focus();
+      fireEvent.keyDown(openOf(card), { key: "ArrowRight" });
       expect(onChange).toHaveBeenLastCalledWith({ a: "knew" });
     });
   }
@@ -873,7 +880,8 @@ describe("the tick and the cross on a flashcard's back (DECISIONS 96)", () => {
   for (const width of [390, 1280]) {
     it(`draws a cross (not yet) then a tick (knew it) as icons in the red and green tones, each word under its icon, at ${width} px`, { timeout: 15000 }, async () => {
       const { card } = await turned(width);
-      const marks = within(card).getAllByRole("button");
+      // The card's own open control (lane cards-a11y) is beside the marks, not one of them.
+      const marks = within(card).getAllByRole("button").filter((button) => !button.matches(".uc-rcard-open"));
       // Named by the words under them, in the order the arrow keys mark: Not yet on the left, Knew it on the right.
       expect(marks.map((b) => b.textContent)).toEqual(["Not yet", "Knew it"]);
       expect(within(card).getByRole("button", { name: "Not yet" })).toBe(marks[0]);

@@ -12,6 +12,9 @@ const PLANS = [
 
 const action = { event: { name: "choose", context: { card: "plans" } } };
 
+/** An option round its own control: the radio or the checkbox is the option's first child, beside its words (lane cards-a11y). */
+const optionOf = (control: HTMLElement) => control.closest(".uc-choice") as HTMLElement;
+
 describe("ChoiceCards", () => {
   it("is one tab stop with roving focus; Space picks and the footer names the selection", () => {
     const h = host("plans");
@@ -113,13 +116,14 @@ describe("ChoiceCards", () => {
       { value: "isarblick", title: "Hotel Isarblick", price: "£489", description: "By the river." },
     ];
     render(<ChoiceCards {...h} label="Stay" options={stays} columns={1} action={action} chooseLabel="Book" />);
-    const rows = screen.getAllByRole("radio");
+    const rows = screen.getAllByRole("radio").map(optionOf);
     expect(rows.map((r) => r.getAttribute("data-layout"))).toEqual(["row", "row"]);
     // A row with a picture draws it as a thumbnail; a row with none draws no box, its text first (DECISIONS 73).
     expect(rows[0].querySelector(":scope > figure.uc-figure")).toHaveAttribute("data-variant", "smallFeature");
     expect(screen.getByRole("img", { name: "A bright room" })).toBeInTheDocument();
     expect(rows[1].querySelector(".uc-figure, .uc-img-box")).toBeNull();
-    expect(rows[1].firstElementChild).toHaveClass("uc-choice-main");
+    expect(rows[1].firstElementChild).toHaveClass("uc-choice-control");
+    expect(rows[1].children[1]).toHaveClass("uc-choice-main");
     // The badge sits on the title's line, not in a corner; the price is the row's last part.
     const head = rows[0].querySelector(".uc-choice-head") as HTMLElement;
     expect(head.textContent).toBe("The LindenhofFree cancellation");
@@ -147,7 +151,7 @@ describe("ChoiceCards", () => {
     const { container } = render(<ChoiceCards {...host("plans")} options={plans} columns={3} />);
     const cards = [...container.querySelectorAll(".uc-choice")];
     const top = cards[1]?.querySelector(".uc-choice-top") as HTMLElement;
-    expect(cards[1]?.firstElementChild).toBe(top);
+    expect(cards[1]?.children[1]).toBe(top);
     expect(top.firstElementChild).toHaveClass("uc-text");
     expect(top.firstElementChild).toHaveAttribute("data-variant", "overline");
     expect(top.firstElementChild?.textContent).toBe("Most picked");
@@ -172,7 +176,7 @@ describe("ChoiceCards", () => {
     const { container } = render(<ChoiceCards {...host("stays")} options={stays} columns={2} action={action} chooseLabel="Book" prompt="Select a stay to book" />);
     const card = container.querySelector(".uc-choice") as HTMLElement;
     const parts = [...card.children].map((el) => el.className.split(" ")[0]);
-    expect(parts).toEqual(["uc-choice-pic", "uc-choice-title", "uc-choice-meta", "uc-choice-price", "uc-choice-meta"]);
+    expect(parts).toEqual(["uc-choice-control", "uc-choice-pic", "uc-choice-title", "uc-choice-meta", "uc-choice-price", "uc-choice-meta"]);
     expect(card.querySelector(".uc-choice-top")).toBeNull();
     expect(card.lastElementChild?.querySelector(".uc-badge")?.textContent).toBe("Free cancellation");
     expect(card.querySelector(".uc-choice-price")?.firstChild?.textContent).toBe("£612");
@@ -225,9 +229,9 @@ describe("ChoiceCards", () => {
       </ChoiceCards>,
     );
     const rows = screen.getAllByRole("radio");
-    expect(rows.map((row) => row.querySelector(".uc-choice-slot .slot")?.textContent)).toEqual(["07:15 to 10:05Fare rules", "09:40 to 14:55Fare rules"]);
+    expect(rows.map((row) => optionOf(row).querySelector(".uc-choice-slot .slot")?.textContent)).toEqual(["07:15 to 10:05Fare rules", "09:40 to 14:55Fare rules"]);
     // The option's own fields give way to the slot.
-    expect(rows[0]?.querySelector(".uc-choice-title")).toBeNull();
+    expect(optionOf(rows[0]).querySelector(".uc-choice-title")).toBeNull();
     // A click or a key on a control inside the slot is that control's: no pick.
     const toggle = screen.getAllByRole("button", { name: "Fare rules" })[1] as HTMLElement;
     fireEvent.click(toggle);
@@ -371,7 +375,7 @@ describe("ChoiceCards", () => {
       { value: "saffron", title: "Little Saffron" },
       { value: "harbour", title: "Harbour Noodle Bar" },
     ];
-    const detailOf = (row: HTMLElement) => row.querySelector(".uc-detail") as HTMLElement;
+    const detailOf = (row: HTMLElement) => optionOf(row).querySelector(".uc-detail") as HTMLElement;
     const detail = PLACES.map((place) => (
       <div key={place.value} className="more">
         <span>{place.title} hours</span>
@@ -440,7 +444,7 @@ describe("ChoiceCards", () => {
     it("draws a detail under the words of a row that draws its own fields", () => {
       render(<ChoiceCards {...host("places")} label="Restaurant" options={PLACES} columns={1} detail={detail} />);
       const rows = screen.getAllByRole("radio");
-      expect(rows[0].querySelector(".uc-choice-main > .uc-detail")).not.toBeNull();
+      expect(optionOf(rows[0]).querySelector(".uc-choice-main > .uc-detail")).not.toBeNull();
     });
 
     it("draws no detail on cards: the canon refuses one there, and the view ignores it", () => {

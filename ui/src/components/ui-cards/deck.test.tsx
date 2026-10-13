@@ -84,7 +84,7 @@ describe("the items deck", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Open / }));
     await screen.findByRole("dialog");
     await new Promise((resolve) => setTimeout(resolve, 120));
-    fireEvent.click(screen.getByRole("button", { name: `Card 2 of ${items.length}` }));
+    fireEvent.click(screen.getByRole("group", { name: `Card 2 of ${items.length}` }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     });

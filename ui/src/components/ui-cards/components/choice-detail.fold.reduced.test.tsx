@@ -81,7 +81,7 @@ describe("the fold after the answer under reduced motion (DECISIONS 69)", () => 
     );
     const { rerender } = render(view(placesCard("open", 1)));
     await screen.findByText("Little Saffron");
-    const detail = screen.getAllByRole("radio")[0].querySelector(".uc-detail") as HTMLElement;
+    const detail = screen.getAllByRole("radio")[0].closest(".uc-choice")?.querySelector(".uc-detail") as HTMLElement;
     expect(detail.style.height).toBe("auto");
 
     const scroller = screen.getByTestId("scroller");

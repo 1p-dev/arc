@@ -42,6 +42,8 @@ function deck(props: Partial<Parameters<typeof CardStack>[0]> = {}) {
 
 /** The opened card: the one the fan shows whole. */
 const opened = () => document.querySelector<HTMLElement>(".uc-fan-card[data-turn]");
+/** A card's open control, which turns the opened one: the card is a group named by its place (lane cards-a11y). */
+const openOf = (card: Element | null) => card?.querySelector(":scope > .uc-rcard-open") as HTMLElement;
 
 async function open() {
   fireEvent.click(screen.getByRole("button", { name: "Open Spanish" }));
@@ -53,15 +55,16 @@ describe("a deck that turns over", () => {
     deck({ value: { a: "knew" } });
     const dialog = await open();
     const card = opened() as HTMLElement;
-    expect(card).toHaveAttribute("aria-label", "Card 2 of 3, press to turn over");
+    expect(card).toHaveAttribute("aria-label", "Card 2 of 3");
+    expect(openOf(card)).toHaveAttribute("aria-label", "Front B, press to turn over");
     expect(card).toHaveAttribute("data-turn", "front");
-    expect(card).toHaveAttribute("aria-pressed", "false");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "false");
     const covered = [...dialog.querySelectorAll<HTMLElement>(".uc-fan-card")].filter((each) => each !== card);
     expect(covered).toHaveLength(2);
     for (const each of covered) {
       expect(each).toHaveAttribute("inert");
       expect(each).toHaveAttribute("aria-hidden", "true");
-      expect(each).toHaveAttribute("tabindex", "-1");
+      expect(openOf(each)).toHaveAttribute("tabindex", "-1");
     }
     // The marked card says so.
     expect(covered.find((each) => each.getAttribute("aria-label")?.startsWith("Card 1"))).toHaveAttribute("aria-label", "Card 1 of 3, knew it");
@@ -70,7 +73,8 @@ describe("a deck that turns over", () => {
   it("opens the first card when none is marked, and every card is marked: a fresh round", async () => {
     deck({ value: { a: "knew", b: "not-yet", c: "knew" } });
     await open();
-    expect(opened()).toHaveAttribute("aria-label", "Card 1 of 3, knew it, press to turn over");
+    expect(opened()).toHaveAttribute("aria-label", "Card 1 of 3, knew it");
+    expect(openOf(opened())).toHaveAttribute("aria-label", "Front A, press to turn over");
   });
 
   it("turns the opened card on a tap, Enter or Space, one face in the page at a time", async () => {
@@ -83,13 +87,15 @@ describe("a deck that turns over", () => {
     await waitFor(() => expect(within(card).getByText("Back A")).toBeInTheDocument());
     expect(within(card).queryByText("Front A")).toBeNull();
     expect(card).toHaveAttribute("data-turn", "back");
-    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
     // The side's box is the polite region: the back is said as it turns, and the marks under it are not.
     expect(card.querySelector(".uc-rcard-side")).toHaveAttribute("aria-live", "polite");
-    fireEvent.keyDown(card, { key: "Enter" });
+    // Enter and Space on the card's open control, a native button, are its click, which comes up to the card.
+    expect(openOf(card).tagName).toBe("BUTTON");
+    fireEvent.click(openOf(card));
     await waitFor(() => expect(within(card).getByText("Front A")).toBeInTheDocument());
     expect(screen.queryByText("Back A")).toBeNull();
-    fireEvent.keyDown(card, { key: " " });
+    fireEvent.click(openOf(card));
     await waitFor(() => expect(within(card).getByText("Back A")).toBeInTheDocument());
   });
 
@@ -111,7 +117,7 @@ describe("a deck that turns over", () => {
         {FRONTS}
       </CardStack>,
     );
-    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 3 of 3, press to turn over"));
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 3 of 3"));
     expect(opened()).toHaveAttribute("data-turn", "front");
     fireEvent.click(opened() as HTMLElement);
     await within(opened() as HTMLElement).findByText("Back C");

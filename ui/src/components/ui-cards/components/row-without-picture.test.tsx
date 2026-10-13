@@ -74,7 +74,8 @@ describe("a row with no picture", () => {
     const rows = (places.data.rows as Data[]).map((row, index) => (index === 0 ? row : (withoutPictures(row) as Data)));
     const container = draw(places, { ...places.data, rows }, "ui_placesnopicture0001");
 
-    const options = [...container.querySelectorAll('[role="radio"]')];
+    // Each option round its own radio, which sits beside its words (lane cards-a11y).
+    const options = [...container.querySelectorAll('[role="radio"]')].map((radio) => radio.closest(".uc-choice") as Element);
     expect(options).toHaveLength(3);
     // The row that has a picture keeps its thumbnail as before.
     const pictured = options[0].querySelector('figure.uc-figure[data-variant="smallFeature"]');

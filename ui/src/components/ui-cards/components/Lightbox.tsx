@@ -419,7 +419,8 @@ export default function Lightbox({ pictures: given, index: first, opener, onClos
           {count > 1 ? `${at + 1} / ${count}` : ""}
         </span>
         <span className="uc-lightbox-tools">
-          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom out" onClick={() => zoom.current?.zoomOut()} disabled={scale <= 1}>
+          {/* Held, not disabled, at the fitted size: a disabled button drops the focus it holds, and the trap with it. */}
+          <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom out" onClick={() => scale > 1 && zoom.current?.zoomOut()} aria-disabled={scale <= 1 ? "true" : undefined}>
             <ChromeIcon name="minus" />
           </button>
           <button type="button" className="uc-btn" data-size="icon" aria-label="Zoom in" onClick={() => zoom.current?.zoomIn()}>

@@ -11,6 +11,9 @@ import UiSurface from "../UiSurface";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 
+/** An option round its own control: the radio or the checkbox sits beside the option's words and links (lane cards-a11y). */
+const optionOf = (control: Element | undefined) => control?.closest(".uc-choice") as HTMLElement;
+
 const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../../runtime/assets/ui-cards/recipes/rows-that-open.json"), "utf8")) as {
   title: string;
   components: CardSpec["components"];
@@ -51,7 +54,7 @@ describe("a choice row's detail through the real surface", () => {
     await screen.findByText("Little Saffron");
     const rows = screen.getAllByRole("radio");
     expect(rows).toHaveLength(3);
-    const details = rows.map((row) => row.querySelector(".uc-detail") as HTMLElement);
+    const details = rows.map((row) => optionOf(row).querySelector(".uc-detail") as HTMLElement);
     // Bound per row, as the row template is: each row's own hours and its own call.
     expect(details.map((detail) => detail.querySelector('.uc-text[data-variant="caption"]')?.textContent)).toEqual([
       "Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00",

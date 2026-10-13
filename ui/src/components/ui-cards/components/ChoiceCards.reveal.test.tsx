@@ -78,7 +78,9 @@ describe("a question's answer before the pick", () => {
   it("draws exactly the markup of the same choice with no reveal: nothing of the answer is in the page", async () => {
     const first = render(<UiSurface card={question()} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("Dubrovnik");
-    const withReveal = first.container.innerHTML;
+    // Each draw numbers its options' ids afresh (ChoiceCards.tsx): the markup is compared without the numbers.
+    const unnumbered = (html: string) => html.replace(/choices-\d+/g, "choices-n");
+    const withReveal = unnumbered(first.container.innerHTML);
     first.unmount();
     const bare = recipe.components.map((component) => {
       if (component.component !== "ChoiceCards") return component;
@@ -88,7 +90,7 @@ describe("a question's answer before the pick", () => {
     const { reveal: _data, ...dataWithout } = recipe.data;
     const second = render(<UiSurface card={{ ...question({}, {}, bare), data: dataWithout }} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("Dubrovnik");
-    expect(withReveal).toBe(second.container.innerHTML);
+    expect(withReveal).toBe(unnumbered(second.container.innerHTML));
     expect(withReveal).not.toMatch(/Grand Harbour|data-reveal|uc-reveal/);
   });
 });

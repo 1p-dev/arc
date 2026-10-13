@@ -113,7 +113,8 @@ function draw(card: CardRecord, answered?: string) {
   return { ...result, redraw: (c: CardRecord, a?: string) => result.rerender(view(c, a)) };
 }
 
-const detailOf = (name: string) => screen.getByRole("radio", { name: new RegExp(name) }).querySelector(".uc-detail") as HTMLElement;
+/** The row's detail, beside the row's own radio (lane cards-a11y). */
+const detailOf = (name: string) => screen.getByRole("radio", { name: new RegExp(name) }).closest(".uc-choice")?.querySelector(".uc-detail") as HTMLElement;
 
 describe("a picked row's detail folds after the answer (DECISIONS 69)", () => {
   it("folds the open detail when the card is answered, with the move it opened with, and shows it again when the card is reopened", async () => {

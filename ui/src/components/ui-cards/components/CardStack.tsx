@@ -1,4 +1,4 @@
-import { Children, isValidElement, memo, type CSSProperties, type KeyboardEvent as KeyPress, type MouseEvent as Press, type PointerEvent as PointerPress, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, isValidElement, memo, type CSSProperties, type MouseEvent as Press, type PointerEvent as PointerPress, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { motion } from "framer-motion";
 
@@ -56,6 +56,23 @@ const OWN_KEYS =
 const openSnap = (strip: HTMLElement) => strip.querySelectorAll(":scope > [data-far]").forEach((card) => card.removeAttribute("data-far"));
 
 type Item = { id: string; node: ReactNode };
+
+/**
+ * A card's name from its own words: its heading, else its first text. A face is drawn from any components, so it is read
+ * from the deck's faces as drawn, at the press that opens the fan (no layout is read, only the words).
+ */
+function faceTitle(card: Element): string {
+  const words = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  const heading = words(card.querySelector("h1,h2,h3,h4,h5,h6"));
+  if (heading) return heading;
+  // The first words drawn, whole: the element holding the first text, since a line's words come in several pieces.
+  const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const line = node.parentElement;
+    if (node.textContent?.trim() && line && !line.closest("[aria-hidden=true]")) return words(line);
+  }
+  return "";
+}
 
 /**
  * A card of the deck: its picture with the item's details below it (DECISIONS 44). The width is fixed;
@@ -244,6 +261,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // The fan's own controls (its bar, an opened card's marks and links) pressed on a touch screen, fitted as the card's are.
   useHitAreas(overlay, open);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  /** Where a card takes keyboard focus: its open control, or the card itself (a phone's card that only shows). */
+  const focusCard = (cardId: string | null | undefined) => {
+    const card = cardId ? cardRefs.current[cardId] : null;
+    (card?.querySelector<HTMLElement>(":scope > .uc-rcard-open") ?? card)?.focus({ preventScroll: true });
+  };
   const closing = useRef(false);
   const centredRef = useRef(false);
   centredRef.current = centred;
@@ -296,10 +318,19 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
 
   // The opened card is as wide as the chat column the deck sits in (DECISIONS 54), measured when the fan opens.
   const [openW, setOpenW] = useState(CARD_W);
+  // Each card's name from its face (`faceTitle`), read with the deck's faces at the press that opens the fan.
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const deckOrder = useRef<Item[]>([]);
   const measure = () => {
     // Read in the press, before anything is drawn for the fan: the deck's faces as they are now, so the fan's cards are
     // as tall as the deck's (a face that changed size since the last measure, such as a picture that settled, is caught).
     setCardH(tallestFace(deckBtn.current));
+    const named: Record<string, string> = {};
+    deckBtn.current?.querySelectorAll(":scope > .uc-rcard").forEach((card, i) => {
+      const it = deckOrder.current[i];
+      if (it) named[it.id] = faceTitle(card);
+    });
+    setTitles(named);
     const r = deckBtn.current?.getBoundingClientRect();
     if (r) setDeckRect({ left: r.left, top: r.top });
     const column = deckBtn.current?.closest(".uc-mount") ?? deckBtn.current?.parentElement?.parentElement;
@@ -480,7 +511,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           setTurned(false);
           setFocus(best);
           // Keyboard focus on the card that left goes with the card that came (it is out of reach once it has gone).
-          if (box.contains(document.activeElement)) cardRefs.current[best]?.focus({ preventScroll: true });
+          if (box.contains(document.activeElement)) focusCard(best);
         }
       },
       { root: box, threshold: [0, 0.25, 0.5, 0.75, 0.99, 1] },
@@ -553,7 +584,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
         const at = items.findIndex((it) => it.id === focusRef.current);
         stepRef.current?.(e.key === "Home" ? 0 : e.key === "End" ? n - 1 : at + (e.key === "ArrowRight" ? 1 : -1), true);
       } else if (e.key === "Tab" && overlay.current) {
-        const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]')).filter((node) => !node.closest("[inert]"));
+        const nodes = Array.from(overlay.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]')).filter((node) => node.tabIndex >= 0 && !node.closest("[inert]"));
         if (!nodes.length) return;
         const i = nodes.indexOf(document.activeElement as HTMLElement);
         if (e.shiftKey && i <= 0) {
@@ -568,8 +599,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     window.addEventListener("keydown", k);
     const top = focusRef.current ?? items[items.length - 1]?.id;
     const t = setTimeout(() => {
-      const first = top ? cardRefs.current[top] : null;
-      if (first && overlay.current?.contains(document.activeElement) !== true) first.focus({ preventScroll: true });
+      if (overlay.current?.contains(document.activeElement) !== true) focusCard(top);
     }, 420);
     return () => {
       window.removeEventListener("keydown", k);
@@ -625,7 +655,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     const left = card.offsetLeft - (box.clientWidth - card.offsetWidth) / 2;
     if (typeof box.scrollTo === "function") box.scrollTo({ left, behavior: reduce ? "instant" : "smooth" });
     else box.scrollLeft = left;
-    if (withFocus) card.focus({ preventScroll: true });
+    if (withFocus) focusCard(cardId);
   };
   /** One card along, or to a card by its place; nothing past either end. */
   const step = (to: number, withFocus = false) => {
@@ -649,7 +679,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     if (following && stripRef.current) goTo(following, true);
     else if (following) {
       setFocus(following);
-      requestAnimationFrame(() => cardRefs.current[following]?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => focusCard(following));
     } else {
       toDone.current = true;
       close();
@@ -673,7 +703,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
     if (open && stripRef.current) goTo(items[0].id);
     else if (open) setFocus(items[0].id);
     // The press leaves with the marks: focus goes to the first card, or to the deck.
-    requestAnimationFrame(() => (open ? cardRefs.current[items[0].id] : deckBtn.current)?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => (open ? focusCard(items[0].id) : deckBtn.current?.focus({ preventScroll: true })));
   };
   // Small and quiet, under the deck beside the counts or the result, and in the fan's bar.
   const restartButton = knew + notYet > 0 && (marking || props.reopen) ? <PlainButton className="uc-restart" label="Start over" variant="borderless" size="sm" onClick={startOver} /> : null;
@@ -720,6 +750,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // On top of the deck: the chosen card, or on a deck that turns over the card to study next, the first not marked
   // (DECISIONS 93), so the card a tap opens is the one the deck shows.
   const ord = orderFor(flip ? (unmarked(marks) ?? null) : chosen);
+  deckOrder.current = ord;
   // The fan keeps the order it was laid out in while it closes: Choose puts the chosen card on top of the deck as the
   // cards go back, and moves none of them to another place in the fan while the blur leaves (DECISIONS 87). A deck that
   // turns over lays its fan out in the cards' own order.
@@ -733,35 +764,37 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const spill = deckSpill(n, cardH);
   const sized = { "--uc-card-h": `${cardH}px` } as CSSProperties;
 
-  // A press, Enter or Space on a card in the fan or the grid opens it, or puts the opened card back. A key on what the
-  // opened card holds (its links, its page) is that control's, not the fan's.
-  const pressCard = (cardId: string) => {
-    const toggle = () => {
-      if (closing.current) return;
-      // The opened card of a deck that turns over is turned by its press; another card opens it.
-      if (flip && focus === cardId) void turnCard();
-      else {
-        setTurned(false);
-        setFocus(focus === cardId ? null : cardId);
-      }
-    };
-    return {
-      onClick: (e: Press) => {
-        e.stopPropagation();
-        toggle();
-      },
-      onKeyDown: (e: KeyPress) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          toggle();
-        }
-      },
-    };
+  // A press on a card in the fan or the grid opens it, or puts the opened card back; Enter and Space reach it from the
+  // card's open control, whose click comes up to the card. A key on what the opened card holds (its links, its page) is
+  // that control's, not the fan's.
+  const pressCard = (cardId: string) => (e: Press) => {
+    e.stopPropagation();
+    if (closing.current) return;
+    // The opened card of a deck that turns over is turned by its press; another card opens it.
+    if (flip && focus === cardId) void turnCard();
+    else {
+      setTurned(false);
+      setFocus(focus === cardId ? null : cardId);
+    }
   };
 
-  /** A card's name to a screen reader: its place, and on a deck that is marked, its mark; the opened one says it turns. */
-  const label_ = (it: Item, i = items.indexOf(it)) =>
-    `Card ${i + 1} of ${n}${marks[it.id] ? `, ${marks[it.id] === KNEW ? "knew it" : "not yet"}` : ""}${flip && focus === it.id ? ", press to turn over" : ""}`;
+  /** A card's place, the name of the group it is: and on a deck that is marked, its mark. */
+  const place = (it: Item, i = items.indexOf(it)) => `Card ${i + 1} of ${n}${marks[it.id] ? `, ${marks[it.id] === KNEW ? "knew it" : "not yet"}` : ""}`;
+  /**
+   * A card's open control: a button laid over the card and named by the card's own words (its heading, else its first
+   * text), pressed while the card is open (or, on a deck that turns over, turned); the opened one says it turns. A card
+   * is a group, so a link, a picture or Choose on it sits beside this button rather than inside it (dev-skills/accessibility).
+   * A press goes through it to the card, which takes the pointer as it always did.
+   */
+  const opener = (it: Item, pressed: boolean, reach: number) => (
+    <button
+      type="button"
+      className="uc-rcard-open"
+      tabIndex={reach}
+      aria-pressed={pressed ? "true" : "false"}
+      aria-label={`${titles[it.id] || place(it)}${flip && focus === it.id ? ", press to turn over" : ""}`}
+    />
+  );
 
   // A card's face: on the deck never opened; in the fan or the grid, opened when it is the focused card. A deck that turns
   // over draws one side of the opened card in a box that turns whole, the card's surface with it: the back once it is
@@ -973,11 +1006,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                         <div
                           key={it.id}
                           className="uc-rcard"
-                          role={flip ? "button" : "group"}
-                          tabIndex={inHand ? 0 : -1}
-                          aria-label={label_(it, i)}
+                          role="group"
+                          // A card that only shows takes the keyboard itself, named by its words and its place; a
+                          // flashcard's open control takes it.
+                          tabIndex={flip ? undefined : inHand ? 0 : -1}
+                          aria-label={flip || !titles[it.id] ? place(it, i) : `${titles[it.id]}, ${place(it, i)}`}
                           aria-hidden={inHand ? undefined : "true"}
-                          aria-pressed={flip ? (inHand && turned ? "true" : "false") : undefined}
                           data-turn={flip ? (inHand && turned ? "back" : "front") : undefined}
                           data-open={flip ? undefined : ""}
                           data-flip={flip ? "" : undefined}
@@ -992,13 +1026,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                             if (!inHand) goTo(it.id);
                             else if (flip) void turnCard();
                           }}
-                          onKeyDown={(e) => {
-                            if (flip && inHand && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                              e.preventDefault();
-                              void turnCard();
-                            }
-                          }}
                         >
+                          {flip ? opener(it, inHand && turned, inHand ? 0 : -1) : null}
                           {/* What a card holds is out of reach until it is in place; the card itself still takes a tap and a swipe. */}
                           <div className="uc-strip-body" {...(inHand ? {} : { inert: "" })}>
                             {flip ? turnFace(it, inHand) : face(it, true)}
@@ -1048,11 +1077,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                         <motion.div
                           key={it.id}
                           className="uc-rcard uc-fan-card"
-                          role="button"
-                          tabIndex={covered ? -1 : 0}
-                          aria-pressed={(flip ? focused && turned : focused) ? "true" : "false"}
+                          role="group"
+                          aria-label={place(it)}
+                          data-open={!flip && focused ? "" : undefined}
                           data-turn={flip && focused ? (turned ? "back" : "front") : undefined}
-                          aria-label={label_(it)}
                           aria-hidden={covered ? "true" : undefined}
                           data-flip={flip ? "" : undefined}
                           data-behind={flip && covered ? "" : undefined}
@@ -1074,8 +1102,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                           initial={false}
                           animate={{ transform: centred ? poseTransform(p.x, p.y, p.rotate) : poseTransform(s.x, s.y, s.r), opacity: centred && covered ? 0 : 1 }}
                           transition={fade}
-                          {...pressCard(it.id)}
+                          onClick={pressCard(it.id)}
                         >
+                          {opener(it, flip ? focused && turned : focused, covered ? -1 : 0)}
                           {face(it, focused)}
                         </motion.div>
                       );
@@ -1090,18 +1119,18 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                       <div
                         key={it.id}
                         className="uc-rcard"
-                        role="button"
-                        tabIndex={0}
-                        aria-pressed={(flip ? focused && turned : focused) ? "true" : "false"}
+                        role="group"
+                        aria-label={place(it, i)}
+                        data-open={!flip && focused ? "" : undefined}
                         data-turn={flip && focused ? (turned ? "back" : "front") : undefined}
-                        aria-label={label_(it, i)}
                         data-flip={flip ? "" : undefined}
                         ref={(el) => {
                           cardRefs.current[it.id] = el;
                         }}
                         style={{ borderRadius: 20, boxShadow: focused ? shadowLift : shadow }}
-                        {...pressCard(it.id)}
+                        onClick={pressCard(it.id)}
                       >
+                        {opener(it, flip ? focused && turned : focused, 0)}
                         {face(it, focused)}
                       </div>
                     );

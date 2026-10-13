@@ -87,6 +87,8 @@ function deck(props: Partial<Parameters<typeof CardStack>[0]> = {}) {
 }
 
 const opened = () => document.querySelector<HTMLElement>(".uc-fan-card[data-turn]");
+/** The opened card's open control, which turns it and takes keyboard focus: the card is a group named by its place (lane cards-a11y). */
+const openOf = (card: Element | null) => card?.querySelector(":scope > .uc-rcard-open") as HTMLElement;
 const deckCards = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>(".uc-deck .uc-rcard")];
 /** The top card of the deck: the last drawn, over the rest. */
 const topCard = (container: HTMLElement) => deckCards(container).at(-1) as HTMLElement;
@@ -171,7 +173,8 @@ describe("the stack behind the top card (DECISIONS 93, fault 3)", () => {
   it("opens the top card: the one the deck shows is the one the fan opens", async () => {
     const { container } = deck({ value: { a: "knew" } });
     await open(container);
-    expect(opened()).toHaveAttribute("aria-label", "Card 2 of 3, press to turn over");
+    expect(opened()).toHaveAttribute("aria-label", "Card 2 of 3");
+    expect(openOf(opened())).toHaveAttribute("aria-label", expect.stringMatching(/, press to turn over$/));
     expect(opened()).toHaveTextContent("Question B");
   });
 
@@ -245,19 +248,19 @@ describe("the deck's answer (DECISIONS 93, the confusion)", () => {
     }
     const { container } = render(<Bound />, { wrapper });
     await open(container);
-    // Card 1: turned by Enter, marked by its button.
-    fireEvent.keyDown(opened() as HTMLElement, { key: "Enter" });
+    // Card 1: turned by its open control (Enter on a native button is its click), marked by its button.
+    fireEvent.click(openOf(opened()));
     const knew = await within(opened() as HTMLElement).findByRole("button", { name: "Knew it" });
     knew.focus();
     fireEvent.click(knew);
-    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 2 of 3, press to turn over"));
-    await waitFor(() => expect(document.activeElement).toBe(opened()));
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 2 of 3"));
+    await waitFor(() => expect(document.activeElement).toBe(openOf(opened())));
     // Card 2: turned, marked from the keyboard with the arrow; focus follows to card 3.
-    fireEvent.keyDown(opened() as HTMLElement, { key: "Enter" });
+    fireEvent.click(openOf(opened()));
     await within(opened() as HTMLElement).findByRole("button", { name: "Not yet" });
     fireEvent.keyDown(window, { key: "ArrowLeft" });
-    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 3 of 3, press to turn over"));
-    await waitFor(() => expect(document.activeElement).toBe(opened()));
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 3 of 3"));
+    await waitFor(() => expect(document.activeElement).toBe(openOf(opened())));
     expect(document.activeElement).not.toBe(document.body);
   });
 
@@ -315,7 +318,7 @@ describe("Start over (DECISIONS 93, the operator's addition)", () => {
         {FRONTS}
       </CardStack>,
     );
-    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 1 of 3, press to turn over"));
+    await waitFor(() => expect(opened()).toHaveAttribute("aria-label", "Card 1 of 3"));
     expect(opened()).toHaveAttribute("data-turn", "front");
     expect(within(dialog.querySelector(".uc-overlay-bar") as HTMLElement).queryByRole("button", { name: "Start over" })).toBeNull();
   });

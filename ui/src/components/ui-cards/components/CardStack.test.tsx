@@ -23,6 +23,9 @@ function cards() {
 
 const action = { event: { name: "pick", context: { from: "search" } } };
 
+/** A card's open control: a card in the fan is a group named by its place, round a button named by its words (lane cards-a11y). */
+const openOf = (card: Element) => card.querySelector(":scope > .uc-rcard-open") as HTMLElement;
+
 describe("CardStack", () => {
   it("writes the card's summary under the stack, its first part strong, and counts the cards when there is none (recipes batch 2, J)", () => {
     const { container, unmount } = render(
@@ -77,7 +80,8 @@ describe("CardStack", () => {
     const dialog = await screen.findByRole("dialog", { name: "3 car sites" });
     expect(deck).toHaveAttribute("aria-expanded", "true");
     expect(document.documentElement.getAttribute("data-uc-lock")).toBe("true");
-    expect(dialog.querySelectorAll('[role="button"][aria-label^="Card "]')).toHaveLength(3);
+    const fanned = [...dialog.querySelectorAll('[role="group"][aria-label^="Card "]')];
+    expect(fanned.map((card) => openOf(card).getAttribute("aria-label"))).toEqual(["First site", "Second site", "Third site"]);
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
@@ -198,12 +202,12 @@ describe("CardStack", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
     const dialog = await screen.findByRole("dialog");
-    const card = screen.getByRole("button", { name: "Card 2 of 3" });
-    fireEvent.click(card);
-    expect(card).toHaveAttribute("aria-pressed", "true");
+    const card = screen.getByRole("group", { name: "Card 2 of 3" });
+    fireEvent.click(openOf(card));
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Choose" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(card).toHaveAttribute("aria-pressed", "false");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
     expect(screen.getByRole("dialog")).toBe(dialog);
     fireEvent.click(dialog.querySelector(".uc-fan-stage") as HTMLElement);
@@ -224,24 +228,24 @@ describe("CardStack", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
       const dialog = await screen.findByRole("dialog", { name: "3 car sites" });
-      const card = screen.getByRole("button", { name: "Card 2 of 3" });
+      const card = screen.getByRole("group", { name: "Card 2 of 3" });
       fireEvent.click(card);
-      expect(card).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getAllByRole("button", { name: /^Card \d of 3$/ })).toEqual([card]);
+      expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getAllByRole("group", { name: /^Card \d of 3$/ })).toEqual([card]);
       const others = [...dialog.querySelectorAll<HTMLElement>(".uc-fan-card")].filter((other) => other !== card);
       expect(others).toHaveLength(2);
       for (const other of others) {
         expect(other).toHaveAttribute("aria-hidden", "true");
-        expect(other).toHaveAttribute("tabindex", "-1");
+        expect(openOf(other)).toHaveAttribute("tabindex", "-1");
         // A tap where a hidden card lies reaches the stage behind it, which puts the opened card back.
         expect(other.style.pointerEvents).toBe("none");
       }
       fireEvent.keyDown(window, { key: "Escape" });
-      expect(card).toHaveAttribute("aria-pressed", "false");
-      expect(screen.getAllByRole("button", { name: /^Card \d of 3$/ })).toHaveLength(3);
+      expect(openOf(card)).toHaveAttribute("aria-pressed", "false");
+      expect(screen.getAllByRole("group", { name: /^Card \d of 3$/ })).toHaveLength(3);
       for (const other of others) {
         expect(other).not.toHaveAttribute("aria-hidden");
-        expect(other).toHaveAttribute("tabindex", "0");
+        expect(openOf(other)).toHaveAttribute("tabindex", "0");
       }
       view.unmount();
     }
@@ -260,7 +264,7 @@ describe("CardStack", () => {
     await screen.findByRole("dialog");
     // Let the fan land before choosing, so the return journey runs.
     await new Promise((r) => setTimeout(r, 120));
-    fireEvent.click(screen.getByRole("button", { name: "Card 2 of 3" }));
+    fireEvent.click(screen.getByRole("group", { name: "Card 2 of 3" }));
     fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     expect(h.onAction).toHaveBeenCalledWith({ name: "pick", context: { from: "search", value: "r2" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
@@ -278,7 +282,7 @@ describe("CardStack", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
     await screen.findByRole("dialog");
-    fireEvent.click(screen.getByRole("button", { name: "Card 1 of 3" }));
+    fireEvent.click(screen.getByRole("group", { name: "Card 1 of 3" }));
     expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
   });
 
@@ -320,9 +324,9 @@ describe("CardStack", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open 3 cars" }));
     const dialog = await screen.findByRole("dialog", { name: "3 cars" });
     expect(dialog.querySelectorAll("button.uc-img-open")).toHaveLength(0);
-    const card = screen.getByRole("button", { name: "Card 2 of 3" });
+    const card = screen.getByRole("group", { name: "Card 2 of 3" });
     fireEvent.click(card);
-    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
     // Opened: as wide as the column the deck sits in, and its picture opens full screen.
     expect(card.style.width).toBe("680px");
     expect(card.querySelectorAll("button.uc-img-open")).toHaveLength(1);
@@ -330,7 +334,7 @@ describe("CardStack", () => {
     fireEvent.click(card.querySelector("button.uc-img-open") as Element);
     expect(await screen.findByRole("dialog", { name: "Arden" })).toBeInTheDocument();
     // The picture's own click never closes or refocuses the fan around it.
-    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
     column.remove();
   });
 });

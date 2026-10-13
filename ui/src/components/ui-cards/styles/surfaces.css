@@ -85,7 +85,7 @@
 }
 
 /* ── Selection: a lift and a soft ring, drawn on the item so it never sits behind a neighbour ── */
-.ui-card .uc-sel:is([aria-checked="true"], [aria-selected="true"]) {
+.ui-card .uc-sel[data-checked] {
   background: var(--uc-surface);
   color: var(--uc-fg);
   box-shadow: var(--uc-sh-raised), var(--uc-sel-ring);

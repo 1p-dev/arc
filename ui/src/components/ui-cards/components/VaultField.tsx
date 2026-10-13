@@ -106,7 +106,8 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
         </div>
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (
-            <motion.div key="stored" className="uc-vault-saved" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            // While the field's own region says it (below), the words are drawn for the eye only.
+            <motion.div key="stored" className="uc-vault-saved" aria-hidden={stored ? "true" : undefined} initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <SuccessTick reduce={reduce} />
               Stored in the vault{savedAs}
             </motion.div>
@@ -139,6 +140,11 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             </motion.div>
           )}
         </AnimatePresence>
+        {/* A capture is said through a region that is there, empty, before it: one drawn with its words is not heard. A
+            field drawn with its secret already stored (a reopened card) says nothing new. */}
+        <span role="status" className="uc-sr">
+          {stored ? `Stored in the vault${savedAs}` : ""}
+        </span>
         {refused && !captured ? (
           <span className="uc-field-check" role="alert">
             <ChromeIcon name="circle-alert" size="sm" />

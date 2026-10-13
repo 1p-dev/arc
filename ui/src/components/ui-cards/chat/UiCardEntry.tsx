@@ -306,6 +306,44 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
     return () => cancelAnimationFrame(raf);
   }, [refocus]);
 
+  const owner = record ? record.sessionKey === sessionKey : false;
+  const settled = record ? record.state === "answered" || record.state === "closed" : false;
+  const sending = activePress !== null && !activePress.refusal;
+  const readOnly = !record || !owner || settled || record.state === "pending" || sending;
+  // The tag is for a card that waited for input. A card that only shows something has nothing to answer or close:
+  // a close that reached it (a runtime before the fix) changes nothing on screen.
+  const tag = record && settled && asksForInput(record) ? (record.state === "closed" ? "closed" : "answered") : null;
+
+  // Where keyboard focus was last in the card (the chunk's views draw no focus of their own): the press that answers it
+  // disables its button and turns the fields into their answers, and a focused control that is disabled or unmounted
+  // drops focus to the page. As the card locks, focus that went with such a control comes to the card's answered tag,
+  // else its heading, made focusable for it, never to the page (dev-skills/accessibility).
+  const lastFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const card = frame.current;
+    const held = lastFocus.current;
+    const active = document.activeElement;
+    if (!card || !held || !readOnly || (active !== held && active !== document.body && active !== null)) return;
+    if (held.isConnected && card.contains(held) && !held.matches(":disabled") && !held.closest('[aria-hidden="true"],[inert]')) return;
+    const home = card.querySelector<HTMLElement>('[data-view="AnsweredTag"]') ?? card.querySelector<HTMLElement>("h1,h2,h3,h4,h5,h6") ?? card;
+    if (!home.hasAttribute("tabindex")) home.setAttribute("tabindex", "-1");
+    lastFocus.current = home;
+    home.focus({ preventScroll: true });
+  });
+
+  // The tag's word, said once through the card's footer region, which is there before it (a region drawn with its words
+  // is not heard), as the press's line is said: the card's title and the word ("Delete the draft?: answered"). Only when
+  // the card is answered or closed in front of the person, never for a tag drawn with the card from history or on a
+  // later mount.
+  const [said, setSaid] = useState<string | null>(null);
+  const drawnTag = useRef<string | null | undefined>(undefined);
+  const title = record?.title;
+  useEffect(() => {
+    if (!drawn) return;
+    if (drawnTag.current !== undefined && tag !== drawnTag.current) setSaid(tag && title ? `${title}: ${tag}` : tag);
+    drawnTag.current = tag;
+  }, [drawn, tag, title]);
+
   // The thread mounts a card only once its call's result names it (AssistantMessage.tsx); anything else draws nothing.
   if (!uiId) return null;
   if (load.status === "missing") return null;
@@ -317,14 +355,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
     );
   }
 
-  const owner = record ? record.sessionKey === sessionKey : false;
-  const settled = record ? record.state === "answered" || record.state === "closed" : false;
-  const sending = activePress !== null && !activePress.refusal;
-  const readOnly = !record || !owner || settled || record.state === "pending" || sending;
   const density = squeezed ? "compact" : "comfortable";
-  // The tag is for a card that waited for input. A card that only shows something has nothing to answer or close:
-  // a close that reached it (a runtime before the fix) changes nothing on screen.
-  const tag = record && settled && asksForInput(record) ? (record.state === "closed" ? "closed" : "answered") : null;
   // The answer this page sent, while the card still stands at its numbers. It names the action at once; the chat's
   // row naming it can land later. Without it the pressed button fell back to idle while the answer was pending and
   // left as the card was answered, then came back: the run of states seen drawn as "Submit" over "Done" on mai
@@ -358,6 +389,9 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       data-tag={tag ?? undefined}
       data-read-only={readOnly}
       data-frame={framing}
+      onFocus={(event) => {
+        if (frame.current?.contains(event.target)) lastFocus.current = event.target;
+      }}
       // Grown from its placeholder taller than the room left, the card keeps the reply's start in view (thread/reply-start-hold.ts).
       {...{ [HOLD_REPLY_START]: "" }}
       className={framing === "frame" ? FRAME_CLASS : MOUNT_CLASS}
@@ -398,6 +432,10 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
               ) : sending ? (
                 <span data-ui-cards="sending" className="sr-only">
                   {activePress!.preview.split("\n")[0]}
+                </span>
+              ) : said ? (
+                <span data-ui-cards="said" className="sr-only">
+                  {said}
                 </span>
               ) : null}
             </div>

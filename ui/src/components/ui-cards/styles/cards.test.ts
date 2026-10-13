@@ -284,15 +284,15 @@ describe("the faults from the live run on mai", () => {
   });
 
   it("keeps the selection ring on hover: no hover rule can reach a selected choice", () => {
-    const selected = rules().find((rule) => /\.uc-sel:is\(\[aria-checked="true"\], \[aria-selected="true"\]\)/.test(rule.selector));
+    const selected = rules().find((rule) => /\.uc-sel\[data-checked\]/.test(rule.selector));
     expect(selected?.body).toMatch(/var\(--uc-sh-raised\),\s*var\(--uc-sel-ring\)/);
     const hovers = rules().filter((rule) => /\.uc-(choice|tab)\b[^,]*:hover/.test(rule.selector));
     expect(hovers.length).toBeGreaterThan(0);
-    for (const hover of hovers) expect(hover.selector, hover.selector).toMatch(/:not\([^)]*\[aria-(checked|selected)="true"\]/);
+    for (const hover of hovers) expect(hover.selector, hover.selector).toMatch(/:not\([^)]*\[(aria-selected="true"|data-checked)\]/);
   });
 
   it("keeps an answered option's edge, so in the dark theme it never melts into the card", () => {
-    const dimmed = rules().find((rule) => rule.selector.includes('.uc-choice[aria-disabled="true"]:not([aria-checked="true"])'));
+    const dimmed = rules().find((rule) => rule.selector.includes(".uc-choice[data-disabled]:not([data-checked])"));
     expect(dimmed?.body).toMatch(/color:\s*var\(--uc-muted-fg\)/);
     expect(dimmed?.body).not.toMatch(/box-shadow/);
     expect(dimmed?.body).not.toMatch(/background/);

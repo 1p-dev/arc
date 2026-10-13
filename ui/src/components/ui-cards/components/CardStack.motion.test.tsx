@@ -117,6 +117,8 @@ function faces(count: number) {
 }
 
 /** The moves handed to the browser since `from`, on the fan's anchor and cards. */
+/** A card's open control, which says whether the card is open (lane cards-a11y). */
+const openOf = (card: Element | null | undefined) => card?.querySelector(":scope > .uc-rcard-open") as HTMLElement;
 const fanMoves = (from: number) => started.slice(from).filter((s) => s.element.matches(".uc-fan-card, .uc-fan-anchor"));
 
 /** Every fan move carries transform or opacity only, starts at once (no delay) and with one timing per property. */
@@ -165,13 +167,13 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       from = started.length;
       const middle = cards[Math.floor(count / 2)];
       fireEvent.click(middle);
-      expect(middle).toHaveAttribute("aria-pressed", "true");
+      expect(openOf(middle)).toHaveAttribute("aria-pressed", "true");
       await waitFor(() => expect(fanMoves(from).some((m) => m.element === middle && m.properties.includes("transform"))).toBe(true));
       if (count > 1) await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("opacity"))).toHaveLength(count - 1));
       expectOneCompositorMove(fanMoves(from));
       from = started.length;
       fireEvent.keyDown(window, { key: "Escape" });
-      expect(middle).toHaveAttribute("aria-pressed", "false");
+      expect(openOf(middle)).toHaveAttribute("aria-pressed", "false");
       await waitFor(() => expect(fanMoves(from).some((m) => m.element === middle && m.properties.includes("transform"))).toBe(true));
       expectOneCompositorMove(fanMoves(from));
 
@@ -352,7 +354,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
     await waitFor(() => expect(scrim).not.toHaveAttribute("data-blur"));
     await new Promise((resolve) => setTimeout(resolve, 60));
     // Still opened, and nothing has moved: putting it back first would move it under a blur that is leaving.
-    expect(card).toHaveAttribute("aria-pressed", "true");
+    expect(openOf(card)).toHaveAttribute("aria-pressed", "true");
     expect(fanMoves(from)).toEqual([]);
     leaving.end();
     await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(9));

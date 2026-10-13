@@ -293,7 +293,7 @@ describe("the smaller look faults", () => {
 describe("the recheck's look faults (lane cards-live-fixes-2)", () => {
   it("rings a checklist's unticked circle in the edge colour, as the tick boxes are, and fills it once ticked (R12)", () => {
     expect(declared(ruleFor(".ui-card .uc-choice-tick"), "box-shadow")).toBe("inset 0 0 0 1.5px var(--uc-edge)");
-    const ticked = ruleFor('.ui-card .uc-choice[aria-checked="true"] .uc-choice-tick');
+    const ticked = ruleFor('.ui-card .uc-choice[data-checked] .uc-choice-tick');
     expect(declared(ticked, "box-shadow")).toBe("none");
     expect(declared(ticked, "background")).toBe("var(--uc-success)");
     // The row it sits on is the surface the edge is measured against (above: 3:1 or more in both themes).

@@ -80,13 +80,45 @@ describe("the lightbox", () => {
     fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveAttribute("data-zoom", "fit");
-    expect(screen.getByRole("button", { name: "Zoom out" })).toBeDisabled();
+    // Held, not disabled (lane cards-a11y): a disabled button would drop the focus it holds.
+    expect(screen.getByRole("button", { name: "Zoom out" })).toHaveAttribute("aria-disabled", "true");
     // The zoom layer arrives with the first lightbox (a lazy chunk).
     await waitFor(() => expect(dialog.querySelector(".uc-lightbox-zoom")).not.toBeNull());
     fireEvent.keyDown(dialog, { key: "+" });
     await waitFor(() => expect(dialog).toHaveAttribute("data-zoom", "in"), { timeout: 3000 });
-    expect(screen.getByRole("button", { name: "Zoom out" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Zoom out" })).not.toHaveAttribute("aria-disabled");
     fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(dialog).toHaveAttribute("data-zoom", "fit");
+  });
+
+  // The accessibility audit of 2026-10-13 (lane cards-a11y), item 4: Zoom out disabled itself while it held focus, as
+  // the picture came back to its fitted size, and focus fell out of the viewer's trap to the page.
+  it("keeps Zoom out focused when it zooms back to the fitted size, so the trap holds round it", async () => {
+    itemWithThree();
+    fireEvent.click(screen.getByRole("button", { name: "View picture: The room" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog.querySelector(".uc-lightbox-zoom")).not.toBeNull());
+    const zoomOut = screen.getByRole("button", { name: "Zoom out" });
+    // At the fitted size it says it does nothing, and stays a button focus can rest on.
+    expect(zoomOut).not.toBeDisabled();
+    expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(dialog, { key: "+" });
+    await waitFor(() => expect(dialog).toHaveAttribute("data-zoom", "in"), { timeout: 3000 });
+    zoomOut.focus();
+    fireEvent.click(zoomOut);
+    await waitFor(() => expect(dialog).toHaveAttribute("data-zoom", "fit"), { timeout: 3000 });
+    expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+    expect(zoomOut).not.toBeDisabled();
+    expect(document.activeElement).toBe(zoomOut);
+    // Zoom out is the first stop of the viewer's cycle: Shift+Tab goes round to the last, still inside.
+    const stops = [...dialog.querySelectorAll<HTMLElement>("button:not([disabled])")];
+    expect(stops[0]).toBe(zoomOut);
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(stops.at(-1));
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(zoomOut);
+    // A press at the fitted size changes nothing.
+    fireEvent.click(zoomOut);
     expect(dialog).toHaveAttribute("data-zoom", "fit");
   });
 

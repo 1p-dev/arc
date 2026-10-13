@@ -1388,3 +1388,117 @@ describe("the head of a card shown before recipes", () => {
     expect(title.closest(".uc-column")?.children).toHaveLength(1);
   });
 });
+
+// The accessibility audit of 2026-10-13 (dev-skills/accessibility, lane cards-a11y), items 3 and 5: the control that
+// answers a card is disabled or unmounted as the card locks, which dropped keyboard focus to the page; and the answered
+// tag was a status region drawn with its word, which a screen reader does not announce.
+describe("focus and the answer's announcement as a card locks", () => {
+  const ASK: CardSpec = {
+    components: [
+      { id: "root", component: "Column", children: ["ask", "actions"] },
+      { id: "ask", component: "Text", text: "Shall I delete the draft?" },
+      { id: "actions", component: "Row", children: ["dismiss", "confirm"] },
+      { id: "dismiss", component: "Button", label: "Cancel", action: { event: { name: "dismiss" } } },
+      { id: "confirm", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+    ],
+  };
+  const FORM: CardSpec = {
+    components: [
+      { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["name"], submitLabel: "Send" },
+      { id: "name", component: "TextField", label: "Your name", value: { path: "/name" } },
+    ],
+  };
+  const mountEl = () => document.querySelector('[data-ui-cards="mount"]');
+  const footer = () => document.querySelector('[data-ui-cards="footer"]');
+  const announce = (gateway: FakeGateway, state: CardRecord["state"]) => {
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state, round: 1, revision: 1 });
+    });
+  };
+
+  it("moves focus from the pressed button to the card's heading as the card locks, and keeps it there once answered", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Tidy up", spec: ASK, data: {}, finalActions: ["confirm", "dismiss"] });
+    mount(gateway);
+    const confirm = await confirmButton();
+    confirm.focus();
+    await act(async () => {
+      confirm.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    // The press disabled the button that held focus: focus is on the card's heading, made focusable for it, not the page.
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    const heading = screen.getByRole("heading", { name: "Tidy up" });
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(heading);
+    gateway.card = record({ title: "Tidy up", spec: ASK, data: {}, finalActions: ["confirm", "dismiss"], state: "answered", answeredEntryId: "entry-9" });
+    announce(gateway, "answered");
+    await waitFor(() => expect(mountEl()).toHaveAttribute("data-state", "answered"));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull());
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("brings focus held by a field the answer reads back to the answered tag", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Who is it?", spec: FORM, data: { name: "Ada" }, finalActions: ["submit"] });
+    mount(gateway);
+    const field = await screen.findByRole("textbox", { name: "Your name" }, { timeout: 15_000 });
+    field.focus();
+    // Answered in another tab: the form reads its answer back, and the field that held focus is gone.
+    gateway.card = record({ title: "Who is it?", spec: FORM, data: { name: "Ada" }, finalActions: ["submit"], state: "answered", answeredEntryId: "entry-9" });
+    announce(gateway, "answered");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Your name" })).toBeNull());
+    const tag = document.querySelector<HTMLElement>('[data-view="AnsweredTag"]');
+    expect(tag).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(tag);
+  });
+
+  it("leaves focus where it is when the person is elsewhere as the card locks", async () => {
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Tidy up", spec: ASK, data: {}, finalActions: ["confirm", "dismiss"] });
+    const { container } = mount(gateway);
+    const elsewhere = document.createElement("textarea");
+    container.appendChild(elsewhere);
+    const confirm = await confirmButton();
+    elsewhere.focus();
+    await act(async () => {
+      confirm.click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("says the answer through the card's footer region, there and empty before it, and the tag is no region of its own", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    const region = footer();
+    expect(region).toHaveAttribute("role", "status");
+    expect(region).toBeEmptyDOMElement();
+    gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    announce(gateway, "answered");
+    // The same node, its words changed after it was drawn: the change is what a screen reader announces.
+    await waitFor(() => expect(region).toHaveTextContent("Delete the draft?: answered"));
+    expect(footer()).toBe(region);
+    const tag = document.querySelector('[data-view="AnsweredTag"]');
+    expect(tag).toHaveTextContent("Answered");
+    expect(tag).not.toHaveAttribute("role");
+    expect(tag?.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it("says a dismiss as closed, and says nothing for a card drawn answered from the history", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway);
+    await confirmButton();
+    gateway.card = record({ state: "closed" });
+    announce(gateway, "closed");
+    await waitFor(() => expect(footer()).toHaveTextContent("Delete the draft?: closed"));
+    cleanup();
+    resetCardRecordsForTest();
+    const later = new FakeGateway();
+    later.card = record({ state: "answered", answeredEntryId: "entry-9" });
+    mount(later);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    expect(footer()).toBeEmptyDOMElement();
+  });
+});

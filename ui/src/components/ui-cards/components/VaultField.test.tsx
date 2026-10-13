@@ -38,6 +38,25 @@ describe("VaultField", () => {
     expect(captureSecret).toHaveBeenCalledTimes(1);
   });
 
+  // The accessibility audit of 2026-10-13 (lane cards-a11y), item 5: the stored line was a status region drawn with its
+  // words, which a screen reader does not announce. The field's region is there, empty, before the capture.
+  it("says a capture through a region that is there and empty before it, and draws the words for the eye", async () => {
+    const captureSecret = vi.fn(async () => ({ ok: true }));
+    const { container } = render(<VaultField {...host("hook", { captureSecret })} vaultName="stripe-webhook-secret" label="Webhook secret" persist={{ name: "stripe-webhook", default: true }} />);
+    const region = container.querySelector('.uc-vault [role="status"]') as HTMLElement;
+    expect(region).not.toBeNull();
+    expect(region).toBeEmptyDOMElement();
+    const input = screen.getByLabelText("Webhook secret") as HTMLInputElement;
+    input.value = SECRET;
+    fireEvent.input(input);
+    fireEvent.blur(input);
+    // The same node, its words set after it was drawn: the change is what a screen reader announces.
+    await waitFor(() => expect(region).toHaveTextContent("Stored in the vault as stripe-webhook"));
+    expect(container.querySelector('.uc-vault [role="status"]')).toBe(region);
+    expect(screen.getByText(/Stored in the vault/, { selector: ".uc-vault-saved" })).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
   it("captures on blur outside a form, and passes no persist block when the box is unticked", async () => {
     const captureSecret = vi.fn(async () => ({ ok: true }));
     render(<VaultField {...host("hook", { captureSecret })} vaultName="stripe-webhook-secret" label="Webhook secret" persist={{ name: "stripe-webhook" }} />);
@@ -69,8 +88,11 @@ describe("VaultField", () => {
         <VaultField {...host("k")} vaultName="k" label="Key" required value={{ captured: true }} />
       </FormFlow>,
     );
-    // Found by its words: a required field's checks block is a second live region now (it says "Required" when held).
-    expect((await screen.findByText(/Stored in the vault/)).closest('[role="status"]')).not.toBeNull();
+    // Drawn with its secret already stored, the field shows it and says nothing new: its region stays empty (lane
+    // cards-a11y; a required field's checks block is a second live region, which says "Required" when held).
+    expect(await screen.findByText(/Stored in the vault/)).not.toHaveAttribute("aria-hidden");
+    expect(screen.getByText(/Stored in the vault/).closest('[role="status"]')).toBeNull();
+    expect(document.querySelector('.uc-vault [role="status"]')).toHaveTextContent(/^$/);
     expect(screen.queryByText("Required")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).toHaveBeenCalledTimes(1);

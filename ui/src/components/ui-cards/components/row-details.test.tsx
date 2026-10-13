@@ -14,6 +14,9 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 import { drawn } from "./test-styles";
 
+/** An option round its own control: the radio or the checkbox sits beside the option's words and links (lane cards-a11y). */
+const optionOf = (control: Element | undefined) => control?.closest(".uc-choice") as HTMLElement;
+
 type Recipe = { title: string; components: CardSpec["components"]; data: Record<string, unknown>; finalActions?: string[] };
 type Data = Record<string, unknown>;
 
@@ -72,7 +75,7 @@ describe("route-rows: the disclosure under a fare", () => {
     const { container } = render(<UiSurface card={card(route, data, "ui_rowdetailsmixed00001")} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("£176");
     expect(toggles().map((toggle) => toggle.textContent)).toEqual(["Bags and changes", "Details"]);
-    const rows = screen.getAllByRole("radio");
+    const rows = screen.getAllByRole("radio").map(optionOf);
     expect(rows.map((row) => [...row.querySelectorAll('[data-view="Disclosure"]')].filter(drawn).length)).toEqual([1, 1, 0]);
     // The bare fare's row draws no chevron and no label: nothing of a disclosure is left in it.
     expect(rows[2]?.querySelector(".uc-disc-chev")).toBeNull();
@@ -86,7 +89,7 @@ describe("route-rows: the disclosure under a fare", () => {
     render(<UiSurface card={card(route, data, "ui_rowdetailsempty00001")} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("£176");
     expect(toggles().map((toggle) => toggle.textContent)).toEqual(["Fare rules"]);
-    const rows = screen.getAllByRole("radio");
+    const rows = screen.getAllByRole("radio").map(optionOf);
     expect(rows.map((row) => drawn(within(row).queryByRole("button", { name: "Fare rules" })))).toEqual([false, false, true]);
   });
 
@@ -99,7 +102,7 @@ describe("route-rows: the disclosure under a fare", () => {
     rerender(<UiSurface card={card(route, after, "ui_rowdetailsupdate0001", 2)} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("£98");
     expect(toggles()).toHaveLength(3);
-    expect(drawn(within(screen.getAllByRole("radio")[1] as HTMLElement).getByRole("button", { name: "Fare rules" }))).toBe(true);
+    expect(drawn(within(optionOf(screen.getAllByRole("radio")[1])).getByRole("button", { name: "Fare rules" }))).toBe(true);
   });
 });
 
@@ -122,7 +125,7 @@ describe("rows-that-open: the detail under a picked place", () => {
     render(<UiSurface card={card(places, data, "ui_rowdetailsplaces0001")} onAction={() => {}} readOnly={false} live />);
     await screen.findByText("Little Saffron");
     const [ember, saffron] = screen.getAllByRole("radio") as HTMLElement[];
-    const detailOf = (row: HTMLElement) => row.querySelector(".uc-detail") as HTMLElement;
+    const detailOf = (row: HTMLElement) => optionOf(row).querySelector(".uc-detail") as HTMLElement;
     // A row with something to open keeps its detail, folded until picked, as before.
     expect(drawn(detailOf(ember as HTMLElement))).toBe(true);
     fireEvent.click(ember as HTMLElement);

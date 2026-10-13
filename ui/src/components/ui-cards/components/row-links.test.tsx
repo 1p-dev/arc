@@ -20,6 +20,9 @@ import Link from "./Link";
 import List from "./List";
 import { host } from "./test-host";
 
+/** An option round its own control: the radio or the checkbox sits beside the option's words and links (lane cards-a11y). */
+const optionOf = (control: Element | undefined) => control?.closest(".uc-choice") as HTMLElement;
+
 type Data = Record<string, unknown>;
 type Case = { id: string; title: string; components: CardSpec["components"]; data?: Data; finalActions?: string[] };
 
@@ -537,17 +540,17 @@ describe("the recipes' rows (DECISIONS 90 with 67 and 74)", () => {
     const r = recipe("rows-that-open");
     const { openLink } = await draw(r, { ready: "Ember & Rye" });
     const rows = screen.getAllByRole("radio");
-    fireEvent.click(within(rows[1] as HTMLElement).getByText("Little Saffron"));
+    fireEvent.click(within(optionOf(rows[1])).getByText("Little Saffron"));
     expect(rows[1]).toHaveAttribute("aria-checked", "true");
     expect(openLink).not.toHaveBeenCalled();
-    fireEvent.click(within(rows[0] as HTMLElement).getByRole("link", { name: /See the restaurant/ }));
+    fireEvent.click(within(optionOf(rows[0])).getByRole("link", { name: /See the restaurant/ }));
     expect(openLink).toHaveBeenCalledTimes(1);
   });
 
   it("picture-tiles: a press on a stay picks it and opens nothing", async () => {
     const { openLink } = await draw(recipe("picture-tiles"), { ready: "Hotel Isarblick" });
     const tiles = screen.getAllByRole("radio");
-    fireEvent.click(within(tiles[1] as HTMLElement).getByText("Hotel Isarblick"));
+    fireEvent.click(within(optionOf(tiles[1])).getByText("Hotel Isarblick"));
     expect(tiles[1]).toHaveAttribute("aria-checked", "true");
     expect(openLink).not.toHaveBeenCalled();
   });
@@ -556,14 +559,14 @@ describe("the recipes' rows (DECISIONS 90 with 67 and 74)", () => {
     const r = recipe("route-rows");
     const { openLink } = await draw(r, { ready: "£142" });
     const fares = screen.getAllByRole("radio");
-    fireEvent.click(within(fares[2] as HTMLElement).getByText("£176"));
+    fireEvent.click(within(optionOf(fares[2])).getByText("£176"));
     expect(fares[2]).toHaveAttribute("aria-checked", "true");
     expect(openLink).not.toHaveBeenCalled();
-    const rules = within(fares[0] as HTMLElement).getByRole("button", { name: "Fare rules" });
+    const rules = within(optionOf(fares[0])).getByRole("button", { name: "Fare rules" });
     fireEvent.click(rules);
     expect(rules).toHaveAttribute("aria-expanded", "true");
     expect(openLink).not.toHaveBeenCalled();
-    fireEvent.click(within(fares[0] as HTMLElement).getByRole("link", { name: /View fare/ }));
+    fireEvent.click(within(optionOf(fares[0])).getByRole("link", { name: /View fare/ }));
     expect(openLink.mock.calls).toEqual([[(r.data as { flights: Data[] }).flights[0]?.href]]);
   });
 

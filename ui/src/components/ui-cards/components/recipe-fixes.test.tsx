@@ -64,7 +64,10 @@ describe("time-slots: days of timed entries", () => {
     // A day is its overline over a group of entries named by the day; an entry carries its time, title, pill and words.
     const days = screen.getAllByRole("radiogroup");
     expect(days.map((day) => day.getAttribute("aria-label"))).toEqual(["Tue 14 Oct", "Thu 16 Oct"]);
-    const [entry] = screen.getAllByRole("radio");
+    const [radio] = screen.getAllByRole("radio");
+    // The entry's words name its radio, which sits beside them (lane cards-a11y).
+    expect(radio).toHaveAccessibleName(/^16:00 to 16:30/);
+    const entry = radio?.closest(".uc-choice");
     expect(entry).toHaveTextContent("16:00 to 16:30");
     expect(entry).toHaveTextContent("Stage 3");
     expect(entry).toHaveTextContent("1 space");
@@ -141,7 +144,7 @@ describe("rows-that-open used for hotels", () => {
     expect(screen.getByRole("button", { name: /Continue/ })).toBeInTheDocument();
     // A row's detail: the map, and no dead Menu or Call words for a hotel that has neither.
     fireEvent.click(screen.getAllByRole("radio")[0] as HTMLElement);
-    const detail = screen.getAllByRole("radio")[0]?.querySelector(".uc-detail") as HTMLElement;
+    const detail = screen.getAllByRole("radio")[0]?.closest(".uc-choice")?.querySelector(".uc-detail") as HTMLElement;
     expect(detail).not.toBeNull();
     expect(detail.textContent).toContain("Map");
     expect(detail.textContent).not.toMatch(/Menu|Call/);

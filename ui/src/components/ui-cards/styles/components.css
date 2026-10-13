@@ -1371,20 +1371,20 @@
 .ui-card .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) .uc-img-box {
   border-radius: 8px;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
+.ui-card .uc-rcard:not([data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) {
   position: absolute;
   top: 16px;
   right: 16px;
   margin: 0;
   gap: 0;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:not([data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   display: block;
   width: 0;
   height: 0;
   overflow: hidden;
 }
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
+.ui-card .uc-rcard:not([data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"]))))::after {
   content: "1 / " counter(uc-pictures);
   display: inline-flex;
   align-items: center;
@@ -1397,7 +1397,7 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-figure):not(:has(> :not(.uc-figure:not([data-variant="mediumFeature"]):not([data-variant="largeFeature"]):not([data-variant="header"])))) > .uc-figure {
   width: 64px;
 }
 /* A pill at the start of a row card is its number (a step's): a 22px circle, so every row's text starts at one edge */
@@ -1508,14 +1508,23 @@
   font: inherit;
   color: inherit;
 }
-.ui-card .uc-choice:hover:not([aria-disabled="true"], [aria-checked="true"]) {
+/* The option's own control, the radio or the checkbox (ChoiceCards.tsx): laid over the whole option, so the keyboard's
+   ring goes round the option as it always did, while a press goes through it to the option or to a link, a button or a
+   picture inside, which sit beside the control rather than in it */
+.ui-card .uc-choice-control {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.ui-card .uc-choice:hover:not([data-disabled], [data-checked]) {
   box-shadow: var(--uc-sh-raised);
 }
-.ui-card .uc-choice[aria-disabled="true"] {
+.ui-card .uc-choice[data-disabled] {
   cursor: default;
 }
 /* An answered card dims the text of what was not picked; the option keeps its edge, so it never melts into the card */
-.ui-card .uc-choice[aria-disabled="true"]:not([aria-checked="true"]) {
+.ui-card .uc-choice[data-disabled]:not([data-checked]) {
   color: var(--uc-muted-fg);
 }
 .ui-card .uc-choice[data-density="compact"] {
@@ -1566,7 +1575,7 @@
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--uc-edge);
 }
-.ui-card .uc-choice[aria-checked="true"] .uc-choice-tick {
+.ui-card .uc-choice[data-checked] .uc-choice-tick {
   background: var(--uc-success);
   box-shadow: none;
   color: var(--uc-on-success);
@@ -1917,7 +1926,7 @@
 /* The opened card scrolls up and down inside itself, its overscroll contained that way only: contained across too, it
    stopped a sideways swipe short of the page's root, and on a touch screen Chrome took the swipe for a back or forward
    one and left the chat (lane strip-overscroll; the strip's own rule below says why) */
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) {
+.ui-card .uc-rcard:is([data-turn], [data-open]) {
   height: auto;
   bottom: auto;
   min-height: var(--uc-card-h, 300px);
@@ -1928,24 +1937,24 @@
 /* The opened card is the reading surface (DECISIONS 54): the chat column's width at real size (CardStack.tsx sets
    it), the picture as wide as the card, the whole text at the reply's sizes, and the item's links as buttons; on a
    face, a preview, the links are not shown */
-.ui-card .uc-rcard:not([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:not([data-turn], [data-open]) .uc-rcard-face .uc-row:has(> .uc-link) {
   display: none;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-figure[data-variant="mediumFeature"] {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-figure[data-variant="mediumFeature"] {
   max-width: none;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-text[data-variant="h4"] {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-text[data-variant="h4"] {
   font-size: 16px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face .uc-text[data-variant="body"] {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-rcard-face .uc-text[data-variant="body"] {
   font-size: 14px;
   line-height: 1.5;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-row:has(> .uc-link) {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-row:has(> .uc-link) {
   gap: 8px;
   margin-top: 6px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-row:has(> .uc-link) > .uc-link {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-row:has(> .uc-link) > .uc-link {
   height: 30px;
   padding: 0 12px;
   border-radius: 999px;
@@ -1975,7 +1984,7 @@
 .ui-card .uc-rcard-face .uc-img-box {
   border-radius: 13px;
 }
-.ui-card .uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]) .uc-rcard-face {
+.ui-card .uc-rcard:is([data-turn], [data-open]) .uc-rcard-face {
   overflow: visible;
   gap: 6px;
   padding: 10px 10px 6px;
@@ -1989,7 +1998,7 @@
   font-size: 13px;
   line-height: 1.45;
 }
-.ui-card :is(.uc-rcard:is([aria-pressed="true"], [data-turn], [data-open]), .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
+.ui-card :is(.uc-rcard:is([data-turn], [data-open]), .uc-fan-grid .uc-rcard) .uc-text[data-clamp="true"] {
   display: block;
   -webkit-line-clamp: unset;
   overflow: visible;
@@ -2005,6 +2014,25 @@
 }
 .ui-card .uc-fan-card {
   cursor: pointer;
+}
+/* A card's open control (CardStack.tsx): a button laid over the card and named by its words, so a link, a picture or
+   Choose on the card sits beside it rather than in it. The pointer's press goes through it to the card, as it always
+   did; its keyboard ring is the card's own edge, drawn on the card because the card clips what it holds */
+.ui-card .uc-rcard-open {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.ui-card .uc-rcard-open:focus-visible {
+  outline: 0;
+}
+.ui-card .uc-rcard:has(> .uc-rcard-open:focus-visible) {
+  outline: 2px solid var(--uc-scrim-fg);
+  outline-offset: 1px;
 }
 .ui-card.uc-overlay {
   position: fixed;
@@ -2240,10 +2268,11 @@
   color: var(--uc-scrim-fg);
   box-shadow: none;
 }
-.ui-card.uc-lightbox .uc-btn:hover:not(:disabled) {
+.ui-card.uc-lightbox .uc-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--uc-scrim-fill-hover);
 }
-.ui-card.uc-lightbox .uc-btn:disabled {
+.ui-card.uc-lightbox .uc-btn:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
   color: var(--uc-scrim-fg-muted);
   background: var(--uc-scrim-fill);
 }

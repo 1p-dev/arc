@@ -147,6 +147,9 @@ function asList(v: ChoiceCardsProps["value"]): string[] {
   return typeof v === "string" ? [v] : [];
 }
 
+/** Ids for the options' words, unique on the page and free of the colons `useId` puts in (jsdom's `:has()` throws on them). */
+let serial = 0;
+
 /**
  * Rich options to pick from: one or several, manual activation, each item
  * drawing its own selection as a box-shadow ring (never a travelling element),
@@ -200,6 +203,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
   // choice with no action, keeps it.
   const oneTap = (autoSubmit === true || underColumns) && action !== undefined && !multiple;
   const options = Array.isArray(props.options) ? props.options : [];
+  const [uid] = useState(() => `choices-${(serial += 1)}`);
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<string[]>(() => asList(props.value));
   const sel = controlled ? asList(props.value) : inner;
@@ -361,30 +365,39 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               {o.title}
             </span>
           );
+          // The option's own control is the radio or the checkbox, laid over the option and named by its words; a link or a
+          // button in the option (an item's Open, a place's Menu, the picture's opener) is its sibling, never inside it,
+          // and is reached on its own (dev-skills/accessibility). The option keeps the pointer's press.
+          const words = `${uid}-${index}`;
           return (
             <div
               key={o.value}
-              role={role}
-              aria-checked={selected ? "true" : "false"}
-              aria-disabled={locked ? "true" : "false"}
+              id={words}
               className="uc-choice uc-sel"
+              data-checked={selected ? "true" : undefined}
+              data-disabled={locked ? "true" : undefined}
               data-layout={rows ? "row" : undefined}
               data-density={density === "compact" ? "compact" : undefined}
               data-reveal={verdict}
-              tabIndex={b.tabIndex}
-              ref={b.ref}
-              onKeyDown={(event) => {
-                // A key on a control inside the option (a Fare rules toggle, a link) is that control's.
-                if (event.target === event.currentTarget) b.onKeyDown(event);
-              }}
-              onFocus={b.onFocus}
               onClick={(event) => {
                 // A link or a button inside a slot (an item's Open, a place's Details) is that control's, not a pick.
                 const control = (event.target as Element).closest("a, button");
-                if (control && control !== event.currentTarget && event.currentTarget.contains(control)) return;
+                if (control && event.currentTarget.contains(control)) return;
                 pick(o.value);
+                (event.currentTarget.firstElementChild as HTMLElement).focus({ preventScroll: true });
               }}
             >
+              <span
+                role={role}
+                aria-checked={selected ? "true" : "false"}
+                aria-disabled={locked ? "true" : "false"}
+                aria-labelledby={words}
+                className="uc-choice-control"
+                tabIndex={b.tabIndex}
+                ref={b.ref}
+                onKeyDown={b.onKeyDown}
+                onFocus={b.onFocus}
+              />
               {slot !== undefined ? (
                 <>
                   {multiple && rows ? (

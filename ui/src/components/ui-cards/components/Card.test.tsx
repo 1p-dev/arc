@@ -350,9 +350,11 @@ describe("a deck's face with a page (a composed deck, as the retired fanned-card
     await screen.findByRole("dialog");
     await new Promise((resolve) => setTimeout(resolve, 120));
     expect(document.querySelectorAll(".uc-overlay a.uc-card-link")).toHaveLength(0);
-    const second = screen.getByRole("button", { name: `Card 2 of ${items.length}` });
+    // A card in the fan is a group named by its place, round its open control (lane cards-a11y).
+    const second = screen.getByRole("group", { name: `Card 2 of ${items.length}` });
+    const opener = second.querySelector(":scope > .uc-rcard-open") as HTMLElement;
     fireEvent.click(second);
-    expect(second).toHaveAttribute("aria-pressed", "true");
+    expect(opener).toHaveAttribute("aria-pressed", "true");
     expect(openLink).not.toHaveBeenCalled();
     // Opened, the card is the reading surface (ruling 54): its own page is a link the keyboard reaches.
     const link = second.querySelector("a.uc-card-link") as HTMLAnchorElement;
@@ -362,12 +364,12 @@ describe("a deck's face with a page (a composed deck, as the retired fanned-card
     fireEvent.click(within(second).getByText("Europe-wide listings."));
     expect(openLink.mock.calls).toEqual([["https://www.autoscout24.com/"]]);
     // The press was the card's page, not the fan's: the card is still open.
-    expect(second).toHaveAttribute("aria-pressed", "true");
+    expect(opener).toHaveAttribute("aria-pressed", "true");
     // Enter on the card's link is the link's (the browser then follows it): the fan neither cancels it nor closes the card.
     expect(fireEvent.keyDown(link, { key: "Enter" })).toBe(true);
-    expect(second).toHaveAttribute("aria-pressed", "true");
-    // Enter on the opened card itself still closes it.
-    fireEvent.keyDown(second, { key: "Enter" });
-    expect(second).toHaveAttribute("aria-pressed", "false");
+    expect(opener).toHaveAttribute("aria-pressed", "true");
+    // Enter on the opened card's own control (a native button, whose Enter is its click) still closes it.
+    fireEvent.click(opener);
+    expect(opener).toHaveAttribute("aria-pressed", "false");
   });
 });
