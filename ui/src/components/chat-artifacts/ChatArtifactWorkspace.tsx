@@ -1158,6 +1158,8 @@ function ChatArtifactWorkspaceView({
   const hasWorkspace = folderSources.length > 0;
   const openFolderTab = useCallback((): boolean => {
     if (!sessionKey || folderSources.length === 0) return false;
+    // Asking for the files shows them: a collapsed stack comes back even when the Files tab was already there.
+    setPanelsCollapsed(false);
     for (const folder of folderSources) {
       void panels
         .open({ kind: "folder", title: folder.title, source: { workspaceId: folder.workspaceId, ...(folder.path ? { path: folder.path } : {}) } })
@@ -1166,7 +1168,7 @@ function ChatArtifactWorkspaceView({
         });
     }
     return true;
-  }, [sessionKey, folderSources, panels]);
+  }, [sessionKey, folderSources, panels, setPanelsCollapsed]);
 
   // The band's dashed Files button: the same folder tabs, offered while the chat has a workspace (operator, 2026-10-13).
   const filesOpener = useMemo(

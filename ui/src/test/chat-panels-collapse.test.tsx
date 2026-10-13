@@ -216,4 +216,23 @@ describe("the flap that collapses the tabs", () => {
       mocks.panelsLoaded = true;
     }
   });
+
+  it("brings a collapsed stack back when the person asks for the files, even with the Files tab already there", async () => {
+    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    mocks.panelsState = { tabs: [{ ...tab("t1", "Files"), kind: "folder", source: { workspaceId: "ws-1" } }], activeTabId: "t1", rev: 1 };
+    render(
+      <MemoryRouter>
+        <ChatArtifactWorkspace agentName="main" sessionKey={CHAT} namedWorkspaceId="ws-1" />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+    // The chat's Files control, handed to the thread as its top-left controls.
+    const controls = mocks.threadProps.at(-1)?.topLeft as { props: { onOpenPreview?: () => void } } | undefined;
+    const onOpenPreview = controls?.props.onOpenPreview;
+    expect(onOpenPreview).toBeTypeOf("function");
+    await act(async () => onOpenPreview?.());
+    expect(screen.getByTestId("panel-host")).toBeTruthy();
+    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+  });
 });
