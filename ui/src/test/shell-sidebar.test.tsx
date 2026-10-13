@@ -590,6 +590,25 @@ describe("the nav", () => {
     expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
   });
 
+  it("opens the Dashboard section on a click of its row, as Manage opens, even on its own page (operator 2026-10-13)", () => {
+    render(<Harness path="/dashboard" />);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse Dashboard" }));
+    expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
+    // The route does not change, so only the click can open it.
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+    // A second click keeps it open: the row opens, the chevron zone closes.
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+  });
+
+  it("opens the Dashboard section when its row is clicked from elsewhere", () => {
+    render(<Harness path="/manage/memories" />);
+    expect(screen.queryByRole("link", { name: "Jobs" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard" }));
+    expect(screen.getByRole("link", { name: "Jobs" })).toBeInTheDocument();
+  });
+
   it("keeps the Admin menu's pills: the shape is opt-in", () => {
     const { unmount } = render(
       <MemoryRouter initialEntries={["/dashboard"]}>
