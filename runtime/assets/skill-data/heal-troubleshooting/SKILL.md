@@ -178,7 +178,7 @@ Insist, and explain that the system will record their choice if they continue.
 
 Before touching config, show the warning and get confirmation:
 
-> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Player One -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
+> "Heads up before I make this change: if the new value is wrong, the gateway may fail to start and the platform will go down. At that point it cannot be recovered from inside Easy -- someone needs shell access to the server to fix the config file by hand and restart the service. Are you prepared for that possibility, and do you want to continue?"
 
 Then, and only then:
 1. Name exactly what you will change and why (e.g. `some.dotted.path: oldValue → newValue`).

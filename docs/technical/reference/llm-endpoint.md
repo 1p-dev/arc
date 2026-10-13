@@ -333,7 +333,7 @@ The translating surface names models `provider/model`, and Claude Code drives on
     "options": [
       {
         "model": "google/gemini-3-flash-preview",
-        "label": "Gemini 3 Flash (via Player One)",
+        "label": "Gemini 3 Flash (via Easy)",
         "behavesAs": "claude-sonnet-4-6"
       }
     ]

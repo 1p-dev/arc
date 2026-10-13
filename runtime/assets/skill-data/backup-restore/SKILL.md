@@ -22,7 +22,7 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 
 | What the page shows | Why | What to do |
 |---|---|---|
-| Wrong file ("isn't part of a Player One backup") | Not a backup part: another zip, one zip holding all the parts, a `.tar` with folders, links or anything but Player One's own files in it, or the manifest alone | Drop the part files themselves, or the single file exactly as downloaded; unzip a zip of parts first |
+| Wrong file ("isn't part of an Easy backup") | Not a backup part: another zip, one zip holding all the parts, a `.tar` with folders, links or anything but Player One's own files in it, or the manifest alone | Drop the part files themselves, or the single file exactly as downloaded; unzip a zip of parts first |
 | Missing part | Some part numbers have not arrived, and the page names them | Drop those; if they are lost, download them again on the old instance while its links last (24 hours), or prepare a new backup there |
 | Duplicate ("already here") | The same part twice | Nothing; one copy is used |
 | Damaged part | A part does not match the backup's checksums | Download that part again on the old instance and drop it again |
@@ -45,14 +45,14 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `missing_parts` | Parts of this backup have not arrived (the detail lists them) | Drop them; a pull fetches them by itself unless it was refused |
 | `foreign_part` | A part belongs to a different backup | Remove it and drop the right one |
 | `integrity` | A part is damaged: it does not match the backup's own checksums | Download that part again on the old instance and drop it again, or pull again with a new code |
-| `integrity`, on the instance part (`detail.instanceOnly`, with `detail.problems`) | "This backup asks to change parts of Player One that a restore never touches, so it can't be restored whole" (for example this instance's own sign-ins or keys, or a store Player One does not carry), or it says it carries secrets but its parts are not encrypted | Player One never makes such a backup, so treat it as changed by someone: restore only a backup the operator made. **Import chosen items** can still bring its chats, agents and other items |
+| `integrity`, on the instance part (`detail.instanceOnly`, with `detail.problems`) | "This backup asks to change parts of Easy that a restore never touches, so it can't be restored whole" (for example this instance's own sign-ins or keys, or a store Player One does not carry), or it says it carries secrets but its parts are not encrypted | Player One never makes such a backup, so treat it as changed by someone: restore only a backup the operator made. **Import chosen items** can still bring its chats, agents and other items |
 | `passphrase_required` | The backup is encrypted and not yet unlocked | The operator types the passphrase on the Restore tab |
 | `wrong_passphrase` | The passphrase does not open it | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: if it is lost, make a new backup on the old instance, if it still exists |
 | `too_new` | The backup is from a newer Player One than this instance | Update this instance (a hosted one: the provider does it), then restore again |
 | `too_old` | The instance part is too old for this Player One to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
 | `not_fresh` | "A full restore needs a new, empty instance", then what this one already has, each kind by name ("12 chats and 3 agents", "808 team chat threads") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
-| `check_failed` | "Player One could not check that this instance can take this backup": the space, fresh or passphrase check could not run (`detail.check`, with `detail.message`), so nothing may start | Try again in a moment; if it persists, restart Player One and try again. Player One never starts a pull past a check that did not run |
+| `check_failed` | "Easy could not check that this instance can take this backup": the space, fresh or passphrase check could not run (`detail.check`, with `detail.message`), so nothing may start | Try again in a moment; if it persists, restart Player One and try again. Player One never starts a pull past a check that did not run |
 
 The `backup_status` tool gives what the fresh check found in the `not_fresh` blocker's `detail.findings[]`: an item type in `area.entityType`, or a store in `area.store`, each with a `count` and a few `examples`:
 
@@ -99,7 +99,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 
 ## The passphrase when restoring
 
-An encrypted backup asks for its passphrase on the Restore tab ("Player One checks it before any part is sent"). When it is refused, the page says why:
+An encrypted backup asks for its passphrase on the Restore tab ("Easy checks it before any part is sent"). When it is refused, the page says why:
 
 | Code | Plain words | Fix |
 |---|---|---|
@@ -135,7 +135,7 @@ And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `s
 
 ## The one restart
 
-When the items are applied and the instance's own files are staged, Player One restarts once by itself: "Player One restarts once to put the restored settings in place. This page reconnects by itself." A self-hosted Player One started by hand, with nothing to start it again, cannot restart itself: the import waits at `awaiting_restart` until the operator restarts Player One, and that start finishes the restore. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Player One's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
+When the items are applied and the instance's own files are staged, Player One restarts once by itself: "Easy restarts once to put the restored settings in place. This page reconnects by itself." A self-hosted Player One started by hand, with nothing to start it again, cannot restart itself: the import waits at `awaiting_restart` until the operator restarts Player One, and that start finishes the restore. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Player One's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
 
 ## Arriving paused, then Go live
 
@@ -145,7 +145,7 @@ What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigge
 
 Go live always releases the hold, even when something could not be switched on: it lists those (`failed` in its answer, and the import's `error`), and the operator switches them on by hand. A restored plugin whose name is already installed here is one of them: the one here is kept, never overwritten.
 
-When the restore brought plugins, hooks, event hooks or secret providers that run a program, Go live answers `restarting` and the page says "Player One restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Player One starting.
+When the restore brought plugins, hooks, event hooks or secret providers that run a program, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Player One starting.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 

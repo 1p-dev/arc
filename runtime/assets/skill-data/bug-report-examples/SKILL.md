@@ -58,7 +58,7 @@ Use a plain handback such as: "This does not need a support report. I can help y
 | --- | --- | --- |
 | Cloudflare challenge appears | "Get past it for me." | Local help within legitimate limits; no report. |
 | Cloudflare challenge appears | "Let me take control and complete it." | Use the existing handover locally. |
-| Cloudflare challenge appears | "Player One should offer takeover automatically." | Feature request. |
+| Cloudflare challenge appears | "Easy should offer takeover automatically." | Feature request. |
 | Human takeover opens but does not work | "Fix the failed takeover." | Possible Player One fault; check local evidence first. |
 | A model gives a weak answer | "Help me improve it." | Local assistance. |
 | Player One drops the task after a model or tool transition | "This keeps breaking the workflow." | Possible Player One fault; check local evidence first. |

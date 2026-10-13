@@ -86,7 +86,7 @@ Add a custom ACP agent in `~/.config/zed/settings.json`:
 ```json
 {
   "agent_servers": {
-    "Player One ACP": {
+    "OpenClaw ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp"],
@@ -101,7 +101,7 @@ To target a specific Runtime or agent:
 ```json
 {
   "agent_servers": {
-    "Player One ACP": {
+    "OpenClaw ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp", "--url", "wss://gateway-host:18789", "--token", "<token>", "--session", "agent:design:main"],
@@ -111,7 +111,7 @@ To target a specific Runtime or agent:
 }
 ```
 
-In Zed, open the Agent panel and select “Player One ACP” to start a thread.
+In Zed, open the Agent panel and select “Easy ACP” to start a thread.
 
 ## Execution Model
 

@@ -20,7 +20,7 @@ Trigger this skill when the user asks Player One to:
 Required routing for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
-- After reading, follow `Player One ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
+- After reading, follow `Easy ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
 
 ## Mode selection
 

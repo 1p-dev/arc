@@ -254,7 +254,7 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].runtime.acp.backend` | string |  | Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend). | next read |
 | `agents.list[].runtime.acp.cwd` | string |  | Optional default working directory for this agent's ACP sessions. | next read |
 | `agents.list[].runtime.acp.mode` | `persistent` \| `oneshot` |  | Optional ACP session mode default for this agent (persistent or oneshot). | next read |
-| `agents.list[].runtime.type` | `embedded` | `Player One runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
+| `agents.list[].runtime.type` | `embedded` | `Easy runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
 | `agents.list[].sandbox` | object |  |  | next read |
 | `agents.list[].sandbox.browser.cdpSourceRange` | string |  | Per-agent override for CDP source CIDR allowlist. | next read |
 | `agents.list[].sandbox.browser.network` | string |  | Per-agent override for sandbox browser Docker network. | next read |

@@ -36,7 +36,7 @@ Services identify themselves so the gauge can attribute activity:
 
 ## How to explain it (user-facing)
 
-Lead with: "Background services shows work Player One is doing for you outside the current chat. Memory indexing keeps your searchable memory up to date and uses tokens while it works."
+Lead with: "Background services shows work Easy is doing for you outside the current chat. Memory indexing keeps your searchable memory up to date and uses tokens while it works."
 
 For exact Fold health and persisted usage, use the `fold_status` tool or link to the [Fold page](/admin/fold). Use the `fold_indexing` tool when the operator asks to pause or resume indexing. Do not expose provider or model identities from Fold health.
 

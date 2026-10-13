@@ -58,7 +58,7 @@ channels:
 ### Send a message
 
 ```bash
-openclaw message send --channel zalouser --target <threadId> --message "Hello from Player One"
+openclaw message send --channel zalouser --target <threadId> --message "Hello from OpenClaw"
 ```
 
 ## Configuration

@@ -30,7 +30,7 @@ Use the unified `oc_message` tool. Player One does not expose a separate `slack`
   "action": "send",
   "channel": "slack",
   "to": "channel:C123",
-  "message": "Hello from Player One"
+  "message": "Hello from Easy"
 }
 ```
 

@@ -66,7 +66,7 @@ With `mcp.owner` (Owner on the page), `resolveSessionOwnerAuthority` treats a `r
 
 ## Player One leaves work for a harness
 
-The harness stays passive. The operator starts it and says "connect to Player One and watch"; the harness reads its `inbox` when it chooses and answers with `chat_send`. Player One never starts or pushes to a harness. The chat is the inbox, and nothing new is stored:
+The harness stays passive. The operator starts it and says "connect to Easy and watch"; the harness reads its `inbox` when it chooses and answers with `chat_send`. Player One never starts or pushes to a harness. The chat is the inbox, and nothing new is stored:
 
 1. An agent sends with the ordinary `message` tool (shown to the model as `oc_message`): channel `mcp`, target the harness's key id. The `contacts-manage` skill tells agents how.
 2. The `mcp` channel is a bundled extension, `runtime/extensions/mcp`, whose send delivers nothing. The delivery mirror every channel send runs writes the message as the agent's row in `agent:<sender>:mcp:default:direct:<key id, lowercased>`. The chat belongs to the agent that sent (`SENDER_OWNED_OUTBOUND_CHANNELS` in `runtime/src/infra/outbound/outbound-session.ts`), so the answer wakes the agent that asked.

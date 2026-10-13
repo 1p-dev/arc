@@ -101,7 +101,7 @@ Voice Call uses the core `messages.tts` configuration for streaming speech on ca
 ## CLI
 
 ```bash
-openclaw voicecall call --to "+15555550123" --message "Hello from Player One"
+openclaw voicecall call --to "+15555550123" --message "Hello from OpenClaw"
 openclaw voicecall continue --call-id <id> --message "Any questions?"
 openclaw voicecall speak --call-id <id> --message "One moment"
 openclaw voicecall end --call-id <id>

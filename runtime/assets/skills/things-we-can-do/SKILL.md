@@ -226,7 +226,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *exec host node, easy rider, run commands, persistent shell*
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
   Keywords: *easy rider, files, folder grants, fs read write*
-- **Get Player One Rider installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Player One Rider", "my PC isn't showing".
+- **Get Player One Rider installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Easy Rider", "my PC isn't showing".
   Keywords: *easy rider setup, install, pair, sign in with browser, rider.host.example.com*
 
 ### Generate images, capture web content

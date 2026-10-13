@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 The manual behind `rider-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 
-A standing line that reads `Player One Rider **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
+A standing line that reads `Easy Rider **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
 
 The standing line, for reference: `screen` is looking (screenshots, the window list, `ui_snapshot` and `ui_verify`); `act` is clicking, typing, keys and dragging; `shell` is commands through `exec`; `files` is the `fs_` actions on the folders in the brackets, read-only under Observe only whatever it says. Full access has everything on and its line carries no list.
 

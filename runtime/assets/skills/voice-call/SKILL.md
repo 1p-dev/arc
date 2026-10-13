@@ -31,7 +31,7 @@ Telnyx here places outbound calls. Twilio and Plivo handle both directions. `pro
 Config lives under `plugins.entries.voice-call.config`: `provider`, `fromNumber`, and the provider's own credentials (`twilio.accountSid` / `authToken`, `telnyx.apiKey` / `connectionId`, `plivo.authId` / `authToken`).
 
 ```bash
-easy voicecall call --to "+15555550123" --message "Hello from Player One"
+easy voicecall call --to "+15555550123" --message "Hello from Easy"
 easy voicecall status --call-id <id>
 ```
 

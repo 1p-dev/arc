@@ -37,7 +37,7 @@ You write HTML/CSS/JS into a workspace dir. You mount it with `hosting`. The mou
 
 The page includes the shim and calls back.
 
-### Page-side API (`window.Player One`)
+### Page-side API (`window.Easy`)
 
 ```js
 Easy.message(text, data?)  // free-form: lands as a normal user turn in your chat
@@ -130,7 +130,7 @@ The page lives under `/__files__/<guid>/`, not at the domain root. **All `href`,
 You don't need to design this — it's enforced by the route:
 
 - **GUID gate.** The mount URL contains a 128-bit unguessable token. Don't paste the URL into shared logs.
-- **Post-token.** A separate secret is baked into `__easy.js` at serve time. The post route requires `X-Player One-Post-Token` to match. The page never has to manage it.
+- **Post-token.** A separate secret is baked into `__easy.js` at serve time. The post route requires `X-Easy-Post-Token` to match. The page never has to manage it.
 - **Session pinning.** The post lands in *your* session — the one that called `hosting`. No other session can be reached from this mount, even if the URL leaks.
 - **Same-origin only.** The post route rejects cross-origin requests. Pages on other domains can't POST here even with the right tokens.
 

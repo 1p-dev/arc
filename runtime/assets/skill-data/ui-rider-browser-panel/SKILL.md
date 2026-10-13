@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # The Player One Rider panel in a person's browser
 
-A standing line that reads `Player One Rider **in**` means they are in a Chromium browser with the Player One Rider extension, and this skill is the frame around their chat: the controls they can press and what each one decides. What you can do **through** that browser, and every refusal you might meet, is the `easy-rider-use` skill; this is the part they are looking at.
+A standing line that reads `Easy Rider **in**` means they are in a Chromium browser with the Player One Rider extension, and this skill is the frame around their chat: the controls they can press and what each one decides. What you can do **through** that browser, and every refusal you might meet, is the `easy-rider-use` skill; this is the part they are looking at.
 
 You cannot see the panel, open it, or press anything in it. What you can do is name a control exactly as it reads and say what it will do, so they can find it.
 
@@ -70,7 +70,7 @@ Their browser's own **"is debugging this browser"** banner, for as long as it is
 
 ## When the panel itself fails
 
-"The Player One Rider panel stopped working. Nothing your connections may do has changed, and no page was left held: reload the panel to carry on." comes with **Reload the panel**, which is the whole fix. "The extension's background worker is not answering. Open the extensions page, reload Player One Rider, then open this panel again." means what it says.
+"The Easy Rider panel stopped working. Nothing your connections may do has changed, and no page was left held: reload the panel to carry on." comes with **Reload the panel**, which is the whole fix. "The extension's background worker is not answering. Open the extensions page, reload Easy Rider, then open this panel again." means what it says.
 
 ## What you can do about any of this
 
