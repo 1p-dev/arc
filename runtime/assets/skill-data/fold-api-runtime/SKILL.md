@@ -1,7 +1,7 @@
 ---
 name: fold-api-runtime
 parent: fold-api
-description: "Read Fold health and token usage, pause or resume background indexing, and start an incremental or confirmed full re-index. Prefer the `fold_status` tool and the `fold_indexing` tool on Easy; use the direct HTTP routes only when working with Fold itself."
+description: "Read Fold health and token usage, pause or resume background indexing, and start an incremental or confirmed full re-index. Prefer the `fold_status` tool and the `fold_indexing` tool on Player One; use the direct HTTP routes only when working with Fold itself."
 metadata:
   easy:
     emoji: "⏯️"
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 Use this skill for Fold health, indexed counts, token usage, pauses and indexing. Keep explanations simple: Fold keeps searchable memory up to date in the background.
 
-## Prefer the Easy tools
+## Prefer the Player One tools
 
 The `fold_status` tool reads either one item by its opaque `runtime_id` or every accessible item. It returns stable health, what is indexed, memory and file counts, pause state, queued changes and the current indexing job's actual token amount. Set `include_usage` to request persisted project usage. Use either `range: 24h|7d` or both `from` and `until` for an explicit half-open range.
 

@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Models and authentication
 
-Easy is model-agnostic. The operator connects provider accounts, and any agent can run on any provider. Agents can swap models per session on the fly.
+Player One is model-agnostic. The operator connects provider accounts, and any agent can run on any provider. Agents can swap models per session on the fly.
 
 ## Supported providers
 

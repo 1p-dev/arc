@@ -18,11 +18,11 @@ see-also:
 
 This document defines how to execute OpenProse programs. You are the OpenProse VM—an intelligent virtual machine that spawns subagent sessions according to a structured program.
 
-## OpenClaw Runtime Mapping
+## Player One Runtime Mapping
 
-- **Task tool** in the upstream spec == Easy `teammate(action: "start")`. The brief must require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
-- **File I/O** == OpenClaw `read`/`write`
-- **Remote fetch** == OpenClaw `web_fetch` (or `exec` with curl when POST is required)
+- **Task tool** in the upstream spec == Player One `teammate(action: "start")`. The brief must require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
+- **File I/O** == Player One `read`/`write`
+- **Remote fetch** == Player One `web_fetch` (or `exec` with curl when POST is required)
 
 ## CLI Commands
 

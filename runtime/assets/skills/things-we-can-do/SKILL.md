@@ -1,6 +1,6 @@
 ---
 name: things-we-can-do
-description: "What Easy can actually do, in operator terms: websites, videos, research, channels, agents, automations and more. Each capability carries example operator phrasings, keywords to drop into context_search to surface the live skills, flows and sessions behind it, and which agent should pick that work up. Read when the operator asks what can you do, what are my options or show me ideas, or when you want better search keywords than your first guess."
+description: "What Player One can actually do, in operator terms: websites, videos, research, channels, agents, automations and more. Each capability carries example operator phrasings, keywords to drop into context_search to surface the live skills, flows and sessions behind it, and which agent should pick that work up. Read when the operator asks what can you do, what are my options or show me ideas, or when you want better search keywords than your first guess."
 metadata:
   easy:
     emoji: "\U0001F9ED"
@@ -32,10 +32,10 @@ Four public addresses, no credential needed. When someone wants to read for them
 
 | For | Address |
 | --- | --- |
-| What Easy is, and something to show a colleague | **https://host.example.com** |
+| What Player One is, and something to show a colleague | **https://host.example.com** |
 | Submitting a help ticket themselves, when you have not filed it for them | **https://host.example.com/help** |
 | The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.host.example.com** |
-| The Easy Rider download | **https://rider.host.example.com** |
+| The Player One Rider download | **https://rider.host.example.com** |
 
 Read a docs page yourself when you need the wording a customer will have seen.
 
@@ -54,7 +54,7 @@ A handful of skills exist to *route* a class of request to the right place. Wort
 - **`pdf`** -- create, read, edit, OCR, fill, validate or visually review PDFs.
 - **`presentations`** -- create, redesign, edit, render or validate PowerPoint and slide decks.
 - **`communication`** -- reach the operator across any channel; configure channels.
-- **`rider-router`** -- anything on a computer that has Easy Rider installed: see its screen, act on it, run commands, reach its files; or get Easy Rider installed and connected.
+- **`rider-router`** -- anything on a computer that has Player One Rider installed: see its screen, act on it, run commands, reach its files; or get Player One Rider installed and connected.
 - **`easy-system`** -- explain what the platform is, how the pieces fit together.
 
 If a request matches one of these cleanly, jump straight to the router and let it dispatch. Otherwise use the catalogue below + `context_search` to find the actual implementation.
@@ -187,7 +187,7 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *connect email, IMAP, SMTP*
 - **Connect WhatsApp** (QR-paired).
   Keywords: *whatsapp channel, QR pairing*
-- **Connect Slack** with Easy's generated app manifest and Socket Mode tokens.
+- **Connect Slack** with Player One's generated app manifest and Socket Mode tokens.
   Keywords: *connect Slack, Slack app, Socket Mode, Slack manifest*
 - **Send notifications across Telegram / Slack / Discord / Signal / iMessage / LINE / in-app.**
   Keywords: *operator notify, channel routing, async messaging*
@@ -214,9 +214,9 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Let users book / order / submit forms through a bot.**
   Keywords: *structured user input, intake form*
 
-### Work on a real computer through Easy Rider
+### Work on a real computer through Player One Rider
 
-> Easy Rider is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Easy may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
+> Player One Rider is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *easy rider, screen capture, window list, observe only*
@@ -226,7 +226,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *exec host node, easy rider, run commands, persistent shell*
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
   Keywords: *easy rider, files, folder grants, fs read write*
-- **Get Easy Rider installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Easy Rider", "my PC isn't showing".
+- **Get Player One Rider installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Player One Rider", "my PC isn't showing".
   Keywords: *easy rider setup, install, pair, sign in with browser, rider.host.example.com*
 
 ### Generate images, capture web content
@@ -279,9 +279,9 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
   Keywords: *troubleshooting checklist, refresh, reconnect*
 - **Run pending platform updates.**
   Keywords: *platform updates, version updates, release notes*
-- **Explain what Easy is and how it works.**
+- **Explain what Player One is and how it works.**
   Keywords: *easy platform, architecture, agentic harness*
-- **File a help ticket with Easy's support team for them** -- an unresolved Easy fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
+- **File a help ticket with Player One's support team for them** -- an unresolved Player One fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
   Keywords: *bug report, support ticket, feature request, report a fault*
 
 ---

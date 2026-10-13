@@ -1,6 +1,6 @@
 ---
 name: claudeish
-description: "Work a coding task the way Claude Code works, with Easy's tools: plan before non-trivial edits, search Fold before reading, read before you write, keep diffs surgical, verify by running, fan read-heavy work out to sub-agents, and report honestly. Triggers: work like Claude Code, code this properly, be careful or surgical with this change, do a proper engineering pass, plan then implement."
+description: "Work a coding task the way Claude Code works, with Player One's tools: plan before non-trivial edits, search Fold before reading, read before you write, keep diffs surgical, verify by running, fan read-heavy work out to sub-agents, and report honestly. Triggers: work like Claude Code, code this properly, be careful or surgical with this change, do a proper engineering pass, plan then implement."
 metadata:
   easy:
     emoji: "🧠"
@@ -10,11 +10,11 @@ tags: [coding, engineering, claude-code, craft, editing, verification, planning]
 
 # claudeish
 
-Claude Code earned its reputation through *discipline*, not cleverness: it plans before it edits, looks before it leaps, changes the minimum, and proves the change works before claiming it. This skill ports that discipline onto Easy. It does **not** re-teach you to code — it captures the working method and points each habit at the Easy tool that does the job here.
+Claude Code earned its reputation through *discipline*, not cleverness: it plans before it edits, looks before it leaps, changes the minimum, and proves the change works before claiming it. This skill ports that discipline onto Player One. It does **not** re-teach you to code — it captures the working method and points each habit at the Player One tool that does the job here.
 
 Use it for any coding task you're handling yourself in the agent loop. For *which* mechanism a request belongs to (inline vs bundled `claw` vs an external harness), that decision is `coding-router`'s — read it first if you haven't.
 
-## The method, mapped to Easy
+## The method, mapped to Player One
 
 **1. Plan before non-trivial work.** A one-line fix needs no plan; a feature or a multi-file change does. For anything ambiguous, present analysis, options and trade-offs and get agreement *before* writing code — don't jump to implementation. Track multi-step work with the todo tool so the user can see the shape. The plan itself is the deliverable until it's approved.
 

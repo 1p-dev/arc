@@ -22,16 +22,16 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 
 | What the page shows | Why | What to do |
 |---|---|---|
-| Wrong file ("isn't part of an Easy backup") | Not a backup part: another zip, one zip holding all the parts, a `.tar` with folders, links or anything but Easy's own files in it, or the manifest alone | Drop the part files themselves, or the single file exactly as downloaded; unzip a zip of parts first |
+| Wrong file ("isn't part of a Player One backup") | Not a backup part: another zip, one zip holding all the parts, a `.tar` with folders, links or anything but Player One's own files in it, or the manifest alone | Drop the part files themselves, or the single file exactly as downloaded; unzip a zip of parts first |
 | Missing part | Some part numbers have not arrived, and the page names them | Drop those; if they are lost, download them again on the old instance while its links last (24 hours), or prepare a new backup there |
 | Duplicate ("already here") | The same part twice | Nothing; one copy is used |
 | Damaged part | A part does not match the backup's checksums | Download that part again on the old instance and drop it again |
 | Two different backups | Parts from two backups | Keep one set; the backup's id is in every part's name |
-| Passphrase needed | The backup is encrypted, or Easy restarted mid-restore and forgot it (a passphrase is only ever held in memory) | The operator types it; a wrong one is refused in about a second, before the upload. After a restart the page asks again in place and carries on with the parts already sent; nothing is dropped again |
+| Passphrase needed | The backup is encrypted, or Player One restarted mid-restore and forgot it (a passphrase is only ever held in memory) | The operator types it; a wrong one is refused in about a second, before the upload. After a restart the page asks again in place and carries on with the parts already sent; nothing is dropped again |
 | Won't fit | Not enough free space, with the numbers | Free space, or ask the provider for more storage |
-| Too new | The backup is from a newer Easy | Update this instance first |
-| Too old | The backup is too old for this Easy to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
-| Instance in use | Not fresh, naming what it already has by kind under Your work, Accounts and keys, Things added to Easy, and Settings and history | A new instance, or **Import chosen items** on the same files |
+| Too new | The backup is from a newer Player One | Update this instance first |
+| Too old | The backup is too old for this Player One to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
+| Instance in use | Not fresh, naming what it already has by kind under Your work, Accounts and keys, Things added to Player One, and Settings and history | A new instance, or **Import chosen items** on the same files |
 | The backup couldn't be checked | Reading the backup stopped, with the reason (the import is back at `staged`, with its `error`). A project whose home Workspace in the backup is missing or damaged stops it, and the reason names the project | **Check again**: every part is still there. If it stops the same way, start over with a fresh copy of the backup, or make a new backup on the old instance |
 
 Then it moves through uploading, checking, the preview ("Ready to restore"), **Restore** with the password, restoring, restarting and done, or "The restore stopped". **Import chosen items** (`/admin/backups/restore/chosen`, also in the "..." menu, and offered on the page when the instance is in use or the backup is too old) takes the same files to the merge review instead.
@@ -45,14 +45,14 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `missing_parts` | Parts of this backup have not arrived (the detail lists them) | Drop them; a pull fetches them by itself unless it was refused |
 | `foreign_part` | A part belongs to a different backup | Remove it and drop the right one |
 | `integrity` | A part is damaged: it does not match the backup's own checksums | Download that part again on the old instance and drop it again, or pull again with a new code |
-| `integrity`, on the instance part (`detail.instanceOnly`, with `detail.problems`) | "This backup asks to change parts of Easy that a restore never touches, so it can't be restored whole" (for example this instance's own sign-ins or keys, or a store Easy does not carry), or it says it carries secrets but its parts are not encrypted | Easy never makes such a backup, so treat it as changed by someone: restore only a backup the operator made. **Import chosen items** can still bring its chats, agents and other items |
+| `integrity`, on the instance part (`detail.instanceOnly`, with `detail.problems`) | "This backup asks to change parts of Player One that a restore never touches, so it can't be restored whole" (for example this instance's own sign-ins or keys, or a store Player One does not carry), or it says it carries secrets but its parts are not encrypted | Player One never makes such a backup, so treat it as changed by someone: restore only a backup the operator made. **Import chosen items** can still bring its chats, agents and other items |
 | `passphrase_required` | The backup is encrypted and not yet unlocked | The operator types the passphrase on the Restore tab |
 | `wrong_passphrase` | The passphrase does not open it | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: if it is lost, make a new backup on the old instance, if it still exists |
-| `too_new` | The backup is from a newer Easy than this instance | Update this instance (a hosted one: the provider does it), then restore again |
-| `too_old` | The instance part is too old for this Easy to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
+| `too_new` | The backup is from a newer Player One than this instance | Update this instance (a hosted one: the provider does it), then restore again |
+| `too_old` | The instance part is too old for this Player One to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
 | `not_fresh` | "A full restore needs a new, empty instance", then what this one already has, each kind by name ("12 chats and 3 agents", "808 team chat threads") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
-| `check_failed` | "Easy could not check that this instance can take this backup": the space, fresh or passphrase check could not run (`detail.check`, with `detail.message`), so nothing may start | Try again in a moment; if it persists, restart Easy and try again. Easy never starts a pull past a check that did not run |
+| `check_failed` | "Player One could not check that this instance can take this backup": the space, fresh or passphrase check could not run (`detail.check`, with `detail.message`), so nothing may start | Try again in a moment; if it persists, restart Player One and try again. Player One never starts a pull past a check that did not run |
 
 The `backup_status` tool gives what the fresh check found in the `not_fresh` blocker's `detail.findings[]`: an item type in `area.entityType`, or a store in `area.store`, each with a `count` and a few `examples`:
 
@@ -63,7 +63,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `providerConnections` | Providers they set up themselves |
 | `apiKeys` | API keys they issued |
 | `vaultItems` | Items in the vault |
-| `a2aPairings` | Paired Easy instances |
+| `a2aPairings` | Paired Player One instances |
 | `webhookEndpoints` | Webhooks |
 | `phoneLines` | Phone lines |
 | `hostedSites` | Hosted sites |
@@ -79,27 +79,27 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 
 "Ready to restore" lists what is in the backup, then:
 
-- **Not encrypted**: when the parts are not encrypted the preview says "This backup is not encrypted, so it could have been changed. Only restore a backup you made." Easy reads this from the parts themselves, not from what the backup says about itself. An encrypted backup cannot be changed without its passphrase.
-- **This restore brings**: what runs code or lets others in, with how each arrives. The `backup_status` tool gives each as `preview.brings[]` with `kind`, `count`, a few names in `examples`, and `arrival`: `paused` (switched off until Go live), `live` (on as soon as Easy restarts) or `notRestored` (set up again afterwards). Walk the operator through anything they do not expect before they press **Restore**.
+- **Not encrypted**: when the parts are not encrypted the preview says "This backup is not encrypted, so it could have been changed. Only restore a backup you made." Player One reads this from the parts themselves, not from what the backup says about itself. An encrypted backup cannot be changed without its passphrase.
+- **This restore brings**: what runs code or lets others in, with how each arrives. The `backup_status` tool gives each as `preview.brings[]` with `kind`, `count`, a few names in `examples`, and `arrival`: `paused` (switched off until Go live), `live` (on as soon as Player One restarts) or `notRestored` (set up again afterwards). Walk the operator through anything they do not expect before they press **Restore**.
 
 | Kind | What it is | How it arrives |
 |---|---|---|
-| `plugins` | Plugins installed on the old instance, and plugins in a Workspace's own plugin folder | Kept aside, put in place at Go live, which restarts Easy so they load |
+| `plugins` | Plugins installed on the old instance, and plugins in a Workspace's own plugin folder | Kept aside, put in place at Go live, which restarts Player One so they load |
 | `hooks` | Hooks installed on the old instance, and its hook switches (incoming hooks, event hooks) | Installed hooks as plugins; the switches arrive off and Go live turns them on |
 | `hostedApps` | Apps the old instance hosted | They do not start until Go live; each one's public address stays with the old instance (the checklist says which) |
 | `mcpServers` | MCP servers in the settings | Live |
 | `execPermissionMode` | The permission mode for running commands | Live; check it is the mode the operator wants here |
 | `apiKeys` | API keys, including coding-harness keys (only with secrets) | Revoked: a key from a backup never opens this instance. Issue new ones afterwards |
 | `a2aPairings` | Connections to agents on other instances | Paused until Go live when this instance has the old one's address; otherwise they stay behind, to pair again |
-| `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Easy so the settings that use them come on |
+| `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Player One so the settings that use them come on |
 
 - **This restore replaces built-in items**: what this instance started with that the backup's versions replace, by group, said before the operator confirms, and shown only when nothing blocks the restore (a fresh target; while a check blocks, the blockers take its place): "Agents: Main and General, with their settings and files", "Memory: ..." (the core Memory Spaces), "Contacts: everyone in the Main list", "Workspaces: Default and Memory systems, with their files", then "Engram stays as it is here." The password ask repeats it. A full restore always brings the old instance's built-in items across in place of the new instance's own, so the new instance is the old one again; a fresh instance holds nothing else for it to replace. Engram's agent, Workspace and memory are never written. There is no keeping one of them in a full restore: walk the operator through the list before they press **Restore**. The `backup_status` tool does not carry this list; the page shows it.
 - **Can't be restored**: items the backup lists whose own file it cannot use; the restore leaves them out and brings everything else, and anything that needs one shows as missing something it needs. The page names each (at most 200, then a count) with its problem: `missing_file` (the file is not in the backup), `checksum_mismatch` (the file was changed after the backup was made), `too_large` (larger than a restore reads) or `unsafe_path` (it names a place outside the backup). The `backup_status` tool lists them as the import's `unrestorable.items[]` (`type`, `id`, `name`, `problem`) with `unrestorable.total`; 50 come per call, and passing `unrestorable.nextCursor` back as `unrestorableCursor` with the `importId` gives the next ones. One or two such items are usually a fault in the backup; many, or a changed file, mean the backup is not as it was made, so restore only a backup the operator made. To bring a missing item, make a new backup on the old instance.
-- **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`, at most 200 by name; `preview.leftBehindCount` counts them all). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
+- **Left behind at the old instance**: stores the old instance had that Player One does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`, at most 200 by name; `preview.leftBehindCount` counts them all). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
 ## The passphrase when restoring
 
-An encrypted backup asks for its passphrase on the Restore tab ("Easy checks it before any part is sent"). When it is refused, the page says why:
+An encrypted backup asks for its passphrase on the Restore tab ("Player One checks it before any part is sent"). When it is refused, the page says why:
 
 | Code | Plain words | Fix |
 |---|---|---|
@@ -109,8 +109,8 @@ An encrypted backup asks for its passphrase on the Restore tab ("Easy checks it 
 | `not_encrypted` | This backup is not encrypted | Nothing: it needs no passphrase |
 | `no_part` | No part of the backup is here yet to check against | Add the parts first |
 | `integrity` | A part is damaged, so the passphrase cannot be checked | Download that part again and drop it again |
-| `unsupported` | Encrypted in a way this Easy cannot open | Update this instance, then try again |
-| `invalid_request` | Easy could not check the passphrase | Start the restore again |
+| `unsupported` | Encrypted in a way this Player One cannot open | Update this instance, then try again |
+| `invalid_request` | Player One could not check the passphrase | Start the restore again |
 
 ## Following a restore
 
@@ -123,19 +123,19 @@ The `backup_status` tool reports each import's `status`:
 | `previewing` | Reading the backup, in the background |
 | `previewed` | The preview is ready for the operator to review |
 | `applying` | Restoring the items |
-| `awaiting_restart` | The items are in and the instance's own files are staged; Easy restarts once |
+| `awaiting_restart` | The items are in and the instance's own files are staged; Player One restarts once |
 | `applied` | Done. There is nothing to cancel: the instance refuses to (`already_applied`) |
 | `failed` | Stopped, with the reason in `error`; nothing half-applied stays. It cannot be tried again from the same upload, because its parts were used up: fix the cause (usually a blocker above), then upload the backup again, or pull it again with a new code |
 | `needs_attention` | Stopped with something to look at: undoing what was applied did not finish cleanly, some of the instance's own files could not be put in place at the restart, or the restart could not be scheduled. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill. What did come across is still paused, so the page offers **Go live** here too, and **Start over** only once it is live: the instance refuses to cancel a restore that still holds anything, because nothing else would switch it back on |
 | `cancelled` | The operator cancelled it |
 
-When an import waits for the operator, `errorCode` says what: `passphrase_required` while its parts are encrypted, still to be read, and Easy holds no passphrase for them (none entered yet, or a restart forgot it). `unlockedBefore` beside it says which: present when the passphrase was entered before and a restart forgot it. The Restore tab asks for it in place, in first-time words unless `unlockedBefore` says it is asking again.
+When an import waits for the operator, `errorCode` says what: `passphrase_required` while its parts are encrypted, still to be read, and Player One holds no passphrase for them (none entered yet, or a restart forgot it). `unlockedBefore` beside it says which: present when the passphrase was entered before and a restart forgot it. The Restore tab asks for it in place, in first-time words unless `unlockedBefore` says it is asking again.
 
 And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `stagingInstance`, `restarting`, `reconciling` (recording the outcome, reconnecting search), `done`.
 
 ## The one restart
 
-When the items are applied and the instance's own files are staged, Easy restarts once by itself: "Easy restarts once to put the restored settings in place. This page reconnects by itself." A self-hosted Easy started by hand, with nothing to start it again, cannot restart itself: the import waits at `awaiting_restart` until the operator restarts Easy, and that start finishes the restore. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Easy's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
+When the items are applied and the instance's own files are staged, Player One restarts once by itself: "Player One restarts once to put the restored settings in place. This page reconnects by itself." A self-hosted Player One started by hand, with nothing to start it again, cannot restart itself: the import waits at `awaiting_restart` until the operator restarts Player One, and that start finishes the restore. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Player One's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
 
 ## Arriving paused, then Go live
 
@@ -145,7 +145,7 @@ What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigge
 
 Go live always releases the hold, even when something could not be switched on: it lists those (`failed` in its answer, and the import's `error`), and the operator switches them on by hand. A restored plugin whose name is already installed here is one of them: the one here is kept, never overwritten.
 
-When the restore brought plugins, hooks, event hooks or secret providers that run a program, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Easy starting.
+When the restore brought plugins, hooks, event hooks or secret providers that run a program, Go live answers `restarting` and the page says "Player One restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Player One starting.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 
@@ -160,7 +160,7 @@ The Done screen shows the counts restored against the counts in the backup, then
 | `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Messaging (`/admin/channels`) |
 | `webhookUrl` | The instance's address changed, so this webhook's URL did (the detail gives the new one); or "Webhooks were not included; create them again." (a backup without secrets); or "Hooks stay off until they have a token" | Paste the new URL into the service that calls it, or create the webhooks again, on Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`). Hooks need a token set before they can be turned on |
 | `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
-| `signInDevices` | Paired browsers and Easy Rider computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
+| `signInDevices` | Paired browsers and Player One Rider computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
 | `reissueApiKey` | API keys did not come across, or came across revoked ("Issue a new key in place of ...") | New keys on Admin > API keys (`/admin/api-keys`), then update the apps and coding harnesses that use them |
 | `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
 | `installedTools` | Programs installed on the old instance are listed, not copied | Install again what is still needed; you may help with that |

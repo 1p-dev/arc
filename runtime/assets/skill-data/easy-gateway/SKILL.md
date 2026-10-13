@@ -1,13 +1,13 @@
 ---
 name: easy-gateway
-description: "How the UI (and voice bot) talk to Easy: one persistent connection, auth, live events. Read this when answering a user question about connectivity, auth, or why the UI behaves the way it does."
+description: "How the UI (and voice bot) talk to Player One: one persistent connection, auth, live events. Read this when answering a user question about connectivity, auth, or why the UI behaves the way it does."
 metadata:
   easy:
     emoji: "🔌"
 disable-model-invocation: true
 ---
 
-# How the UI talks to Easy
+# How the UI talks to Player One
 
 The browser stays connected to the platform over a single persistent WebSocket. Every interactive feature — chat, agent lists, voice orb, job state, preview, skills, model picker — runs over that one connection. The voice service uses its own second connection for audio.
 

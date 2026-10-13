@@ -1,7 +1,7 @@
 ---
 name: web-ui-pages
 tags: [ui, pages, routes, links, deep-link, navigate, webchat, memories, jobs, workspaces, directory]
-description: "Directory of the Easy web UI: each page's relative route, what the user does there, and the deep-link patterns for job IDs, workspace IDs and search scopes. Covers the whole UI plus the Admin pages agents link to most. Load when you want to send the user to a specific page: open the Memories page, see this job, jump to provider settings."
+description: "Directory of the Player One web UI: each page's relative route, what the user does there, and the deep-link patterns for job IDs, workspace IDs and search scopes. Covers the whole UI plus the Admin pages agents link to most. Load when you want to send the user to a specific page: open the Memories page, see this job, jump to provider settings."
 metadata:
   easy:
     emoji: "\U0001F9ED"
@@ -9,7 +9,7 @@ metadata:
 
 # UI page directory
 
-This is the hand-maintained map of every page in the Easy web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
+This is the hand-maintained map of every page in the Player One web UI. When you (the agent) want to point the user at a page, **link to a route from this file**. Do not invent paths or guess sub-routes — if the page you want is not below, say so in words and ask the operator to update this skill.
 
 Routes are **root-relative** and **must start with a leading `/`**. The webchat already lives on the same origin as the rest of the UI, so a plain markdown link to a root-relative path opens the page in-place:
 
@@ -33,8 +33,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|------|------------------------|
 | `/` | New chat | Start a fresh chat with the main agent. Hidden in **All projects**; navigating here restores the last valid concrete project or Default Project first. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). In **All projects**, this blank route restores a concrete project before rendering. |
-| `/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>` | Easy Rider panel | The side panel the Easy Rider app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
-| `/rider/view` | Easy Rider preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
+| `/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>` | Player One Rider panel | The side panel the Player One Rider app shows on a paired computer: the last-used agent, one agent's chats, or one chat. Made for the app's own web view and reached nowhere else in the site; never link to it, since a link from the panel opens in the person's browser and `/chat/...` is the same chat there. |
+| `/rider/view` | Player One Rider preview | The window the panel opens for an image, a PDF or a file: the site's viewer with Download and Open in browser. Opened by the panel, never linked. |
 | `/dashboard` | Dashboard | Landing dashboard: status cards, health warnings, and one list of work: running now on top, the last 24 hours below. Its Status and Kind dropdowns are in the URL: `/dashboard?status=active`, `?status=completed`, `?status=failed`, `?kind=agent`, `job`, `flow` or `cron`. The Agents figure in Live work opens the Active agents page. Its sidebar row is also a section: Flows, Jobs, Scheduled, Active agents. |
 | `/trash` | Trash | Deleted chats follow the global project dropdown: one project when concrete, or grouped across projects in **All projects**. Preview, select, restore or permanently delete one chat, a selection or a complete project group. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. Existing sessions remain reachable and preserve **All projects**. |
@@ -118,10 +118,10 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/alerts` | Alerts | Alert rules. Each tab is a route: `/admin/alerts/channels` and `/admin/alerts/history` (`/admin/alerts` is Routing). |
 | `/manage/contacts` | Contacts | The address book, with the operator's own card pinned above the lists (their name, picture, timezone and notes for agents). |
 | `/admin/webhooks` | Webhooks | Inbound webhook endpoints. |
-| `/admin/endpoints` | LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints for calling every Easy model from external apps, each with its base URL and quickstarts. The keys apps authenticate with are on `/admin/api-keys`. |
+| `/admin/endpoints` | LLM Endpoints | OpenAI-compatible and Anthropic-compatible endpoints for calling every Player One model from external apps, each with its base URL and quickstarts. The keys apps authenticate with are on `/admin/api-keys`. |
 | `/admin/channels` | Messaging (under **Communications** in the Admin menu) | Every registered messaging and email connection, including installed extension channels. Connect, disconnect, repair, refresh, test and inspect live status. Test sends through the operator alert path, the same check `/admin/alerts` runs, so it appears only on the channels that path can reach (not email). |
 | `/admin/phone-lines` | Phone lines | The telephone lines agents answer and call from, under Communications: each line's provider, numbers, where callers' words go, the model and webhook URLs with copy buttons, Test, Edit and Remove; below, the recent calls newest first with how each ended, Open chat and Hang up on a live one. Registering a line is the assistant's job (the `phone-lines` skill). |
-| `/admin/agent-sharing` | Agent Sharing (first under **Communications**) | Share an agent with another Easy installation or open one to the public. Each tab is a route: `/admin/agent-sharing/requests`, `/admin/agent-sharing/shared-with-you`, `/admin/agent-sharing/public-links`, `/admin/agent-sharing/people` (`/admin/agent-sharing` is Shared by you). |
+| `/admin/agent-sharing` | Agent Sharing (first under **Communications**) | Share an agent with another Player One installation or open one to the public. Each tab is a route: `/admin/agent-sharing/requests`, `/admin/agent-sharing/shared-with-you`, `/admin/agent-sharing/public-links`, `/admin/agent-sharing/people` (`/admin/agent-sharing` is Shared by you). |
 | `/admin/mcp` | MCP | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to this installation: a key, the harness's setup, and the line that has it watch its inbox. Its keys are listed on `/admin/api-keys/mcp`. |
 | `/admin/vault` | Vault | Redirects to the canonical Items tab at `/admin/vault/items`, or to Requests when a `?request=<id>` notification deep-link is present. |
 | `/admin/vault/items` | Vault: Items | Search and manage encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. Add `?query=<text>` to run the inventory search. |
@@ -134,9 +134,9 @@ The Dashboard row in the sidebar opens `/dashboard`, and its chevron holds these
 | `/admin/resources` | Resources | Read-only live resource monitor — memory used vs the machine's limit, CPU, a storage breakdown per mount, pressure state and history, managed browser sessions/processes with their combined private memory and recent automatic releases, and the top individual processes. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/admin/resources#memory` | Resources: Memory | Live working-set memory against the machine limit and its history graph. |
 | `/admin/resources#cpu` | Resources: CPU | Live CPU use, its effective core allowance, usage history and throttling history. |
-| `/admin/resources#disk` | Resources: Storage | Watched mounts, free space, pressure, and a segmented bar per mount showing what is filling it, including a System share for everything outside Easy's own folders. |
-| `/admin/resources#browser-processes` | Resources: Browser | Easy-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
-| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current memory, plus Easy's own runtime split. This ranking is not a safe process-memory total. |
+| `/admin/resources#disk` | Resources: Storage | Watched mounts, free space, pressure, and a segmented bar per mount showing what is filling it, including a System share for everything outside Player One's own folders. |
+| `/admin/resources#browser-processes` | Resources: Browser | Player One-owned browser sessions and processes, their combined private memory, current idle/activity state and recent automatic releases. |
+| `/admin/resources#top-processes` | Resources: Top processes | The largest individual processes by current memory, plus Player One's own runtime split. This ranking is not a safe process-memory total. |
 | `/admin/engram` | Engram Overview | Global Memory Space sleep status, active and queued runs, failure streak and manual queue actions. |
 | `/admin/engram/history` | Engram History | Durable sleep-run history with verified outcomes, progress and recorded errors. |
 | `/admin/engram/settings` | Engram Settings | Concurrency, schedules, health checks, capacity pauses, per-Memory-Space thresholds and operator-only safety recovery. |

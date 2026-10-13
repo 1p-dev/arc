@@ -1,6 +1,6 @@
 ---
 name: chat-folders
-description: "Organise Easy sidebar chats into project-specific nested folders. Load when the operator asks to inspect, create, rename, move, reorder or delete chat folders, place chats in a folder, remove chats from folders, or review folder contents. Uses the chat_folders tool from project-set."
+description: "Organise Player One sidebar chats into project-specific nested folders. Load when the operator asks to inspect, create, rename, move, reorder or delete chat folders, place chats in a folder, remove chats from folders, or review folder contents. Uses the chat_folders tool from project-set."
 tier: deferred
 metadata:
   easy:

@@ -8,7 +8,7 @@ A skill is a SKILL.md file in a named directory. It contains YAML frontmatter (n
 
 ## Skill sources
 
-Easy loads skills from six directories, checked in precedence order (highest first):
+Player One loads skills from six directories, checked in precedence order (highest first):
 
 | Priority | Source | Path | What goes here |
 |----------|--------|------|----------------|
@@ -16,7 +16,7 @@ Easy loads skills from six directories, checked in precedence order (highest fir
 | 2 | Project agents | Project's `agents/<name>/skills/` | Agent-specific skills in a project |
 | 3 | Personal agents | `~/.openclaw/agents/<name>/skills/` | Agent-specific skills (personal) |
 | 4 | Managed | `~/.openclaw/skills/` | Plugin-synced skills (this is where our plugin writes) |
-| 5 | Bundled | Easy's built-in `skills/` | Ships with Easy |
+| 5 | Bundled | Player One's built-in `skills/` | Ships with Player One |
 | 6 | Extra/Plugin | Extension directories | Discovered by recursive scan of extension dirs |
 
 A skill in a higher-priority source shadows one with the same name from a lower source. The plugin writes to priority 4 (`~/.openclaw/skills/`).
@@ -87,7 +87,7 @@ User: "Write a literature review on X"
 
 Some skills are children of a router skill (e.g. `gws-gmail-send` is a child of `google-workspace`). Children are:
 
-- Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid Easy's recursive scanner adding them to the prompt
+- Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid Player One's recursive scanner adding them to the prompt
 - Synced to `~/.openclaw/skill-data/` at runtime
 - Excluded from the search index (the parent router handles discovery)
 - Referenced by their parent skill, which tells the agent which child to read
@@ -139,7 +139,7 @@ metadata:
 | `description` | Yes | One-line summary shown in prompt and search results |
 | `tier` | No | `core` (default) or `deferred` |
 | `tags` | No | Array of keywords for search relevance |
-| `metadata` | No | Easy metadata (emoji, category, tool requirements) |
+| `metadata` | No | Player One metadata (emoji, category, tool requirements) |
 
 ## Per-agent skill preloading
 
@@ -206,7 +206,7 @@ plugin/
     skill-catalogue/SKILL.md # Core: generated at runtime, points to search
     literature-review/SKILL.md # Deferred: found via search
     ...
-  skill-data/                # Child skills (NOT discovered by Easy scanner)
+  skill-data/                # Child skills (NOT discovered by Player One scanner)
     work-router/SKILL.md     # Child: exact-loaded execution-shape detail
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace

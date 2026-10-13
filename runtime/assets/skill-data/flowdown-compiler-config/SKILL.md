@@ -144,4 +144,4 @@ Two state stores, different scopes:
 - **SQLite under `FLOWDOWN_APP_DATA_DIR`** — app-owned cross-run state
   (queue cursors, processed source ids, retry history, idempotency
   keys for actions that span runs). the `batch-report` reference flow uses this for
-  the queue-cursor pattern. Don't write to Easy's own database.
+  the queue-cursor pattern. Don't write to Player One's own database.

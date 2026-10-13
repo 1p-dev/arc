@@ -59,7 +59,7 @@ tools.exec.safeBinProfiles                           -- per-binary positional li
 tools.exec.approvalRunningNoticeMs
 ```
 
-**`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Easy Rider computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
+**`tools.exec.nodeHost`** governs the node host on its own, apart from `tools.exec.host`. An explicit `host: "node"` runs on the user's paired Player One Rider computer whatever the default host is, because that computer is the user's own opt-in and its access mode is the gate; `deny` refuses it unless node is also the configured default host. Set the default host to `node` only when you want every command there.
 
 **`tools.exec.strictInlineEval: true`** is a sensible hardening default. It downgrades blanket allowlists to ask-each-time for inline-eval forms.
 
@@ -77,7 +77,7 @@ tools.web.search.provider              -- auto-detected from API keys if omitted
 tools.web.search.maxResults (1-10)
 tools.web.search.timeoutSeconds
 tools.web.search.cacheTtlMinutes
-tools.web.search.apiKey               -- native Easy vault SecretRef preferred
+tools.web.search.apiKey               -- native Player One vault SecretRef preferred
 tools.web.search.<provider>.apiKey    -- provider-specific native vault SecretRef
 
 tools.web.fetch.enabled
@@ -89,7 +89,7 @@ tools.web.fetch.maxRedirects (default 3)
 tools.web.fetch.userAgent
 tools.web.fetch.readability            -- Readability HTML extraction
 tools.web.fetch.firecrawl.enabled
-tools.web.fetch.firecrawl.apiKey       -- native Easy vault SecretRef preferred
+tools.web.fetch.firecrawl.apiKey       -- native Player One vault SecretRef preferred
 tools.web.fetch.firecrawl.baseUrl
 tools.web.fetch.firecrawl.onlyMainContent (default: true)
 tools.web.fetch.firecrawl.maxAgeMs

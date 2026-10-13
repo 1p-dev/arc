@@ -1,7 +1,7 @@
 ---
 name: easy-rider-use
 parent: rider-router
-description: "Operating manual for a computer or browser paired through Easy Rider: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
+description: "Operating manual for a computer or browser paired through Player One Rider: screenshots, a window's elements, clicking, typing, dragging, the granted folders and exec with a persistent shell; in their browser, snapshots, tabs, the consent prompt and every refusal. Load when you need to see or act on one."
 tier: deferred
 tags: [easy-rider, desktop, computer, screenshot, screen, click, type, keyboard, drag, draw, canvas, files, folder, exec, node, shell, powershell, vault, observe-only, change-things, full-access, access-mode, scroll, window, display, elements, paging, output, refusal, manual, persistent-shell, host, inline, bounded, owner, references, browser, extension, my-browser, page, tab, snapshot, ref, chrome, brave, edge, masking, never-capture, consent, take-control, tabs, switch-tab, open-tab, close-tab]
 metadata:
@@ -10,11 +10,11 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Working on a computer through Easy Rider
+# Working on a computer through Player One Rider
 
 The manual behind `rider-router`, which carries the standing line and the basics. What follows is every parameter, limit and rule, and worked examples. With more than one computer paired, the `node` parameter of `exec` and the nodes tool picks which one; the person's words ("the office PC", "the NAS") say which line they mean. One computer paired needs no `node` at all.
 
-A standing line that reads `Easy Rider **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
+A standing line that reads `Player One Rider **in**` is the browser the extension paired, not a computer. It is a different surface with a different tool and different rules, and "In the person's own browser" below is all of it; nothing between here and there applies to one.
 
 The standing line, for reference: `screen` is looking (screenshots, the window list, `ui_snapshot` and `ui_verify`); `act` is clicking, typing, keys and dragging; `shell` is commands through `exec`; `files` is the `fs_` actions on the folders in the brackets, read-only under Observe only whatever it says. Full access has everything on and its line carries no list.
 
@@ -153,7 +153,7 @@ The two verbs stand alone as well, for a look that belongs to no action:
 
 ### The foreground
 
-Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Easy Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
+Every input verb but `input_drag` runs in the background by default and leaves the person's mouse and keyboard alone. `foreground: true` asks for the real pointer and keyboard, which is a takeover: Player One Rider puts a prompt in front of the person and waits for their Allow once, unless they have switched auto takeover on. Reach for it when a background action will not land, and say why you are asking. `input_drag` is always a takeover and asks for no parameter to make it one, so say what you are about to draw or drag before you call it.
 
 ### What bites on Windows
 
@@ -163,15 +163,15 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 
 ## In the person's own browser
 
-The Easy Rider extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
+The Player One Rider extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
 
 ```
-[Easy Rider in Brave on Windows: Change things: page, act]
+[Player One Rider in Brave on Windows: Change things: page, act]
 ```
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
 
-**Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Easy's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
+**Page work goes here first** while that line is in this chat, whether it lands there by itself or you name it: the browser is already signed in as them, nothing is handed over and nothing expires. Then a paired computer's acting tools, which see a browser as a window and are the answer for Safari and Firefox, for the browser's own chrome, and for the native dialogs a page opens. Then a managed browser of Player One's own (`playwright`, `browser-login`), for work that has to carry on unattended after they have gone.
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
 
@@ -196,7 +196,7 @@ oc_browser { action: "snapshot", node: "Brave on Windows" }
 ### What is different here
 
 - **You are told which tab they are on, without asking.** While their panel is open, the standing surfaces line carries `looking at <title> (<host>)` for their browser, and it follows them as they switch tabs. That is a read of the tab list, not of the page: nothing is attached, no prompt was raised and no banner is up. Use it to answer "what am I looking at?" and to know which page they mean, and take a snapshot when you need what is actually on it. It is absent when there is nothing to say, which their pause, an Off connection and a site on their never-capture list all are, so an absence is never evidence that they are not in front of the browser.
-- **One tab at a time, and you may say which.** `tabs` lists every ordinary tab in every window they have open, and listing attaches nothing and raises no prompt. Each row says which window it is in, whether it is that window's selected tab (`active`, always known) and whether it is the tab the person is looking at (`inFront`, set only where the browser said which window has focus). When no window has focus, nothing is marked `inFront` and the answer says so: read `active` and say which tab you mean rather than assuming. Pass a row's `targetId` to work in that tab; pass none and it is the tab THIS chat was last working in, or the tab in front of them when this chat has not worked in one yet. Another chat's tab is never inherited, so a new chat starts where the person is looking. Naming another tab moves the one attachment, which refuses every ref from the snapshot before it. Tabs on a site they never let Easy see are not in the list and are not counted, because counting them would name the site. A refusal naming a tab id is not proof the tab has closed: list the tabs again, and say it has gone only when it is no longer there.
+- **One tab at a time, and you may say which.** `tabs` lists every ordinary tab in every window they have open, and listing attaches nothing and raises no prompt. Each row says which window it is in, whether it is that window's selected tab (`active`, always known) and whether it is the tab the person is looking at (`inFront`, set only where the browser said which window has focus). When no window has focus, nothing is marked `inFront` and the answer says so: read `active` and say which tab you mean rather than assuming. Pass a row's `targetId` to work in that tab; pass none and it is the tab THIS chat was last working in, or the tab in front of them when this chat has not worked in one yet. Another chat's tab is never inherited, so a new chat starts where the person is looking. Naming another tab moves the one attachment, which refuses every ref from the snapshot before it. Tabs on a site they never let Player One see are not in the list and are not counted, because counting them would name the site. A refusal naming a tab id is not proof the tab has closed: list the tabs again, and say it has gone only when it is no longer there.
 - **Opening, closing and switching a tab needs its own tick.** With **Open and close tabs** on: `open` puts a page in a new background tab, `focus` brings a tab to the front, `close` closes one. Without it they are refused and the refusal names the tick; a line that does not list `tabs` is not that refusal, so try the call before saying it is off. A tab opens in the background deliberately: being allowed to open a page is not being given their screen. Ask before closing a tab you did not open.
 - **On a heavy application page, look before you aim.** A site like X or a console builds its own markup, and the label an outline shows is rarely the attribute a selector wants: guessing `aria-label` and `nth-of-type` in turn costs a minute a go. One `evaluate` that reports the tags, roles and test ids under the region you care about tells you what is really there, and the selector after it lands first time. Measured on x.com, 2026-09-20: four failed guesses, then two evaluates, then a click that worked.
 - **A selector scopes a snapshot too.** On a page too big to read whole, pass a selector and the outline comes back for that part alone, with the page's own refs, so `e7` from it is the same `e7` and clicks. Do this rather than reading a heavy page with script.
@@ -217,10 +217,10 @@ On a site you do not know, ask for the snapshot with no filters at all. A small 
 
 | Code | What to do |
 |---|---|
-| `RIDER_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Easy Rider panel, or to turn the pause off. |
+| `RIDER_MODE_REFUSED` | The access is too low, or everything is paused. The message names the entry to choose. Ask them to choose it on the connection in the Player One Rider panel, or to turn the pause off. |
 | `RIDER_TOOL_NOT_GRANTED` | The access is already right and that box is not ticked; `details.tool` names it, `page`, `act` or `tabs`. Ask them to tick it. Raising the access is not the control that fixes this. |
 | `RIDER_TAKEOVER_REQUIRED` | They denied the prompt, or nobody answered it. Say what the page is for and ask them to press **Allow once**, or **Allow always** if they would rather not be asked again. |
-| `RIDER_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. **The refusal names the site and tells you nothing else: not the title, not what is on the page, not which part of the site they are on.** Say that you cannot see it and name the site; do not say what the page is, and never state a title you have not read. A refusal answered with a confident description reads to a person as proof their list failed, and on 2026-09-20 one did exactly that. Only they can take the site off the list, in the Easy Rider panel. Ask, or do the work another way. |
+| `RIDER_SITE_NEVER_CAPTURED` | The site is on their never-capture list and nothing was read. **The refusal names the site and tells you nothing else: not the title, not what is on the page, not which part of the site they are on.** Say that you cannot see it and name the site; do not say what the page is, and never state a title you have not read. A refusal answered with a confident description reads to a person as proof their list failed, and on 2026-09-20 one did exactly that. Only they can take the site off the list, in the Player One Rider panel. Ask, or do the work another way. |
 | `RIDER_PAGE_NOT_ATTACHABLE` | The tab is one no extension may attach to: the browser's own pages (`chrome://`, `brave://`), the Web Store, another extension's page. Ask them for an ordinary web page. |
 | `RIDER_PAUSED_BY_USER` | They have taken control. Stop, and say what you were part-way through. |
 | `RIDER_REOBSERVE_REQUIRED` | They handed back and the page may have moved. Take a fresh snapshot before acting. |
@@ -265,7 +265,7 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 
 ## Where the `oc_nodes` tool ends
 
-`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on an Easy Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
+`oc_nodes` owns the screen, the granted folders and the pairings: `status` for what is attached, `displays`, `windows` and `screen_capture`, `ui_snapshot`, `ui_verify` and the five `input_` actions, the four `fs_` actions above, and `devices` and `forget` below. Its `run` and `invoke` actions are for headless node hosts: on a Player One Rider computer they open no persistent shell, resolve no Vault reference and fail. Every shell command on a paired computer goes through `exec` with `host: "node"`.
 
 ## Worked examples
 

@@ -1,6 +1,6 @@
 ---
 name: heal-chat-history
-description: "How Easy maps chats to transcript generations, which runtime stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
+description: "How Player One maps chats to transcript generations, which runtime stores are authoritative, how Trash proofs protect delete and restore, and which recovery tool fits missing, blank, diverged or deleted chat history. Load for missing history, stuck loading, vanished messages, duplicate chats, reset stubs, Trash restore or permanent-delete verification."
 color: emerald
 emoji: "🧷"
 vibe: Recover the proven transcript generation, preserve newer live generations, and never turn an uncertain probe into a deletion.

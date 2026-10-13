@@ -23,6 +23,6 @@ Pick the smallest matching child skill, load it with `skills_load`, and follow i
 | Convert general Office files to readable Markdown | `markitdown` |
 | Convert Markdown/HTML to DOCX, EPUB, ODT, or HTML as well as PDF | `pandoc` |
 
-For customer-facing work, the customer's template, brand assets and references take precedence. Easy has no default house palette or page layout. If no visual direction exists, `document-design` derives one from the audience and content rather than borrowing Easy's interface styling.
+For customer-facing work, the customer's template, brand assets and references take precedence. Player One has no default house palette or page layout. If no visual direction exists, `document-design` derives one from the audience and content rather than borrowing Player One's interface styling.
 
 Keep the editable source beside the PDF. Never overwrite the only copy of an uploaded original. Before delivery, load `pdf-qa`; a successful conversion is not proof that the pages look right.

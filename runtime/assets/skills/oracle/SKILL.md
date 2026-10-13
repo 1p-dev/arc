@@ -86,7 +86,7 @@ Recommended defaults:
 ## Engines (API vs browser)
 
 - Always pass `--engine browser` in an agent-managed run so Oracle cannot auto-select an API key from its environment.
-- Browser supports GPT + Gemini. Claude, Grok, Codex and multi-model API runs require a reviewed Easy vault broker adapter; never supply their key through an environment variable, argument or file.
+- Browser supports GPT + Gemini. Claude, Grok, Codex and multi-model API runs require a reviewed Player One vault broker adapter; never supply their key through an environment variable, argument or file.
 - Browser attachments:
   - `--browser-attachments auto|never|always` (auto pastes inline up to ~60k chars then uploads).
 - Remote browser host:

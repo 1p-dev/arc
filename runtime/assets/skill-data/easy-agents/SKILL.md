@@ -1,6 +1,6 @@
 ---
 name: easy-agents
-description: "Easy's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
+description: "Player One's agents: which trusted internal agents ship out of the box, how to forge new workers or standalone sandboxed agents, how tool profiles and sandboxing work, and how cron jobs keep agents on schedule."
 metadata:
   easy:
     emoji: "🤖"
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 # Agents
 
-Easy runs named agents. Trusted internal agents can form teams and work through the coordinator. Sandboxed customer-facing agents are standalone and receive users through their own chats or connected channels. Each agent has a role, a workspace and a deliberately bounded tool surface.
+Player One runs named agents. Trusted internal agents can form teams and work through the coordinator. Sandboxed customer-facing agents are standalone and receive users through their own chats or connected channels. Each agent has a role, a workspace and a deliberately bounded tool surface.
 
 ## The default team
 
@@ -17,7 +17,7 @@ This table is the shipped default for trusted internal agents. Operators can def
 
 | Agent | Role | Good at |
 |-------|------|---------|
-| **Main assistant** (`main`, default name Easy) | Main agent | The everything agent. First point of contact, with full access and platform administration. |
+| **Main assistant** (`main`, default name Player One) | Main agent | The everything agent. First point of contact, with full access and platform administration. |
 | **General worker** (`general`) | Worker | Generalist for routine side work and delegated tasks, with web tools. |
 | **Coordinator** | Planner | Plans jobs, delegates, does NOT execute. |
 | **Debugger** | Worker, on demand | Provisioned when first needed. Diagnoses stuck work or broken agents. |

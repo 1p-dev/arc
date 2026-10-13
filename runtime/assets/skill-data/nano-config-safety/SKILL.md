@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 **Before you write to `openclaw.json` -- ANY write, ANY path -- you MUST `skills_load skill="config-safety"` first, then load the relevant `config-<section>` child skill (e.g. `config-models`, `config-gateway`, `config-agents`).**
 
-This is not negotiable. A wrong write here bricks the runtime. The platform shuts down. Recovery requires shell access to the host -- you cannot fix it from inside Easy. Operators who can't reach an admin lose access until someone manually edits the file on disk and restarts.
+This is not negotiable. A wrong write here bricks the runtime. The platform shuts down. Recovery requires shell access to the host -- you cannot fix it from inside Player One. Operators who can't reach an admin lose access until someone manually edits the file on disk and restarts.
 
 The sanctioned general config writer is `site_admin` (actions `update_config`, `update_agent`, `batch`). Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools**, and `site_admin` rejects `tools` and `tools.*` agent fields. The `write` / `edit` / `apply_patch` tools are blocked on `openclaw.json` since v0.2.29; `config.patch` / `config.apply` RPCs still exist for programmatic callers but require `acknowledged_skills_loaded: true`. The actual file path is shown in the "System paths" block of your prompt -- don't hardcode it (it differs between k8s tenants and bare-metal installs).
 

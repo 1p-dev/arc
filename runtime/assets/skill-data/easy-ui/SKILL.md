@@ -1,6 +1,6 @@
 ---
 name: easy-ui
-description: "Tour of the Easy web UI: the sidebar, the Admin menu, every main page, and the chat page in detail, from the composer to the cards in a chat. Load when the operator asks how to do something, where a page or control is, or what something in a chat means."
+description: "Tour of the Player One web UI: the sidebar, the Admin menu, every main page, and the chat page in detail, from the composer to the cards in a chat. Load when the operator asks how to do something, where a page or control is, or what something in a chat means."
 tags: [tour, interface, navigation, how-do-i, where-is, chat-page, composer, chat-controls, team-messages, approval-cards, permission-request, preview-pane, tabs, model-chip, queue, compaction, stuck-reply, voice-note, speak-back]
 metadata:
   easy:
@@ -8,9 +8,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# The Easy interface
+# The Player One interface
 
-The Easy UI is a single-page web app. The left sidebar holds search, the project selector, navigation and recent sessions; a status corner floats at the top right of the page with the live readouts and the notifications bell; the main area shows the active page and runs to the top edge, with no bar across it. The sidebar can be hidden from the icon at the top left and peeked back over the page by resting on that icon; the `ui-layout` skill has the chrome and the `ui-header` skill the corner and search. The whole UI updates live over a persistent connection, so you rarely need to refresh.
+The Player One UI is a single-page web app. The left sidebar holds search, the project selector, navigation and recent sessions; a status corner floats at the top right of the page with the live readouts and the notifications bell; the main area shows the active page and runs to the top edge, with no bar across it. The sidebar can be hidden from the icon at the top left and peeked back over the page by resting on that icon; the `ui-layout` skill has the chrome and the `ui-header` skill the corner and search. The whole UI updates live over a persistent connection, so you rarely need to refresh.
 
 ## Sidebar and status corner
 
@@ -53,7 +53,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Branding** | `/admin/branding` | Installation identity (name, description, display logo, app icon): what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
 | **User** | `/admin/user` | A link to the operator's contact card in Contacts, where their name, line and picture are edited, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
-| **Backups** | `/admin/backups` | Back up, move or restore the whole instance: the **Backup** tab (**Back up now**, then **Download a backup**, into a folder or as one file, or **Move to another Easy**, and Past backups below) and the **Restore** tab (`/admin/backups/restore`: Pull from another Easy, or drop the files), the **Log** tab (`/admin/backups/log`), and per-type sections and Import chosen items in its "..." menu. |
+| **Backups** | `/admin/backups` | Back up, move or restore the whole instance: the **Backup** tab (**Back up now**, then **Download a backup**, into a folder or as one file, or **Move to another Player One**, and Past backups below) and the **Restore** tab (`/admin/backups/restore`: Pull from another Player One, or drop the files), the **Log** tab (`/admin/backups/log`), and per-type sections and Import chosen items in its "..." menu. |
 
 **Models**
 
@@ -71,8 +71,8 @@ Admin owns everything you configure or supervise about the installation. It is a
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Agent Sharing** | `/admin/agent-sharing` | Share an agent with another Easy installation or open one to the public, approve requests with a code, and see who has access and who has talked to your agents. The `ui-agent-sharing` skill has it tab by tab. |
-| **MCP** | `/admin/mcp` | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Easy in three steps: a key (create, paste or reissue), the harness with one prompt that has it set itself up or the lines by hand, and the watch line. What a harness can do sits in a closed panel. |
+| **Agent Sharing** | `/admin/agent-sharing` | Share an agent with another Player One installation or open one to the public, approve requests with a code, and see who has access and who has talked to your agents. The `ui-agent-sharing` skill has it tab by tab. |
+| **MCP** | `/admin/mcp` | Connect a coding harness (Claude Code, Codex, Cursor, VS Code) to Player One in three steps: a key (create, paste or reissue), the harness with one prompt that has it set itself up or the lines by hand, and the watch line. What a harness can do sits in a closed panel. |
 | **Messaging** | `/admin/channels` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Phone lines** | `/admin/phone-lines` | The telephone lines agents answer and call from: numbers, the model and webhook URLs to copy into the provider, Test, Edit and Remove, and the recent calls with Open chat and Hang up on a live one. A new line is registered by asking the assistant. |
 | **Webhooks** | `/admin/webhooks` | Inbound webhook endpoints that trigger flows / agents. |

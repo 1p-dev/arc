@@ -1,6 +1,6 @@
 ---
 name: organize-projects
-description: "Audit and organise every Easy Project on an instance, then prepare a confirmation-gated clean-up of Agents, chats, Automations, default Workspaces, shared Memory Spaces, standalone Workspaces and Fold-backed context. Load for an all-Projects health check, cross-project tidy-up, upgrade migration review, or when the operator asks to find and move existing work into the right Projects."
+description: "Audit and organise every Player One Project on an instance, then prepare a confirmation-gated clean-up of Agents, chats, Automations, default Workspaces, shared Memory Spaces, standalone Workspaces and Fold-backed context. Load for an all-Projects health check, cross-project tidy-up, upgrade migration review, or when the operator asks to find and move existing work into the right Projects."
 tier: deferred
 tags: [projects, organisation, migration, workspaces, memory, fold]
 ---

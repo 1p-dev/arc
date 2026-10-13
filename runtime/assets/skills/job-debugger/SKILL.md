@@ -49,7 +49,7 @@ debug_job_trace(jobId: "abc123", includeTokenAnalysis: true, includeSystemPrompt
 
 ### logs_query
 
-Read structured Easy log lines from the runtime's active log source. Lines emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host. Time and level queries also include ordinary untagged runtime records.
+Read structured Player One log lines from the runtime's active log source. Lines emitted by the orchestrator, the health-check RPC, the coordinator runtime, and task-recovery paths carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) so you can pinpoint exactly what the platform decided and when -- without grepping by hand on the host. Time and level queries also include ordinary untagged runtime records.
 
 ```
 logs_query(job: "474d0ec4")                                       -- everything about one job in the last hour
@@ -61,7 +61,7 @@ logs_query(evt: "resume-dispatched", since: "1d", limit: 50)      -- every coord
 logs_query(level: "warn", since: "1d", until: "12h")             -- warnings/errors from 24 to 12 hours ago
 ```
 
-The tool reads the same rolling Easy JSONL log as `/admin/logs`, so the query behaves consistently on systemd and container deployments.
+The tool reads the same rolling Player One JSONL log as `/admin/logs`, so the query behaves consistently on systemd and container deployments.
 
 ### worker_list / worker_status
 
@@ -143,4 +143,4 @@ When reporting findings, structure your response clearly:
 - Session keys follow the pattern `agent:<agentId>:subagent:job-<jobId>-<runId>` for coordinator sessions, and task sessions are linked via `task.sessionKey`.
 - The `spawnedBy` field on sessions shows the parent session, letting you trace spawn chains.
 - Token counts in session metadata are reported by the LLM provider (accurate). The `estimatedTokens` from transcript analysis are rough approximations (~4 chars/token) useful for relative comparisons.
-- System prompts are only captured in the transcript if Easy writes them as system-role messages. If the system prompt field is empty, the agent's base prompt came from its AGENTS.md and skills, and the plugin's `before_prompt_build` hook injected additional context. Use `includeSystemPrompts: true` on `debug_job_trace` to see what was injected.
+- System prompts are only captured in the transcript if Player One writes them as system-role messages. If the system prompt field is empty, the agent's base prompt came from its AGENTS.md and skills, and the plugin's `before_prompt_build` hook injected additional context. Use `includeSystemPrompts: true` on `debug_job_trace` to see what was injected.

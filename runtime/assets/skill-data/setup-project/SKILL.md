@@ -1,7 +1,7 @@
 ---
 name: setup-project
 parent: projects
-description: Guide an operator through the first setup of a newly created Easy Project, including its default Workspace, Agents, shared Knowledge, existing chats and Automations. Load only when a Project creation hand-off explicitly asks for setup or the operator asks to finish configuring a new Project.
+description: Guide an operator through the first setup of a newly created Player One Project, including its default Workspace, Agents, shared Knowledge, existing chats and Automations. Load only when a Project creation hand-off explicitly asks for setup or the operator asks to finish configuring a new Project.
 metadata:
   easy:
     emoji: "🧰"

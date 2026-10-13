@@ -9,7 +9,7 @@ allowed-tools: ["message"]
 
 # Slack via `oc_message`
 
-Use the unified `oc_message` tool. Easy does not expose a separate `slack` tool.
+Use the unified `oc_message` tool. Player One does not expose a separate `slack` tool.
 
 ## Rules
 
@@ -30,8 +30,8 @@ Use the unified `oc_message` tool. Easy does not expose a separate `slack` tool.
   "action": "send",
   "channel": "slack",
   "to": "channel:C123",
-  "message": "Hello from Easy"
+  "message": "Hello from Player One"
 }
 ```
 
-If Slack reports `missing_scope`, do not retry in a loop. The app manifest or installation is stale; ask the operator to update the manifest, reinstall the app, then reconnect it through Easy's Slack setup. If Slack reports `not_in_channel`, ask them to invite the app to that channel.
+If Slack reports `missing_scope`, do not retry in a loop. The app manifest or installation is stale; ask the operator to update the manifest, reinstall the app, then reconnect it through Player One's Slack setup. If Slack reports `not_in_channel`, ask them to invite the app to that channel.

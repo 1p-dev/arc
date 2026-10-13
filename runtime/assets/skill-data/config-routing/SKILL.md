@@ -89,7 +89,7 @@ Do not confuse the ordinary `scope=coding` workload lane with a coding harness. 
 ## Coding-harness model selection (`scope = harness:<name>`)
 
 A coding harness (Claude Code, Codex, Gemini CLI, or any future acpx harness)
-runs its OWN turns on its OWN provider's models — it bypasses Easy's router for
+runs its OWN turns on its OWN provider's models — it bypasses Player One's router for
 the LLM call. The runtime still decides which of that provider's models the
 harness uses, and injects it. It picks, in order:
 
@@ -113,7 +113,7 @@ The chosen model is translated into the harness CLI's own ID namespace
 tier (`opus`/`haiku`/`default`, i.e. the capable Opus tier for the recommended
 coding model); others pass through. The translation is best-effort — a model the
 harness rejects falls back to the harness default rather than failing the turn.
-This only applies to the **Easy ACP runtime path** (`oc_sessions_spawn
+This only applies to the **Player One ACP runtime path** (`oc_sessions_spawn
 runtime:"acp"`); direct `acpx` CLI driving picks the model on the command line
 (see `coding-router`).
 

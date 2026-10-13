@@ -8,7 +8,7 @@ Most "deep research" tools are wrappers around external APIs. You send a query, 
 
 **This skill is different:**
 - ✅ **Full methodology visible** — Every step documented, reproducible
-- ✅ **No external dependencies** — Runs entirely on Easy native tools
+- ✅ **No external dependencies** — Runs entirely on Player One native tools
 - ✅ **User control** — 3 explicit checkpoints for approval
 - ✅ **Academic rigor** — APA citations, evidence hierarchy, confidence levels
 - ✅ **Works offline** — No API keys, no cloud services

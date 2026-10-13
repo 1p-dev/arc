@@ -1,6 +1,6 @@
 ---
 name: acp-router
-description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the Easy ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
+description: Route plain-language requests for Pi, Claude Code, Codex, OpenCode, Gemini CLI, Kimi, or ACP harness work through the Player One ACP runtime. Covers secure per-harness authentication, runtime repair, and the isolated one-turn diagnostic path. For coding-agent thread requests, read this skill first, then use only the loaded ACP launcher for thread creation.
 user-invocable: false
 ---
 
@@ -10,7 +10,7 @@ When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP 
 
 ## Intent detection
 
-Trigger this skill when the user asks Easy to:
+Trigger this skill when the user asks Player One to:
 
 - run something in Pi / Claude Code / Codex / OpenCode / Gemini / Kimi
 - continue existing harness work
@@ -20,13 +20,13 @@ Trigger this skill when the user asks Easy to:
 Required routing for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
-- After reading, follow `Easy ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
+- After reading, follow `Player One ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
 
 ## Mode selection
 
 Choose one of these paths:
 
-1. Easy ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
+1. Player One ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
 2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
 
 Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
@@ -56,7 +56,7 @@ Do not pass `claw` to `oc_sessions_spawn` or `oc_acp_test`. Both now refuse it u
 
 Drive claw through `cli_mirror` instead, as the [claw-code](../claw-code/SKILL.md) skill describes. If a future claw release ships a real ACP adapter, it gets registered like any other harness and this entry goes away.
 
-## Easy ACP runtime path
+## Player One ACP runtime path
 
 Required behavior:
 
@@ -95,9 +95,9 @@ The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX insta
 
 Every harness runs as the gateway user and reads that user's own on-disk logins (`~/.claude`, `~/.codex`):
 
-- Claude and Codex use their native credential file, projected from the canonical Easy account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
+- Claude and Codex use their native credential file, projected from the canonical Player One account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
 - Gemini uses its approved Vault/API-key binding.
-- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Easy model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
+- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Player One model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
 - Custom ACP agents follow their native or explicitly approved Vault configuration.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.

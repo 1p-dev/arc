@@ -1,7 +1,7 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Easy's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Easy and the raw Fold API."
+description: "Player One's Fold layer: the fold_status and fold_indexing tools, fold.* runtime RPC methods, the context_search tool, and workspace-attachment state. Use for runtime controls, workspace binding, container path mapping, relocation, or the difference between Player One and the raw Fold API."
 metadata:
   easy:
     emoji: "🔧"
@@ -10,11 +10,11 @@ tags: [fold, easy, runtime, workspace, attach, detach, tools]
 disable-model-invocation: true
 ---
 
-# Fold on Easy: tools, gateway methods, and workspace state
+# Fold on Player One: tools, gateway methods, and workspace state
 
-The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Easy-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the runtime keeps that the raw API knows nothing about.
+The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Player One-specific** layer on top: how the platform reaches Fold, and the workspace-attachment bookkeeping the runtime keeps that the raw API knows nothing about.
 
-## The three ways Fold gets reached on Easy
+## The three ways Fold gets reached on Player One
 
 | Caller | Path | Use it for |
 |---|---|---|
@@ -23,7 +23,7 @@ The `fold-api-*` skills cover the raw Fold HTTP API. This skill covers the **Eas
 | **Agent, runtime read/control** | the `fold_status` tool and the `fold_indexing` tool | Health, indexed counts, token usage, pause, resume, incremental indexing and confirmed full re-index. See the `fold-api-runtime` skill. |
 | **Agent, direct API work** | Fold HTTP API | Raw search, project administration or memory writes. See the `fold-api-*` child skills. |
 
-The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Easy `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` runtime methods because those methods keep Easy's binding state in sync.
+The `fold_status` tool and the `fold_indexing` tool are the supported agent runtime surface. They use an opaque Player One `runtime_id` and never expose credentials or endpoints. Attaching or detaching a workspace remains an operator action through the Control UI or the `fold.attach` and `fold.detach` runtime methods because those methods keep Player One's binding state in sync.
 
 ## Workspace attachment state (the part the raw API can't see)
 
@@ -87,7 +87,7 @@ These are the WebSocket RPC methods the Control UI calls. Each is a thin wrapper
 | `fold.reindex` | workspaceId, force? | Queue indexing. Default is **Index changes** and skips unchanged files. `force: true` is a full re-index and must follow an indexed-scale token warning. Async, returns a job id. |
 | `fold.sync` | workspaceId | Pull new commits for a remote workspace and index the diff. |
 | `fold.status` | -- | Whether Fold is configured and reachable. |
-| `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Easy associations. |
+| `fold.runtime.list` | refresh? | Deduplicated accessible runtime inventory and Player One associations. |
 | `fold.runtime.health` | runtime_ids? | Sanitised health, counts, skipped-file counts by reason, pause phase and current job token amount. |
 | `fold.runtime.usage` | runtime_ids?, range?, from?, until? | Per-item and aggregate persisted usage. |
 | `fold.runtime.pause` | runtime_ids? or all, until?, operation_id? | Durable one-item or bulk pause with itemised results. |

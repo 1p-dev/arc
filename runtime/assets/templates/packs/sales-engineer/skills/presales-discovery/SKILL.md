@@ -32,4 +32,4 @@ Technical win ≠ business win. In AI/enterprise deals, "landing is easy, stayin
 
 Run a checklist instead of a conversation · demo without a fillable Situation Slide · accept a coach as a champion · have happy ears (hear only confirming signals) · skip current-state specifics or the InfoSec/residency questions · hide where you're a poor fit to keep the deal alive — negative discovery early builds more trust than any feature.
 
-Go deeper: Peter Cohan, *Doing Discovery* (greatdemo.com) on Situation Slides, the three no-decision causes, and vision reengineering; Madrona, "Enterprise AI Sales in 2026: Landing the Deal Is Easy, Staying In Is Everything" on pilot-to-renewal qualification.
+Go deeper: Peter Cohan, *Doing Discovery* (greatdemo.com) on Situation Slides, the three no-decision causes, and vision reengineering; Madrona, "Enterprise AI Sales in 2026: Landing the Deal Is Player One, Staying In Is Everything" on pilot-to-renewal qualification.

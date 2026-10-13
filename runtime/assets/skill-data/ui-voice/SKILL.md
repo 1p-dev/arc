@@ -19,7 +19,7 @@ Five lists, each in the admin model pages' layout: a group per voice provider wi
 
 - **Spoken replies**: the model an agent speaks its replies with, on live calls and when it speaks a reply aloud (the `audio_say` tool).
 - **Narration**: the model an agent narrates with when it reads something expressively, such as a voiceover.
-- **Transcription: files**: the model that turns voice notes, chat recordings and audio attachments into text, one pick for the whole installation, or **Automatic** (the platform's own transcription where it has one, else a connected provider). The platform's own is listed first as **Easy Provider**, labelled Included: it only transcribes, never runs chat, and while nothing is chosen its card carries the check, since it is what transcribes then. Only providers the operator has connected are listed, each labelled with its account kind (API, Subscription or Included). xAI transcribes on the xAI account connected under Providers; ElevenLabs (Scribe) on its voice key, since ElevenLabs connects only through voice. When the config lists its own audio models by hand, the page says so, and a pick asks before replacing that list.
+- **Transcription: files**: the model that turns voice notes, chat recordings and audio attachments into text, one pick for the whole installation, or **Automatic** (the platform's own transcription where it has one, else a connected provider). The platform's own is listed first as **Player One Provider**, labelled Included: it only transcribes, never runs chat, and while nothing is chosen its card carries the check, since it is what transcribes then. Only providers the operator has connected are listed, each labelled with its account kind (API, Subscription or Included). xAI transcribes on the xAI account connected under Providers; ElevenLabs (Scribe) on its voice key, since ElevenLabs connects only through voice. When the config lists its own audio models by hand, the page says so, and a pick asks before replacing that list.
 - **Transcription: live calls**: the model that listens on a live call. Only models that stream are listed.
 - **Fast voice**: the speech-to-speech model a call runs on when an agent has Fast voice switched on. That stays each agent's own switch, off by default, on the agent's page; choosing a model here switches nothing on.
 
@@ -51,7 +51,7 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Deep material
 
-- The `easy-voice` skill -- the consumer picture of voice on Easy (what it feels like, how a call starts).
+- The `easy-voice` skill -- the consumer picture of voice on Player One (what it feels like, how a call starts).
 - The `channel-voice` skill -- speech-style rules during a live call (no markdown, stop means stop). It is about talking on a call, not configuring voice.
 
 ## Coverage

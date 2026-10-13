@@ -1,6 +1,6 @@
 ---
 name: config-secrets
-description: "Writing native Easy vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
+description: "Writing native Player One vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
 parent: config-safety
 metadata:
   easy:
@@ -13,15 +13,15 @@ disable-model-invocation: true
 ## Provider API keys use the provider connector
 
 Do not write `models.providers.*.apiKey`. The `providers` tool stores an LLM or image
-provider key in the encrypted Easy vault and writes the native reference into its
+provider key in the encrypted Player One vault and writes the native reference into its
 auth profile. Use this skill for other config fields that accept SecretRef.
 
 ## The SecretRef shape (used everywhere)
 
-Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a native Easy vault reference:
+Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a native Player One vault reference:
 
 ```jsonc
-// encrypted Easy vault
+// encrypted Player One vault
 { "source": "vault", "provider": "easy", "id": "vault-item-id" }
 
 // operator-managed external sources, retained as adapters
@@ -46,7 +46,7 @@ Anywhere a non-provider config field accepts a secret (`channels.discord.token`,
 
 ## `secrets.providers.<alias>` -- external adapters
 
-Native Easy vault references need no `secrets.providers` entry. Define one of the
+Native Player One vault references need no `secrets.providers` entry. Define one of the
 following adapters only when the operator deliberately keeps the source in an
 external environment, mounted file or secret-manager command. Do not use them as a
 new local plaintext store.
@@ -133,7 +133,7 @@ Keep defaults unless resolving many refs is a measurable bottleneck.
 Inline the SecretRef object as the update value -- the schema validates the shape before the write lands:
 
 ```
-// Native Easy vault ref (preferred)
+// Native Player One vault ref (preferred)
 site_admin({
   action: "update_config",
   section: "channels",
@@ -220,5 +220,5 @@ The runtime resolves SecretRefs eagerly at startup into an in-memory snapshot. I
 ## Why this matters
 
 A bad write here can expose plaintext config or leave channels and integrations unable
-to authenticate. Prefer a native Easy vault reference, verify its use grant, and use
+to authenticate. Prefer a native Player One vault reference, verify its use grant, and use
 ENV, file or exec only for an explicitly operator-managed external source.

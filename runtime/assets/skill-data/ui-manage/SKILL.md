@@ -1,6 +1,6 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Easy web UI (/agents, /project, /manage/memories, /workspaces, /manage/contacts and /activity): agents, project, memories, files, contacts and messages. Also routes the pages in the sidebar's Dashboard section, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
+description: "Router for the Manage area of the Player One web UI (/agents, /project, /manage/memories, /workspaces, /manage/contacts and /activity): agents, project, memories, files, contacts and messages. Also routes the pages in the sidebar's Dashboard section, which are not in Manage: Active, Flows, Jobs, Scheduled and Active agents. Load when the operator asks about one of those pages and its page skill is not yet known."
 tags: [manage, manage-menu, work-surfaces, active-agents, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:

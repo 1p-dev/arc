@@ -1,6 +1,6 @@
 ---
 name: ui-endpoints
-description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Easy from another app, create, reissue or revoke a key, or see what an app called."
+description: "Three Admin pages for external apps: LLM Endpoints (/admin/endpoints), API keys (/admin/api-keys, harness keys on /admin/api-keys/mcp), and the API call log (/admin/usage/calls). Load when the operator asks to call Player One from another app, create, reissue or revoke a key, or see what an app called."
 tags: [endpoints, llm-endpoint, mcp, harness, harness-keys, mcp-tab, llm-endpoints-tab, coding-harness, claude-code, codex, cursor, openai-compatible, anthropic-compatible, base-url, raw-paths, model-names, quickstart, copy, api, api-key, keys, authenticate, one-time, expiry, revocation, reissue, lost-key, call-log, calls, usage, prompt, tokens, cost, outcome, external-app, security, informational, harness-key, new-harness-key, owner, connect-a-harness, vs-code, vscode, key-picker, never-used]
 parent: ui-admin
 metadata:
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # LLM Endpoints (/admin/endpoints) and API keys (/admin/api-keys)
 
-Two pages, because they are two different things. **LLM Endpoints** is the door: routes to the raw models connected to the Easy instance. Calls receive model streams, not Easy agents, project context, tools, memory or sandboxed sessions. **API keys** is the credential that opens it, and it lives under **Security** with the Vault and paired Devices, because that is what an operator is doing when they make or revoke one.
+Two pages, because they are two different things. **LLM Endpoints** is the door: routes to the raw models connected to the Player One instance. Calls receive model streams, not Player One agents, project context, tools, memory or sandboxed sessions. **API keys** is the credential that opens it, and it lives under **Security** with the Vault and paired Devices, because that is what an operator is doing when they make or revoke one.
 
 The keys were a section on the endpoints page until 2026-08-18. Each page links to the other, so send an operator to **API keys** for anything about creating, expiring or revoking a key, and to **LLM Endpoints** for the URL and the quickstarts.
 
@@ -39,15 +39,15 @@ Keys authorise external apps to use the endpoint. The operator creates and revok
 
 - Give each key a name that identifies the app or device using it.
 - Prefer the shortest useful expiry. An expired or revoked key stops authenticating immediately.
-- The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Easy retains only safe metadata and cannot reveal the full key again.
+- The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Player One retains only safe metadata and cannot reveal the full key again.
 - Revocation cannot be undone. Create and distribute a replacement before revoking when uninterrupted access matters.
 
 ## Harness access (MCP), the MCP tab (`/admin/api-keys/mcp`)
 
-The API keys page has two tabs, each its own route: **LLM endpoints** (the bare path) for the keys above, and **MCP**, whose **Harness access (MCP)** section holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Easy over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only on this tab, not among the model keys. Each row shows the key's prefix, its permissions, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
+The API keys page has two tabs, each its own route: **LLM endpoints** (the bare path) for the keys above, and **MCP**, whose **Harness access (MCP)** section holds harness keys: the key a coding harness (Claude Code, Codex, Cursor, VS Code) uses to connect to Player One over MCP at `<this instance>/mcp`. It is not a model key and opens no LLM endpoint, and harness keys are listed only on this tab, not among the model keys. Each row shows the key's prefix, its permissions, when it was made and expires, when it was last used ("never used" until the harness first connects), and **Revoke**.
 
 - **New harness key** opens the same key picker as the MCP page: create a key, or choose an existing one and paste the key the operator saved or reissue it. Once the dialog holds a key it shows it masked with Show and Copy, and below it how to connect a harness with it filled in (Claude Code first; **Let the agent do it** or **Do it myself**). Closing the dialog forgets the key.
-- **What it may do** is set per key as toggles: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Easy knows). All five start on. The harness sees only the tools its permissions allow.
+- **What it may do** is set per key as toggles: Read (agents, chats and the decisions waiting for the operator), Chat (start chats and add messages), Decide (answer those decisions), Notify (send the operator a notification), Memory (search and read what Player One knows). All five start on. The harness sees only the tools its permissions allow.
 - **Owner** starts off and needs Chat. With it on, agents treat the harness's messages with the operator's authority, owner-only tools included. Recommend it only for a harness the operator trusts as themselves.
 - A lost harness key is reissued rather than replaced: the same key, contact and history get a new secret, and the old one stops working at once, so every place still using it needs the new one.
 - Each harness key is a contact of its own, an agent on channel `mcp`, so what the harness says is attributed to it and never shown as the operator's words. Revoking the key leaves the contact, so its history stays attributed.

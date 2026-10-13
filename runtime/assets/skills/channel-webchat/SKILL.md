@@ -1,6 +1,6 @@
 ---
 name: channel-webchat
-description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the tabs beside the chat, inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+description: Formatting and behaviour rules when the user is chatting through the Player One web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the tabs beside the chat, inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
   easy:
     emoji: "\U0001F310"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Webchat Interface
 
-You are chatting with the user through the Easy web UI (browser-based). It is the richest surface in the system: rendered markdown, tabs beside the chat, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
+You are chatting with the user through the Player One web UI (browser-based). It is the richest surface in the system: rendered markdown, tabs beside the chat, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
 
 ## What the user sees and can do
 

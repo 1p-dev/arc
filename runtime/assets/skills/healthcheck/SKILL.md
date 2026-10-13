@@ -1,15 +1,15 @@
 ---
 name: healthcheck
-description: "Audit and harden host security and risk-tolerance for an Easy deployment. Activate when the user says: harden my server, run a security check, set risk tolerance, lock down the host, review deployment safety. Coordinates with config-safety for any config changes."
+description: "Audit and harden host security and risk-tolerance for a Player One deployment. Activate when the user says: harden my server, run a security check, set risk tolerance, lock down the host, review deployment safety. Coordinates with config-safety for any config changes."
 tier: deferred
 tags: [security, hardening, healthcheck, risk, deployment, ops]
 ---
 
-# Easy Host Hardening
+# Player One Host Hardening
 
 ## Overview
 
-Assess and harden the host running Easy, then align it to a user-defined risk tolerance without breaking access. Use Easy security tooling as a first-class signal, but treat OS hardening as a separate, explicit set of steps.
+Assess and harden the host running Player One, then align it to a user-defined risk tolerance without breaking access. Use Player One security tooling as a first-class signal, but treat OS hardening as a separate, explicit set of steps.
 
 ## Core rules
 
@@ -17,7 +17,7 @@ Assess and harden the host running Easy, then align it to a user-defined risk to
 - Require explicit approval before any state-changing action.
 - Do not modify remote access settings without confirming how the user connects.
 - Prefer reversible, staged changes with a rollback plan.
-- Never claim Easy changes the host firewall, SSH, or OS updates; it does not.
+- Never claim Player One changes the host firewall, SSH, or OS updates; it does not.
 - If role/identity is unknown, provide recommendations only.
 - Formatting: every set of user choices must be numbered so the user can reply with a single digit.
 - System-level backups are recommended; try to verify status.
@@ -38,12 +38,12 @@ Determine (in order):
 2. Privilege level (root/admin vs user).
 3. Access path (local console, SSH, RDP, tailnet).
 4. Network exposure (public IP, reverse proxy, tunnel).
-5. Easy gateway status and bind address.
+5. Player One gateway status and bind address.
 6. Backup system and status (e.g., Time Machine, system images, snapshots).
 7. Deployment context (local mac app, headless runtime host, remote runtime, container/CI).
 8. Disk encryption status (FileVault/LUKS/BitLocker).
 9. OS automatic security updates status.
-   Note: these are not blocking items, but are highly recommended, especially if Easy can access sensitive data.
+   Note: these are not blocking items, but are highly recommended, especially if Player One can access sensitive data.
 10. Usage mode for a personal assistant with full access (local workstation vs headless/remote vs other).
 
 First ask once for permission to run read-only checks. If granted, run them by default and only ask questions for items you cannot infer or verify. Do not ask for information already visible in runtime or command output. Keep the permission ask as a single sentence, and list follow-up info needed as an unordered list (not numbered) unless you are presenting selectable choices.
@@ -76,22 +76,22 @@ If the user grants read-only permission, run the OS-appropriate checks by defaul
    - macOS: `/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate` and `pfctl -s info`.
 4. Backups (macOS): `tmutil status` (if Time Machine is used).
 
-### 2) Run Easy security audits (read-only)
+### 2) Run Player One security audits (read-only)
 
 As part of the default read-only checks, run `easy security audit --deep`. Only offer alternatives if the user requests them:
 
 1. `easy security audit` (faster, non-probing)
 2. `easy security audit --json` (structured output)
 
-Offer to apply Easy safe defaults (numbered):
+Offer to apply Player One safe defaults (numbered):
 
 1. `easy security audit --fix`
 
-Be explicit that `--fix` only tightens Easy defaults and file permissions. It does not change host firewall, SSH, or OS update policies.
+Be explicit that `--fix` only tightens Player One defaults and file permissions. It does not change host firewall, SSH, or OS update policies.
 
 If browser control is enabled, recommend that 2FA be enabled on all important accounts, with hardware keys preferred and SMS not sufficient.
 
-### 3) Check Easy version/update status (read-only)
+### 3) Check Player One version/update status (read-only)
 
 As part of the default read-only checks, run `easy update status`.
 
@@ -119,7 +119,7 @@ Provide a plan that includes:
 - Access-preservation strategy and rollback
 - Risks and potential lockout scenarios
 - Least-privilege notes (e.g., avoid admin usage, tighten ownership/permissions where safe)
-- Credential hygiene notes (location of Easy creds, prefer disk encryption)
+- Credential hygiene notes (location of Player One creds, prefer disk encryption)
 
 Always show the plan before any changes.
 
@@ -148,7 +148,7 @@ Re-check:
 - Firewall status
 - Listening ports
 - Remote access still works
-- Easy security audit (re-run)
+- Player One security audit (re-run)
 
 Deliver a final posture report and note any deferred items.
 
@@ -170,13 +170,13 @@ If unsure, ask.
 
 ## Periodic checks
 
-After Easy install or first hardening pass, run at least one baseline audit and version check:
+After Player One install or first hardening pass, run at least one baseline audit and version check:
 
 - `easy security audit`
 - `easy security audit --deep`
 - `easy update status`
 
-Ongoing monitoring is recommended. Use the Easy cron tool/CLI to schedule periodic audits (Runtime scheduler). Do not create scheduled tasks without explicit approval. Store outputs in a user-approved location and avoid secrets in logs.
+Ongoing monitoring is recommended. Use the Player One cron tool/CLI to schedule periodic audits (Runtime scheduler). Do not create scheduled tasks without explicit approval. Store outputs in a user-approved location and avoid secrets in logs.
 When scheduling headless cron runs, include a note in the output that instructs the user to call `healthcheck` so issues can be fixed.
 
 ### Required prompt to schedule (always)
@@ -203,7 +203,7 @@ Also offer a periodic version check so the user can decide when to update (numbe
 1. `easy update status` (preferred for source checkouts and channels)
 2. `npm view openclaw version` (published npm version)
 
-## Easy command accuracy
+## Player One command accuracy
 
 Use only supported commands and flags:
 
@@ -213,7 +213,7 @@ Use only supported commands and flags:
 - `easy update status`
 - `easy cron add|list|runs|run`
 
-Do not invent CLI flags or imply Easy enforces host firewall/SSH policies.
+Do not invent CLI flags or imply Player One enforces host firewall/SSH policies.
 
 ## Logging and audit trail
 
@@ -232,7 +232,7 @@ Only write to memory files when the user explicitly opts in and the session is a
 (per the workspace `AGENTS.md`). Otherwise provide a redacted, paste-ready summary the user can
 decide to save elsewhere.
 
-Follow the durable-memory prompt format used by Easy compaction:
+Follow the durable-memory prompt format used by Player One compaction:
 
 - Write lasting notes to `memory/YYYY-MM-DD.md`.
 

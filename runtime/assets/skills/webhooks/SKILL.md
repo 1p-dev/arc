@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Webhooks Skill
 
-Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Easy.
+Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Player One.
 
 ## The fast path: the `webhook` tool (use this first)
 
@@ -72,7 +72,7 @@ on-demand agent path, config mappings are the declarative operator path.
 External service (e.g. GitHub)
     → HTTPS POST to <your-domain>/webhooks/<name>
     → Reverse proxy (Traefik/Caddy/Cloudflare)
-    → Easy gateway (port 18789)
+    → Player One gateway (port 18789)
     → Hook auth check (Bearer token)
     → Mapping resolution (match path/source → action)
     → Agent run or system event
@@ -82,7 +82,7 @@ External service (e.g. GitHub)
 ## Prerequisites
 
 - Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
-- A dedicated hook token in the Easy vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the runtime auth token.
+- A dedicated hook token in the Player One vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the runtime auth token.
 
 ---
 
@@ -393,7 +393,7 @@ In the GitHub repo settings → Webhooks → Add webhook:
 | Secret | *(leave blank — auth is via the token header, see below)* |
 | Events | Choose: Workflow runs, Pull requests, Issues (or "Send me everything") |
 
-**Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from Easy's Bearer token auth. You have two options:
+**Important:** GitHub's built-in webhook secret uses HMAC-SHA256 signatures (`X-Hub-Signature-256`), which is a different mechanism from Player One's Bearer token auth. You have two options:
 
 **Option A — Custom header (simplest):**
 GitHub webhooks don't support custom `Authorization` headers natively. An operator may configure a separate trusted proxy that adds the bearer header, but the token must remain outside agent commands and model context.
@@ -407,7 +407,7 @@ vault values. Load `flow-webhooks` for the declaration and
 `heal-vault-migration` when converting an existing transform.
 
 **Option C — Token in URL path (if supported by your proxy):**
-Some setups pass the token as part of the path, but Easy explicitly rejects query-string tokens. This option requires proxy rewriting.
+Some setups pass the token as part of the path, but Player One explicitly rejects query-string tokens. This option requires proxy rewriting.
 
 ### Step 5: Test
 
@@ -420,7 +420,7 @@ Push a commit or trigger a workflow run. Check:
 
 ## Presets
 
-Easy includes a built-in Gmail preset:
+Player One includes a built-in Gmail preset:
 
 ```json5
 { hooks: { presets: ["gmail"] } }
@@ -570,7 +570,7 @@ Use `match.source` for a single `/webhooks/ingest` endpoint that routes by paylo
 ## Important Notes
 
 - **Internal hooks ≠ HTTP webhooks.** The `hooks.internal` config controls event-driven hooks (session-memory, command-logger, etc.). The `hooks.enabled` / `hooks.token` / `hooks.mappings` config controls the HTTP webhook endpoint. They coexist independently.
-- **Payloads are untrusted by default.** Easy wraps external content with safety boundaries. Only disable this (`allowUnsafeExternalContent: true`) for fully trusted internal sources.
+- **Payloads are untrusted by default.** Player One wraps external content with safety boundaries. Only disable this (`allowUnsafeExternalContent: true`) for fully trusted internal sources.
 - **Transform modules must stay in `transformsDir`.** Absolute paths and directory traversal are rejected.
 - **TS transforms need a loader.** Use `bun` or `tsx` at runtime, or precompile to `.js`.
 - **Use a cheap model for webhook processing.** Haiku or similar is usually sufficient for parsing CI notifications.

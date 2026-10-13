@@ -103,7 +103,7 @@ What to do:
 
 ## Delivering to a person or channel
 
-Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channel -- and the cron delivery path resolves it against the **channel/provider**, not the Easy address book. So `to` must be something that channel can address directly:
+Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channel -- and the cron delivery path resolves it against the **channel/provider**, not the Player One address book. So `to` must be something that channel can address directly:
 
 - **Email** (`channel: "email"`): `to` is a raw address -- `name@example.com`, and you can comma- or semicolon-separate several. There is no separate subject field: with none given, the **first line of the run's output becomes the subject** (trimmed to ~78 chars), so write the task's prompt to lead with a real subject line, not a greeting. On a runtime with more than one email account, set `delivery.accountId` explicitly -- otherwise it sends from whichever account the cron path resolves (session-bound, agent-bound, or failing those the first configured account), which may be the wrong address.
 - **Telegram** (`channel: "telegram"`): `to` is a chat id or a peer the runtime already knows.

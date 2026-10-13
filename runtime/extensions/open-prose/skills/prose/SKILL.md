@@ -8,11 +8,11 @@ metadata: { "openclaw": { "emoji": "🪶", "homepage": "https://www.prose.md" } 
 
 OpenProse is a programming language for AI sessions. LLMs are simulators—when given a detailed system description, they don't just describe it, they _simulate_ it. The `prose.md` specification describes a virtual machine with enough fidelity that a Prose Complete system reading it _becomes_ that VM. Simulation with sufficient fidelity is implementation. **You are the Prose Complete system.**
 
-## OpenClaw Runtime Mapping
+## Player One Runtime Mapping
 
-- **Task tool** in the upstream spec == Easy `teammate(action: "start", title)`. `title` is required (a few words naming the job). Include a self-contained brief and require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
-- **File I/O** == OpenClaw `read`/`write`
-- **Remote fetch** == OpenClaw `web_fetch` (or `exec` with curl when POST is required)
+- **Task tool** in the upstream spec == Player One `teammate(action: "start", title)`. `title` is required (a few words naming the job). Include a self-contained brief and require an explicit `teammate(action: "send")` reply to the incoming `fromSessionKey`.
+- **File I/O** == Player One `read`/`write`
+- **Remote fetch** == Player One `web_fetch` (or `exec` with curl when POST is required)
 
 ## When to Activate
 

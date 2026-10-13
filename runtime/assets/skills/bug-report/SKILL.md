@@ -1,6 +1,6 @@
 ---
 name: bug-report
-description: "Submit a private, privacy-checked bug report or feature request for an unresolved Easy fault, after heal and the Admin panel update check have not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
+description: "Submit a private, privacy-checked bug report or feature request for an unresolved Player One fault, after heal and the Admin panel update check have not fixed it. Not for general AI help, third-party service problems, or bypassing CAPTCHA or Cloudflare."
 tags: [bug, report, fault, feature-request, support, ticket, escalate, privacy, platform-issue, broken]
 metadata:
   easy:
@@ -9,13 +9,13 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Reporting something that might be an Easy platform issue, or a feature request
+# Reporting something that might be a Player One platform issue, or a feature request
 
-Use this path only for an unresolved Easy fault that might need platform attention, or a feature request for Easy. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
+Use this path only for an unresolved Player One fault that might need platform attention, or a feature request for Player One. Capture one clear, brief report for the support team or a developer. Do not diagnose it or promise a fix.
 
 Never tell the user that something **is a platform issue**. Before the mechanism is known, say only that it **might be a platform issue**. Once the mechanism is known, name the precise failure, configuration gap or external cause instead of upgrading the generic label.
 
-The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Easy version and the minimum technical evidence needed to identify the event.
+The report must explain the operator's or agent's overall goal, exactly what failed, and where. For a tool or system failure it must also carry the exact time, running Player One version and the minimum technical evidence needed to identify the event.
 
 Note: Don't forget to check the logs to find specific causes if appropriate.
 
@@ -25,35 +25,35 @@ Decide whether the request belongs here before asking for a name, email, screens
 
 A report belongs here when:
 
-- A feature, tool, service or interface in Easy appears broken, degraded, misleading or unavailable, and `heal` plus the relevant evidence checks did not resolve it or identify a local, configuration or external cause.
-- The user wants Easy to add or change platform behaviour. Record this as a feature request, not a defect.
+- A feature, tool, service or interface in Player One appears broken, degraded, misleading or unavailable, and `heal` plus the relevant evidence checks did not resolve it or identify a local, configuration or external cause.
+- The user wants Player One to add or change platform behaviour. Record this as a feature request, not a defect.
 
-Keep general AI education, prompt help, ordinary task assistance, third-party account or service problems, and external access restrictions with the local Easy agent. Stop this reporting workflow and help the user directly through the appropriate router or skill. A CAPTCHA, Cloudflare challenge, MFA prompt, paywall, account suspension, quota or anti-bot rule belongs to the external service. Help with legitimate alternatives or human verification; never bypass the protection.
+Keep general AI education, prompt help, ordinary task assistance, third-party account or service problems, and external access restrictions with the local Player One agent. Stop this reporting workflow and help the user directly through the appropriate router or skill. A CAPTCHA, Cloudflare challenge, MFA prompt, paywall, account suspension, quota or anti-bot rule belongs to the external service. Help with legitimate alternatives or human verification; never bypass the protection.
 
-An external restriction can still reveal a reportable Easy problem. Report the Easy behaviour, such as a broken human-takeover window, failure to resume after the user completed verification, or a requested handover feature. Do not report the external protection itself.
+An external restriction can still reveal a reportable Player One problem. Report the Player One behaviour, such as a broken human-takeover window, failure to resume after the user completed verification, or a requested handover feature. Do not report the external protection itself.
 
-If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Easy changed.
+If the boundary, report type or safe level of detail is unclear, load `bug-report-examples` and compare the case before continuing. If it remains unclear, ask whether the user wants help completing the task or wants Player One changed.
 
 ## Update gate for fault reports
 
-Once the scope gate confirms a possible Easy fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com/updates**, and check whether an Easy update is available. Explain that the support team can only support faults on the latest version offered there because Easy changes quickly. You cannot tell what the latest Easy version is from the running component version, memory or release notes.
+Once the scope gate confirms a possible Player One fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com/updates**, and check whether a Player One update is available. Explain that the support team can only support faults on the latest version offered there because Player One changes quickly. You cannot tell what the latest Player One version is from the running component version, memory or release notes.
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
 When an offered update is unapplied, do not simply refuse. Say in one or two plain sentences that the report has to wait until the update is on, because the support team works on the latest version and the fault may already be fixed in it. Then offer to run the update now, and if the operator agrees, hand over to the update workflow (the `main-update` skill). Keep everything gathered so far, and when the update is done, ask them to retry the failing action and pick the report up from where it stopped rather than starting again.
 
-Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish an Easy defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
+Use the `heal` router before considering this report path. Check the smallest relevant read-only evidence that can distinguish a Player One defect from configuration, account state, expected policy and an external-service failure. For service, channel and flow failures, this check must include bounded runtime logs around the exact event time when logs are accessible; `logs_query` is that surface. Preserve that evidence when the fault still needs a person.
 
 ## Privacy rule: useful, minimal and approved
 
 Support must be able to understand the problem. Do not make a private support ticket so vague that the goal, failure or affected item is unclear. A private ticket may include an ordinary private detail that the user volunteered, such as a relevant person, organisation, project or item name, or brief task context, when that detail materially helps explain the fault. Use the minimum needed.
 
-The user volunteering a private detail is not permission to send it. Before submission, show one complete final report and its privacy disclosure together. List every private detail that would be shared, explain that it will go to Easy's private support team, and ask whether they approve sending that final report. Include it only after an explicit yes. If they decline, remove or generalise it and show the complete revised report and disclosure again. Keep this final approval separate from the earlier session-pointer and support-access decisions.
+The user volunteering a private detail is not permission to send it. Before submission, show one complete final report and its privacy disclosure together. List every private detail that would be shared, explain that it will go to Player One's private support team, and ask whether they approve sending that final report. Include it only after an explicit yes. If they decline, remove or generalise it and show the complete revised report and disclosure again. Keep this final approval separate from the earlier session-pointer and support-access decisions.
 
 Never include these, even if the user offers or approves them: health or medical information (including PHI); payment-card, bank or financial-account data; passwords, API keys, tokens, authentication cookies or other credentials; government-issued identity or tax numbers; biometric or genetic identifiers; or any other information that could enable identity theft or account access. Do not include full prompts, full conversations, private file contents or large private excerpts. Use only the short ordinary detail needed to make the report understandable.
 
 - **Session pointers are optional and separately approved.** After approval, always include the current non-null `sessionId` and construct a support-openable chat URL when possible. Sharing a pointer in chat, approving ordinary private context, or approving it for private support is not consent to publish it elsewhere.
-- **Instance and thread access requires separate, explicit permission.** Consent to include a session handle does not authorise Easy administrators or support agents, including AI agents, to sign in to the user's instance or inspect the thread. Ask the support-access question below separately, treat anything short of a clear yes as no permission, and record the decision only in the private support ticket. Never publish it.
+- **Instance and thread access requires separate, explicit permission.** Consent to include a session handle does not authorise Player One administrators or support agents, including AI agents, to sign in to the user's instance or inspect the thread. Ask the support-access question below separately, treat anything short of a clear yes as no permission, and record the decision only in the private support ticket. Never publish it.
 - **Requester name and email belong in the private requester fields** so the team can reply. List them in the final privacy check. Keep the email out of the subject, report message, screenshots, logs and every public destination. A name may appear in the private message only when it is independently relevant to the fault and the user approves that use.
 - **A public GitHub issue remains redacted.** Private-ticket approval does not carry over. Start a fresh public draft with requester details and ordinary private context removed. Include a session handle only after telling the user the issue is public and receiving explicit consent for that public destination.
 - Inspect screenshots and filenames before attaching them. Remove prohibited data and irrelevant private information. If a screenshot retains an ordinary private detail needed to explain the fault, name that detail in the final privacy check and attach the image only after approval.
@@ -101,14 +101,14 @@ Then reflect your understanding back in one plain line ("So the agent was trying
 
 Gather these pieces over small turns. Wait for each answer before asking for the next item. A paired name and email form is fine, but keep the session-pointer and support-access decisions separate from each other and from every other request.
 
-- **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
-  - If they give no name, use **"Easy customer"**.
+- **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never Player One/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
+  - If they give no name, use **"Player One customer"**.
   - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@host.example.com**, or see **https://host.example.com/help**."*
 - **The clear overall goal.** State whether the operator or agent was acting and what they were trying to accomplish in one sentence. Preserve enough volunteered context to make the fault understandable. Generalise anything private that does not help support.
 - **Relevant private context.** Do not ask the user to disclose private information. If they have already volunteered an ordinary private detail that materially explains the fault, keep only the minimum needed in the draft and flag it for the final privacy check. Never collect or retain a prohibited category from the privacy rule.
 - **The page where it happened.** Use the current marker's safe static path when present. Otherwise ask for a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
 - **The optional chat pointer.** Ask: *"May I include this chat's session ID and a link to it in the private support ticket so support can open it? It is optional."* Only after an explicit yes, call `chat_info`. Always include its current non-null `sessionId`. Use the returned `sessionKey`, the `web-ui-pages` skill and the public URL already in your context for the chat link. If `sessionId` is null, call `chat_info` again just before drafting; if it is still unavailable, say so and include the `sessionKey` as the fallback locator. Never invent a session ID or host. For a public GitHub issue, ask again and state that anyone can read the issue. Silence or earlier private-ticket consent means omit every session pointer.
-- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your Easy instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no, but the support team may not be able to help you in that case."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
+- **Support-access permission (always ask; approval is optional).** Ask this separately from the session-pointer question: *"Do you give authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your Player One instance and review this chat thread if needed to understand the problem or verify a repair? This is optional; I can still submit the report if you say no, but the support team may not be able to help you in that case."* Record `Approved` only after a clear yes; otherwise record `Not approved`. This permission is limited to investigating this report and verifying a repair. It does not authorise unrelated access or changes. Put the decision in the private support ticket only; omit it from every public issue.
 - **Screenshots.** Ask for a cropped screenshot that excludes prohibited data and irrelevant private detail. Inspect it before sending. If it still contains an ordinary private detail needed to show the fault, list that detail in the final privacy check and attach it only after approval.
 
 If the user declines the session pointer or support access, accept the choice without pressure and explain the practical limit once. Tailor it to what they declined: without a session pointer the team may be unable to find the affected chat; without access permission they may be unable to inspect it. Say plainly that the report can still be submitted, but the team may not be able to diagnose an issue they cannot access. Permission helps investigation but does not guarantee a diagnosis. Do not ask again.
@@ -126,13 +126,13 @@ Then, to attach: **paste it into the chat** (Ctrl+V on Windows, Cmd+V on Mac), *
 
 ## Technical evidence for tool and system failures
 
-Add a separate `Technical evidence` section whenever an Easy tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. `logs_query` is the surface for that check: bound it to the failure time rather than reading a wide window, and collect it in this session, because the rolling log files are pruned after roughly a day and a container replacement loses them. If the result reports `truncated` or `rangeStartReached: false`, the window was never fully scanned, so record the logs as `Unavailable` rather than reporting that nothing was found. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
+Add a separate `Technical evidence` section whenever a Player One tool, service, connection, scheduled task, model route or system process failed. Preserve facts already returned by `heal` and facts visible in the current tool result or system entry. For service, channel and flow failures, include the narrow gateway-log check performed before this path was selected. `logs_query` is the surface for that check: bound it to the failure time rather than reading a wide window, and collect it in this session, because the rolling log files are pruned after roughly a day and a container replacement loses them. If the result reports `truncated` or `rangeStartReached: false`, the window was never fully scanned, so record the logs as `Unavailable` rather than reporting that nothing was found. If more evidence is genuinely needed and the agent has access, load `heal-scan-evidence` and use the smallest read-only surface that can identify the failure. Do not start a broad investigation from the report path.
 
 Record:
 
 - **Running version.** Copy the relevant Runtime, Fold, Voice or Search version from the current `Component versions` prompt block. A version recalled by the user is useful context but is not a verified running component version. For a UI-only fault, include the UI version only when it is actually displayed or supplied. Never infer a version from memory or a release note.
 - **Exact failure time.** Use ISO 8601 with `Z` or an explicit UTC offset. Copy it from the tool result, system entry or bounded log event. Record every relevant retry time when a repeated pattern matters.
-- **Failed surface.** Name the Easy tool or subsystem and the operation it was attempting.
+- **Failed surface.** Name the Player One tool or subsystem and the operation it was attempting.
 - **Exact failure.** Preserve the sanitised error text, error or status code, and observed outcome. Do not turn it into a diagnosis.
 - **Minimum relevant logs.** Include only the few timestamped lines that establish the failure and its immediate result. Strip credentials, tokens, request bodies, prompts, conversation text, file contents, private paths, URLs, names, contact details, account details, and user or tenant identifiers.
 
@@ -168,7 +168,7 @@ Update check: <No update offered / Updated and fault reproduced / Update could n
 Session ID: <approved current sessionId>   (omit without explicit consent; use Unavailable only after the required retry)
 Session link: <approved link from web-ui-pages and the current sessionKey>   (omit when unavailable or without explicit consent)
 Session key: <approved current sessionKey>   (include only as a fallback when the ID or link is unavailable)
-Support access: <Approved / Not approved> for authorised Easy administrators and support agents, including Easy's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
+Support access: <Approved / Not approved> for authorised Player One administrators and support agents, including Player One's AI support agents, to sign in to the instance and review this chat thread if needed to investigate this report or verify a repair.
 When: <first happened / every time / once>
 
 What's happening:
@@ -182,13 +182,13 @@ Expected vs actual:
 - Expected: <what they thought would happen>
 - Actual: <what happened>
 
-Requested Easy behaviour:
+Requested Player One behaviour:
 <for a feature request; omit when it might be a platform issue>
 
 Technical evidence: (omit this section for a pure feature request with no tool or system failure)
-- Easy version: <exact relevant running component version, or Unavailable with source checked>
+- Player One version: <exact relevant running component version, or Unavailable with source checked>
 - Failure time: <ISO 8601 with Z or UTC offset, or Unavailable with source checked>
-- Tool or subsystem: <exact Easy tool or subsystem>
+- Tool or subsystem: <exact Player One tool or subsystem>
 - Operation: <what that surface was attempting>
 - Error: <exact sanitised error text and code>
 - Attempts: <count and exact times when relevant>
@@ -211,7 +211,7 @@ Assemble the exact final payload and attachments before asking for approval. **S
 
 In the same message, disclose the exact private information in that final package and ask one clear approval question:
 
-> "This will go to Easy's private support team. The private information I would share is: `<specific list, including requester name and email, every relevant private name or detail, and any private detail visible in an attachment>`. `<The current session ID and chat link you separately approved will also be included / No session pointer will be included.>` Is this final report okay to send with those details?"
+> "This will go to Player One's private support team. The private information I would share is: `<specific list, including requester name and email, every relevant private name or detail, and any private detail visible in an attachment>`. `<The current session ID and chat link you separately approved will also be included / No session pointer will be included.>` Is this final report okay to send with those details?"
 
 If there is no ordinary private information in the report body or attachments, say so, while still naming the private requester name and email. Wait for an explicit yes to the complete final report and disclosure. If the answer is no or unclear, revise it and show the whole final package again, including the complete report, attachment list and updated privacy disclosure. Submit only the latest package the user explicitly approved.
 
@@ -225,14 +225,14 @@ Headers:
 
 ```
 Content-Type: application/json
-X-Easy-Report-Source: easy-agent
+X-Player One-Report-Source: easy-agent
 ```
 
 JSON body -- required fields plus whatever optional ones you actually have:
 
 ```json
 {
-  "name": "<private requester name, or 'Easy customer'>",
+  "name": "<private requester name, or 'Player One customer'>",
   "email": "<private requester email -- required>",
   "subject": "<short issue summary>",
   "message": "<the report body from Step 4>",
@@ -251,7 +251,7 @@ Write the payload to a private temporary file outside every shared or tracked wo
 ```
 curl -sS -X POST "https://host.example.com/api/support/report" \
   -H "Content-Type: application/json" \
-  -H "X-Easy-Report-Source: easy-agent" \
+  -H "X-Player One-Report-Source: easy-agent" \
   --data "@<temporary-payload-file>" \
   -w '\n%{http_code}' --max-time 30
 ```
@@ -261,7 +261,7 @@ curl -sS -X POST "https://host.example.com/api/support/report" \
 - **It sent (`2xx`).** Give the returned ticket URL or reference, then complete the required privacy disclosure below. No promise of a fix, no timeline.
 - **Temporary failure** -- no response, a timeout, a connection error, or a `408` / `429` / `5xx` (the API is down, busy, or flaking). **Try again** a couple of times with a short pause; the second attempt often sticks.
 - **Images rejected** (a `4xx` that names the screenshots/upload): resend **without** `screenshots`, and tell them: *"One of the screenshots could not be attached. Please try a smaller PNG or send the report without screenshots."* The text report still gets through.
-- **Still won't send after the quick retries.** Explain that the exact approved report must be held temporarily in Easy's scheduled-task state while retries run, then ask one short question: *"There seems to be a problem with the support system. I can keep the exact report you approved in a private scheduled task and retry over the next few hours. It will be deleted when it sends or after the final attempt. Would you like me to do that?"* Only after an explicit yes, create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**. If they decline, use the manual route below.
+- **Still won't send after the quick retries.** Explain that the exact approved report must be held temporarily in Player One's scheduled-task state while retries run, then ask one short question: *"There seems to be a problem with the support system. I can keep the exact report you approved in a private scheduled task and retry over the next few hours. It will be deleted when it sends or after the final attempt. Would you like me to do that?"* Only after an explicit yes, create a **scheduled task** (see `cron-scheduling`; call it a "scheduled task" to the user, never "cron") that re-attempts the `POST` **every ~3 hours, stopping the moment it sends or after 10 tries**. If they decline, use the manual route below.
   - Make it self-contained -- put the full payload and the endpoint in the task's own prompt, because an isolated scheduled run starts with nothing loaded (`cron-scheduling`).
   - Create a private temporary payload file for each attempt and delete it immediately after the request finishes.
   - It deletes its own job and every separate retry-state record as soon as a submit returns `2xx`, and does the same after the **10th** failed attempt. Keep only an opaque job key and the attempt count in separate durable state, never names, email addresses, session pointers, the subject or report content. Verify the cleanup before finishing the task.
@@ -279,7 +279,7 @@ For the private support intake, use this shape:
 
 > "Filed at `<ticket URL or reference>`. Your name and email were included as private support contact details. The report included `<brief list of material actually sent, including the clear overall goal and any technical evidence>`. The ordinary private details you approved were: `<specific list / none in the report body or attachments>`. It did not include health or medical information, payment or financial-account data, credentials, government identifiers, full prompts, full conversations, private file contents, or unapproved private details. `<The current session ID and constructed chat link you approved were included / The current session ID you approved was included, but a chat link could not be constructed / No session pointer was included.>`"
 
-In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Easy administrators and support agents, including Easy's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
+In the same message, state the access decision plainly: *"You `<gave / did not give>` authorised Player One administrators and support agents, including Player One's AI support agents, permission to sign in to your instance and review this chat thread if needed to investigate the report or verify a repair."*
 
 For a public GitHub issue, use this shape:
 

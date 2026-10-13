@@ -48,9 +48,9 @@ gws calendar +agenda --days 3 --calendar 'Work'
 - Read-only — never modifies events.
 - Queries all calendars by default; use --calendar to filter.
 
-## Easy Vault proxy paths
+## Player One Vault proxy paths
 
-For `+agenda`, approve `GET` access to `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/`. It also requests `/calendar/v3/users/me/settings/timezone` unless a valid IANA timezone is supplied with `--timezone`. If the user's timezone is known, pass `--timezone` and omit the settings path from the approval. Easy keeps `account_timezone` in the platform-managed state for the selected connection; the agent must not select or reuse that state itself.
+For `+agenda`, approve `GET` access to `/calendar/v3/users/me/calendarList` and `/calendar/v3/calendars/`. It also requests `/calendar/v3/users/me/settings/timezone` unless a valid IANA timezone is supplied with `--timezone`. If the user's timezone is known, pass `--timezone` and omit the settings path from the approval. Player One keeps `account_timezone` in the platform-managed state for the selected connection; the agent must not select or reuse that state itself.
 
 ## See Also
 

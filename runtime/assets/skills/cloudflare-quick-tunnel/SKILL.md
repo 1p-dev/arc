@@ -1,6 +1,6 @@
 ---
 name: cloudflare-quick-tunnel
-description: "Temporary public tunnel to a private port with Cloudflare quick tunnels (cloudflared, trycloudflare), from this instance or a paired computer: connect a local model (Ollama, LM Studio) to Easy, SSH or any TCP port behind NAT, receive webhooks, share a dev server. Lasting sites: `hosting-router`."
+description: "Temporary public tunnel to a private port with Cloudflare quick tunnels (cloudflared, trycloudflare), from this instance or a paired computer: connect a local model (Ollama, LM Studio), SSH or any TCP port behind NAT, receive webhooks, share a dev server. Lasting sites: `hosting-router`."
 tier: deferred
 tags: [cloudflare, cloudflared, trycloudflare, tunnel, quick-tunnel, ssh, scp, tcp, rdp, database, ollama, lm-studio, local-model, local-llm, localhost, expose, port, port-forward, nat, firewall, webhook, callback, demo, ngrok, my-computer, home-server]
 metadata:
@@ -42,7 +42,7 @@ Either end can be any of these:
 - **The origin sees the tunnel's hostname in `Host`.** Ollama answers 403 to that, and dev servers with a host allow-list (Vite's `allowedHosts`) refuse too. `--http-host-header localhost:<port>` makes the origin see its own name.
 - **200 requests in flight at once**, then 429.
 
-## A local model for Easy
+## A local model for Player One
 
 The model server runs on their computer (Ollama on 11434; LM Studio on 1234 once its local server is switched on), the tunnel runs beside it with `--http-host-header`, and `<url>/v1/models` fetched from this instance proves the path. Then connect it as a custom endpoint through `models-providers`, base URL `<url>/v1`, including that skill's data-terms confirmation: the endpoint is theirs, and the traffic crosses Cloudflare on the way.
 
@@ -52,7 +52,7 @@ Tell them three things plainly. Ollama has no login, so anyone holding the URL c
 
 The serving port is open to anyone who learns the hostname. Before the tunnel starts, that `sshd` takes keys only, with password login off (the `ssh-into-windows` rules apply to any host), and the tunnel stops when the work is done.
 
-A paired computer already gives you a shell through `exec`, so SSH earns its place for machines Easy Rider does not run on (a Linux server, a NAS) and for the person's own tools reaching something remote (scp, rsync, an editor's remote mode).
+A paired computer already gives you a shell through `exec`, so SSH earns its place for machines Player One Rider does not run on (a Linux server, a NAS) and for the person's own tools reaching something remote (scp, rsync, an editor's remote mode).
 
 ## Handing back
 

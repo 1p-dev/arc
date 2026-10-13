@@ -4,7 +4,7 @@ Use this reference when compiling a Flowdown `FLOW.md` into a Node artifact.
 
 ## Runtime assumptions
 
-Easy starts the program with environment variables such as:
+Player One starts the program with environment variables such as:
 
 ```text
 EASY_FLOW_INPUT_JSON
@@ -95,7 +95,7 @@ Use the app database for:
 - durable mappings between provider events and business items
 - app-specific audit tables that need to survive process restarts
 
-Do not write to Easy's orchestration SQLite database directly. Easy's database owns run records, logs, progress, events, and final results. The generated app owns its own state database.
+Do not write to Player One's orchestration SQLite database directly. Player One's database owns run records, logs, progress, events, and final results. The generated app owns its own state database.
 
 The app should create tables and indexes at startup and apply simple migrations. Tests should use a temporary data directory or database path.
 
@@ -127,18 +127,18 @@ Generated artifacts must read provider event business data from `input.payload`.
 ## Runtime and tool capabilities
 
 Generated JavaScript runs inside a Flowdown run. It does not inherit the
-operator chat's tool list. It should reach Easy through the `flowdown` CLI,
+operator chat's tool list. It should reach Player One through the `flowdown` CLI,
 the Flowdown runtime SDK, the runtime tool bridge, or documented runtime RPC
 methods.
 
 Before implementing an integration, classify it:
 
 - provider payload: data already delivered in `input.payload`
-- Easy platform tool: an operator-configured channel, workspace/file
+- Player One platform tool: an operator-configured channel, workspace/file
   service, vault-backed credential, provider, or custom tool exposed to the run
   through `flowdown tool`
 - direct client/API: local SDK or HTTP call configured through bindings, used
-  only when no Easy tool already covers the need
+  only when no Player One tool already covers the need
 - runtime command: `log`, `status`, `progress`, `event`, `call-agent`, `result`, or `heartbeat`
 - runtime RPC: documented runtime method
 - agent call: judgement, drafting, classification, interpretation, research, or review
@@ -151,7 +151,7 @@ tests, and the UI. A normal artifact should not call them. If a flow appears to
 need a management operation during execution, report that as a design or runtime
 tool gap.
 
-For notifications such as Telegram or Slack, prefer Easy's operator-channel
+For notifications such as Telegram or Slack, prefer Player One's operator-channel
 tool. The operator may already have Telegram, Slack, WhatsApp, email, and
 in-app routing configured. The artifact should call the documented Flowdown
 runtime tool bridge, for example `flowdown tool operator_notify` or
@@ -209,7 +209,7 @@ If the Flowdown source says the default agent, a named agent, an LLM, or agent j
 
 For raw LLM judgement that does not need tools, skills, workspace actions, domain memory, or a named specialist, omit `--agent` when calling `flowdown call-agent`. The runtime defaults omitted agent calls to `passthrough`, which is the low-overhead raw LLM path. Specify an agent id only when the source names one or the work needs that agent's tools, skills, or context.
 
-Do not call the main agent or a named agent to perform deterministic IO such as reading email, sending Telegram, fetching a CRM record, writing a file, or querying a database. Use existing Easy tools first, then provider payloads, local clients, SDKs, APIs, runtime RPC, or configuration where appropriate. If the tool or bridge is missing, report a compile gap.
+Do not call the main agent or a named agent to perform deterministic IO such as reading email, sending Telegram, fetching a CRM record, writing a file, or querying a database. Use existing Player One tools first, then provider payloads, local clients, SDKs, APIs, runtime RPC, or configuration where appropriate. If the tool or bridge is missing, report a compile gap.
 
 Good schemas:
 

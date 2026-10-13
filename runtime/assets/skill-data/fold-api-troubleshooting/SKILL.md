@@ -20,7 +20,7 @@ You can only see what the API tells you, so diagnose from the outside in: is it 
 curl -s "$FOLD_URL/health"
 ```
 
-No auth needed. If this fails to connect, the problem is the URL or the server being down, not your token or query. Check `$FOLD_URL` (right host, right port, default `8765`, `http` vs `https`). Immediately after an Easy or Fold restart, retry health with short backoff for up to about two minutes before declaring it unavailable. Everything below assumes `/health` answers.
+No auth needed. If this fails to connect, the problem is the URL or the server being down, not your token or query. Check `$FOLD_URL` (right host, right port, default `8765`, `http` vs `https`). Immediately after a Player One or Fold restart, retry health with short backoff for up to about two minutes before declaring it unavailable. Everything below assumes `/health` answers.
 
 ## Decode the status code
 
@@ -41,7 +41,7 @@ Work down this list, cheapest first:
 1. **Score too high.** Default `min_score` is 0.4. Drop to 0.25 and retry. This fixes most "nothing found".
 2. **Query too terse.** "validateToken" matches summaries poorly. Rephrase as what the code *does*: "function that validates auth tokens". See the `fold-api-search` skill.
 3. **Filtering yourself out.** A tight `source` or date range can empty the results. Remove filters and retry. Remember `tags`/`author` on search are ignored, so they're not the cause, but `source` and dates do bite.
-4. **Project is empty.** `GET /projects/$PROJECT/stats`. Zero memories means it was never indexed, not that your search is wrong. On Easy, use the `fold_indexing` tool's `index` action; for direct API work, see the `fold-api-runtime` skill.
+4. **Project is empty.** `GET /projects/$PROJECT/stats`. Zero memories means it was never indexed, not that your search is wrong. On Player One, use the `fold_indexing` tool's `index` action; for direct API work, see the `fold-api-runtime` skill.
 5. **Wrong project.** Confirm the slug by listing. Easy to search the wrong one.
 
 ## Results are stale or missing recent changes

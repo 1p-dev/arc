@@ -53,7 +53,7 @@ inbound messages bring no Project with them, so without it the conversations
 file under the default Project rather than the agent's, and the operator finds
 an agent that looks like it has never been used.
 
-**The agent's identity in Easy is not its identity on the channel.** Name and
+**The agent's identity in Player One is not its identity on the channel.** Name and
 avatar here drive the operator's surfaces; what a customer sees is the
 provider's profile, set at the provider -- BotFather for Telegram, the WhatsApp
 and Slack profiles likewise. Email is the exception, with `displayName` in its

@@ -1,7 +1,7 @@
 ---
 name: delete-project
 tags: [project, delete, remove, retire, decommission, merge, clean-up, migrate, unlink, admin]
-description: "Safely decommission an Easy Project through an inspected, itemised, confirmation-gated workflow, including which chats and resources migrate, are unlinked, preserved or permanently deleted. Load when the operator asks to delete, remove, merge, retire or clean up a project. Any agent can inspect and prepare the plan; executing it needs project-admin-set."
+description: "Safely decommission a Player One Project through an inspected, itemised, confirmation-gated workflow, including which chats and resources migrate, are unlinked, preserved or permanently deleted. Load when the operator asks to delete, remove, merge, retire or clean up a project. Any agent can inspect and prepare the plan; executing it needs project-admin-set."
 ---
 
 # Delete a project
@@ -33,4 +33,4 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 
 Deleting the container moves any remaining chats and true membership orphans to Default Project. Project-owned skill content blocks container deletion until it has been moved, trashed or permanently deleted. Treat the membership fallback as a safety net, not as the migration plan.
 
-Direct standalone Fold connections disappear with the Project container; the registered Fold source itself remains available for other Projects. Memory Space and Workspace sources follow their resource memberships. Do not delete a shared Fold project merely because one Easy Project stopped using it.
+Direct standalone Fold connections disappear with the Project container; the registered Fold source itself remains available for other Projects. Memory Space and Workspace sources follow their resource memberships. Do not delete a shared Fold project merely because one Player One Project stopped using it.

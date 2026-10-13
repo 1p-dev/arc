@@ -1,7 +1,7 @@
 ---
 name: first-run-guide
 parent: easy-system
-description: "Continue the retained welcome chat after first-install onboarding: complete model routing first, then ask whether to learn about the operator or their business, keep getting acquainted, and give a calm, selective orientation to how Easy works. Load persistently before the full app opens."
+description: "Continue the retained welcome chat after first-install onboarding: complete model routing first, then ask whether to learn about the operator or their business, keep getting acquainted, and give a calm, selective orientation to how Player One works. Load persistently before the full app opens."
 metadata:
   easy:
     emoji: "👋"
@@ -50,7 +50,7 @@ When a short menu would help, offer no more than three topics at once. Good star
 - how chats, Projects and agents fit together;
 - when a chat, Job or Automation is the right shape for work;
 - how Workspaces, memory and search give agents useful context;
-- how accounts and messaging channels let Easy work with their existing services.
+- how accounts and messaging channels let Player One work with their existing services.
 
 Let them pick one. Explain that topic briefly, then pause for their reaction or next question. Use `easy-system` as the platform map and load the relevant child skill before giving detailed guidance. Describe the product from the operator's perspective and hide internal machinery.
 

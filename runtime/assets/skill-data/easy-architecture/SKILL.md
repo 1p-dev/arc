@@ -1,15 +1,15 @@
 ---
 name: easy-architecture
-description: "High-level picture of Easy for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
+description: "High-level picture of Player One for the user -- what the platform consists of (chat, workspaces, agents, memory, voice, flows), how the parts fit together, and what you can build by combining them."
 metadata:
   easy:
     emoji: "🏗️"
 disable-model-invocation: true
 ---
 
-# Easy at a glance
+# Player One at a glance
 
-Easy is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, tabs beside the chat, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
+Player One is a multi-agent platform. It gives the user a chat window, a team of named agents, a set of workspaces to work inside, tabs beside the chat, a persistent memory, and a programmable flow language that can run scheduled or event-driven processes. All of this is wrapped in a single web UI.
 
 ## The pieces a user sees
 

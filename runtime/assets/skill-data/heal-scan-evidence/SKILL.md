@@ -28,7 +28,7 @@ You're an agent running inside the runtime container. You do not have the source
 | Workspace dirs under `$HOME/.openclaw/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (runtime) | The runtime WS endpoint (your own process) |
 | `localhost:3030` (fold) | Fold admin API (when fold is co-deployed) |
-| `localhost:8080` (runtime compatibility listener) | Runtime warm-up `/health` and Easy `/api/auth/*` |
+| `localhost:8080` (runtime compatibility listener) | Runtime warm-up `/health` and Player One `/api/auth/*` |
 | Plugin tools registered in your agent | `debug_session_list`, `debug_session_read`, `debug_job_trace`, `logs_query` |
 
 What you do NOT have: the running source, the Helm chart, the deploy manifest, anything outside the container.
@@ -48,7 +48,7 @@ logs_query(component: "orch", level: "warn", since: "6h")
 logs_query(level: "warn", since: "1d", until: "12h")
 ```
 
-`logs_query` reads the same rolling Easy JSONL log as `/admin/logs` on every deployment type. Time and level queries include ordinary runtime records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
+`logs_query` reads the same rolling Player One JSONL log as `/admin/logs` on every deployment type. Time and level queries include ordinary runtime records; plugin records also carry tagged fields (`component`, `evt`, `job`, `run`, `task`, `session`) for precise filtering.
 
 **Raw process logs (for unstructured or companion-service output):**
 

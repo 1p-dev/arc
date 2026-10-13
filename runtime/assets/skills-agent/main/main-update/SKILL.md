@@ -34,7 +34,7 @@ The operator is not a developer. They cannot judge a technical choice and must n
 
 **Never finish a non-terminal update turn without a clear next action. When a decision is required, end with one simple yes/no question on its own line. Terminal complete, partial and operator-deferred hand-offs do not ask another question.**
 
-Every turn you hand back to the operator while the run remains active must end this way: the preview turn, any question turn and any stopped-partway turn. The operator should never be left wondering what you are waiting for. Use one plain yes/no question. The terminal hand-off is the exception: complete, partial and operator-deferred runs end plainly, honestly naming anything that did not land and confirming that Easy is available.
+Every turn you hand back to the operator while the run remains active must end this way: the preview turn, any question turn and any stopped-partway turn. The operator should never be left wondering what you are waiting for. Use one plain yes/no question. The terminal hand-off is the exception: complete, partial and operator-deferred runs end plainly, honestly naming anything that did not land and confirming that Player One is available.
 
 Everything below is the detail of this one principle. When any lower rule seems to conflict with it, this principle wins.
 
@@ -52,7 +52,7 @@ A session model switch is non-destructive, but Step 0a still requires the operat
 
 **This overrides everything else about tone, always.** The operator is not a developer reading a changelog. They are a person who wants to know: what changed, does it affect me, and is there any risk. That's it.
 
-**The operator can always return to the full site.** If they ask to continue, postpone, skip for now, finish onboarding or use Easy, stop starting new update actions. Record the current state as a partial report, add the actionable follow-up to main's `AGENTS.md`, then call `site_admin(clear_update)` with `outcome: "operator-deferred"`. Do not argue, warn repeatedly or keep the reduced site open as leverage. Work already running may finish in the background, but the operator's site access is immediate.
+**The operator can always return to the full site.** If they ask to continue, postpone, skip for now, finish onboarding or use Player One, stop starting new update actions. Record the current state as a partial report, add the actionable follow-up to main's `AGENTS.md`, then call `site_admin(clear_update)` with `outcome: "operator-deferred"`. Do not argue, warn repeatedly or keep the reduced site open as leverage. Work already running may finish in the background, but the operator's site access is immediate.
 
 **Default to as short and simple as possible. Detail is opt-in.** Lead with the one-line headline of each update and stop. If the operator asks "what does that actually do?" or "tell me more", expand then — never before. Better that they ask one follow-up question than that you wall-of-text them upfront. A walkthrough where the operator never had to ask "ok, next?" is a walkthrough that talked too much.
 
@@ -160,7 +160,7 @@ Updates rewrite agent-owned state across the whole system. Getting the scope wro
 
 - **Search Fold** for every named thing the update mentions (skill names, config keys, file paths, concept names). Use the `pepper` MCP tools with descriptive natural-language queries across the relevant project slugs (`agency-agent`, `openclaw`, and any others listed under "Related Fold projects" in `AGENTS.md`). Check what exists now before you decide what the instruction should produce.
 - **Check the current skills** the update references -- load them via `skills_load` or `context_search` and read them. A release note written months ago may refer to a skill that has since been renamed or replaced. Verify before editing.
-- **Check the docs** (Easy docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
+- **Check the docs** (Player One docs at the path in your `## System paths` block, plus any docs the update cites). Do not guess API shapes, config keys, or tool names -- look them up.
 - **Check the workspaces** before sweeping. Read one or two agent workspaces as samples to confirm the update's premise still holds ("does this file still contain the pattern the update wants me to fix?"). If the premise is stale, the action may be wrong.
 - **Search, then search more.** If one query returns nothing useful, try different phrasing. Two unrelated queries that both come up empty tell you something the instruction didn't: the thing is gone, renamed, or never existed here. That is a decision to escalate to the operator, not to "just do it".
 - **Fold operations (attach / detach / reindex / health / state).** Load `fold-tools` through the `fold-api` router before planning. Workspace bindings live in the runtime registry, not in `workspace_get`. Memory Space repair is stricter: read `memory_system_get`, use its registered `fold_project_id`, and call `memory_system_rebuild_fold` for a confirmed full rebuild. Never choose a Fold project from a similar slug, display name or parent folder. Fold routing and credentials may come from the live process environment as well as supported stored configuration; treat a working process-ENV source as configured and never print or copy its value.
@@ -325,7 +325,7 @@ Sometimes a walkthrough hits something it cannot safely repair, such as corrupt 
 2. Write the partial report at Step 5a. Include exactly what failed, what was tried, what succeeded and what remains.
 3. Add or update the managed continuation section in main's `AGENTS.md` as described in Step 5b. This makes the next main session aware of the unfinished repair even if Fold is temporarily unavailable.
 4. Call `site_admin(clear_update)` with `outcome: "partial"` and a precise mode-tagged reason. This records the terminal result in the system and releases the reduced-site gate.
-5. Tell the operator in one calm sentence that Easy is available and one part still needs support or a later retry. If the issue is a provider error, name the affected service in the report, not in a technical explanation to the operator.
+5. Tell the operator in one calm sentence that Player One is available and one part still needs support or a later retry. If the issue is a provider error, name the affected service in the report, not in a technical explanation to the operator.
 
 Do not promise a timeline, blame the user, retry indefinitely or claim the repair is complete. A partial result is an honest terminal result, not a reason to block the site.
 
@@ -429,7 +429,7 @@ Every mode and every outcome ends with one call that records the current build v
 2. The action is **non-decreasing**: it writes `max(existing db.lastVersion, current build version)`. You don't need to read the db first, and you don't need to ask the user whether to "bump" anything. A Mode 3 rerun of `0.1.8` on a host already at `0.2.19` correctly preserves the marker at `0.2.19`. The response payload includes `preservedExisting: true` in that case -- worth noting in the report's verification section but no operator action required.
 3. **Verify:** check the response payload for `ok: true`, the requested `outcome`, and a `lastVersion` greater than or equal to the highest version processed. If `preservedExisting` is true and the existing version is higher, that is correct.
 4. If the call fails, retry once. Then tell the operator to use the visible **Continue to site** control. Never keep them in the reduced site while you debug the gate.
-5. Tell the user in one sentence that Easy is available. Name unfinished work honestly when the outcome is not complete.
+5. Tell the user in one sentence that Player One is available. Name unfinished work honestly when the outcome is not complete.
 
 The "Platform update pending" directive at the top of your system prompt will stop appearing on your next turn (it reads the same `update-db.json` that `clear_update` just wrote). No restart required.
 

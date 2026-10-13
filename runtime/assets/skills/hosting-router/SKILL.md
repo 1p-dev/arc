@@ -40,7 +40,7 @@ Whatever you host, record it in `nano-services` (the registry) so health checks 
 ## Not hosting (fence these out)
 
 - "Where's my X page in the platform UI?" -> a deep-link to an existing page, `web-ui-pages`. Nothing is being published.
-- "How does Easy itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
+- "How does Player One itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
 
 ## Pick the method by the output's SHAPE
 

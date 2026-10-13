@@ -15,7 +15,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 
 ## The one rule that fixes the common failure
 
-**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Easy sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send -- gws cannot send Gmail as a user on this platform, and trying burns the session in an OAuth dead end. Route plain sends to **`gmail-send`**.
+**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send -- gws cannot send Gmail as a user on this platform, and trying burns the session in an OAuth dead end. Route plain sends to **`gmail-send`**.
 
 `gws` is only for the Google *APIs* (Drive, Sheets, Docs, Calendar, and Gmail read/search/labels) on an account already connected to a service. It is never the answer to "send an email".
 

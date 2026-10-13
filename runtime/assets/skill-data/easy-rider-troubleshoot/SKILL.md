@@ -1,7 +1,7 @@
 ---
 name: easy-rider-troubleshoot
 parent: rider-router
-description: "What each Easy Rider refusal and failure means and what fixes it, on a paired computer or in a paired browser. Load when something there does not work: refused, not connected, a missing Mac grant, an installer that will not open, an app that never starts, or a blank snapshot."
+description: "What each Player One Rider refusal and failure means and what fixes it, on a paired computer or in a paired browser. Load when something there does not work: refused, not connected, a missing Mac grant, an installer that will not open, an app that never starts, or a blank snapshot."
 tier: deferred
 tags: [easy-rider, troubleshoot, refused, not-connected, disconnected, revoked, permissions, screen-recording, accessibility, smartscreen, pairing, devices, failure, fix, gatekeeper, keychain, stale, duplicate, node-commands, went-away, offline, tick, windows, mac, warning, turned-off, paired-computer, browser, extension, blank-snapshot, empty-snapshot, depth, sign-in, connect-device, redirect, missing-tick, device-removed, installer, instance-too-old, capture, sign-in-no-longer-valid, signed, smart-apps-limited, publisher, install-partially-succeeded, will-not-start, does-not-open, no-tray-icon, reinstall, fresh-download]
 metadata:
@@ -10,7 +10,7 @@ metadata:
 disable-model-invocation: true
 ---
 
-# When Easy Rider does not do what was asked
+# When Player One Rider does not do what was asked
 
 Every refusal names its cause, and almost every fix is one thing the person does in the app. Read the message, ask for that one thing, and carry on when they say it is done. Retrying a refusal changes nothing.
 
@@ -23,31 +23,31 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 | What you see | What it means, and what fixes it |
 |---|---|
-| `this computer does not offer screen capture` / `does not offer clicking, typing and scrolling` / `does not offer dragging and drawing` / `does not offer Vault substitution` | That Easy Rider is too old for the verb. No access change helps; say so, or ask them to update the app. |
+| `this computer does not offer screen capture` / `does not offer clicking, typing and scrolling` / `does not offer dragging and drawing` / `does not offer Vault substitution` | That Player One Rider is too old for the verb. No access change helps; say so, or ask them to update the app. |
 | `that display or window is not there any more` (`RIDER_TARGET_NOT_FOUND`) | It closed or moved. List displays or windows again and pick from what comes back. |
-| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting. Send them to the **Permissions** card in Easy Rider's settings, whose **Open System Settings** opens the right pane and whose row shows Granted or Not granted; Screen Recording needs **Relaunch Easy Rider** afterwards. Until the Mac build is signed the grants lapse after every update, so a grant that worked last week is not a contradiction. Wait until they say it is done. |
-| `Easy Rider does not have the Screen Recording permission on this Mac` / `... the Accessibility permission on this Mac` (`RIDER_PERMISSION_REQUIRED`) | The message names the one grant missing: Screen Recording when the window list came back empty with windows open, Accessibility when a window's elements cannot be read or driven (a screenshot still works then). Send them to the **Permissions** card, as above. |
+| `the computer cannot capture its screen` (`RIDER_DRIVER_UNAVAILABLE`) | On a Mac, the OS grant is missing: Screen Recording for seeing, Accessibility for acting. Send them to the **Permissions** card in Player One Rider's settings, whose **Open System Settings** opens the right pane and whose row shows Granted or Not granted; Screen Recording needs **Relaunch Player One Rider** afterwards. Until the Mac build is signed the grants lapse after every update, so a grant that worked last week is not a contradiction. Wait until they say it is done. |
+| `Player One Rider does not have the Screen Recording permission on this Mac` / `... the Accessibility permission on this Mac` (`RIDER_PERMISSION_REQUIRED`) | The message names the one grant missing: Screen Recording when the window list came back empty with windows open, Accessibility when a window's elements cannot be read or driven (a screenshot still works then). Send them to the **Permissions** card, as above. |
 | `the capture failed on the computer` (`RIDER_CAPTURE_FAILED`) | One more attempt is reasonable, then tell them. |
-| `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt Easy Rider shows, or to turn on auto takeover, then retry with `foreground: true`. |
+| `this action needs the foreground` (`RIDER_TAKEOVER_REQUIRED`) | Ask them to press Allow once on the prompt Player One Rider shows, or to turn on auto takeover, then retry with `foreground: true`. |
 | `the user has taken control; wait for them to hand back` (`RIDER_PAUSED_BY_USER`) | They are driving. Stop and say what you were part-way through. |
 | `snapshot the window again before acting` (`RIDER_REOBSERVE_REQUIRED`) | They handed back. Look at the window as it is now. |
 | `snapshot again, the element token is stale` (`RIDER_STALE_ELEMENT`) | The token came from a superseded snapshot. Take a fresh one. |
 | `this window does not take background input for that action` (`RIDER_BACKGROUND_UNAVAILABLE`) | Retry with `foreground: true`, which asks them to allow it once. |
-| `Easy Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | The action went out and could not be proven. `ui_verify` or a snapshot first; never repeat the action on the strength of this. |
+| `Player One Rider could not confirm the action took effect` (`RIDER_ACTION_UNVERIFIED`) | The action went out and could not be proven. `ui_verify` or a snapshot first; never repeat the action on the strength of this. |
 | `the action failed before anything was delivered` (`RIDER_ACTION_FAILED`) | Usually a hotkey the app does not expose. Snapshot and click the element instead. |
 | `that path is outside the folders the user granted (...)` (`RIDER_FS_OUTSIDE_ROOTS`) | The message names the granted folders. Ask them to add the one you need on the connection page; another spelling will not get in. |
 | `<folder> is read-only; ask the user to change the grant` (`RIDER_FS_READ_ONLY`) | They chose read-only. Ask them to change the grant. Never write it through the shell instead. |
 | `there is nothing at that path` (`RIDER_FS_NOT_FOUND`) | List the folder it should be in and read the name from what comes back. |
 | `that read is more than the computer will send in one call` (`RIDER_FS_TOO_LARGE`) | Read a range with `offset` and `maxBytes`. |
 | `exec host not allowed (requested node; tools.exec.nodeHost="deny")` | The operator has turned node commands off for this instance. Only they can change it: say so and continue without the command. |
-| `<computer> is paired but disconnected since <time>` | Tell them which computer went and when, then stop: it comes back only when they open Easy Rider there. Polling does nothing. |
+| `<computer> is paired but disconnected since <time>` | Tell them which computer went and when, then stop: it comes back only when they open Player One Rider there. Polling does nothing. |
 | `exec host=node requires a paired node (none available)` | Nobody has connected a computer: `easy-rider-setup`. |
 | `exec host=node has N attached computers to choose from` | Ask which computer they mean, then pass `node`. |
 | `process log` says the output is no longer retained | The 30 minute window passed. That is an expired id, not an invented one: do not re-run a command that already did its work on someone's machine. |
 
 ## The app itself
 
-**Paired but not connected.** `oc_nodes devices` lists it with a last-seen time. It only needs waking: ask them to open Easy Rider on that computer and, if the app says signed out, use **Sign in with browser** on the connection's page. When the standing line appears, carry on.
+**Paired but not connected.** `oc_nodes devices` lists it with a last-seen time. It only needs waking: ask them to open Player One Rider on that computer and, if the app says signed out, use **Sign in with browser** on the connection's page. When the standing line appears, carry on.
 
 **Removed on the instance.** The Devices page has two verbs, and the app reads differently after each. A computer that was **forgotten** there can pair again with the same identity: **Sign in with browser** on the connection's page, and it is back. A computer that was **revoked** there is banned as that identity for good; the app reads "Access revoked", and only the operator can decide otherwise, on that page. Either is the expected result of the operator's action, not a fault. The `ui-devices` skill has the page.
 
@@ -67,9 +67,9 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 ## The browser extension
 
-**The instance cannot sign a browser in.** The extension says "This instance cannot sign a browser extension in yet: it needs the Easy update that accepts this extension's redirect." That instance is on a build from before browser sign-in accepted an extension's return address; no retry helps and nothing in the browser fixes it. Until it is updated, **Advanced** on the sign-in card takes a username and password instead. The same fault often shows as a sign-in tab that closed on its own, because an instance that will not redirect answers its own page rather than sending the browser back, so read "the sign-in tab was closed before it finished" against an old instance as this rather than as the person cancelling.
+**The instance cannot sign a browser in.** The extension says "This instance cannot sign a browser extension in yet: it needs the Player One update that accepts this extension's redirect." That instance is on a build from before browser sign-in accepted an extension's return address; no retry helps and nothing in the browser fixes it. Until it is updated, **Advanced** on the sign-in card takes a username and password instead. The same fault often shows as a sign-in tab that closed on its own, because an instance that will not redirect answers its own page rather than sending the browser back, so read "the sign-in tab was closed before it finished" against an old instance as this rather than as the person cancelling.
 
-**Approve says this tab's sign in is no longer valid.** The page reads "This tab's sign in is no longer valid, which usually means the instance restarted. Sign in again here and the connection carries on; nothing else on the page changes." and shows a username and password: **Sign in and approve** there finishes the approval. Being signed in inside the Easy Rider panel does not count in that tab, because the panel keeps a sign in of its own. The same page serves the app's sign in, so the answer is the same there.
+**Approve says this tab's sign in is no longer valid.** The page reads "This tab's sign in is no longer valid, which usually means the instance restarted. Sign in again here and the connection carries on; nothing else on the page changes." and shows a username and password: **Sign in and approve** there finishes the approval. Being signed in inside the Player One Rider panel does not count in that tab, because the panel keeps a sign in of its own. The same page serves the app's sign in, so the answer is the same there.
 
 **The chat under the strip stays blank.** An instance on a build from before 2026-09-20 does not know the Chrome Web Store's copy of the extension and will not show its chat there. Nothing in the browser fixes it; the instance needs the update.
 
@@ -77,4 +77,4 @@ Every refusal names its cause, and almost every fix is one thing the person does
 
 **The page shows something the outline does not.** A date picker drawn as plain cells, a canvas, a control a site never labelled. The element is still reachable: act on it by CSS selector, and the call goes over the whole DevTools protocol by itself rather than over the routes the extension serves. It needs Change things with **Act on the page**, and refuses by name if that is not ticked. Reaching for the site's own URLs instead of trying a selector leaves the person watching a page that does nothing.
 
-**Anything else a browser refuses** has its own table in `easy-rider-use`, under "When a browser refuses". The codes are the computer's, plus `RIDER_SITE_NEVER_CAPTURED` and `RIDER_PAGE_NOT_ATTACHABLE`, and every remedy is in the Easy Rider panel in the browser rather than in the app.
+**Anything else a browser refuses** has its own table in `easy-rider-use`, under "When a browser refuses". The codes are the computer's, plus `RIDER_SITE_NEVER_CAPTURED` and `RIDER_PAGE_NOT_ATTACHABLE`, and every remedy is in the Player One Rider panel in the browser rather than in the app.

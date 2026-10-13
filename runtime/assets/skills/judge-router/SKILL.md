@@ -101,4 +101,4 @@ Write the finished `state` shape, the `questions` and the thresholds, including 
 | --- | --- |
 | Patterns to build from: inbox triage, a watcher that fires on meaning, batch classification, reading a human's reply, a draft check, use inside a flow | `judge-recipes` |
 | Threshold tuning, what injection can and cannot move, languages, the limits, what each failure kind means | `judge-questions` |
-| Connecting TypeSafe, what leaves the customer's Easy, price, pinning a model | `judge-typesafe` |
+| Connecting TypeSafe, what leaves the customer's Player One, price, pinning a model | `judge-typesafe` |

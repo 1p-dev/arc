@@ -20,7 +20,7 @@ A sandboxed agent is a standalone customer-facing specialist with one narrow job
 
 ## What it can know
 
-It can read its owner-written role, instructions and knowledge, search its own workspace, and read memory systems or workspaces that the owner explicitly grants. Those grants are deliberate and read-only. It does not have a general view of Easy or the owner's internal data.
+It can read its owner-written role, instructions and knowledge, search its own workspace, and read memory systems or workspaces that the owner explicitly grants. Those grants are deliberate and read-only. It does not have a general view of Player One or the owner's internal data.
 
 This means 'it has no data unless a tool is built' is not accurate. It can already use its own knowledge and explicitly granted reference material. A tool is needed when it must read from or act on an external system that has not been provided as safe reference material.
 
@@ -28,7 +28,7 @@ This means 'it has no data unless a tool is built' is not accurate. It can alrea
 
 It can answer users from the information it is allowed to read, ask the user for missing details, notify the human operator, keep a conversation TODO and record write-only suggestions for its owner to review.
 
-Shared with another Easy instance, it answers that side with `remote_send`, and its owner can talk to it privately in the same chat.
+Shared with another Player One instance, it answers that side with `remote_send`, and its owner can talk to it privately in the same chat.
 
 Reads from or actions in external business systems require a narrow owner-authored `sandbox_*` tool built and assigned for that exact purpose. Credentials stay outside the sandbox, fixed inputs and destinations limit the action, and only approved response fields return to the agent.
 

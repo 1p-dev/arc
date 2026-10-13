@@ -17,7 +17,7 @@ Agents never receive the gateway's internal hosting credential and must not call
 - `mount`: publish a static workspace. Add `ttlMinutes` for a disposable preview; use `promote` after the operator confirms it should be permanent.
 - `list`, `logs`, `stop`, `restart`, `unmount`: inspect and control existing registrations.
 
-Custom domains and low-level binding changes remain operator-owned in Easy Admin. Give the operator the generated site URL and hand that step back rather than seeking an internal credential.
+Custom domains and low-level binding changes remain operator-owned in Player One Admin. Give the operator the generated site URL and hand that step back rather than seeking an internal credential.
 
 ## Operator hand-off
 

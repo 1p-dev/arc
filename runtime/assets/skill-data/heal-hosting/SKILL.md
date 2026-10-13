@@ -42,7 +42,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 3. **The local port** -- the app binds `app.port` on the runtime host. The URL
    only works if the process is actually listening there.
 4. **The runtime URL binding** -- the public URL is `https://<app.urlBinding.domain>/`.
-   The domain is persisted; on boot the reconcile re-points the Easy Admin binding
+   The domain is persisted; on boot the reconcile re-points the Player One Admin binding
    to the current port so the link survives the restart. This needs
    `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN` in the environment.
    Re-pointing is a delete plus a create, because a binding's port cannot be
@@ -68,11 +68,11 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
    bound = the app's own port/config is wrong, not the platform.
 4. **Runtime binding**: `hosting list` says so directly. An entry whose URL is
    registered but routing nothing reports `publicUrlRouting: false` with a plain
-   sentence naming what Easy Admin said, so this surface can no longer look
+   sentence naming what Player One Admin said, so this surface can no longer look
    healthy while the operator gets the platform's default page. When it says
    that, `hosting restart` re-runs the reconcile that re-points it. If the
    entry shows a `publicUrl` and no routing problem, this surface agrees and the
-   fault is elsewhere. (Also worth confirming the Easy Admin client is
+   fault is elsewhere. (Also worth confirming the Player One Admin client is
    configured at all -- `EASY_ADMIN_API_URL` + `EASY_ADMIN_INSTANCE_TOKEN`.)
 
 ## Recover -- restore agreement (with `hosting`, not by hand)
@@ -117,7 +117,7 @@ state, localhost HTTP). This skill is the hosting-specific layer on top.
 | --- | --- | --- |
 | "My site went down after a restart" | app was `failed` (capped) so it didn't autostart, or autostart errored | `hosting list` -> if `failed`, `hosting logs` then fix + `hosting restart`; else `hosting restart` and check logs |
 | "The public link 404s / nothing loads" | process not running or not listening on `app.port` | `hosting logs` for the exit cause; `hosting restart`; verify something now listens on the port |
-| "The link loads Easy's waking-up page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; `hosting restart` re-runs the bind |
+| "The link loads Player One's waking-up page instead of my app" | surface 4: registered, addressable, routing nothing | `hosting list` -> `publicUrlRouting: false` names the cause; `hosting restart` re-runs the bind |
 | "The URL changed after a restart" | allocated-subdomain re-bind fell back to a new domain | confirm via logs; for a stable link, have the operator add a custom domain |
 | "It keeps crashing / won't stay up" | crash loop hit the respawn cap -> `failed` | `hosting logs` to find the cause; fix it; `hosting restart` to re-enable |
 | "I stopped it, why is it still listed?" | `stopped` entries stay in the list so they can be restarted | expected; `hosting restart` to bring it back, or `hosting unmount` to remove it |

@@ -13,7 +13,7 @@ metadata:
 
 # Trello Skill
 
-Manage Trello boards, lists, and cards directly from Easy.
+Manage Trello boards, lists, and cards directly from Player One.
 
 ## Secure setup
 

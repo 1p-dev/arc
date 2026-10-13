@@ -1,7 +1,7 @@
 ---
 name: context-sources
 parent: search-router
-description: Manage which agents, Memory Spaces, Workspaces and standalone Fold sources contribute to context_search in an Easy Project. Load when inspecting effective context, connecting project context, changing Memory Space search access, or diagnosing why a project can or cannot search a source.
+description: Manage which agents, Memory Spaces, Workspaces and standalone Fold sources contribute to context_search in a Player One Project. Load when inspecting effective context, connecting project context, changing Memory Space search access, or diagnosing why a project can or cannot search a source.
 metadata:
   easy:
     emoji: "📚"

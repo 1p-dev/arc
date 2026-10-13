@@ -12,9 +12,9 @@ disable-model-invocation: true
 
 # Bug-report decision examples
 
-Classify by the remedy the user wants. Help with their work locally. Report an unresolved Easy fault or a requested change to Easy only after the relevant evidence checks. Until the mechanism is known, tell the user only that it might be a platform issue. Once known, describe the precise failure instead of using the generic label.
+Classify by the remedy the user wants. Help with their work locally. Report an unresolved Player One fault or a requested change to Player One only after the relevant evidence checks. Until the mechanism is known, tell the user only that it might be a platform issue. Once known, describe the precise failure instead of using the generic label.
 
-## Keep with the local Easy agent
+## Keep with the local Player One agent
 
 | Request or event | Action |
 | --- | --- |
@@ -25,32 +25,32 @@ Classify by the remedy the user wants. Help with their work locally. Report an u
 | Google asks for MFA. | Let the user complete the normal verification flow. |
 | A third-party service suspends the user's account. | Help find that service's recovery path. |
 | An external API reports an exhausted account quota. | Help inspect the external account, wait, or choose an alternative. |
-| An external site changed its form and an automation no longer matches. | Help update the automation when possible. Do not assume an Easy defect. |
+| An external site changed its form and an automation no longer matches. | Help update the automation when possible. Do not assume a Player One defect. |
 | A paywall, bot rule or data-centre IP restriction blocks access. | Offer an authorised source or human route. Do not circumvent it. |
 
 Use a plain handback such as: "This does not need a support report. I can help you with it here. The website requires human verification, which I cannot bypass, but I can help you take control and complete it normally."
 
-## Report a possible Easy fault
+## Report a possible Player One fault
 
-| Easy behaviour | Action |
+| Player One behaviour | Action |
 | --- | --- |
-| Human browser takeover opens a blank or disconnected window. | Report the failed Easy handover. |
-| The user completes external verification, but Easy never resumes the agent. | Report the failed resume behaviour. |
-| An Easy Save control does nothing after local checks. | Report the unresolved interface fault. |
-| The agent loses an uploaded file after an Easy tool call. | Report the platform state or tool failure. |
-| Easy attributes a provider failure to the wrong provider or error type. | Report the misleading platform error. |
-| A connected account shows ready, but every Easy operation says disconnected. | Report the inconsistent Easy connection state. |
-| A job completes, but Easy never returns the result to the originating chat. | Report the delivery failure. |
+| Human browser takeover opens a blank or disconnected window. | Report the failed Player One handover. |
+| The user completes external verification, but Player One never resumes the agent. | Report the failed resume behaviour. |
+| A Player One Save control does nothing after local checks. | Report the unresolved interface fault. |
+| The agent loses an uploaded file after a Player One tool call. | Report the platform state or tool failure. |
+| Player One attributes a provider failure to the wrong provider or error type. | Report the misleading platform error. |
+| A connected account shows ready, but every Player One operation says disconnected. | Report the inconsistent Player One connection state. |
+| A job completes, but Player One never returns the result to the originating chat. | Report the delivery failure. |
 
-## Record as an Easy feature request
+## Record as a Player One feature request
 
 | Requested change | Action |
 | --- | --- |
-| Automatically offer human takeover when a CAPTCHA appears. | File a feature request for an Easy handover. |
+| Automatically offer human takeover when a CAPTCHA appears. | File a feature request for a Player One handover. |
 | Resume browser work cleanly after human verification. | File a feature request if the capability is absent rather than broken. |
-| Explain whether an error came from Easy or an external service. | File a feature request for clearer attribution. |
-| Warn before an automation reaches a step requiring human login. | File a feature request for an Easy warning or handoff. |
-| Add a guided model chooser for users unfamiliar with AI. | File a feature request for the Easy interface, not an AI lesson for support. |
+| Explain whether an error came from Player One or an external service. | File a feature request for clearer attribution. |
+| Warn before an automation reaches a step requiring human login. | File a feature request for a Player One warning or handoff. |
+| Add a guided model chooser for users unfamiliar with AI. | File a feature request for the Player One interface, not an AI lesson for support. |
 
 ## Same event, different outcome
 
@@ -58,10 +58,10 @@ Use a plain handback such as: "This does not need a support report. I can help y
 | --- | --- | --- |
 | Cloudflare challenge appears | "Get past it for me." | Local help within legitimate limits; no report. |
 | Cloudflare challenge appears | "Let me take control and complete it." | Use the existing handover locally. |
-| Cloudflare challenge appears | "Easy should offer takeover automatically." | Feature request. |
-| Human takeover opens but does not work | "Fix the failed takeover." | Possible Easy fault; check local evidence first. |
+| Cloudflare challenge appears | "Player One should offer takeover automatically." | Feature request. |
+| Human takeover opens but does not work | "Fix the failed takeover." | Possible Player One fault; check local evidence first. |
 | A model gives a weak answer | "Help me improve it." | Local assistance. |
-| Easy drops the task after a model or tool transition | "This keeps breaking the workflow." | Possible Easy fault; check local evidence first. |
+| Player One drops the task after a model or tool transition | "This keeps breaking the workflow." | Possible Player One fault; check local evidence first. |
 
 ## Useful overall goals and private context
 
@@ -85,7 +85,7 @@ For tool or system failures, include a separate `Technical evidence` section. Co
 
 ```text
 Technical evidence:
-- Easy version: Runtime v0.3.95
+- Player One version: Runtime v0.3.95
 - Failure time: 2026-07-25T14:07:31+02:00
 - Tool or subsystem: browser human takeover
 - Operation: transfer control to the operator
