@@ -128,6 +128,12 @@ function rekey(viewport: HTMLElement, from: string, to: string, height = heightO
 
 const message = (id: string, seqs: readonly number[] = []): PrependMessage => ({ id, metadata: { custom: { transcriptSeqs: [...seqs] } } });
 
+/** The browser's clamp: writing the current scrollTop back lets the double clamp it to the shrunken range. */
+function clampToRange(viewport: HTMLElement): void {
+  const top = viewport.scrollTop;
+  viewport.scrollTop = top;
+}
+
 describe("which change is older rows coming in at the top", () => {
   const span = (firstId: string | null, endKey: string | null, count: number) => ({ firstId, endKey, count });
 
@@ -433,7 +439,7 @@ describe("holding again in the frame's resize callback", () => {
     expect(tops(viewport)).toEqual(before);
 
     row(viewport, "old1").dataset.rowHeight = "1376.5";
-    viewport.scrollTop = viewport.scrollTop; // the browser's clamp
+    clampToRange(viewport); // the browser's clamp
     expect(viewport.scrollTop).toBe(max());
     holdPrependAgain(viewport, held.anchor, topRoom);
     expect(tops(viewport)).toEqual(before);
@@ -449,7 +455,7 @@ describe("holding again in the frame's resize callback", () => {
     const held = restorePrependAnchor(viewport, anchor, topRoom)!;
 
     row(viewport, "old1").dataset.rowHeight = "1376.5";
-    viewport.scrollTop = viewport.scrollTop; // the browser's clamp
+    clampToRange(viewport); // the browser's clamp
     viewport.scrollTop -= 40; // then the reader, 40 px up
     holdPrependAgain(viewport, held.anchor, topRoom);
     expect(tops(viewport)).toEqual(before.map((t) => t + 40));
