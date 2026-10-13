@@ -259,6 +259,34 @@ describe("a long teammate card", () => {
     expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("opens and folds on a press anywhere on the card, but not on its links or buttons (operator 2026-10-13)", () => {
+    const { container } = renderRow(teammateRow(LONG_MARKDOWN));
+    const box = body(container);
+    const card = container.querySelector<HTMLElement>("[data-team-chat-body]")!;
+    expect(card.style.cursor).toBe("pointer");
+
+    // A link inside the card is its own press.
+    fireEvent.click(screen.getByRole("link", { name: "launch notes" }));
+    expect(box).toHaveAttribute("data-show-more", "folded");
+    // So is the copy button.
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    expect(box).toHaveAttribute("data-show-more", "folded");
+
+    // Anywhere else on the card, its padding included, opens it, and again folds it.
+    fireEvent.click(card);
+    expect(box).toHaveAttribute("data-show-more", "expanded");
+    fireEvent.click(screen.getByRole("heading", { name: "Findings" }));
+    expect(box).toHaveAttribute("data-show-more", "folded");
+  });
+
+  it("leaves a short card alone: a press on it does nothing and it has no pointer", () => {
+    const { container } = renderRow(teammateRow(SHORT_TEXT));
+    const card = container.querySelector<HTMLElement>("[data-team-chat-body]")!;
+    expect(card.style.cursor).toBe("");
+    fireEvent.click(card);
+    expect(body(container)).toHaveAttribute("data-show-more", "fits");
+  });
+
   it("copies the whole message while it is folded", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });

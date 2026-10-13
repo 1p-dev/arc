@@ -7,7 +7,7 @@
 // button) to the sender's session. Avatars and names open the AGENT's page;
 // only the footer link routes to the session. Routed here by UserMessage via
 // `metadata.custom.interSession` (runtime `provenance.kind === "inter_session"`).
-import { Fragment, memo, useContext, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useContext, useMemo, useRef, type ReactNode } from "react";
 import { ArrowRight, BadgeCheck } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { useNavigate } from "react-router-dom";
@@ -316,6 +316,8 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   // coding harness's message says how it arrived: "via MCP" (operator,
   // 2026-10-13: "shouldnt we say 'via MCP'").
   const viaMcp = isMcpHarnessPeerId(resolvedRemoteAuthor?.peerId);
+  // The tinted card: a press anywhere on it opens or folds a long message.
+  const bodyRef = useRef<HTMLDivElement>(null);
   const footerParts: ReactNode[] = [];
   if (createdAt) footerParts.push(<MessageTime date={createdAt} />);
   if (threadStatus) {
@@ -465,7 +467,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       <div className="text-foreground pb-3 text-[15px] [&_.prose]:text-[15px]">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
-        <div className={`group/message-copy relative mt-1 rounded-lg ${TEAM_CHAT_FILL} px-3.5 py-2.5`} data-team-chat-body="true">
+        <div ref={bodyRef} className={`group/message-copy relative mt-1 rounded-lg ${TEAM_CHAT_FILL} px-3.5 py-2.5`} data-team-chat-body="true">
           {/* On a solid fill of its own with a light shadow, so the icon never
               sits on the words under it (operator, 2026-10-13: "have a
               background when hovered, so it doesnt merge with text"). */}
@@ -475,7 +477,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           />
           {/* A long message shows three lines with "Show more" at the end of
               the third; the copy button above still copies all of it. */}
-          <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`} fillClassName={TEAM_CHAT_FILL}>
+          <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`} fillClassName={TEAM_CHAT_FILL} surfaceRef={bodyRef}>
             <SmartText text={displayText} />
           </ShowMoreClamp>
         </div>
