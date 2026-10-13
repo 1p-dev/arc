@@ -21,7 +21,10 @@ type SessionsMessagesOpenParams = {
  *  on every chat open. The backward read fills newest-first and stops here, so
  *  the newest messages always survive and the dropped older ones come back
  *  through the existing load-older path (`hasMore` is set from the same
- *  budget). */
+ *  budget). When the stop falls inside a turn, the read runs on to that
+ *  turn's prompt within a small capped allowance (`readSeqRange` in
+ *  chat-history-index.ts), so the window never opens on a reply whose prompt
+ *  is missing. */
 export const CHAT_OPEN_MAX_HISTORY_BYTES = 100 * 1024;
 
 export const sessionMessagesOpenHandlers: GatewayRequestHandlers = {

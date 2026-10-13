@@ -40,6 +40,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readClientMessageId } from "../sessions/client-message-id.js";
 import { readStampedTurnNo } from "../sessions/external-user-input.js";
 import { readReplyToMessageFlag } from "../sessions/reply-to-message.js";
+import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
+import type { SystemEntryType } from "../sessions/system-entry.js";
 import type {
   SessionTranscriptAppendCertificate,
   SessionTranscriptEntryRemap,
@@ -2531,9 +2533,77 @@ function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
   });
 }
 
+/** How far a backward window may read past its byte budget to keep the prompt
+ * of the turn the budget cut: at most this many extra rows, and at most this
+ * many extra bytes (or half the caller's budget, whichever is smaller). A turn
+ * whose start lies further back keeps the plain cut and its prompt arrives
+ * through load-older, as before. */
+const TURN_START_MAX_EXTRA_ROWS = 8;
+const TURN_START_MAX_OVERSHOOT_BYTES = 64 * 1024;
+
+/** The typed system entries that open a turn of their own: the callbacks the
+ * runtime delivers as a turn's input (`InputSystemEntry`), which the chat draws
+ * as the card the agent's reply answers (a finished job, a timer, an answered
+ * operator request) or which start a hidden worker or recovery turn. A
+ * coordinator chat is mostly made of these turns, so without them its replies
+ * would never align.
+ *
+ * Left out, so the walk passes over them as it does over any other typed
+ * entry: rows written inside a turn or beside its input (`agent-turn-context`,
+ * `inbound-media`, `system-events`, `panel-event`, Rider lines, notices, tool
+ * guards), and the entries that resume the reply already under way rather than
+ * start a new one (`exec-event`, which the UI folds into that reply, operator
+ * ruling 2026-09-06; `tool-call-recovery`; `cli-watchdog`; the
+ * `compaction-warning` that joins a running turn). A type here that also has a
+ * passive phase written mid-turn (an approval `requested`, an operator request
+ * `sent`) stops the walk on that visible card, which still heads what follows. */
+const TURN_OPENING_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set([
+  "timer-callback",
+  "job-completion",
+  "job-cancelled",
+  "job-cancelled-stop",
+  "scheduled-task-alert",
+  "operator-request",
+  "exec-approval",
+  "vault-approval",
+  "permission-request",
+  "browser-handback",
+  "browser-control-request",
+  "audio-transcript-ready",
+  "onboarding-kickoff",
+  "storage-cleanup-requested",
+  "connection-status",
+  "connection-setup",
+  "gateway-restart",
+  "notification-event",
+  "acp-progress",
+  "prepared-agent-task",
+  "prepared-agent-result",
+  "engram-session-context",
+] satisfies readonly SystemEntryType[]);
+
+/** Does this row open a turn in the chat? Words somebody sent (the operator, a
+ * teammate, a flow, a steer sent mid-turn) do, and so does a typed callback
+ * from `TURN_OPENING_SYSTEM_ENTRY_TYPES`. Every other typed system entry is
+ * stored as a user row too but sits inside a turn, so it never counts as the
+ * start. Assistant, tool-result, compaction and switch-marker rows are always
+ * inside a turn. */
+function opensTurn(row: OffsetRow, message: unknown): boolean {
+  if (row.kind !== "message" || row.role !== "user") {
+    return false;
+  }
+  if (!isTypedSystemEntry(message)) {
+    return true;
+  }
+  const type = readSystemEntryType(message);
+  return type !== undefined && TURN_OPENING_SYSTEM_ENTRY_TYPES.has(type);
+}
+
 /** Read + reconstruct a contiguous seq range without allocating the byte span
  * between its first and last rows. Backward pages retain the newest suffix;
- * forward pages retain the oldest prefix. */
+ * forward pages retain the oldest prefix. A backward page cut by its byte
+ * budget mid-turn runs on to that turn's prompt (see `opensTurn` and the
+ * allowance above), so it never begins with a reply whose prompt is missing. */
 function readSeqRange(
   header: IndexHeader,
   startSeq: number,
@@ -2644,23 +2714,13 @@ function readSeqRange(
       return renders;
     };
 
-    const selectedRows = direction === "forward" ? rows : [...rows].toReversed();
-    const selectedMessages: Array<{ seq: number; message: unknown }> = [];
-    let outputBytes = 2;
-    let firstProcessedSeq: number | null = null;
-    let lastProcessedSeq: number | null = null;
-    let budgetLimited = false;
-    const markProcessed = (seq: number) => {
-      firstProcessedSeq = firstProcessedSeq === null ? seq : Math.min(firstProcessedSeq, seq);
-      lastProcessedSeq = lastProcessedSeq === null ? seq : Math.max(lastProcessedSeq, seq);
-    };
-
-    for (const row of selectedRows) {
+    /** The message one row renders as, or null when it renders nothing (a
+     * suppressed switch marker, an unparseable line, a hidden or silent reply). */
+    const renderRow = (row: OffsetRow): unknown => {
       let stampLevel: string | undefined;
       if (row.kind === "model_change" || row.kind === "thinking_change") {
         if (!markerRenders(row)) {
-          markProcessed(row.seq);
-          continue;
+          return null;
         }
         if (row.kind === "thinking_change") {
           const before = rowAt(row.seq - 1);
@@ -2669,8 +2729,7 @@ function readSeqRange(
             (before?.kind === "model_change" && markerRenders(before)) ||
             (after?.kind === "model_change" && markerRenders(after))
           ) {
-            markProcessed(row.seq);
-            continue;
+            return null;
           }
         } else {
           const next = rowAt(row.seq + 1);
@@ -2713,16 +2772,81 @@ function readSeqRange(
       if (message != null && historyJsonBytes(message) > maxMessageBytes) {
         message = oversizedHistoryPlaceholder(row);
       }
+      return message;
+    };
+
+    const selectedRows = direction === "forward" ? rows : [...rows].toReversed();
+    const selectedMessages: Array<{ row: OffsetRow; message: unknown }> = [];
+    let outputBytes = 2;
+    let firstProcessedSeq: number | null = null;
+    let lastProcessedSeq: number | null = null;
+    let budgetLimited = false;
+    let cutIndex = -1;
+    const markProcessed = (seq: number) => {
+      firstProcessedSeq = firstProcessedSeq === null ? seq : Math.min(firstProcessedSeq, seq);
+      lastProcessedSeq = lastProcessedSeq === null ? seq : Math.max(lastProcessedSeq, seq);
+    };
+
+    for (let index = 0; index < selectedRows.length; index += 1) {
+      const row = selectedRows[index];
+      const message = renderRow(row);
       if (message != null) {
         const messageBytes = historyJsonBytes(message) + (selectedMessages.length > 0 ? 1 : 0);
         if (outputBytes + messageBytes > maxPageBytes) {
           budgetLimited = true;
+          cutIndex = index;
           break;
         }
         outputBytes += messageBytes;
-        selectedMessages.push({ seq: row.seq, message });
+        selectedMessages.push({ row, message });
       }
       markProcessed(row.seq);
+    }
+
+    // Turn alignment. A backward window that the byte budget cut inside a turn
+    // would begin with a reply whose prompt is missing: the chat paints the
+    // reply alone and the prompt pops in when load-older pages it a moment
+    // later. Read on past the cut to the row that opened the turn, all or
+    // nothing, within a small row and byte allowance. Only the byte budget is
+    // overridden: the walk stays inside the requested seq range, so `limit`
+    // still bounds the count, and never passes the server's frame ceiling.
+    // Every row it adds is contiguous with the window, so the window's oldest
+    // seq stays the exact cursor load-older continues from.
+    const oldest = selectedMessages.at(-1);
+    if (direction === "backward" && budgetLimited && oldest && !opensTurn(oldest.row, oldest.message)) {
+      const ceiling = Math.min(
+        configuredMaxBytes,
+        maxPageBytes + Math.min(TURN_START_MAX_OVERSHOOT_BYTES, Math.floor(maxPageBytes / 2)),
+      );
+      const run: Array<{ row: OffsetRow; message: unknown }> = [];
+      let runBytes = outputBytes;
+      let reachedTurnStart = false;
+      for (let index = cutIndex; index < selectedRows.length && run.length < TURN_START_MAX_EXTRA_ROWS; index += 1) {
+        const row = selectedRows[index];
+        const message = renderRow(row);
+        if (message != null) {
+          runBytes += historyJsonBytes(message) + 1;
+          if (runBytes > ceiling) {
+            break;
+          }
+        }
+        run.push({ row, message });
+        if (message != null && opensTurn(row, message)) {
+          reachedTurnStart = true;
+          break;
+        }
+      }
+      if (reachedTurnStart) {
+        for (const entry of run) {
+          if (entry.message != null) {
+            selectedMessages.push(entry);
+          }
+          markProcessed(entry.row.seq);
+        }
+        // Rows below the turn start are still unread only if it was not the
+        // first row of the range.
+        budgetLimited = (run.at(-1)?.row.seq ?? startSeq) > startSeq;
+      }
     }
 
     if (selectedMessages.length > 0 && direction === "backward") {

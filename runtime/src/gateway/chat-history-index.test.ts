@@ -2016,6 +2016,289 @@ describe("gateway chat history index", () => {
   });
 });
 
+// A chat opens on a backward page under a byte budget (sessions.messages.open).
+// A large reply (an HTML demo, a big tool result) can spend that budget on its
+// own; the window must still carry the prompt that opened the reply's turn, or
+// the chat paints a reply with nothing above it and the prompt pops in when
+// load-older pages it a moment later.
+describe("gateway chat history index turn-aligned backward windows", () => {
+  const TS = "2026-06-01T10:00:00.000Z";
+  const toolCall = (id: string, parentId: string, callId: string): Entry => ({
+    id,
+    parentId,
+    type: "message",
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", id: callId, name: "read", arguments: { path: "notes.txt" } }],
+      timestamp: TS,
+    },
+  });
+  const toolResult = (id: string, parentId: string, callId: string, text: string): Entry => ({
+    id,
+    parentId,
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolCallId: callId,
+      toolName: "read",
+      content: [{ type: "text", text }],
+      isError: false,
+      timestamp: TS,
+    },
+  });
+  // The trailing turn context the runtime writes after the turn's input: a
+  // typed system entry, stored as a user row, that is not the prompt.
+  const turnContext = (id: string, parentId: string): Entry => ({
+    id,
+    parentId,
+    type: "message",
+    message: {
+      role: "user",
+      content: [{ type: "text", text: "[system] Context for this turn." }],
+      provenance: { kind: "internal_system" },
+      openclawSystem: { type: "agent-turn-context" },
+      timestamp: TS,
+    },
+  });
+  const bigReply = (id: string, parentId: string, size = 4_000): Entry =>
+    msg(id, parentId, "assistant", `<!doctype html>${"x".repeat(size)}`);
+  // A typed system entry of any type, stored the way the runtime writes one.
+  const systemEntry = (id: string, parentId: string, type: string, text: string): Entry => ({
+    id,
+    parentId,
+    type: "message",
+    message: {
+      role: "user",
+      content: [{ type: "text", text: `[system] ${text}` }],
+      provenance: { kind: "internal_system" },
+      openclawSystem: { type, severity: "info", forwardToModel: true },
+      timestamp: TS,
+    },
+  });
+
+  /** A byte budget that holds the newest `count` messages and not one more.
+   * The reader counts a page as its JSON array, which is what this measures.
+   * The slack keeps the newest message whole: a row whose stored line is
+   * larger than the page budget is replaced by the oversized placeholder, and
+   * the stored line carries a little more than the message. Every row in these
+   * transcripts is larger than the slack, so the next older one cannot fit. */
+  const BUDGET_SLACK = 120;
+  function budgetForNewest(count: number): number {
+    const all = readHistoryPage(SESSION, transcriptPath, { limit: 100 }).messages;
+    return Buffer.byteLength(JSON.stringify(all.slice(-count)), "utf8") + BUDGET_SLACK;
+  }
+
+  it("carries the prompt of the turn the budget cut, past the trailing turn context", () => {
+    writeTranscript([
+      msg("e1", null, "user", "what did we decide?"),
+      msg("e2", "e1", "assistant", "we decided to ship"),
+      msg("e3", "e2", "user", "build me a demo page"),
+      turnContext("e4", "e3"),
+      toolCall("e5", "e4", "call-1"),
+      toolResult("e6", "e5", "call-1", "the notes"),
+      bigReply("e7", "e6"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([3, 4, 5, 6, 7]);
+    expect(page.messages[0]).toMatchObject({ role: "user", content: [{ text: "build me a demo page" }] });
+    expect(page).toMatchObject({ oldestSeq: 3, hasMore: true, throughSeq: 7 });
+    const bytes = Buffer.byteLength(JSON.stringify(page.messages), "utf8");
+    expect(bytes).toBeGreaterThan(budget);
+    expect(bytes).toBeLessThanOrEqual(budget + Math.floor(budget / 2));
+
+    // Load-older continues from exactly where the window starts: no gap, no
+    // duplicate, and the earlier turn arrives whole.
+    const older = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      before: page.oldestSeq!,
+      beforeLineage: page.lineage!,
+    });
+    expect(seqs(older.messages)).toEqual([1, 2]);
+    expect(older).toMatchObject({ oldestSeq: 1, hasMore: false });
+    expect([...seqs(older.messages), ...seqs(page.messages)]).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it("reports no more history when the turn start is the first row", () => {
+    writeTranscript([msg("e1", null, "user", "make a page"), bigReply("e2", "e1")]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([1, 2]);
+    expect(page).toMatchObject({ oldestSeq: 1, hasMore: false });
+  });
+
+  it("stops at a steer sent mid-turn, which is a prompt of its own", () => {
+    writeTranscript([
+      msg("e1", null, "user", "start"),
+      toolCall("e2", "e1", "call-1"),
+      {
+        id: "s1",
+        parentId: "e2",
+        type: "custom_message",
+        customType: "openclaw.mid_turn_message",
+        display: false,
+        content: "model-only envelope",
+        details: { source: "operator", displayText: "make it blue", openclawTurn: 2 },
+        timestamp: TS,
+      },
+      toolResult("e3", "s1", "call-1", "the notes"),
+      bigReply("e4", "e3"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([3, 4, 5]);
+    expect(page.messages[0]).toMatchObject({ role: "user", content: "make it blue" });
+    expect(page).toMatchObject({ oldestSeq: 3, hasMore: true });
+  });
+
+  // A coordinator chat is mostly callback turns: a job finishes, the chat
+  // shows its card, and the agent replies to it. The card is that reply's
+  // prompt, so the window stops on it rather than swallowing the turn before.
+  it("stops at a callback that opened the turn, not at the prompt before it", () => {
+    writeTranscript([
+      msg("e1", null, "user", "research the options"),
+      msg("e2", "e1", "assistant", "I have started a job for that"),
+      systemEntry("e3", "e2", "job-completion", "The research job finished."),
+      bigReply("e4", "e3"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([3, 4]);
+    expect(page).toMatchObject({ oldestSeq: 3, hasMore: true });
+
+    const older = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      before: page.oldestSeq!,
+      beforeLineage: page.lineage!,
+    });
+    expect(seqs(older.messages)).toEqual([1, 2]);
+    expect(older.hasMore).toBe(false);
+  });
+
+  it("keeps the callback card of a reply in a chain of callback turns", () => {
+    const entries: Entry[] = [msg("e1", null, "user", "run the five jobs")];
+    let parent = "e1";
+    for (let job = 1; job <= 5; job += 1) {
+      entries.push(systemEntry(`j${job}`, parent, "job-completion", `Job ${job} finished.`));
+      entries.push(
+        job === 5 ? bigReply(`r${job}`, `j${job}`) : msg(`r${job}`, `j${job}`, "assistant", `job ${job} is done`),
+      );
+      parent = `r${job}`;
+    }
+    writeTranscript(entries);
+    const budget = budgetForNewest(1);
+
+    // The operator's prompt is ten rows back, out of the allowance; the
+    // reply's own card is one row back.
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([10, 11]);
+    expect(page).toMatchObject({ oldestSeq: 10, hasMore: true });
+  });
+
+  it("passes over typed entries that resume the reply already under way", () => {
+    writeTranscript([
+      msg("e1", null, "user", "build the site"),
+      msg("e2", "e1", "assistant", "running the build"),
+      systemEntry("e3", "e2", "exec-event", "The build finished."),
+      systemEntry("e4", "e3", "tool-call-recovery", "Retry the rejected tool call."),
+      bigReply("e5", "e4"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([1, 2, 3, 4, 5]);
+    expect(page).toMatchObject({ oldestSeq: 1, hasMore: false });
+  });
+
+  it("keeps the plain cut when the turn start is more rows back than the allowance", () => {
+    const entries: Entry[] = [msg("e1", null, "user", "refactor everything")];
+    let parent = "e1";
+    for (let call = 1; call <= 6; call += 1) {
+      entries.push(toolCall(`c${call}`, parent, `call-${call}`));
+      entries.push(toolResult(`r${call}`, `c${call}`, `call-${call}`, `result ${call}`));
+      parent = `r${call}`;
+    }
+    // A reply large enough that the byte allowance would cover every row of
+    // the turn, so only the row allowance stops the walk.
+    entries.push(bigReply("final", parent, 20_000));
+    writeTranscript(entries);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([14]);
+    expect(page).toMatchObject({ oldestSeq: 14, hasMore: true });
+
+    const older = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      before: page.oldestSeq!,
+      beforeLineage: page.lineage!,
+    });
+    expect(seqs(older.messages)).toEqual(Array.from({ length: 13 }, (_, index) => index + 1));
+    expect(older.hasMore).toBe(false);
+  });
+
+  it("keeps the plain cut when reaching the turn start would overshoot the byte allowance", () => {
+    writeTranscript([
+      msg("e1", null, "user", "read the big file"),
+      toolCall("e2", "e1", "call-1"),
+      toolResult("e3", "e2", "call-1", "y".repeat(3_000)),
+      bigReply("e4", "e3"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([4]);
+    expect(page).toMatchObject({ oldestSeq: 4, hasMore: true });
+    expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(budget);
+
+    const older = readHistoryPage(SESSION, transcriptPath, {
+      limit: 50,
+      before: page.oldestSeq!,
+      beforeLineage: page.lineage!,
+    });
+    expect(seqs(older.messages)).toEqual([1, 2, 3]);
+  });
+
+  it("never reads past the requested range for the turn start", () => {
+    writeTranscript([
+      msg("e1", null, "user", "make a page"),
+      msg("e2", "e1", "assistant", "on it"),
+      bigReply("e3", "e2"),
+    ]);
+    const budget = budgetForNewest(1);
+
+    // `limit: 2` asks for seqs 2..3; the prompt at seq 1 lies outside it.
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 2, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([3]);
+    expect(page).toMatchObject({ oldestSeq: 3, hasMore: true });
+  });
+
+  it("never passes the server's own history frame ceiling", () => {
+    writeTranscript([msg("e1", null, "user", "make a page"), bigReply("e2", "e1")]);
+    const ceiling = budgetForNewest(1);
+    __setMaxChatHistoryMessagesBytesForTest(ceiling);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50 });
+    expect(seqs(page.messages)).toEqual([2]);
+    expect(page).toMatchObject({ oldestSeq: 2, hasMore: true });
+    expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThanOrEqual(ceiling);
+  });
+
+  it("leaves forward pages to their plain byte cut", () => {
+    writeTranscript([msg("e1", null, "user", "make a page"), bigReply("e2", "e1"), msg("e3", "e2", "user", "thanks")]);
+    const all = readHistoryPage(SESSION, transcriptPath, { limit: 100 }).messages;
+    const budget = Buffer.byteLength(JSON.stringify(all.slice(0, 2)), "utf8");
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 50, after: 0, maxBytes: budget });
+    expect(seqs(page.messages)).toEqual([1, 2]);
+    expect(page).toMatchObject({ throughSeq: 2, hasMore: true });
+  });
+});
+
 describe("gateway chat history usage ledger", () => {
   it("derives cumulative assistant usage and resets it after compaction", () => {
     writeTranscript([
