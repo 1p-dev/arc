@@ -52,7 +52,7 @@ describe("CardStack builds the fan on the press (DECISIONS 83)", () => {
       </CardStack>,
     );
     expect(drawn).toBe(12);
-    const deck = screen.getByRole("button", { name: "Open 12 sites" });
+    const deck = screen.getByRole("button", { name: "Open 12 sites, 12 cards" });
 
     fireEvent.pointerDown(deck, { button: 0 });
     // Built: the fan's twelve faces are drawn, laid out where the deck is, but hidden and out of reach.
@@ -82,7 +82,7 @@ describe("CardStack builds the fan on the press (DECISIONS 83)", () => {
         {faces(5)}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 5 sites" });
+    const deck = screen.getByRole("button", { name: "Open 5 sites, 5 cards" });
     fireEvent.click(deck);
     await screen.findByRole("dialog", { name: "5 sites" });
     expect(drawn).toBe(10);
@@ -96,7 +96,7 @@ describe("CardStack builds the fan on the press (DECISIONS 83)", () => {
         {faces(5)}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 5 sites" });
+    const deck = screen.getByRole("button", { name: "Open 5 sites, 5 cards" });
 
     // A touch that became a scroll.
     fireEvent.pointerDown(deck, { button: 0 });
@@ -118,13 +118,48 @@ describe("CardStack builds the fan on the press (DECISIONS 83)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("builds on the pointer-down wherever the deck is pressed: its open control over the top card, or a turned card past it", async () => {
+    const { container } = render(
+      <CardStack {...host("stack")} label="5 sites">
+        {faces(5)}
+      </CardStack>,
+    );
+    const deck = container.querySelector(".uc-deck") as HTMLElement;
+    const open = screen.getByRole("button", { name: "Open 5 sites, 5 cards" });
+    // The deepest card lies furthest under the top one; its turned edge reaches past the open control's box.
+    const turned = deck.querySelector(":scope > .uc-rcard") as HTMLElement;
+    const face = turned.querySelector(".uc-rcard-face") as HTMLElement;
+
+    for (const [press, release] of [
+      [turned, turned],
+      [open, turned],
+      [turned, open],
+    ] as const) {
+      fireEvent.pointerDown(press, { button: 0 });
+      expect(overlay()?.querySelectorAll(".uc-fan-card")).toHaveLength(5);
+      expect(overlay()?.style.visibility).toBe("hidden");
+      // A release anywhere on the deck waits for its click; the click shows the fan built on the press.
+      fireEvent.pointerUp(release, { button: 0 });
+      expect(overlay()).not.toBeNull();
+      const before = drawn;
+      fireEvent.click(release);
+      const dialog = await screen.findByRole("dialog", { name: "5 sites" });
+      expect(dialog.style.visibility).toBe("");
+      expect(drawn).toBe(before);
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => expect(overlay()).toBeNull(), { timeout: 4000 });
+    }
+    // What a face holds takes no press of its own: it is inert, so the press is the card's under it.
+    expect(face).toHaveAttribute("inert");
+  });
+
   it("builds nothing for another button or a second finger", () => {
     render(
       <CardStack {...host("stack")} label="5 sites">
         {faces(5)}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 5 sites" });
+    const deck = screen.getByRole("button", { name: "Open 5 sites, 5 cards" });
     fireEvent.pointerDown(deck, { button: 2 });
     expect(overlay()).toBeNull();
     fireEvent.pointerDown(deck, { button: 0, isPrimary: false });

@@ -74,7 +74,7 @@ describe("the turn of an opened card", () => {
         {fronts}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Words" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Words, 2 cards" }));
     await screen.findByRole("dialog");
     const card = document.querySelector<HTMLElement>(".uc-fan-card[data-turn]") as HTMLElement;
     const box = card.querySelector<HTMLElement>(".uc-rcard-turn") as HTMLElement;

@@ -118,7 +118,7 @@ describe("CardStack's deck height", () => {
   it("watches nothing while the fan is open, and the faces again once it has closed", async () => {
     const { container, unmount } = deck("3 sites");
     expect(watched()).toBe(3);
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 sites, 3 cards" }));
     await screen.findByRole("dialog", { name: "3 sites" });
     expect(watched()).toBe(0);
     act(() => report());

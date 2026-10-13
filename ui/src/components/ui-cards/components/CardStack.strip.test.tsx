@@ -197,7 +197,7 @@ async function openSites(n = 12, props: Record<string, unknown> = {}) {
     </CardStack>,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: `Open ${n} sites` }));
+  fireEvent.click(screen.getByRole("button", { name: `Open ${n} sites, ${n} card${n === 1 ? "" : "s"}` }));
   const dialog = await screen.findByRole("dialog", { name: `${n} sites` });
   return { ...view, h, dialog };
 }
@@ -420,7 +420,7 @@ describe("under the phone breakpoint an opened deck is a strip (DECISIONS 95)", 
     fireEvent.keyDown(window, { key: "ArrowRight" });
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open 5 sites" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open 5 sites, 5 cards" }));
     expect(dialog.isConnected).toBe(false);
   });
 
@@ -586,7 +586,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
       </CardStack>,
       { wrapper },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees, 3 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
     const card = inPlace(dialog)[0];
     fireEvent.click(card);
@@ -625,7 +625,7 @@ describe("a swipe past either end stays in the chat (live phone recheck D2-obs)"
       </CardStack>,
       { wrapper },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees, 3 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
     const card = dialog.querySelectorAll<HTMLElement>(".uc-fan-card")[0];
     fireEvent.click(card);
@@ -749,7 +749,7 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
       </CardStack>,
       { wrapper },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees, 3 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
     return { ...view, h, onChange, dialog };
   }
@@ -815,7 +815,7 @@ describe("flashcards in the strip (DECISIONS 93 and 95)", () => {
         </CardStack>,
         { wrapper },
       );
-      fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open Honeybees, 3 cards" }));
       const dialog = await screen.findByRole("dialog", { name: "Honeybees" });
       const card = dialog.querySelector<HTMLElement>('.uc-rcard[data-turn]:not([aria-hidden="true"])') as HTMLElement;
       fireEvent.click(card);
@@ -869,7 +869,7 @@ describe("the tick and the cross on a flashcard's back (DECISIONS 96)", () => {
       </CardStack>,
       { wrapper },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Honeybees, 3 cards" }));
     const dialog = await screen.findByRole("dialog");
     const card = dialog.querySelector<HTMLElement>('.uc-rcard[data-turn]:not([aria-hidden="true"])') as HTMLElement;
     fireEvent.click(card);

@@ -96,7 +96,7 @@ const foot = (container: HTMLElement) => container.querySelector(".uc-foot") as 
 const footButtons = (container: HTMLElement) => within(foot(container)).queryAllByRole("button").map((b) => b.textContent);
 
 async function open(container: HTMLElement) {
-  fireEvent.click(within(container).getByRole("button", { name: "Open Honeybees" }));
+  fireEvent.click(within(container).getByRole("button", { name: "Open Honeybees, 3 cards" }));
   return screen.findByRole("dialog", { name: "Honeybees" });
 }
 
@@ -410,7 +410,7 @@ describe("flip-cards through the real surface", () => {
   it("draws a deck stored before this change, answered with Done after three marks, as it was answered", async () => {
     const marks = { manzana: "knew", pan: "not-yet", queso: "knew" };
     const { container } = render(<UiSurface card={flashcards({ state: "answered", data: { ...recipe.data, marks } })} onAction={() => {}} answered="done" live />);
-    await within(container).findByRole("button", { name: "Open Spanish food words" });
+    await within(container).findByRole("button", { name: `Open Spanish food words, ${VALUES.length} cards` });
     expect(container.querySelector(".uc-foot-text > span")?.textContent).toBe(`Knew 2 · Not yet 1 · ${VALUES.length - 3} to go`);
     expect(within(foot(container)).getByRole("button", { name: "Done" })).toBeDisabled();
     // The fronts are the recipe's, the first not marked on top; the backs and marks frozen as the answer left them.

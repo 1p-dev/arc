@@ -46,7 +46,7 @@ const opened = () => document.querySelector<HTMLElement>(".uc-fan-card[data-turn
 const openOf = (card: Element | null) => card?.querySelector(":scope > .uc-rcard-open") as HTMLElement;
 
 async function open() {
-  fireEvent.click(screen.getByRole("button", { name: "Open Spanish" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Spanish, 3 cards" }));
   return screen.findByRole("dialog", { name: "Spanish" });
 }
 
@@ -184,6 +184,8 @@ const recipe = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../.
   data: Record<string, unknown>;
   finalActions: string[];
 };
+/** The stored deck's open control: its topic and its count of cards. */
+const SPANISH = `Open Spanish food words, ${(recipe.data.cards as unknown[]).length} cards`;
 
 function flashcards(over: Partial<CardRecord> = {}): CardRecord {
   return {
@@ -216,7 +218,7 @@ describe("flip-cards through the real surface", () => {
     sessionStorage.clear();
     const presses: UiPress[] = [];
     const first = render(<UiSurface card={flashcards()} onAction={(press) => presses.push(press)} readOnly={false} live />);
-    fireEvent.click(await screen.findByRole("button", { name: "Open Spanish food words" }));
+    fireEvent.click(await screen.findByRole("button", { name: SPANISH }));
     await screen.findByRole("dialog", { name: "Spanish food words" });
     const card = opened() as HTMLElement;
     expect(within(card).getByText("la manzana")).toBeInTheDocument();
@@ -235,11 +237,11 @@ describe("flip-cards through the real surface", () => {
 
     // A remount (the thread drawn again) brings the marks back from the card's draft; the next card is on top.
     const second = render(<UiSurface card={flashcards()} onAction={(press) => presses.push(press)} readOnly={false} live />);
-    await screen.findByRole("button", { name: "Open Spanish food words" });
+    await screen.findByRole("button", { name: SPANISH });
     expect(second.container.querySelector(".uc-foot-text > span")?.textContent).toBe("Knew 1 · Not yet 1 · 6 to go");
     expect(within(second.container.querySelector(".uc-foot") as HTMLElement).queryByRole("button", { name: /Done|Go again/ })).toBeNull();
     // The rest marked from the fan: it opens on each card not marked yet, and closes on the result.
-    fireEvent.click(screen.getByRole("button", { name: "Open Spanish food words" }));
+    fireEvent.click(screen.getByRole("button", { name: SPANISH }));
     await screen.findByRole("dialog", { name: "Spanish food words" });
     for (let left = 6; left > 0; left -= 1) {
       const next = opened() as HTMLElement;

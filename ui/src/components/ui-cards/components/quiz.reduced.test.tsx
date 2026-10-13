@@ -48,7 +48,7 @@ describe("under reduced motion", () => {
         {fronts}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open Words" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open Words, 1 card" }));
     await screen.findByRole("dialog");
     const card = document.querySelector<HTMLElement>(".uc-fan-card[data-turn]") as HTMLElement;
     fireEvent.click(card);

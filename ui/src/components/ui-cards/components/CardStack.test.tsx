@@ -73,7 +73,7 @@ describe("CardStack", () => {
         {cards()}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 3 car sites" });
+    const deck = screen.getByRole("button", { name: "Open 3 car sites, 3 cards" });
     expect(deck).toHaveAttribute("aria-expanded", "false");
     deck.focus();
     fireEvent.click(deck);
@@ -111,7 +111,7 @@ describe("CardStack", () => {
     );
     const before = scroller.getAttribute("style");
     const pageBefore = document.documentElement.getAttribute("style");
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     await screen.findByRole("dialog");
     expect(scroller.style.overflow).toBe("hidden");
     expect(set).toHaveBeenCalledWith("scrollbar-gutter", "stable");
@@ -156,7 +156,7 @@ describe("CardStack", () => {
       </CardStack>,
       { container: scroller.appendChild(document.createElement("div")) },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     await screen.findByRole("dialog");
     expect(scroller.style.overflow).toBe("hidden");
     expect(set).not.toHaveBeenCalledWith("scrollbar-gutter", expect.anything());
@@ -183,7 +183,7 @@ describe("CardStack", () => {
       </CardStack>,
       { container: scroller.appendChild(document.createElement("div")) },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     await screen.findByRole("dialog");
     expect(scroller.style.overflow).toBe("hidden");
     expect(set).not.toHaveBeenCalledWith("scrollbar-gutter", "stable");
@@ -200,7 +200,7 @@ describe("CardStack", () => {
         {cards()}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     const dialog = await screen.findByRole("dialog");
     const card = screen.getByRole("group", { name: "Card 2 of 3" });
     fireEvent.click(openOf(card));
@@ -226,7 +226,7 @@ describe("CardStack", () => {
           {cards()}
         </CardStack>,
       );
-      fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
       const dialog = await screen.findByRole("dialog", { name: "3 car sites" });
       const card = screen.getByRole("group", { name: "Card 2 of 3" });
       fireEvent.click(card);
@@ -259,7 +259,7 @@ describe("CardStack", () => {
         {cards()}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 3 car sites" });
+    const deck = screen.getByRole("button", { name: "Open 3 car sites, 3 cards" });
     fireEvent.click(deck);
     await screen.findByRole("dialog");
     // Let the fan land before choosing, so the return journey runs.
@@ -268,7 +268,8 @@ describe("CardStack", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose" }));
     expect(h.onAction).toHaveBeenCalledWith({ name: "pick", context: { from: "search", value: "r2" } });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    const top = deck.lastElementChild as HTMLElement;
+    // The deck's last card is its top card (its open control comes first, laid over it).
+    const top = deck.closest(".uc-deck")?.lastElementChild as HTMLElement;
     expect(top.textContent).toContain("Second site");
     expect(top.textContent).toContain("Chosen");
     expect(container.textContent).toContain("Chosen: card 2 of 3");
@@ -280,7 +281,7 @@ describe("CardStack", () => {
         {cards()}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("group", { name: "Card 1 of 3" }));
     expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
@@ -292,7 +293,7 @@ describe("CardStack", () => {
         {cards()}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 car sites, 3 cards" }));
     const dialog = await screen.findByRole("dialog");
     const nodes = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex="0"]'));
     nodes[nodes.length - 1].focus();
@@ -321,7 +322,7 @@ describe("CardStack", () => {
     );
     // On the deck a picture is part of the card: the deck is the one button.
     expect(column.querySelectorAll("button.uc-img-open")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Open 3 cars" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 3 cars, 3 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "3 cars" });
     expect(dialog.querySelectorAll("button.uc-img-open")).toHaveLength(0);
     const card = screen.getByRole("group", { name: "Card 2 of 3" });

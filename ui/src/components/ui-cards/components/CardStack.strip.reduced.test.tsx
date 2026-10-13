@@ -43,7 +43,7 @@ describe("the strip under reduced motion", () => {
         ))}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites, 12 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "12 sites" });
     const strip = dialog.querySelector(".uc-strip") as HTMLElement;
     // Drawn where it rests from the first frame: no rise to come in from.

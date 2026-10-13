@@ -41,7 +41,7 @@ describe("the fan's scrim under reduced motion", () => {
         ))}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites, 12 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "12 sites" });
     const scrim = dialog.querySelector(".uc-overlay-scrim") as HTMLElement;
     const changes: boolean[] = [];

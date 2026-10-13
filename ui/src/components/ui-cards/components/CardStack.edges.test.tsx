@@ -44,7 +44,7 @@ async function fan(width: number, height: number, count = 12) {
       ))}
     </CardStack>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Open Twelve photographs" }));
+  fireEvent.click(screen.getByRole("button", { name: `Open Twelve photographs, ${count} cards` }));
   const dialog = await screen.findByRole("dialog", { name: "Twelve photographs" });
   // Laid out where the deck lies first, then moved to the middle of the viewport (at once, under reduced motion).
   const middle = Math.round((width - 240) / 2);

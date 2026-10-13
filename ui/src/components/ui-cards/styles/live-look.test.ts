@@ -301,9 +301,10 @@ describe("the recheck's look faults (lane cards-live-fixes-2)", () => {
   });
 
   it("rings the deck's whole stage in the theme's ring, on a layer over the turned cards, 3:1 or more on the page and the card in both themes (R15)", () => {
-    expect(declared(ruleFor(".ui-card .uc-deck:focus-visible"), "outline")).toBe("0");
+    // The deck's focus is its open control's (lane cards-deck-a11y: the cards are no longer inside a button).
+    expect(declared(ruleFor(".ui-card .uc-deck-open:focus-visible"), "outline")).toBe("0");
     expect(declared(ruleFor(".ui-card .uc-deck-stage"), "position")).toBe("relative");
-    const layer = ruleFor(".ui-card .uc-deck-stage:has(> .uc-deck:focus-visible)::after");
+    const layer = ruleFor(".ui-card .uc-deck-stage:has(> .uc-deck > .uc-deck-open:focus-visible)::after");
     expect(declared(layer, "content")).toBe('""');
     expect(declared(layer, "position")).toBe("absolute");
     expect(declared(layer, "border")).toBe("2px solid var(--uc-ring)");

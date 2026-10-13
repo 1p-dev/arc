@@ -144,7 +144,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
           {faces(count)}
         </CardStack>,
       );
-      const deck = screen.getByRole("button", { name: `Open ${count} sites` });
+      const deck = screen.getByRole("button", { name: `Open ${count} sites, ${count} cards` });
 
       let from = started.length;
       fireEvent.click(deck);
@@ -157,7 +157,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       expectOneCompositorMove(open);
       expect(new Set(open.filter((m) => m.properties.includes("transform")).map((m) => m.element))).toEqual(new Set([dialog.querySelector(".uc-fan-anchor"), ...cards]));
       // Each card leaves from where the deck draws it: mounted on its deck pose, never first moved to the top card's.
-      const deckCards = [...deck.querySelectorAll<HTMLElement>(".uc-rcard")];
+      const deckCards = [...(deck.closest(".uc-deck") as HTMLElement).querySelectorAll<HTMLElement>(".uc-rcard")];
       cards.forEach((card, i) => expect(open.find((m) => m.element === card && m.properties.includes("transform"))?.from).toBe(deckCards[i].style.transform));
       // A card at rest in the fan is where it lands: its transform is the pose, written once, never a per-frame value.
       await waitFor(() => expect(open.every((m) => m.animation.playState === "finished" || m.animation.playState === "idle")).toBe(true));
@@ -203,7 +203,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
           {faces(12)}
         </CardStack>,
       );
-      const deck = screen.getByRole("button", { name: "Open 12 sites" });
+      const deck = screen.getByRole("button", { name: "Open 12 sites, 12 cards" });
       let from = started.length;
       fireEvent.pointerDown(deck, { button: 0 });
       // Built where the deck lies, and nothing moved: the fan's cards mount on their deck poses.
@@ -220,7 +220,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       await waitFor(() => expect(fanMoves(from).filter((m) => m.properties.includes("transform"))).toHaveLength(13));
       const open = fanMoves(from);
       expectOneCompositorMove(open);
-      const deckCards = [...deck.querySelectorAll<HTMLElement>(".uc-rcard")];
+      const deckCards = [...(deck.closest(".uc-deck") as HTMLElement).querySelectorAll<HTMLElement>(".uc-rcard")];
       cards.forEach((card, i) => expect(open.find((m) => m.element === card && m.properties.includes("transform"))?.from).toBe(deckCards[i].style.transform));
       fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
@@ -236,11 +236,11 @@ describe("CardStack's motion (DECISIONS 83)", () => {
         {faces(12)}
       </CardStack>,
     );
-    const deck = screen.getByRole("button", { name: "Open 12 sites" });
+    const deck = screen.getByRole("button", { name: "Open 12 sites, 12 cards" });
     const original = window.getComputedStyle;
     let deckReads = 0;
     window.getComputedStyle = ((element: Element, pseudo?: string | null) => {
-      if (deck.contains(element)) deckReads += 1;
+      if (deck.closest(".uc-deck")?.contains(element)) deckReads += 1;
       return original.call(window, element, pseudo);
     }) as typeof window.getComputedStyle;
     try {
@@ -281,7 +281,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
       </CardStack>,
     );
     let from = started.length;
-    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 12 sites, 12 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "12 sites" });
     const scrim = dialog.querySelector(".uc-overlay-scrim") as HTMLElement;
     const blur = watchBlur(scrim);
@@ -336,7 +336,7 @@ describe("CardStack's motion (DECISIONS 83)", () => {
         {faces(8)}
       </CardStack>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Open 8 sites" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 8 sites, 8 cards" }));
     const dialog = await screen.findByRole("dialog", { name: "8 sites" });
     const scrim = dialog.querySelector(".uc-overlay-scrim") as HTMLElement;
     await waitFor(() => expect(scrim).toHaveAttribute("data-blur"));

@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 async function openDeck(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: `Open ${name}` }));
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^Open ${name}, \\d+ cards?$`) }));
   return screen.findByRole("dialog", { name });
 }
 
@@ -118,7 +118,7 @@ describe("the deck's cards (audit item 2)", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       render(<CardStack {...host("cars")} label="3 cars">{faces()}</CardStack>);
-      const deck = screen.getByRole("button", { name: "Open 3 cars" });
+      const deck = screen.getByRole("button", { name: "Open 3 cars, 3 cards" });
       deck.focus();
       fireEvent.click(deck);
       await act(async () => {
@@ -138,7 +138,7 @@ describe("the deck's cards (audit item 2)", () => {
     }
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4000 });
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open 3 cars" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open 3 cars, 3 cards" }));
   });
 
   it("draws the grid's cards the same way", async () => {

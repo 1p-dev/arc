@@ -1871,26 +1871,25 @@
   width: fit-content;
   max-width: 100%;
 }
+/* The closed deck: its cards, a picture that takes the pointer's press. Not a button (dev-skills/accessibility: a face's
+   link was inside one); laid out as the button was, an inline block whose content is all out of flow, so its baseline
+   is its bottom edge and the stage round it is as tall as before. Its open control lies over the top card (below) */
 .ui-card .uc-deck {
   position: relative;
+  display: inline-block;
   width: 240px;
   height: var(--uc-card-h, 300px);
   cursor: pointer;
-  border: 0;
-  background: none;
-  padding: 0;
   text-align: left;
-  font: inherit;
-  color: inherit;
 }
-/* Keyboard focus on the deck (where it lands when the fan closes) rings the whole stage, the top card and the turned
-   cards round it, in the theme's full ring colour: the soft ring 10 px off the top card was 1.8:1 at best and hidden
-   behind the turned faces (live check 2026-10-12, R15). Drawn on a layer over the cards (CardStack.tsx stacks them 0 to
-   n - 1, under a hundred), so their shadows, which reach past the stage, never dim it */
-.ui-card .uc-deck:focus-visible {
+/* Keyboard focus on the deck's open control (where it lands when the fan closes) rings the whole stage, the top card
+   and the turned cards round it, in the theme's full ring colour: the soft ring 10 px off the top card was 1.8:1 at best
+   and hidden behind the turned faces (live check 2026-10-12, R15). Drawn on a layer over the cards (CardStack.tsx stacks
+   them 0 to n - 1 and the control at n, under a hundred), so their shadows, which reach past the stage, never dim it */
+.ui-card .uc-deck-open:focus-visible {
   outline: 0;
 }
-.ui-card .uc-deck-stage:has(> .uc-deck:focus-visible)::after {
+.ui-card .uc-deck-stage:has(> .uc-deck > .uc-deck-open:focus-visible)::after {
   content: "";
   position: absolute;
   inset: -4px;
@@ -2017,14 +2016,19 @@
 }
 /* A card's open control (CardStack.tsx): a button laid over the card and named by its words, so a link, a picture or
    Choose on the card sits beside it rather than in it. The pointer's press goes through it to the card, as it always
-   did; its keyboard ring is the card's own edge, drawn on the card because the card clips what it holds */
-.ui-card .uc-rcard-open {
+   did; its keyboard ring is the card's own edge, drawn on the card because the card clips what it holds. The closed
+   deck's open control is the same empty button over its top card, but takes the press itself: nothing on the deck is
+   pressed but the deck */
+.ui-card .uc-rcard-open,
+.ui-card .uc-deck-open {
   position: absolute;
   inset: 0;
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
+}
+.ui-card .uc-rcard-open {
   pointer-events: none;
 }
 .ui-card .uc-rcard-open:focus-visible {

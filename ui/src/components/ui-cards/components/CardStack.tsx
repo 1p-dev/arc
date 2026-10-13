@@ -22,7 +22,7 @@ export type CardStackProps = {
   onChange?: (value: string | Record<string, string>) => void;
   /** Emitted on Choose with the chosen id as `value` in its context; on a deck that turns over, its answer once every card is marked. */
   action?: ActionRef;
-  /** The stack's name: the deck button's label and the fan's title ("5 car sites in Germany"). */
+  /** The stack's name: in the deck's open control's name with the count ("Open 5 car sites in Germany, 5 cards"), and the fan's title. */
   label?: string;
   /** The other side of each card, in the children's order (DECISIONS 88): the deck turns over, card by card. */
   back?: ReactNode;
@@ -66,10 +66,12 @@ function faceTitle(card: Element): string {
   const heading = words(card.querySelector("h1,h2,h3,h4,h5,h6"));
   if (heading) return heading;
   // The first words drawn, whole: the element holding the first text, since a line's words come in several pieces.
+  // What the face itself hides is passed over; the deck's card is hidden whole (a picture of the deck), not its words.
   const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const line = node.parentElement;
-    if (node.textContent?.trim() && line && !line.closest("[aria-hidden=true]")) return words(line);
+    const hidden = line?.closest("[aria-hidden=true]") ?? null;
+    if (node.textContent?.trim() && line && (hidden === card || !card.contains(hidden))) return words(line);
   }
   return "";
 }
@@ -166,12 +168,14 @@ function poseTransform(x: number, y: number, rotate: number): string {
  * A face's picture and the item's details. Memoised, so the fan's state changes (opening, landing, a face opened or put
  * back) draw the cards' shells again, not every face's content: a face is drawn again only when its own content or its
  * focus changes. A picture opens the lightbox, and a face's own page opens (DECISIONS 74), only on the opened card; on
- * the deck and a fanned face they are part of the card, whose press opens the fan or the card.
+ * the deck and a fanned face they are part of the card, whose press opens the fan or the card. On the closed deck the
+ * face is `still`: inert, so a link or a button drawn on it is out of the tab order and takes no press, which goes to the
+ * card under it and up to the deck.
  */
-const FaceBody = memo(function FaceBody({ node, opened }: { node: ReactNode; opened: boolean }) {
+const FaceBody = memo(function FaceBody({ node, opened, still }: { node: ReactNode; opened: boolean; still?: boolean }) {
   return (
     <PicturesOpen value={opened ? "on" : "off"}>
-      <div className="uc-rcard-face">
+      <div className="uc-rcard-face" {...(still ? { inert: "" } : {})}>
         <Listing as="face">{node}</Listing>
       </div>
     </PicturesOpen>
@@ -183,8 +187,8 @@ const FaceBody = memo(function FaceBody({ node, opened }: { node: ReactNode; ope
  * card's own surface, its stage exactly as large as the turned cards reach
  * (`deckSpill`), and each face draws its child in full under a fixed height,
  * the child's long lines clamped; the fan's focused card grows to show them
- * whole. The caption under the deck is the card's summary, or counts the cards; the label names the
- * deck to a screen reader and titles the fan. The fan's
+ * whole. The caption under the deck is the card's summary, or counts the cards; the label and the count name the
+ * deck's open control to a screen reader, and the label titles the fan. The fan's
  * anchor animates from the deck's measured rect to the viewport centre and
  * back, with the deck's cards kept mounted underneath, so the return lands
  * exactly. Only transform and opacity move, the transform as one string the
@@ -253,6 +257,9 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const [deckRect, setDeckRect] = useState<{ left: number; top: number } | null>(null);
   const [w, setW] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1024));
   const phone = w < PHONE;
+  // The closed deck: its cards, a picture of the deck that takes the pointer's press (`deck`), and the control that opens
+  // it for the keyboard and a screen reader, laid over the top card (`deckBtn`, where focus returns).
+  const deck = useRef<HTMLDivElement>(null);
   const deckBtn = useRef<HTMLButtonElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   // The strip of a phone (DECISIONS 95): its scroller, and the card an arrow or a key sent it to, while it slides there.
@@ -298,13 +305,13 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const [cardH, setCardH] = useState(CARD_H);
   useLayoutEffect(() => {
     if (open) return;
-    const deck = deckBtn.current;
-    const measure = () => setCardH(tallestFace(deck));
+    const cards = deck.current;
+    const measure = () => setCardH(tallestFace(cards));
     measure();
-    if (!deck || typeof ResizeObserver === "undefined") return;
+    if (!cards || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => flushSync(measure));
     // What tallestFace adds up: each face's content, and whatever the card holds beside its face (the Chosen tag).
-    for (const card of deck.querySelectorAll(".uc-rcard")) {
+    for (const card of cards.querySelectorAll(".uc-rcard")) {
       for (const part of card.children) observer.observe(part.classList.contains("uc-rcard-face") ? (part.firstElementChild ?? part) : part);
     }
     return () => observer.disconnect();
@@ -324,16 +331,16 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const measure = () => {
     // Read in the press, before anything is drawn for the fan: the deck's faces as they are now, so the fan's cards are
     // as tall as the deck's (a face that changed size since the last measure, such as a picture that settled, is caught).
-    setCardH(tallestFace(deckBtn.current));
+    setCardH(tallestFace(deck.current));
     const named: Record<string, string> = {};
-    deckBtn.current?.querySelectorAll(":scope > .uc-rcard").forEach((card, i) => {
+    deck.current?.querySelectorAll(":scope > .uc-rcard").forEach((card, i) => {
       const it = deckOrder.current[i];
       if (it) named[it.id] = faceTitle(card);
     });
     setTitles(named);
-    const r = deckBtn.current?.getBoundingClientRect();
+    const r = deck.current?.getBoundingClientRect();
     if (r) setDeckRect({ left: r.left, top: r.top });
-    const column = deckBtn.current?.closest(".uc-mount") ?? deckBtn.current?.parentElement?.parentElement;
+    const column = deck.current?.closest(".uc-mount") ?? deck.current?.parentElement?.parentElement;
     const width = column ? Math.round(column.getBoundingClientRect().width) : CARD_W;
     setOpenW(Math.max(CARD_W, Math.min(width, window.innerWidth - 24)));
   };
@@ -362,7 +369,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       };
       // A release on the deck is followed by the click that shows the fan; a release off it, or a touch that became a
       // scroll, is not. A click that never comes (a long press) drops it a moment later.
-      if (event.type === "pointercancel" || !deckBtn.current?.contains(event.target as Node)) drop();
+      if (event.type === "pointercancel" || !deck.current?.contains(event.target as Node)) drop();
       else dropTimer.current = setTimeout(drop, 1000);
     };
     window.addEventListener("pointerup", end, true);
@@ -464,7 +471,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   // The scroll under the card is locked in the same commit that opens and closes the overlay (scroll-lock.ts).
   useLayoutEffect(() => {
     if (!open) return;
-    const release = lockScroll(deckBtn.current);
+    const release = lockScroll(deck.current);
     document.documentElement.setAttribute("data-uc-lock", "true");
     return () => {
       release();
@@ -763,6 +770,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   const centre = { x: Math.round(Math.max(0, (w - CARD_W) / 2)), y: centreY };
   const spill = deckSpill(n, cardH);
   const sized = { "--uc-card-h": `${cardH}px` } as CSSProperties;
+  // The deck's count, in its open control's name after the deck's own (a label that is the count is said once).
+  const count = `${n} card${n === 1 ? "" : "s"}`;
 
   // A press on a card in the fan or the grid opens it, or puts the opened card back; Enter and Space reach it from the
   // card's open control, whose click comes up to the card. A key on what the opened card holds (its links, its page) is
@@ -832,12 +841,12 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       {inHand && turned && marking ? markButtons : null}
     </div>
   );
-  const face = (it: Item, focused = false) =>
+  const face = (it: Item, focused = false, still = false) =>
     flip && focused ? (
       turnFace(it, true)
     ) : (
     <>
-      <FaceBody node={it.node} opened={focused} />
+      <FaceBody node={it.node} opened={focused} still={still} />
       {dot(it)}
       {chosen === it.id ? (
         <span className="uc-answered uc-rcard-chosen">
@@ -863,13 +872,29 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
   return (
     <div className="uc-stack" style={sized}>
       <div className="uc-deck-stage" style={{ padding: `${spill.top}px ${spill.right}px ${spill.bottom}px ${spill.left}px` }}>
-        <button ref={deckBtn} type="button" className="uc-deck" aria-label={`Open ${label ?? `${n} cards`}`} aria-expanded={open ? "true" : "false"} aria-haspopup="dialog" onPointerDown={buildFan} onClick={openDeck}>
+        {/* The closed deck (dev-skills/accessibility): its cards are a picture, hidden from the tree, their faces inert
+            (nothing on them takes focus or a press of its own), so a link or a button on a face is never inside a
+            button. The pointer presses the cards, the turned ones past the top card included, and the deck builds the
+            fan on the pointer-down and opens it on the click (`buildFan`, `openDeck`). The control that opens it is its
+            own empty button, named for the deck and its count, laid over the top card above every card: a press there
+            is its own, and its click, the pointer's or the keyboard's, comes up to the deck. */}
+        <div ref={deck} className="uc-deck" onPointerDown={buildFan} onClick={openDeck}>
+          <button
+            ref={deckBtn}
+            type="button"
+            className="uc-deck-open"
+            style={{ zIndex: n }}
+            aria-label={`Open ${label && label !== count ? `${label}, ` : ""}${count}`}
+            aria-expanded={open ? "true" : "false"}
+            aria-haspopup="dialog"
+          />
           {ord.map((it, i) => {
             const s = stackPose(n - 1 - i);
             return (
               <motion.div
                 key={it.id}
                 className="uc-rcard"
+                aria-hidden="true"
                 // A flashcard under the top one is a plain edge: nothing of its own shows (DECISIONS 93).
                 data-flip={flip ? "" : undefined}
                 data-behind={flip && i < n - 1 ? "" : undefined}
@@ -879,11 +904,11 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 // Under the fan, a mark that brings the next card to the top moves the hidden deck at once.
                 transition={flip && open ? { duration: 0 } : t}
               >
-                {face(it)}
+                {face(it, false, true)}
               </motion.div>
             );
           })}
-        </button>
+        </div>
       </div>
       <p className="uc-deck-caption" style={{ width: CARD_W + spill.left + spill.right }}>
         {chosenItem ? (
