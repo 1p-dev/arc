@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWith
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight, Download, ExternalLink, FileText } from "lucide-react";
+import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBytes } from "@/lib/bytes";
@@ -298,6 +299,7 @@ function PdfViewer({
 }) {
   const [pdf, setPdf] = useState<ResolvedPdf | null>(null);
   const blobUrlRef = useRef<string | null>(null);
+  const bandSlot = usePanelControlsSlot();
   // Phones cannot show a PDF in a frame (#872); they get a card instead.
   const inFrame = useMemo(() => canShowPdfInFrame(), []);
 
@@ -372,6 +374,27 @@ function PdfViewer({
           </div>
           <PdfActions pdf={pdf} fileName={fileName} canOpen={canOpen} />
         </div>
+      </div>
+    );
+  }
+
+  // In a tab the band already carries the file's download; only Open joins it there, as an icon (planning/panels B5).
+  if (bandSlot !== undefined) {
+    return (
+      <div className="flex h-full w-full min-w-0 flex-col">
+        <PanelBandControls slot={bandSlot}>
+          <a
+            href={pdf.src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={PANEL_BAND_BUTTON}
+            title="Open in a new tab"
+            aria-label={`Open ${name} in a new tab`}
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </a>
+        </PanelBandControls>
+        <iframe src={pdf.src} title="PDF preview" className="w-full flex-1 min-h-0" style={{ border: "none" }} />
       </div>
     );
   }

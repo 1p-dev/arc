@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FileViewer from "@/components/workspace/FileViewer";
+import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
 
 // #872: the PDF viewer was a bare frame, which shows nothing on iOS and
 // Android. Every device now gets Open and Download; phones get a card in place
@@ -40,6 +41,24 @@ function link(name: string): HTMLAnchorElement {
 }
 
 describe("PDF viewer on a desktop browser", () => {
+  it("in a tab, puts only Open on the band, since the band already carries the download (planning/panels)", async () => {
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    render(
+      <PanelControlsSlotProvider slot={slot}>
+        <FileViewer content="" mimeType="application/pdf" fileName="Profile.pdf" directUrl={SIGNED} />
+      </PanelControlsSlotProvider>,
+    );
+    await screen.findByTitle("PDF preview");
+    const open = slot.querySelector<HTMLAnchorElement>('a[aria-label="Open Profile.pdf in a new tab"]');
+    expect(open?.getAttribute("href")).toBe(SIGNED);
+    expect(open?.getAttribute("target")).toBe("_blank");
+    // No row of Open and Download above the frame any more.
+    expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Open" })).toBeNull();
+    slot.remove();
+  });
+
   it("frames a signed URL and offers Open and Download for it", async () => {
     render(<FileViewer content="" mimeType="application/pdf" fileName="Profile.pdf" directUrl={SIGNED} />);
 

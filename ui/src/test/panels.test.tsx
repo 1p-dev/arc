@@ -47,31 +47,49 @@ describe("the band", () => {
   it("shows one tab's title and no tab strip, with fullscreen and close", () => {
     const panels = api({ tabs: [tab("t1", "Q3 report")], activeTabId: "t1", rev: 1 });
     render(<PanelHost panels={panels} />);
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(document.querySelectorAll("[data-tab-header-tabs] button")).toHaveLength(0);
     expect(document.querySelector("[data-panels-title]")?.textContent).toBe("Q3 report");
     expect(screen.getByRole("button", { name: "Full screen" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Close Q3 report" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close this tab (Q3 report)" }));
     expect(panels.close).toHaveBeenCalledWith("t1");
   });
 
-  it("shows the tab strip from two tabs, the visible one selected, and switches on a click", () => {
+  it("shows the pages' own tab strip from two tabs, the visible one current, switches on a click and closes on a middle click", () => {
     const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
     render(<PanelHost panels={panels} />);
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Report", "Site"]);
-    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(tabs[0]);
+    const tabs = [...document.querySelectorAll<HTMLElement>("[data-tab-header-tabs] [data-panels-tab]")];
+    expect(tabs.map((t) => t.querySelector("button")?.textContent)).toEqual(["Report", "Site"]);
+    // The shared ResponsiveTab: the current tab carries aria-current and the underline.
+    expect(tabs[1].getAttribute("aria-current")).toBe("page");
+    expect(tabs[1].className).toContain("border-primary");
+    fireEvent.click(tabs[0].querySelector("button")!);
     expect(panels.focus).toHaveBeenCalledWith("t1");
+    fireEvent(tabs[0], new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(panels.close).toHaveBeenCalledWith("t1");
+    // Each tab has its own close: shown on the visible tab, on hover for the others.
+    const closeSite = screen.getByRole("button", { name: "Close Site" });
+    expect(closeSite.className).not.toContain("opacity-0");
+    const closeReport = screen.getByRole("button", { name: "Close Report" });
+    expect(closeReport?.className).toContain("opacity-0");
+    fireEvent.click(closeReport!);
+    expect(panels.close).toHaveBeenLastCalledWith("t1");
+    expect(panels.focus).toHaveBeenCalledTimes(1);
     expect(document.querySelector("[data-panels-title]")).toBeNull();
   });
 
-  it("keeps every tab mounted and hides the ones not visible, so a frame never reloads on a switch", () => {
+  it("keeps every tab mounted at full size and only invisible when not shown, so a frame never reloads or resizes on a switch", () => {
     const panels = api({ tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t2", rev: 2 });
     render(<PanelHost panels={panels} />);
     const first = document.querySelector('[data-panel-tab="t1"]');
     const second = document.querySelector('[data-panel-tab="t2"]');
-    expect(first?.className).toBe("hidden");
-    expect(second?.className).toBe("absolute inset-0");
+    // Never display: none (a map left at 0x0 stayed small when its tab came back).
+    expect(first?.className).toContain("absolute inset-0");
+    expect(first?.className).toContain("invisible");
+    expect(first?.className).not.toContain("hidden");
+    expect(first?.hasAttribute("inert")).toBe(true);
+    expect(second?.className).toContain("absolute inset-0");
+    expect(second?.className).not.toContain("invisible");
+    expect(second?.hasAttribute("inert")).toBe(false);
   });
 
   it("keeps the corner's width clear on its right, so the bell never covers the band's controls", () => {

@@ -11,6 +11,7 @@ import ProviderApprovalPane from "@/components/right-panel/ProviderApprovalPane"
 import { useRightPanel } from "@/components/right-panel/RightPanelContext";
 import { withPreviewCacheBuster } from "@/components/right-panel/preview-url";
 import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelControlsSlotProvider } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
@@ -32,6 +33,8 @@ import type { PanelTab } from "./types";
  */
 
 const BAND_HEIGHT = "h-[52px]";
+/** How long the band stays down in full screen after the pointer leaves it. */
+const BAND_RETRACT_MS = 600;
 
 export default function PanelHost({ panels, sessionKey, className }: { panels: PanelsApi; sessionKey?: string; className?: string }) {
   const { state, activeTab, focus, close } = panels;
@@ -55,70 +58,177 @@ export default function PanelHost({ panels, sessionKey, className }: { panels: P
   const openInNewTab =
     activeTab && (activeTab.kind === "url" || activeTab.kind === "browser") ? safeHref(activeTab.source.url) : undefined;
 
+  // In full screen the band retracts and the tab takes the whole screen; it slides back down as a floating bar when
+  // the pointer reaches the top edge (or focus moves into it) and retracts again shortly after the pointer leaves
+  // (operator, 2026-10-13). Moved by transform only (B7).
+  const [bandRevealed, setBandRevealed] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const revealBand = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = null;
+    setBandRevealed(true);
+  }, []);
+  const retractBandSoon = useCallback(() => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setBandRevealed(false), BAND_RETRACT_MS);
+  }, []);
+  useEffect(() => {
+    if (!fullscreen) setBandRevealed(false);
+  }, [fullscreen]);
+  useEffect(() => () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+  }, []);
+  const bandHidden = fullscreen && !bandRevealed;
+
   return (
     <div
       ref={hostRef}
       data-panels-host=""
-      className={cn("flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card", className)}
+      data-fullscreen={fullscreen ? "" : undefined}
+      className={cn("relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-card", className)}
     >
-      <div
+      {fullscreen ? (
+        // The top edge that brings the band back: a thin strip over the tab, so an iframe under the pointer cannot
+        // swallow the move.
+        <div data-panels-band-reveal="" aria-hidden="true" className="absolute inset-x-0 top-0 z-30 h-2" onPointerEnter={revealBand} />
+      ) : null}
+      {/* The band is the pages' own tab header (`ResponsiveTabHeader`, as on Automations and the other pages with
+          tabs): the same underline tabs, type and overflow menu, not a style of its own (operator, 2026-10-13). With
+          one tab it carries that tab's title instead of a strip (ruling 4); the tab's own controls, then open in a
+          new tab, full screen and close, sit at its right end. */}
+      <ResponsiveTabHeader
         data-panels-band=""
+        data-revealed={fullscreen ? String(bandRevealed) : undefined}
+        aria-label="Tabs"
+        overflowLabel="More tabs"
+        // The overflow menu is for tabs; a lone title is not one.
+        overflowTabs={state.tabs.length >= 2}
+        onPointerEnter={fullscreen ? revealBand : undefined}
+        onPointerLeave={fullscreen ? retractBandSoon : undefined}
+        onFocus={fullscreen ? revealBand : undefined}
+        onBlur={fullscreen ? retractBandSoon : undefined}
         className={cn(
           BAND_HEIGHT,
-          // The corner's bell floats over the band's right end; its width is kept clear here.
-          "flex shrink-0 items-center gap-2 border-b border-border bg-card pl-3 pr-[calc(var(--shell-corner-w,44px)+20px)]",
+          // The page gutter is for pages; beside the chat the strip starts near the panel's edge.
+          "shrink-0 pl-1",
+          fullscreen
+            ? // Floating over the tab in full screen, where the shell's corner is not on screen.
+              cn(
+                "absolute inset-x-0 top-0 z-40 shadow-floating transition-transform duration-200 ease-out motion-reduce:transition-none",
+                bandHidden && "-translate-y-full",
+              )
+            : // The corner's bell floats over the band's right end; its width is kept clear here.
+              "pr-[calc(var(--shell-corner-w,44px)+20px)]",
         )}
-      >
-        <div className="flex min-w-0 flex-1 items-center">
-          {state.tabs.length >= 2 ? (
-            <TabStrip tabs={state.tabs} activeTabId={state.activeTabId} onFocus={focus} onClose={close} />
-          ) : activeTab ? (
-            <span data-panels-title="" className="truncate text-sm font-medium text-foreground" title={activeTab.title}>
-              {activeTab.title}
-            </span>
-          ) : null}
-        </div>
-        <div ref={setSlot} data-panels-controls="" className="flex shrink-0 items-center gap-1" />
-        <div className="flex shrink-0 items-center gap-1">
-          {openInNewTab ? (
-            <a
-              href={openInNewTab}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={PANEL_BAND_BUTTON}
-              title="Open in a new tab"
-              aria-label="Open in a new browser tab"
-            >
-              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            </a>
-          ) : null}
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className={PANEL_BAND_BUTTON}
-            title={fullscreen ? "Exit full screen" : "Full screen"}
-            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-          >
-            {fullscreen ? <Shrink className="h-4 w-4" aria-hidden="true" /> : <Expand className="h-4 w-4" aria-hidden="true" />}
-          </button>
-          {activeTab ? (
+        persistentActions={
+          <div className="flex items-center gap-1">
+            <div ref={setSlot} data-panels-controls="" className="flex items-center gap-1" />
+            {openInNewTab ? (
+              <a
+                href={openInNewTab}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={PANEL_BAND_BUTTON}
+                title="Open in a new tab"
+                aria-label="Open in a new browser tab"
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              </a>
+            ) : null}
             <button
               type="button"
-              onClick={() => close(activeTab.id)}
+              onClick={toggleFullscreen}
               className={PANEL_BAND_BUTTON}
-              title="Close tab"
-              aria-label={`Close ${activeTab.title}`}
+              title={fullscreen ? "Exit full screen" : "Full screen"}
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              {fullscreen ? <Shrink className="h-4 w-4" aria-hidden="true" /> : <Expand className="h-4 w-4" aria-hidden="true" />}
             </button>
-          ) : null}
-        </div>
-      </div>
-      <div className="relative min-h-0 flex-1">
+            {activeTab ? (
+              <button
+                type="button"
+                onClick={() => close(activeTab.id)}
+                className={PANEL_BAND_BUTTON}
+                title="Close this tab"
+                aria-label={`Close this tab (${activeTab.title})`}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        }
+      >
+        {state.tabs.length >= 2
+          ? state.tabs.map((tab) => {
+              const active = tab.id === state.activeTabId;
+              return (
+                // The pages' tab (underline, type, overflow) holding a title button and its close button side by
+                // side: one button cannot hold another. The wrapper is the shared tab; its padding is the title's.
+                <ResponsiveTab
+                  key={tab.id}
+                  asChild
+                  active={active}
+                  className="group/tab gap-0.5 pr-1.5 sm:pr-2"
+                  // A middle click closes a tab, as a browser's does.
+                  onAuxClick={(event) => {
+                    if (event.button === 1) {
+                      event.preventDefault();
+                      close(tab.id);
+                    }
+                  }}
+                >
+                  <div data-panels-tab={tab.id}>
+                    <button type="button" className="min-w-0 max-w-[14rem] truncate text-left" title={tab.title} onClick={() => focus(tab.id)}>
+                      {tab.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        close(tab.id);
+                      }}
+                      className={cn(
+                        "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:opacity-100",
+                        // Always on the visible tab, on hover for the others, as a browser does.
+                        active ? "" : "opacity-0 group-hover/tab:opacity-100",
+                      )}
+                      aria-label={`Close ${tab.title}`}
+                      title="Close tab"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </ResponsiveTab>
+              );
+            })
+          : activeTab
+            ? [
+                <span
+                  key="title"
+                  data-panels-title=""
+                  className="flex items-center truncate px-2.5 text-xs font-medium text-foreground sm:text-sm"
+                  title={activeTab.title}
+                >
+                  {activeTab.title}
+                </span>,
+              ]
+            : []}
+      </ResponsiveTabHeader>
+      <div className={fullscreen ? "absolute inset-0" : "relative min-h-0 flex-1"}>
         {state.tabs.map((tab) => {
           const visible = tab.id === state.activeTabId;
           return (
-            <div key={tab.id} data-panel-tab={tab.id} className={visible ? "absolute inset-0" : "hidden"} aria-hidden={!visible}>
+            // Every tab is laid out at the full size, the hidden ones invisible and inert rather than display: none.
+            // A hidden frame at 0x0 handed pages a resize to nothing, and a map (OpenStreetMap) stayed stuck in a
+            // small box when its tab came back until the window itself was resized (operator, 2026-10-13). At one
+            // size the whole time, a page never sees a tab switch at all.
+            <div
+              key={tab.id}
+              data-panel-tab={tab.id}
+              className={cn("absolute inset-0", visible ? "z-10" : "invisible pointer-events-none")}
+              aria-hidden={!visible}
+              {...(visible ? {} : { inert: "" })}
+            >
               <PanelControlsSlotProvider slot={visible ? slot : null}>
                 <PanelTabContent tab={tab} visible={visible} panels={panels} sessionKey={sessionKey} />
               </PanelControlsSlotProvider>
@@ -139,59 +249,6 @@ function safeHref(url: string | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function TabStrip({
-  tabs,
-  activeTabId,
-  onFocus,
-  onClose,
-}: {
-  tabs: PanelTab[];
-  activeTabId: string | null;
-  onFocus: (id: string) => void;
-  onClose: (id: string) => void;
-}) {
-  return (
-    <div role="tablist" aria-label="Tabs" className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
-      {tabs.map((tab) => {
-        const active = tab.id === activeTabId;
-        return (
-          <div
-            key={tab.id}
-            className={cn(
-              "group flex h-8 min-w-0 max-w-[12rem] shrink-0 items-center rounded-full [corner-shape:round] text-sm transition-colors",
-              // The hairline gives the selected tab its edge in dark, where the Hover tone sits close to the band's card.
-              active ? "bg-accent font-medium text-foreground ring-1 ring-inset ring-border" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-            )}
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => onFocus(tab.id)}
-              className="min-w-0 truncate pl-3 pr-1 text-left"
-              title={tab.title}
-            >
-              {tab.title}
-            </button>
-            <button
-              type="button"
-              onClick={() => onClose(tab.id)}
-              className={cn(
-                "mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-muted-foreground hover:bg-background hover:text-foreground",
-                active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-              )}
-              aria-label={`Close ${tab.title}`}
-              title="Close tab"
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function PanelTabContent({ tab, visible, panels, sessionKey }: { tab: PanelTab; visible: boolean; panels: PanelsApi; sessionKey?: string }) {
