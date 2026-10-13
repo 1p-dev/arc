@@ -10,7 +10,7 @@
 // and `panels.get` answers it, as runtime/src/panels does.
 
 import { forwardRef, type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -314,13 +314,24 @@ describe("person-side preview control", () => {
     });
   });
 
-  it("has no flap and no launcher when the chat has neither tabs nor a workspace (ruling 27)", async () => {
+  it("has no toggle and no launcher when the chat has neither tabs nor a workspace (ruling 27)", async () => {
     renderChat();
     await waitFor(() => expect(screen.getByTestId("chat-header-controls")).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Open the files" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /tabs/ })).toBeNull();
   });
 
-  it("offers the flap to open the files when the chat has a workspace and no tabs", async () => {
+  it("shows no toggle on the new-chat page, where there is no chat yet to hold a tab (2026-10-13)", async () => {
+    render(
+      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+        <ChatArtifactWorkspace agentName="main" namedWorkspaceId={WORKSPACE_ID} />
+        <PanelsToggle />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /tabs|files/i })).toBeNull();
+  });
+
+  it("offers the toggle to open the files in a chat with a workspace and no tabs", async () => {
     renderChat({ namedWorkspaceId: WORKSPACE_ID });
     fireEvent.click(await screen.findByRole("button", { name: "Open the files" }));
     expect(mocks.gateway.request).toHaveBeenCalledWith("panels.open", expect.objectContaining({ kind: "folder" }));

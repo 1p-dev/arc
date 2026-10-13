@@ -10,10 +10,9 @@ const SHORTCUT_LABEL =
 /**
  * The tabs' one toggle at the top right, the mirror of the sidebar's icon at
  * the top left (planning/panels ruling 31): a round item on the floating row's
- * surface, at the same spot whether the tabs are out, collapsed or not opened
- * yet. It hides the tabs on screen, brings collapsed ones back (their count on
- * it), or opens the Files tab. It replaces the flap on the divider, which sat
- * over the chat and moved with the divider.
+ * surface, at the same spot whether the tabs are out or collapsed. It hides the tabs on screen or brings collapsed ones back (their count on
+ * it), or opens the Files tab, and shows only while a press can do one of those. It replaces the flap on the
+ * divider, which sat over the chat and moved with the divider.
  */
 export function PanelsToggle() {
   const toggle = usePanelsToggle();

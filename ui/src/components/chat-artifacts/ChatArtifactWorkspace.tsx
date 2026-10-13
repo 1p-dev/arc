@@ -1257,11 +1257,21 @@ function ChatArtifactWorkspaceView({
   }, [isMobile, hideRightPanel, togglePanels]);
 
   // The tabs' toggle in the status corner, the mirror of the sidebar icon
-  // (planning/panels ruling 31), with what a press does now. Nothing to do
-  // (no tabs and no workspace), a phone (its Chat and Preview tabs) and the
-  // Easy Rider panel have none.
+  // (planning/panels ruling 31), shown whenever a press can do something:
+  // hide the tabs, bring collapsed ones back, or, in a chat with a workspace
+  // and no tabs, open the Files tab. Not on the new-chat page, where there is
+  // no chat yet to hold a tab (operator, 2026-10-13), nor on a phone (its Chat
+  // and Preview tabs) or in the Easy Rider panel.
   const toggleMode: "hide" | "show" | "files" | null =
-    isMobile || hideRightPanel ? null : hasTabs ? "hide" : tabsExist && panelsCollapsed ? "show" : hasWorkspace ? "files" : null;
+    isMobile || hideRightPanel
+      ? null
+      : hasTabs
+        ? "hide"
+        : tabsExist && panelsCollapsed
+          ? "show"
+          : sessionKey && hasWorkspace
+            ? "files"
+            : null;
   const toggleAttention =
     toggleMode === "hide" ? null : !hasOpenedPanel ? "discover" : workspaceActivityAttention ? "activity" : null;
   const toggleCount = panels.state.tabs.length;
