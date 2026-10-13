@@ -110,6 +110,9 @@ describe("useAudioRecorder warm-up cancellation", () => {
       fftSize: 0,
       frequencyBinCount: 64,
       getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+      // The meter's bass, mid and treble read the spectrum; silent here.
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       state: AudioContextState = "suspended";
@@ -222,6 +225,9 @@ describe("useAudioRecorder warm-up cancellation", () => {
       fftSize: 0,
       frequencyBinCount: 64,
       getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+      // The meter's bass, mid and treble read the spectrum; silent here.
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       createMediaStreamSource() {
@@ -330,6 +336,9 @@ describe("useAudioRecorder warm-up cancellation", () => {
       fftSize: 0,
       frequencyBinCount: 64,
       getByteTimeDomainData: (data: Uint8Array) => data.fill(128),
+      // The meter's bass, mid and treble read the spectrum; silent here.
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       createMediaStreamSource() {
@@ -448,6 +457,9 @@ describe("useAudioRecorder warm-up cancellation", () => {
       fftSize: 0,
       frequencyBinCount: 128,
       getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
+      // The meter's bass, mid and treble read the spectrum; silent here.
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
     } as unknown as AnalyserNode;
     const delayNode = {
       delayTime: { value: 0 },
@@ -590,6 +602,9 @@ describe("useAudioRecorder warm-up cancellation", () => {
       fftSize: 0,
       frequencyBinCount: 64,
       getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
+      // The meter's bass, mid and treble read the spectrum; silent here.
+      getByteFrequencyData: (data: Uint8Array) => data.fill(0),
+      context: { sampleRate: 48_000 },
     } as unknown as AnalyserNode;
     class FakeAudioContext {
       state: AudioContextState = "running";

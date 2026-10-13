@@ -1,3 +1,5 @@
+import { STREAM_GROUPS, STREAM_PALETTES, hexChannels } from "@/lib/stream-palettes";
+
 /**
  * Cube swarm: four schools of lit cubes migrating right together, braided over
  * and under one another in depth. Plain WebGL2, no scene library; the design
@@ -29,20 +31,11 @@
  * cubes at 1,280 px wide, never more than 4,000; at most five draw calls.
  */
 
+/** The four schools' colour groups, in stream order (lib/stream-palettes.ts, shared with the voice-note meter). */
 const PALETTES = {
-  light: [
-    ["#e2343c", "#f2604f", "#f4801f", "#f2a70c"], // ember: red, coral, orange, amber
-    ["#0f9f74", "#1bbd7c", "#2aa84a", "#7cc322"], // meadow: emerald, spring, green, lime
-    ["#0db3d6", "#1d8ff0", "#2f63f0", "#4b3fd6"], // ocean: cyan, azure, blue, indigo
-    ["#8a52f0", "#a63ad8", "#d63ac4", "#f0529a"], // orchid: violet, purple, magenta, pink
-  ],
-  dark: [
-    ["#ff4650", "#ff7a63", "#ff9a2e", "#ffc22a"],
-    ["#19d39a", "#38f0a0", "#40d866", "#aef040"],
-    ["#2fdcf8", "#3aa8ff", "#5482ff", "#7466ff"],
-    ["#a77dff", "#c562ff", "#f35ee2", "#ff76b8"],
-  ],
-} as const;
+  light: STREAM_GROUPS.map((g) => STREAM_PALETTES.light[g]),
+  dark: STREAM_GROUPS.map((g) => STREAM_PALETTES.dark[g]),
+};
 /** How far the far side of the rope sinks towards the page colour. */
 const FOG = { light: 0.3, dark: 0.38 };
 
@@ -362,8 +355,8 @@ function rng(seed: number): () => number {
 }
 
 function hexRgb(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  const [r, g, b] = hexChannels(hex);
+  return [r / 255, g / 255, b / 255];
 }
 
 type Uniforms = Record<string, WebGLUniformLocation | null>;

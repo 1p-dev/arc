@@ -11,12 +11,21 @@ import { VoiceRecordingOptions } from "@/components/chat/VoiceRecordingOptions";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
 import { formatVoiceShortcut, type VoiceShortcut } from "@/lib/voice-shortcut";
 import {
-  EASY_BRAND_LEVEL_BLOCK_COLOUR_INDICES,
-  EASY_BRAND_WAVE_COLOUR_PROPERTIES,
-} from "@/lib/easy-brand-wave";
+  LED_LANE_ROW_BAND,
+  LED_LANE_ROWS,
+  createLedLaneMotion,
+  getLedLaneGeometry,
+  ledLaneColour,
+  ledLaneSettle,
+  ledLaneStill,
+  paintLedLane,
+  type LedLaneCell,
+  type LedLaneTheme,
+} from "@/lib/led-lane-meter";
 import {
+  AUDIO_LEVEL_BANDS,
+  AUDIO_LEVEL_HISTORY_BARS,
   advanceAudioLevelHistory,
-  getAudioLevelBarBlocks,
   getAudioLevelHistoryLayout,
   getAudioLevelScrollStep,
   medianFrameMs,
@@ -56,8 +65,11 @@ const FRAME_PERIOD_SAMPLES = 24;
 
 /**
  * Canvas history meter: committed level bars slide left while the bar being
- * built grows at the right edge. Each bar is up to three stacked blocks in the
- * logo colours, one per third of full height, each fixed in place.
+ * built grows at the right edge. The bars are drawn as one lane of the LED sea
+ * (led-lane-meter.ts): three rows deep, one per band (bass, mid, treble), each
+ * bar rising as stacks of cubes in its band's colour that spring up and
+ * settle a little as they travel; each bar keeps the colour it came out in,
+ * the three bands moving round the palette together.
  *
  * Smoothness: the painter runs its own frame loop over the hook's shared history
  * object (no React state per frame) and drives the scroll itself, one whole
@@ -73,7 +85,8 @@ function WaveformCanvas({
   paused: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const brandColoursRef = useRef<readonly string[] | null>(null);
+  const themeRef = useRef<LedLaneTheme | null>(null);
+  const motionRef = useRef(createLedLaneMotion(AUDIO_LEVEL_HISTORY_BARS + 4));
   const reducedMotionRef = useRef<boolean | null>(null);
   const frameIndexRef = useRef(0);
   const frameDeltasRef = useRef<number[]>([]);
@@ -97,13 +110,11 @@ function WaveformCanvas({
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-      if (!brandColoursRef.current) {
+      if (!themeRef.current) {
         const styles = window.getComputedStyle(canvas);
-        const colours = EASY_BRAND_WAVE_COLOUR_PROPERTIES.map(
-          (property) => styles.getPropertyValue(property).trim(),
-        );
-        if (colours.some((colour) => colour.length === 0)) return;
-        brandColoursRef.current = colours;
+        // The page is dark when its text is light: the canvas inherits the text colour.
+        const [r = 0, g = 0, b = 0] = ((styles.color ?? "").match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+        themeRef.current = { dark: 0.2126 * r + 0.7152 * g + 0.0722 * b > 140, ink: [r, g, b] };
       }
       if (reducedMotionRef.current === null) {
         reducedMotionRef.current = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -132,24 +143,41 @@ function WaveformCanvas({
 
       const layout = getAudioLevelHistoryLayout(W, dpr, waveform.scrollPx);
       ctx.clearRect(0, 0, W, H);
-      const colours = brandColoursRef.current;
-      const minHeight = Math.max(2, Math.round(2 * dpr));
-      // Blocks butt together within a bar, so plain rects: rounded corners would leave notches.
-      const drawBar = (x: number, level: number) => {
-        for (const piece of getAudioLevelBarBlocks(level, H, minHeight)) {
-          ctx.fillStyle = colours[EASY_BRAND_LEVEL_BLOCK_COLOUR_INDICES[piece.block]];
-          ctx.fillRect(x, piece.y, layout.barWidth, piece.height);
+      const theme = themeRef.current;
+      const motion = motionRef.current;
+      // The springs move only while time runs; a still paint shows them where they are.
+      const springDt = advance && !reducedMotionRef.current ? frameDelta : 0;
+      const { bands, bandLive, commits } = waveform;
+      const bars = bands.length / AUDIO_LEVEL_BANDS;
+      const rows: LedLaneCell[][] = Array.from({ length: LED_LANE_ROWS }, () => []);
+      const addBar = (x: number, bar: number, bandLevel: (band: number) => number) => {
+        // How far behind the head this bar is, continuously as it scrolls. All
+        // settling is over within the first 15% of the meter; past it, still.
+        const distance = Math.max(0, layout.liveX - x);
+        const settle = ledLaneSettle(distance, W);
+        const still = reducedMotionRef.current ? 1 : ledLaneStill(distance, W);
+        for (let row = 0; row < LED_LANE_ROWS; row++) {
+          const band = LED_LANE_ROW_BAND[row];
+          const target = bandLevel(band) * settle;
+          const sprung = still < 1 ? motion.step(bar, row, target, springDt) : target;
+          rows[row].push({
+            x,
+            height: sprung + (target - sprung) * still,
+            // The colour the bar came out in, which it keeps as it travels.
+            colour: ledLaneColour(band, theme.dark, bar),
+          });
         }
       };
-
-      const { levels } = waveform;
-      const visible = Math.min(layout.visibleBars, levels.length);
-      for (let k = 0; k < visible; k++) {
+      // Oldest first, so each column covers the side face of the one to its left.
+      const visible = Math.min(layout.visibleBars, bars);
+      for (let k = visible - 1; k >= 0; k--) {
         const x = layout.committedX(k);
-        if (x + layout.barWidth <= 0) break;
-        drawBar(x, levels[levels.length - 1 - k]);
+        if (x + layout.barWidth <= 0) continue;
+        const slot = (bars - 1 - k) * AUDIO_LEVEL_BANDS;
+        addBar(x, commits - 1 - k, (band) => bands[slot + band]);
       }
-      drawBar(layout.liveX, waveform.live);
+      addBar(layout.liveX, commits, (band) => bandLive[band]);
+      paintLedLane(ctx, getLedLaneGeometry(H, dpr), theme, rows);
     };
 
     // A frozen bitmap must never be stretched by a layout change, so repaint on resize.
@@ -181,8 +209,8 @@ function WaveformCanvas({
     <canvas
       ref={canvasRef}
       className={cn(
-        // Same height as the row's action buttons, so full-scale peaks reach the Send button's top and bottom.
-        "block h-8 min-h-[36px] w-full transition-opacity duration-200 ease-out motion-reduce:transition-none sm:min-h-0",
+        // A little taller than the row's action buttons, so the lane's cubes have room to stack (operator, 2026-10-13).
+        "block h-11 w-full transition-opacity duration-200 ease-out motion-reduce:transition-none",
         paused ? "opacity-40" : "opacity-100",
       )}
     />

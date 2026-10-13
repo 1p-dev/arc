@@ -11,6 +11,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createAudioLevelHistory,
   pushAudioLevelSample,
+  pushAudioBandSample,
+  audioBandLevels,
+  AUDIO_LEVEL_BANDS,
   rmsAmplitude,
   type AudioLevelHistory,
 } from "@/lib/audio-level-history";
@@ -519,6 +522,9 @@ export function useAudioRecorder(
   // Rolling level history behind the scrolling meter. The painter scrolls it on its own
   // frame loop; the hook only writes the level. Survives pause, reset per recording.
   const levelHistoryRef = useRef<AudioLevelHistory | null>(null);
+  // Reused every frame: the analyser's spectrum and the three band levels drawn from it.
+  const spectrumRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const bandLevelsRef = useRef(new Float32Array(AUDIO_LEVEL_BANDS));
 
   const updateWaveform = useCallback(() => {
     const analyser = analyserRef.current;
@@ -550,7 +556,19 @@ export function useAudioRecorder(
     }
 
     const history = levelHistoryRef.current;
-    if (history) pushAudioLevelSample(history, rms);
+    if (history) {
+      pushAudioLevelSample(history, rms);
+      // The meter's bass, mid and treble: the browser computes the spectrum, this reads it.
+      if (spectrumRef.current?.length !== analyser.frequencyBinCount) {
+        spectrumRef.current = new Uint8Array(analyser.frequencyBinCount);
+      }
+      const spectrum = spectrumRef.current;
+      analyser.getByteFrequencyData(spectrum);
+      pushAudioBandSample(
+        history,
+        audioBandLevels(spectrum, analyser.context.sampleRate, history.current, bandLevelsRef.current, history.bandGain),
+      );
+    }
     if (analyserRef.current === analyser) {
       rafRef.current = requestAnimationFrame(updateWaveform);
     }

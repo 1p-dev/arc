@@ -2,13 +2,16 @@
  * Rolling microphone level history for the recorder's scrolling meter.
  *
  * The meter is frame-driven, not clock-driven. Every paint frame it scrolls by a
- * whole number of device pixels (normally one, normalised to the display's
- * refresh rate) and commits a bar each time a full bar pitch has scrolled by.
+ * whole number of device pixels (normally two CSS pixels' worth, normalised to
+ * the display's refresh rate) and commits a bar each time a full bar pitch has
+ * scrolled by.
  * Bars therefore always sit on integer device pixels and move an identical
  * amount each frame, which is the only way a slow scroll is smooth on a pixel
  * grid: any clock-derived sub-pixel motion either steps unevenly when snapped or
  * shimmers when resampled.
  */
+
+import { LED_LANE_CUBE_CSS_PX, LED_LANE_GAP_CSS_PX } from "./led-lane-meter";
 
 /** Bars retained; only the tail that fits the canvas is drawn. */
 export const AUDIO_LEVEL_HISTORY_BARS = 240;
@@ -30,11 +33,19 @@ export const AUDIO_LEVEL_LIVE_ATTACK_PER_MS = 1 / 45;
 export const AUDIO_LEVEL_LIVE_RELEASE_PER_MS = 1 / 180;
 const MAX_ENVELOPE_FRAME_MS = 50;
 
-/** Bar width and the gap between bars, in CSS pixels. */
-export const AUDIO_LEVEL_BAR_WIDTH_CSS_PX = 3;
-export const AUDIO_LEVEL_BAR_GAP_CSS_PX = 1;
+/**
+ * Bar width and the gap between bars, in CSS pixels. Each bar is drawn as one
+ * cube of the LED lane (led-lane-meter.ts), so the bar is the cube's width.
+ * The flat meter's bars were 3 px with a 1 px gap scrolling one pixel a frame;
+ * the cubes are 6 px with a 2 px gap scrolling two, which keeps the same 15
+ * bars a second, so every bar still covers the same slice of the recording.
+ */
+export const AUDIO_LEVEL_BAR_WIDTH_CSS_PX = LED_LANE_CUBE_CSS_PX;
+export const AUDIO_LEVEL_BAR_GAP_CSS_PX = LED_LANE_GAP_CSS_PX;
+/** CSS pixels scrolled per frame at the base rate. */
+export const AUDIO_LEVEL_SCROLL_CSS_PX_PER_STEP = 2;
 
-/** Frame period the scroll speed is defined against: one CSS pixel per frame at this rate. */
+/** Frame period the scroll speed is defined against: one step per frame at this rate. */
 export const AUDIO_LEVEL_SCROLL_BASE_FRAME_MS = 1000 / 60;
 const MAX_FRAMES_PER_STEP = 4;
 
@@ -48,6 +59,19 @@ const MAX_FRAMES_PER_STEP = 4;
 export interface AudioLevelHistory {
   /** Committed bar levels (0..1), oldest first, newest last. */
   levels: Float32Array;
+  /**
+   * Committed bass, mid and treble levels (0..1) per bar, bar-major
+   * (`bands[bar * 3 + band]`), in the same order as `levels`.
+   */
+  bands: Float32Array;
+  /** Loudest level per band during the bar being built. */
+  bandPeak: Float32Array;
+  /** Painted level per band of the bar being built, through the same envelope as `live`. */
+  bandLive: Float32Array;
+  /** Bars committed so far: a bar's number is stable as it scrolls, so a painter can key its own state to it. */
+  commits: number;
+  /** Each band's running range, so the bands are weighed against themselves (audioBandLevels). */
+  bandGain: AudioBandGain;
   /** Latest analyser level (0..1). Written by the hook every analyser frame. */
   current: number;
   /** Loudest analyser level seen during the bar being built. */
@@ -61,6 +85,11 @@ export interface AudioLevelHistory {
 export function createAudioLevelHistory(): AudioLevelHistory {
   return {
     levels: new Float32Array(AUDIO_LEVEL_HISTORY_BARS),
+    bands: new Float32Array(AUDIO_LEVEL_HISTORY_BARS * AUDIO_LEVEL_BANDS),
+    bandPeak: new Float32Array(AUDIO_LEVEL_BANDS),
+    bandLive: new Float32Array(AUDIO_LEVEL_BANDS),
+    commits: 0,
+    bandGain: createAudioBandGain(),
     current: 0,
     barPeak: 0,
     live: 0,
@@ -92,6 +121,90 @@ export function pushAudioLevelSample(history: AudioLevelHistory, amplitude: numb
   if (level > history.barPeak) history.barPeak = level;
 }
 
+/**
+ * The three bands the meter splits a voice into, in Hz: bass carries the
+ * voice's body, mid its vowels, treble its consonants ("s", "t", "f").
+ */
+export const AUDIO_LEVEL_BANDS = 3;
+export const AUDIO_LEVEL_BAND_EDGES_HZ: readonly (readonly [number, number])[] = [
+  [80, 300],
+  [300, 2000],
+  [2000, 8000],
+];
+/**
+ * Each band is scaled against its own recent range, not a fixed one: speech
+ * puts far more energy in the bass than in the treble, and every microphone
+ * tilts the spectrum differently, so fixed thresholds left one band doing all
+ * the work (operator, 2026-10-13: "only one band is showing up; they are not
+ * weighted well"). A band's floor follows its level while the voice is
+ * silent; its peak jumps to any louder frame and falls back by about a third
+ * of the range over five seconds; the band's level is where the frame sits
+ * between the two. BAND_MIN_RANGE stops a quiet band from blowing a whisper
+ * up to full height, and BAND_WEIGHT leans the picture towards mid and treble,
+ * where the detail of speech is.
+ */
+export interface AudioBandGain {
+  floor: Float32Array;
+  peak: Float32Array;
+}
+const BAND_START_FLOOR = [0.4, 0.34, 0.24];
+const BAND_START_PEAK = [0.75, 0.68, 0.55];
+const BAND_MIN_RANGE = 0.12;
+const BAND_PEAK_FALL_PER_FRAME = 0.0012;
+const BAND_FLOOR_FOLLOW = 0.05;
+export const AUDIO_LEVEL_BAND_WEIGHT: readonly number[] = [0.8, 1, 1.15];
+
+export function createAudioBandGain(): AudioBandGain {
+  return { floor: Float32Array.from(BAND_START_FLOOR), peak: Float32Array.from(BAND_START_PEAK) };
+}
+
+/**
+ * Bass, mid and treble levels (0..1) from one analyser frequency frame,
+ * written into `out`. Cheap: the browser computes the spectrum itself; this
+ * only averages three ranges of it and moves each band's range on. A frame
+ * below the RMS noise floor is silence in every band, so room noise stays a
+ * flat line as it always has; it also teaches each band its floor.
+ */
+export function audioBandLevels(
+  spectrum: Uint8Array,
+  sampleRate: number,
+  overallLevel: number,
+  out: Float32Array,
+  gain: AudioBandGain,
+): Float32Array {
+  const binHz = sampleRate / 2 / Math.max(1, spectrum.length);
+  for (let band = 0; band < AUDIO_LEVEL_BANDS; band++) {
+    if (spectrum.length === 0) {
+      out[band] = 0;
+      continue;
+    }
+    const [lo, hi] = AUDIO_LEVEL_BAND_EDGES_HZ[band];
+    const from = Math.max(0, Math.floor(lo / binHz));
+    const to = Math.min(spectrum.length - 1, Math.max(from, Math.ceil(hi / binHz)));
+    let sum = 0;
+    for (let i = from; i <= to; i++) sum += spectrum[i];
+    const mean = sum / (to - from + 1) / 255;
+    if (overallLevel <= 0) {
+      gain.floor[band] += (mean - gain.floor[band]) * BAND_FLOOR_FOLLOW;
+      out[band] = 0;
+      continue;
+    }
+    gain.peak[band] = Math.max(mean, gain.peak[band] - BAND_PEAK_FALL_PER_FRAME);
+    const range = Math.max(BAND_MIN_RANGE, gain.peak[band] - gain.floor[band]);
+    const level = Math.max(0, (mean - gain.floor[band]) / range) * AUDIO_LEVEL_BAND_WEIGHT[band];
+    out[band] = Math.min(1, level);
+  }
+  return out;
+}
+
+/** Hook side: fold this frame's band levels into the bar being built. */
+export function pushAudioBandSample(history: AudioLevelHistory, bands: ArrayLike<number>): void {
+  for (let band = 0; band < AUDIO_LEVEL_BANDS; band++) {
+    const level = bands[band] ?? 0;
+    if (level > history.bandPeak[band]) history.bandPeak[band] = level;
+  }
+}
+
 /** Short attack, longer release: the painted live bar follows the level without flickering or snapping. */
 export function smoothLiveLevel(painted: number, target: number, frameDeltaMs: number): number {
   const dt = Math.min(MAX_ENVELOPE_FRAME_MS, Math.max(0, frameDeltaMs));
@@ -112,19 +225,26 @@ export function advanceAudioLevelHistory(
   frameDeltaMs: number,
 ): void {
   history.live = smoothLiveLevel(history.live, history.barPeak, frameDeltaMs);
+  for (let band = 0; band < AUDIO_LEVEL_BANDS; band++) {
+    history.bandLive[band] = smoothLiveLevel(history.bandLive[band], history.bandPeak[band], frameDeltaMs);
+  }
   history.scrollPx += Math.max(0, Math.floor(stepPx));
   const safePitch = Math.max(1, Math.floor(pitchPx));
   while (history.scrollPx >= safePitch) {
     history.levels.copyWithin(0, 1);
     history.levels[history.levels.length - 1] = history.live;
+    history.bands.copyWithin(0, AUDIO_LEVEL_BANDS);
+    history.bands.set(history.bandLive, history.bands.length - AUDIO_LEVEL_BANDS);
     history.scrollPx -= safePitch;
+    history.commits += 1;
     // The next bar starts empty; the painted bar carries across through the release.
     history.barPeak = 0;
+    history.bandPeak.fill(0);
   }
 }
 
 /**
- * How many device pixels to scroll on this frame. One CSS pixel per frame at
+ * How many device pixels to scroll on this frame. Two CSS pixels per frame at
  * 60 Hz; on faster displays the step lands every second (or third) frame so the
  * speed on screen stays the same and every step is identical.
  */
@@ -138,7 +258,7 @@ export function getAudioLevelScrollStep(
     Math.max(1, Math.round(AUDIO_LEVEL_SCROLL_BASE_FRAME_MS / Math.max(1, medianFrameMs))),
   );
   if (frameIndex % framesPerStep !== 0) return 0;
-  return Math.max(1, Math.round(devicePixelRatio));
+  return Math.max(1, Math.round(AUDIO_LEVEL_SCROLL_CSS_PX_PER_STEP * devicePixelRatio));
 }
 
 /** Median of the recent frame periods, so a single dropped frame cannot change the cadence. */
@@ -181,64 +301,4 @@ export function getAudioLevelHistoryLayout(
     // Committed bar k is inside while liveX - pitch * (k + 1) + barWidth > 0.
     visibleBars: Math.max(0, Math.ceil((liveX + barWidth) / pitch) - 1),
   };
-}
-
-/** One painted block of a bar: a horizontal band at a fixed place, filled as far as the level reaches. */
-export interface AudioLevelBarBlock {
-  /** Index of the block from the centre line outwards (0 = quiet third). */
-  block: number;
-  /** Top of the block's painted part, in device pixels. */
-  y: number;
-  /** Height of the painted part, in device pixels. */
-  height: number;
-}
-
-/** Number of stacked blocks in a full bar. */
-export const AUDIO_LEVEL_BAR_BLOCKS = 3;
-/** A full bar spans the whole canvas; the canvas itself is sized to the row's action buttons. */
-export const AUDIO_LEVEL_BAR_HEIGHT_SHARE = 1;
-const BAR_HEIGHT_SHARE = AUDIO_LEVEL_BAR_HEIGHT_SHARE;
-
-/**
- * Split a bar of `level` into its blocks. The bar is mirrored about the centre
- * line, so a full bar shows five pieces: amber, magenta, purple, magenta, amber.
- * Those five pieces are equal in height, which means the centre block is one
- * fifth of the full bar and each outer block two fifths (one fifth per side),
- * otherwise the single centre piece would look twice the size of the others.
- * Blocks keep their place and butt together with no gap; the block the level
- * ends in is cut at the level. The quiet block is never smaller than
- * `minHeightPx`, so silence still shows a mark. Returned in painting order,
- * centre first.
- */
-export function getAudioLevelBarBlocks(
-  level: number,
-  heightPx: number,
-  minHeightPx: number,
-): AudioLevelBarBlock[] {
-  const clamped = Math.min(1, Math.max(0, level));
-  const fullHalf = (heightPx * BAR_HEIGHT_SHARE) / 2;
-  // Five equal visual pieces: the centre block owns one, each outer block one per side.
-  const pieceHalf = fullHalf / (2 * AUDIO_LEVEL_BAR_BLOCKS - 1);
-  const bandStartOf = (block: number) => (block === 0 ? 0 : pieceHalf * (2 * block - 1));
-  const levelHalf = Math.max(minHeightPx / 2, clamped * fullHalf);
-  const centre = heightPx / 2;
-  const blocks: AudioLevelBarBlock[] = [];
-  for (let block = 0; block < AUDIO_LEVEL_BAR_BLOCKS; block++) {
-    const bandStart = bandStartOf(block);
-    if (levelHalf <= bandStart) break;
-    const fillEnd = Math.min(levelHalf, bandStartOf(block + 1));
-    // Shared band boundaries round identically for both neighbours, so blocks stay contiguous.
-    const topStart = Math.round(centre - fillEnd);
-    const topEnd = Math.round(centre - bandStart);
-    if (block === 0) {
-      const bottom = Math.round(centre + fillEnd);
-      blocks.push({ block, y: topStart, height: Math.max(1, bottom - topStart) });
-      continue;
-    }
-    const height = topEnd - topStart;
-    if (height < 1) break;
-    blocks.push({ block, y: topStart, height });
-    blocks.push({ block, y: Math.round(centre + bandStart), height });
-  }
-  return blocks;
 }

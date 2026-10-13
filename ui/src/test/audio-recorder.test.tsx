@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
+import { getLedLaneGeometry, ledLaneColour } from "@/lib/led-lane-meter";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import {
   SPEAK_BACK_SPINNER_DELAY_MS,
@@ -9,6 +10,7 @@ import {
 } from "@/components/chat/SpeakBackButton";
 import type { AudioRecorderControls } from "@/hooks/useAudioRecorder";
 import {
+  createAudioBandGain,
   AUDIO_LEVEL_HISTORY_BARS,
   getAudioLevelHistoryLayout,
 } from "@/lib/audio-level-history";
@@ -817,26 +819,34 @@ describe("ComposerActionTooltip", () => {
 });
 
 describe("AudioRecorder history meter", () => {
-  it("paints the committed bars sliding left of the growing live bar", () => {
-    const fills: string[] = [];
+  it("paints the history as a lane of LED cubes: a row per band, the committed bars sliding left of the growing live bar", () => {
+    type Fill = { x: number; y: number; width: number; height: number; colour: string };
+    const rects: Fill[] = [];
+    const shapes: string[] = [];
     const context = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
       createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
       beginPath: vi.fn(),
-      fillRect: vi.fn(function (this: { fillStyle: string }, ..._rect: number[]) {
-        fills.push(this.fillStyle);
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(function (this: { fillStyle: string }) {
+        shapes.push(this.fillStyle);
+      }),
+      fillRect: vi.fn(function (this: { fillStyle: string }, x: number, y: number, width: number, height: number) {
+        rects.push({ x, y, width, height, colour: this.fillStyle });
       }),
       fillStyle: "",
+      globalAlpha: 1,
+      globalCompositeOperation: "source-over",
     };
-    const fillRect = context.fillRect;
     vi.spyOn(HTMLCanvasElement.prototype, "getContext")
       .mockReturnValue(context as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect")
-      .mockReturnValue({ width: 30, height: 32 } as DOMRect);
-    vi.spyOn(window, "getComputedStyle").mockReturnValue({
-      getPropertyValue: (property: string) => property.replace("--easy-swoosh-", ""),
-    } as unknown as CSSStyleDeclaration);
+      .mockReturnValue({ width: 60, height: 44 } as DOMRect);
+    // Dark text, so a light page: no glow.
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({ color: "rgb(28, 28, 33)" } as unknown as CSSStyleDeclaration);
     vi.stubGlobal("matchMedia", vi.fn(() => ({
       matches: false,
       addEventListener: vi.fn(),
@@ -846,15 +856,20 @@ describe("AudioRecorder history meter", () => {
     vi.stubGlobal("cancelAnimationFrame", vi.fn());
 
     const levels = new Float32Array(AUDIO_LEVEL_HISTORY_BARS);
-    levels[levels.length - 1] = 0.5;
-    levels[levels.length - 2] = 1;
+    const bands = new Float32Array(AUDIO_LEVEL_HISTORY_BARS * 3);
+    // The newest committed bar is all mid (a vowel); the one before it all treble (an "s").
+    bands.set([0, 0.8, 0], bands.length - 3);
+    bands.set([0, 0, 0.9], bands.length - 6);
     render(
       <AudioRecorder
         {...defaultInputDeviceProps}
         state={{
           phase: "recording",
           elapsed: 2,
-          waveform: { levels, current: 0.15, barPeak: 0.15, live: 0.15, scrollPx: 1 },
+          waveform: {
+            levels, bands, bandPeak: new Float32Array(3), bandLive: new Float32Array([0.5, 0, 0]),
+            commits: 40, bandGain: createAudioBandGain(), current: 0, barPeak: 0, live: 0, scrollPx: 2,
+          },
           streaming: false,
         }}
         controls={controls()}
@@ -873,45 +888,38 @@ describe("AudioRecorder history meter", () => {
       />,
     );
 
-    // The first paint frame scrolls one device pixel (dpr 1 here), then paints every
-    // committed bar inside the 30 px bitmap and the live bar last, all on whole pixels.
-    const layout = getAudioLevelHistoryLayout(30, 1, 2);
-    // Two pixels of the bar being built have slid in from behind the right edge.
-    expect(layout.liveX).toBe(30 - 2);
-    type Piece = { x: number; y: number; width: number; height: number; colour: string };
-    const pieces: Piece[] = fillRect.mock.calls.map(([x, y, width, height], i) => ({
-      x, y, width, height, colour: fills[i],
-    }));
-    const inside = Array.from({ length: layout.visibleBars }, (_, k) => k)
-      .filter((k) => layout.committedX(k) + layout.barWidth > 0).length;
-    expect(inside).toBe(7);
-    // A 1 px gap separates bars.
-    expect(layout.committedX(1) + layout.barWidth + 1).toBe(layout.committedX(0));
-    // Bars are stacks of blocks: a half bar is purple centre plus mirrored magenta
-    // pieces; a full bar adds the mirrored amber pieces; a quarter bar (below the
-    // 0.2 threshold of five equal pieces) is purple only.
-    const byX = (x: number) => pieces.filter((piece) => piece.x === x);
-    expect(byX(layout.committedX(0)).map((p) => p.colour)).toEqual(["purple", "magenta", "magenta"]);
-    expect(byX(layout.committedX(1)).map((p) => p.colour))
-      .toEqual(["purple", "magenta", "magenta", "amber", "amber"]);
-    expect(byX(layout.liveX).map((p) => p.colour)).toEqual(["purple"]);
-    expect(pieces.every((piece) => piece.width === 3
-      && Number.isInteger(piece.x) && Number.isInteger(piece.y) && Number.isInteger(piece.height)))
-      .toBe(true);
-    // Mirrored pieces sit symmetrically about the centre line, each block in its fixed place.
-    const [purpleHalf, magentaTop, magentaBottom] = byX(layout.committedX(0)) as [Piece, Piece, Piece];
-    expect(magentaTop.height).toBe(magentaBottom.height);
-    expect(magentaTop.y).toBe(32 - (magentaBottom.y + magentaBottom.height));
-    // Blocks butt together with no gap, and the first block is the same band in every bar.
-    expect(magentaTop.y + magentaTop.height).toBe(purpleHalf.y);
-    expect(byX(layout.committedX(1))[0]).toEqual({ ...purpleHalf, x: layout.committedX(1) });
+    // The first paint frame scrolls two device pixels on top of the two already
+    // scrolled, then paints the lane on whole pixels. The first paint is a still
+    // one for the springs, so every stack stands where its level puts it.
+    const layout = getAudioLevelHistoryLayout(60, 1, 4);
+    const g = getLedLaneGeometry(44, 1);
+    expect(layout.liveX).toBe(60 - 4);
+    expect(layout.pitch).toBe(g.pitch);
+    // Rows back to front are bass, mid and treble; each sits one depth step further left than the row behind.
+    const cubesAt = (x: number, row: number) =>
+      rects.filter((r) => r.x === x + (2 - row) * g.dx && r.width === g.cube && r.height > 1);
+    // The vowel stands in the middle row only, the "s" in the front row only, the live bar's bass in the back row only.
+    expect(cubesAt(layout.committedX(0), 1).length).toBeGreaterThan(0);
+    expect(cubesAt(layout.committedX(0), 2)).toHaveLength(0);
+    expect(cubesAt(layout.committedX(1), 2).length).toBeGreaterThan(0);
+    expect(cubesAt(layout.committedX(1), 1)).toHaveLength(0);
+    expect(cubesAt(layout.liveX, 0).length).toBeGreaterThan(0);
+    // Each band wears its own colour, and every cube of a band is the same colour however tall or loud.
+    const colourOf = (x: number, row: number) => cubesAt(x, row)[0].colour;
+    expect(new Set([colourOf(layout.committedX(0), 1), colourOf(layout.committedX(1), 2), colourOf(layout.liveX, 0)]).size).toBe(3);
+    expect(new Set(cubesAt(layout.committedX(0), 1).map((r) => r.colour)).size).toBe(1);
+    // Each bar keeps the colour it came out in: the live bar's bass is that bar's colour.
+    expect(colourOf(layout.liveX, 0)).toBe(`rgb(${ledLaneColour(0, false, 40).map(Math.round).join(",")})`);
+    // Every cube face is on whole pixels, and silent cells still show their unlit floor pixels.
+    expect(rects.every((r) => [r.x, r.y, r.width, r.height].every(Number.isInteger))).toBe(true);
+    expect(shapes.some((colour) => colour.startsWith("rgba(28,28,33"))).toBe(true);
+    // Nothing outside the cubes: no glow or haze.
+    expect(rects.some((r) => r.width > g.cube)).toBe(false);
+    expect(context.globalCompositeOperation).toBe("source-over");
     const canvas = screen.getByTestId("recorder-meter").querySelector("canvas") as HTMLCanvasElement;
     expect(canvas.style.transform).toBe("");
     expect(context.createLinearGradient).not.toHaveBeenCalled();
-    // The full bar reaches both edges of a canvas that is sized like the Send button.
-    const fullBar = byX(layout.committedX(1));
-    expect(Math.min(...fullBar.map((p) => p.y))).toBe(0);
-    expect(Math.max(...fullBar.map((p) => p.y + p.height))).toBe(32);
-    expect(canvas).toHaveClass("h-8", "min-h-[36px]", "sm:min-h-0");
+    // A little taller than the row's buttons, so the cubes have room to stack.
+    expect(canvas).toHaveClass("h-11");
   });
 });
