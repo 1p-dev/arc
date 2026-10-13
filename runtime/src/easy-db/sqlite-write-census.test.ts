@@ -473,6 +473,21 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "gateway/usage-db/schema.ts": { store: "easy.db", route: "sync" },
   "media-understanding/audio-transcript-checkpoints.ts": { store: "easy.db", route: "sync" },
   "migrations/index.ts": { store: "easy.db", route: "sync" },
+  "migrations/2026-10-09-ui-cards-recipes.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "boot-once: drops the five template tables and copies each card's recipe name into ui_instances.recipe_json, inside the migration runner's own transaction, before any handler or run exists.",
+  },
+  "ui-cards/channels/deliveries.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "the card deliveries to channels (ui_card_deliveries): one small row write per projected card or settle, on the gateway's easy.db connection; operator-paced, a handful per answered card.",
+  },
+  "ui-cards/store.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's easy.db connection; operator- and agent-paced, not a hot loop.",
+  },
   "migrations/2026-09-30-memory-space-workspace-gap-resume.ts": {
     store: "easy.db",
     route: "sync",
