@@ -265,7 +265,8 @@ export async function startGatewaySidecars(params: {
   }
 
   // The helper-chat lineage sweep fills rootKey, leadKey, depth and chatKind on
-  // the projection rows that predate them, in bounded chunks with a yield
+  // the projection rows that predate them, and corrects a filled row whose
+  // chain across the whole store says otherwise, in bounded chunks with a yield
   // between chunks, well after the boot tail. A finished sweep writes a done
   // marker, so every later boot is one meta read; a reindex re-arms it. The
   // session store is one database per state dir, so the default agent's path
@@ -288,7 +289,7 @@ export async function startGatewaySidecars(params: {
       .then((summary) => {
         if (summary.chunks > 0) {
           (params.log.info ?? params.log.warn)(
-            `lineage backfill: ${summary.projected} row(s) projected from ${summary.scanned} in ${summary.chunks} chunk(s), ${summary.elapsedMs}ms`,
+            `lineage backfill: ${summary.projected} row(s) projected (${summary.corrected} corrected) from ${summary.scanned} in ${summary.chunks} chunk(s), ${summary.elapsedMs}ms`,
           );
         }
       })

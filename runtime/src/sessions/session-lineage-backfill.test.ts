@@ -238,9 +238,12 @@ describe("lineage backfill", () => {
     expect(again.chunks).toBe(0);
   });
 
-  it("never overwrites a projection that is already filled", async () => {
+  it("never overwrites a filled projection with a chain it cannot walk to the top", async () => {
+    // The lead's row is gone from the store, so the chain proves nothing above
+    // it, and the spawn-time projection (written while the chain was whole)
+    // stands. A chain that IS walkable corrects a filled row: see
+    // session-lineage-cross-store.test.ts.
     seed({
-      "agent:main:chat:lead": entry({ updatedAt: 1 }),
       "agent:main:subagent:a": entry({ updatedAt: 2, spawnedBy: "agent:main:chat:lead" }),
     });
     getChatCatalogDb()

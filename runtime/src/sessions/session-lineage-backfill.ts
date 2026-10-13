@@ -8,7 +8,16 @@ import { sqlParams } from "../easy-db/orchestration-store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { chatKindSqlCase } from "./session-kind.js";
-import { isTeamExcludedSessionKey, MAX_LINEAGE_DEPTH, leadKeyOf } from "./session-lineage.js";
+import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
+import {
+  isTeamExcludedSessionKey,
+  leadKeyOf,
+  type LineageEntryReader,
+  MAX_LINEAGE_DEPTH,
+  type ResolvedLineage,
+  resolveEntryLineage,
+  resolveLineageChain,
+} from "./session-lineage.js";
 
 /**
  * The lead of a chat, honouring the team rules.
@@ -21,7 +30,8 @@ function teamLeadKeyOf(sessionKey: string, entry: Parameters<typeof leadKeyOf>[0
 }
 
 /**
- * Fill helper-chat lineage on chats that predate it.
+ * Fill helper-chat lineage on chats that predate it, and correct what an
+ * earlier sweep got wrong.
  *
  * New chats are stamped at spawn, so this exists only for the rows already in a
  * tenant's store. ai.host.example.com alone holds thousands of job and passthrough
@@ -45,11 +55,21 @@ const log = createSubsystemLogger("session-lineage-backfill");
 // namespace. v1 (0.3.238) walked the default agent's namespace only and wrote
 // its done marker, so on a multi-agent install every helper spawned by another
 // agent stayed a depth-0 chat and the strip showed no team (ai.host.example.com: 26 of
-// a chat's 27 helpers, across 9 namespaces). The versioned key makes every
-// install sweep once more; the second pass writes nothing.
+// a chat's 27 helpers, across 9 namespaces).
+// v3: a lead is looked up across the whole store, not only in the chunk in
+// hand, and a filled row the chain disproves is corrected. v2 rooted a chat at
+// any lead outside its chunk and only ever filled empty rows, so a chain that
+// crosses agents came out a level short for good: on mai, REMOVE NOTES sat at
+// depth 1 under the coordinator job that opened it, and its four helpers at 2,
+// when the job is itself a helper of a main-agent chat (2026-10-13). It
+// writes what the runtime projects on session_start, a row's own stamp
+// included, so no turn can undo a correction; a stamp the live chain
+// disproves is counted and logged, not overwritten.
+// Each version's key makes every install sweep once more; the second pass
+// writes nothing.
 const META_PREFIX = "session_lineage_backfill";
-const CURSOR_KEY = `${META_PREFIX}:v2:cursor`;
-const DONE_KEY = `${META_PREFIX}:v2:done`;
+const CURSOR_KEY = `${META_PREFIX}:v3:cursor`;
+const DONE_KEY = `${META_PREFIX}:v3:done`;
 
 function cursorKeyFor(storePath: string): string {
   return `${CURSOR_KEY}:${sessionStoreNamespace(storePath)}`;
@@ -59,17 +79,48 @@ function cursorKeyFor(storePath: string): string {
  *  on a slow disk, large enough that 10k rows is a low tens of chunks. */
 export const DEFAULT_LINEAGE_BACKFILL_CHUNK = 200;
 
+/** How many keys the log names when stamps disagree with their chain. */
+const STALE_STAMP_SAMPLE = 5;
+
 export type LineageBackfillChunkResult = {
+  /** Rows read, unreadable ones included: the cursor moves past those too. */
   scanned: number;
-  /** Rows whose projection actually changed. */
+  /** Rows whose projection actually changed, corrections included. */
   projected: number;
+  /** Of those, rows that were already filled and the chain proved wrong. */
+  corrected: number;
+  /**
+   * Helpers whose own stamp in sessions.db the live chain disproves. Written
+   * as stamped all the same, since the runtime projects the stamp on every
+   * session_start; listed so the log can name them.
+   */
+  staleStamps: string[];
   nextOffset: number;
   done: boolean;
 };
 
+/**
+ * The answers a sweep remembers between rows, one map per kind of walk: a
+ * trusted walk stops at a stamp and a live one climbs past it, so their
+ * answers differ exactly where a stamp is wrong.
+ */
+export type LineageBackfillMemo = {
+  /** What the runtime projects: the walks behind every write. */
+  trusted: Map<string, ResolvedLineage>;
+  /** The chain itself, ignoring stamps: what a stamp is checked against. */
+  live: Map<string, ResolvedLineage>;
+};
+
+export function createLineageBackfillMemo(): LineageBackfillMemo {
+  return { trusted: new Map(), live: new Map() };
+}
+
 export type LineageBackfillSummary = {
   scanned: number;
   projected: number;
+  corrected: number;
+  /** Helpers whose own stamp the live chain disproves (see the chunk result). */
+  staleStamps: number;
   chunks: number;
   elapsedMs: number;
   resumedFrom: number;
@@ -131,80 +182,32 @@ export function readLineageBackfillCursor(storePath: string): number {
 }
 
 /**
- * Resolve a chat's root and depth by climbing its lead chain.
- *
- * Memoised across the whole sweep, which is what keeps this cheap: a team
- * shares one root, so the second and every later member of a team is a map hit
- * rather than a climb. Capped at MAX_LINEAGE_DEPTH, and a cycle resolves to the
- * deepest key proven rather than looping.
+ * A row's own stamp, when it carries both halves: the stamp the runtime
+ * trusts, and the one the sweep checks against the live chain.
  */
-function resolveLineage(
-  key: string,
-  lookup: (key: string) => SessionEntry | undefined,
-  memo: Map<string, { rootKey: string; depth: number }>,
-): { rootKey: string; depth: number } {
-  const cached = memo.get(key);
-  if (cached) {
-    return cached;
-  }
-  const chain: string[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined = key;
-  let resolved: { rootKey: string; depth: number } | undefined;
-
-  while (cursor && chain.length <= MAX_LINEAGE_DEPTH) {
-    const hit = memo.get(cursor);
-    if (hit) {
-      resolved = hit;
-      break;
-    }
-    if (seen.has(cursor)) {
-      // A cycle. Treat the key we entered on as its own root: wrong, but
-      // bounded and stable, and it keeps a corrupt chain out of a real team.
-      resolved = { rootKey: cursor, depth: 0 };
-      break;
-    }
-    seen.add(cursor);
-    const entry = lookup(cursor);
-    const lead = teamLeadKeyOf(cursor, entry ?? null);
-    const storedRoot = typeof entry?.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
-    if (storedRoot) {
-      resolved = { rootKey: storedRoot, depth: chain.length + 1 };
-      break;
-    }
-    if (!lead) {
-      resolved = { rootKey: cursor, depth: 0 };
-      break;
-    }
-    chain.push(cursor);
-    cursor = lead;
-  }
-
-  if (!resolved) {
-    // Ran past the depth cap. The deepest key proven is the best root available
-    // and the cap is the depth; both are stable across repeat runs.
-    resolved = { rootKey: cursor ?? key, depth: MAX_LINEAGE_DEPTH };
-  }
-
-  // Walk back down stamping every link, so a team of N costs one climb, not N.
-  let depth = resolved.depth;
-  for (let i = chain.length - 1; i >= 0; i -= 1) {
-    depth = Math.min(depth + 1, MAX_LINEAGE_DEPTH);
-    memo.set(chain[i], { rootKey: resolved.rootKey, depth });
-  }
-  const answer = memo.get(key) ?? resolved;
-  memo.set(key, answer);
-  return answer;
+function stampedLineageOf(entry: SessionEntry): { rootKey: string; depth: number } | null {
+  const root = typeof entry.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
+  const depth =
+    typeof entry.spawnDepth === "number" && Number.isFinite(entry.spawnDepth) && entry.spawnDepth > 0
+      ? Math.min(Math.trunc(entry.spawnDepth), MAX_LINEAGE_DEPTH)
+      : 0;
+  return root && depth > 0 ? { rootKey: root, depth } : null;
 }
 
 export function backfillLineageChunk(params: {
   storePath: string;
   offset: number;
   chunkSize?: number;
-  memo?: Map<string, { rootKey: string; depth: number }>;
+  memo?: LineageBackfillMemo;
+  /**
+   * Reads a row this chunk does not hold. The store-wide point read by
+   * default, which finds each key in its own agent's namespace.
+   */
+  readEntry?: LineageEntryReader;
 }): LineageBackfillChunkResult {
   const chunkSize = Math.max(1, params.chunkSize ?? DEFAULT_LINEAGE_BACKFILL_CHUNK);
-  const memo = params.memo ?? new Map<string, { rootKey: string; depth: number }>();
+  const memo = params.memo ?? createLineageBackfillMemo();
+  const readOutside = params.readEntry ?? readLeadEntryFromStore;
   // Oldest-first: a stable order, so an offset cursor still points at the same
   // place after a restart. Newest-first would shift every row under the cursor
   // the moment any chat is touched.
@@ -218,20 +221,35 @@ export function backfillLineageChunk(params: {
   for (const row of page.rows) {
     seenEntries.set(row.sessionKey, row.entry);
   }
-  // Deliberately not a store read per hop: the sweep resolves within the chunk
-  // it already holds. A lead outside the chunk resolves to itself as root,
-  // which groups the pair correctly for the two-level teams that are almost all
-  // of them, and the memo carries roots forward across chunks.
-  const lookup = (key: string): SessionEntry | undefined => seenEntries.get(key);
+  // The chunk first, then one point query in the lead's own store. A lead is
+  // often in another agent's namespace or an earlier chunk, and v2's
+  // chunk-only lookup rooted the chat at that lead, a level short for every
+  // chain deeper than two. The memo is shared across the sweep, so each lead
+  // is read once however many helpers it has.
+  const lookup: LineageEntryReader = (key) => seenEntries.get(key) ?? readOutside(key);
 
   const db = getChatCatalogDb();
-  const update = db.prepare(
+  // Both statements write only when the value differs, so `changes` counts real
+  // changes and a second run writes nothing at all.
+  const fill = db.prepare(
     `UPDATE session_index
         SET leadKey = ?, rootKey = ?, depth = ?
-      WHERE sessionKey = ? AND (rootKey IS NULL OR depth = 0)`,
+      WHERE sessionKey = ? AND (rootKey IS NULL OR depth = 0)
+        AND (leadKey IS NOT ? OR rootKey IS NOT ? OR depth IS NOT ?)`,
+  );
+  // A filled helper row the chain disproves. Only for a proven lineage: a row
+  // whose chain is broken keeps what its spawner projected, which was written
+  // while the chain was whole.
+  const correct = db.prepare(
+    `UPDATE session_index
+        SET leadKey = ?, rootKey = ?, depth = ?
+      WHERE sessionKey = ? AND depth >= 1
+        AND (leadKey IS NOT ? OR rootKey IS NOT ? OR depth IS NOT ?)`,
   );
 
   let projected = 0;
+  let corrected = 0;
+  const staleStamps: string[] = [];
   // One transaction per chunk, not one per row. Unbatched, each UPDATE is its
   // own implicit transaction and pays a durability round trip: the first
   // measurement of this sweep on the 10k fixture spent 58 seconds and over a
@@ -242,17 +260,65 @@ export function backfillLineageChunk(params: {
   db.exec("BEGIN");
   try {
     for (const row of page.rows) {
+      const key = row.sessionKey;
       const entry = row.entry;
       // Through the shared rule, NOT leadKeyOf directly: a scheduled run
       // started from a chat carries spawnedBy, and reading it here would file
       // thousands of nightly runs as that chat's helpers. This is exactly the
       // drift one derivation exists to prevent, and it is only caught because
       // the rule is asserted rather than assumed.
-      const lead = teamLeadKeyOf(row.sessionKey, entry);
-      const lineage = lead ? resolveLineage(row.sessionKey, lookup, memo) : { rootKey: row.sessionKey, depth: 0 };
-      const changed = update.run(...sqlParams(lead ?? null, lineage.rootKey, lineage.depth, row.sessionKey));
-      if (Number(changed.changes ?? 0) > 0) {
+      const lead = teamLeadKeyOf(key, entry);
+      if (!lead) {
+        const changed = fill.run(...sqlParams(null, key, 0, key, null, key, 0));
+        if (Number(changed.changes ?? 0) > 0) {
+          projected += 1;
+        }
+        continue;
+      }
+      // The row in hand is the truth about itself. A memo entry for its key,
+      // left by an earlier row's walk through it, can predate a lead it has
+      // gained since (a patch may set spawnedBy once, and that moves the row
+      // to the end of this order): answered from the memo, such a row came out
+      // a depth-0 root with a lead, and the kinds pass then took it out of its
+      // team. Dropped here, and set again below from the row itself.
+      memo.trusted.delete(key);
+      memo.live.delete(key);
+      // What the next session_start projects for this row, the row's own
+      // stamp included, so a turn can never undo what this writes. A helper
+      // comes out at depth 1 or more, whatever the memo holds.
+      const lineage = resolveEntryLineage({ sessionKey: key, entry, read: lookup, memo: memo.trusted });
+      if (lineage.proven) {
+        memo.trusted.set(key, { rootKey: lineage.rootKey, depth: lineage.depth, proven: true });
+      }
+      const values = [lead, lineage.rootKey, lineage.depth] as const;
+      const filled = fill.run(...sqlParams(...values, key, ...values));
+      if (Number(filled.changes ?? 0) > 0) {
         projected += 1;
+      } else if (lineage.proven) {
+        const fixed = correct.run(...sqlParams(...values, key, ...values));
+        if (Number(fixed.changes ?? 0) > 0) {
+          projected += 1;
+          corrected += 1;
+        }
+      }
+      // A stamp is trusted above, not proven right. Check it against the
+      // chain itself and name it when the chain disproves it: rewriting
+      // sessions.db is not this sweep's to do (the patch gate keeps a stamp
+      // immutable), and correcting the catalogue alone would split the team.
+      const stamp = stampedLineageOf(entry);
+      if (stamp) {
+        const above = resolveLineageChain({
+          sessionKey: lead,
+          read: (k) => (k === key ? entry : lookup(k)),
+          memo: memo.live,
+        });
+        if (above.proven) {
+          const live = { rootKey: above.rootKey, depth: Math.min(above.depth + 1, MAX_LINEAGE_DEPTH) };
+          memo.live.set(key, { ...live, proven: true });
+          if (live.rootKey !== stamp.rootKey || live.depth !== stamp.depth) {
+            staleStamps.push(key);
+          }
+        }
       }
     }
     db.exec("COMMIT");
@@ -265,11 +331,16 @@ export function backfillLineageChunk(params: {
     throw err;
   }
 
-  const done = page.rows.length < chunkSize;
+  // By rows read, not rows parsed: a row whose data is unreadable is left out
+  // of `page.rows`, and counting that short page as the last one ended the
+  // namespace there, leaving every row after it unswept for good.
+  const done = page.scanned < chunkSize;
   return {
-    scanned: page.rows.length,
+    scanned: page.scanned,
     projected,
-    nextOffset: params.offset + page.rows.length,
+    corrected,
+    staleStamps,
+    nextOffset: params.offset + page.scanned,
     done,
   };
 }
@@ -410,14 +481,17 @@ export async function runLineageBackfill(params: {
 }): Promise<LineageBackfillSummary> {
   const startedAt = Date.now();
   const storePaths = params.storePaths ?? (params.storePath ? [params.storePath] : []);
-  const memo = new Map<string, { rootKey: string; depth: number }>();
+  const memo = createLineageBackfillMemo();
   const resumedFrom = storePaths.length > 0 ? readLineageBackfillCursor(storePaths[0]) : 0;
   let scanned = 0;
   let projected = 0;
+  let corrected = 0;
+  let staleStamps = 0;
+  const staleStampSample: string[] = [];
   let chunks = 0;
 
   if (isLineageBackfillDone() || storePaths.length === 0) {
-    return { scanned: 0, projected: 0, chunks: 0, elapsedMs: 0, resumedFrom };
+    return { scanned: 0, projected: 0, corrected: 0, staleStamps: 0, chunks: 0, elapsedMs: 0, resumedFrom };
   }
 
   let stoppedEarly = false;
@@ -436,6 +510,9 @@ export async function runLineageBackfill(params: {
       });
       scanned += chunk.scanned;
       projected += chunk.projected;
+      corrected += chunk.corrected;
+      staleStamps += chunk.staleStamps.length;
+      staleStampSample.push(...chunk.staleStamps.slice(0, STALE_STAMP_SAMPLE - staleStampSample.length));
       chunks += 1;
       offset = chunk.nextOffset;
       writeMeta(cursorKey, String(offset));
@@ -467,8 +544,18 @@ export async function runLineageBackfill(params: {
 
   const elapsedMs = Date.now() - startedAt;
   log.info(
-    `lineage backfill: scanned ${scanned}, projected ${projected}, ${chunks} chunk(s) across ${storePaths.length} namespace(s) in ${elapsedMs}ms` +
+    `lineage backfill: scanned ${scanned}, projected ${projected} (${corrected} corrected), ${chunks} chunk(s) across ${storePaths.length} namespace(s) in ${elapsedMs}ms` +
       (resumedFrom > 0 ? ` (resumed from ${resumedFrom})` : ""),
   );
-  return { scanned, projected, chunks, elapsedMs, resumedFrom };
+  if (staleStamps > 0) {
+    // Not corrected, deliberately: the stamp is in sessions.db, every runtime
+    // read trusts it, and the patch gate keeps it immutable. Named so a tenant
+    // with wrong stamps shows up, rather than its teams quietly sitting under
+    // the wrong root.
+    log.warn(
+      `lineage backfill: ${staleStamps} helper chat(s) carry a stamped root or depth that their chain disproves; ` +
+        `kept as stamped, since the runtime projects the stamp (e.g. ${staleStampSample.join(", ")})`,
+    );
+  }
+  return { scanned, projected, corrected, staleStamps, chunks, elapsedMs, resumedFrom };
 }

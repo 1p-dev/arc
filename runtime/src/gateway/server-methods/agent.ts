@@ -60,6 +60,7 @@ import {
 import type { ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { loadSessionMetaPoint } from "../../sessions/session-files.js";
+import { readLeadEntryFromStore } from "../../sessions/session-lineage-stamp.js";
 import { lineageFromEntry } from "../../sessions/session-lineage.js";
 import { announceSessionSettingsChange, type SessionSettingsDelta } from "../../sessions/settings-change.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
@@ -179,7 +180,7 @@ function recordChatGeneration(params: {
       sessionId: params.sessionId,
       agentId: params.agentId,
       easySessionVersion: params.easySessionVersion,
-      lineage: lineageFromEntry(params.sessionKey, current),
+      lineage: lineageFromEntry(params.sessionKey, current, readLeadEntryFromStore),
     });
   } catch (err) {
     params.warn(`session-index: chat generation not recorded: ${formatForLog(err)}`);

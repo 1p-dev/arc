@@ -105,11 +105,16 @@ export function stampEntryLineage(params: { sessionKey: string; entry: SessionEn
 
   // Read the lead only when something is actually missing. A row already
   // stamped -- which every row is after its first write -- costs no query.
+  // An unstamped lead climbs on to the first stamped ancestor or the root, one
+  // point query per hop: without that, a helper of a helper whose own lead
+  // predates the stamps was stamped with that lead's lead as its root, for
+  // good, since a stamp is immutable (mai, 2026-10-13).
   const needsLeadEntry = storedDepth === undefined || !storedRoot;
   const lineage = lineageUnder({
     sessionKey,
     leadKey: lead,
     leadEntry: needsLeadEntry ? (readLeadEntryFromStore(lead) ?? null) : null,
+    read: needsLeadEntry ? readLeadEntryFromStore : undefined,
   });
   if (!lineage.isHelper) {
     // A team-excluded chat -- a scheduled or flow run, an API chat -- carries

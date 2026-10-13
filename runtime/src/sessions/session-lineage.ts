@@ -84,35 +84,219 @@ export function leadKeyOf(entry: LineageFields | null | undefined): string | nul
 }
 
 /**
- * Read the lineage a row already carries.
+ * Reads one chat's own row, wherever it lives; undefined when the store holds
+ * no such row.
  *
- * Falls back rather than lying when the row predates the lineage fields: a row
- * with a lead but no stored depth is a helper at depth 1 (its true depth is
- * unknown until the backfill reaches it, and 1 is the shallowest it can be),
- * and a row with no lead is its own root at depth 0. So a store that has never
- * been backfilled still answers "is this a helper" correctly, which is the
- * question the sidebar filter asks; only the exact level is provisional.
+ * Injected rather than imported so this module stays the pure rule: the
+ * store-backed reader is `readLeadEntryFromStore` in session-lineage-stamp.ts,
+ * which reads each key from its OWN agent's store, because a team crosses
+ * agents.
  */
-export function lineageFromEntry(sessionKey: string, entry: LineageFields | null | undefined): SessionLineage {
-  const key = sessionKey.trim();
+export type LineageEntryReader = (sessionKey: string) => LineageFields | null | undefined;
+
+/** A chat's place in its chain, as a walk of the chain proved it. */
+export type ResolvedLineage = {
+  rootKey: string;
+  depth: number;
+  /**
+   * True when the walk reached a real top: a row with no lead, or (when stamps
+   * are trusted) an ancestor stamped with its own root and depth. False when it
+   * stopped at a row the store does not hold, at a cycle, or at the depth cap:
+   * the answer is then the best available, not the truth.
+   */
+  proven: boolean;
+};
+
+function storedDepthOf(entry: LineageFields | null | undefined): number | null {
+  return typeof entry?.spawnDepth === "number" && Number.isFinite(entry.spawnDepth) && entry.spawnDepth > 0
+    ? Math.min(Math.trunc(entry.spawnDepth), MAX_LINEAGE_DEPTH)
+    : null;
+}
+
+/**
+ * Walk a chat's lead chain to its root, reading each row through `read`.
+ *
+ * The one chain walk. The runtime paths and the lineage sweep's writes use it
+ * with `trustStamps`, so a chain stops at the first ancestor that already
+ * knows its root; the sweep's stamp check uses it without, because a stamp is
+ * what that check is testing. The sweep passes a `memo` shared across the
+ * run, so a team of N costs one climb rather than N. A memo holds the answers
+ * of one setting of `trustStamps` only, so the sweep keeps one per setting.
+ *
+ * It exists because a lead is NOT always one hop below the root. A team chat
+ * crosses agents and stores: on mai, `agent:main:subagent:a2a-...` (REMOVE
+ * NOTES) was opened by the coordinator job `agent:coordinator:subagent:job-...`,
+ * itself opened by `agent:main:flowdown-realworld-postfix-...`. Rooting a chat
+ * at its lead, which every path did when the lead's row was out of reach, put
+ * REMOVE NOTES at depth 1 under the job and its four helpers at depth 2, so the
+ * job's team missed it and its lead chain missed the real root (2026-10-13).
+ *
+ * Bounded: at most MAX_LINEAGE_DEPTH + 1 reads, and a cycle resolves to the
+ * key it came back to rather than looping.
+ */
+export function resolveLineageChain(params: {
+  sessionKey: string;
+  read: LineageEntryReader;
+  trustStamps?: boolean;
+  memo?: Map<string, ResolvedLineage>;
+}): ResolvedLineage {
+  const start = params.sessionKey.trim();
+  const memo = params.memo;
+  const cached = memo?.get(start);
+  if (cached) {
+    return cached;
+  }
+  const chain: string[] = [];
+  const seen = new Set<string>();
+  let cursor = start;
+  let resolved: ResolvedLineage | undefined;
+
+  while (!resolved) {
+    const hit = memo?.get(cursor);
+    if (hit) {
+      resolved = hit;
+      break;
+    }
+    if (seen.has(cursor)) {
+      // A cycle. The key we came back to stands as the root: wrong, but
+      // bounded and stable, and it keeps a corrupt chain out of a real team.
+      resolved = { rootKey: cursor, depth: 0, proven: false };
+      break;
+    }
+    if (chain.length > MAX_LINEAGE_DEPTH) {
+      // Past the cap. The deepest key reached is the best root available and
+      // the cap is the depth; both are stable across repeat runs.
+      resolved = { rootKey: cursor, depth: MAX_LINEAGE_DEPTH, proven: false };
+      break;
+    }
+    seen.add(cursor);
+    const entry = params.read(cursor);
+    if (!entry) {
+      // A lead the store no longer holds. It is the top of what can be proven.
+      // Not memoised: a row this reader cannot find may still be swept in its
+      // own right, and must not then read as a missing root.
+      resolved = { rootKey: cursor, depth: 0, proven: false };
+      break;
+    }
+    const lead = isTeamExcludedSessionKey(cursor) ? null : leadKeyOf(entry);
+    if (!lead || lead === cursor) {
+      resolved = { rootKey: cursor, depth: 0, proven: true };
+      memo?.set(cursor, resolved);
+      break;
+    }
+    if (params.trustStamps) {
+      const stampedRoot = trimmed(entry.rootSessionKey);
+      const stampedDepth = storedDepthOf(entry);
+      if (stampedRoot && stampedDepth !== null) {
+        resolved = { rootKey: stampedRoot, depth: stampedDepth, proven: true };
+        break;
+      }
+    }
+    chain.push(cursor);
+    cursor = lead;
+  }
+
+  // Walk back down setting every link, so the next member of the team is a
+  // memo hit. `resolved` is the lineage of the last key reached.
+  let answer = resolved;
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    answer = {
+      rootKey: resolved.rootKey,
+      depth: Math.min(answer.depth + 1, MAX_LINEAGE_DEPTH),
+      proven: resolved.proven,
+    };
+    memo?.set(chain[i], answer);
+  }
+  return answer;
+}
+
+/** A row's lineage as the runtime projects it, and whether it is proven. */
+export type EntryLineage = SessionLineage & {
+  /**
+   * True for a row's own full stamp (root and depth) and for a chain walked to
+   * a real top (see ResolvedLineage). False for a guess: a chain cut short, a
+   * stamp without its depth, or a helper with no reader to climb with.
+   */
+  proven: boolean;
+};
+
+/**
+ * The lineage a row carries: the one derivation behind lineageFromEntry, so
+ * behind every session_start projection, and behind the lineage sweep.
+ *
+ * Shared so the sweep can never write a lineage that the next session_start
+ * projects differently. A sweep that walked past a stamp the runtime trusts
+ * was undone on each row as the row got a turn, while its teammates kept the
+ * sweep's root, and readSessionTeam's `rootKey = ? AND leadKey = ?` then split
+ * the team (review of the v3 sweep, 2026-10-13).
+ *
+ * A row stamped with its root keeps it. A row with a lead and no stamp -- every
+ * chat that predates the lineage fields -- climbs its chain through `read` when
+ * the caller passes one, so a helper two or more levels down still lands under
+ * its real root. The climb starts at the lead, never at the row: a `memo` entry
+ * for the row's own key can predate a lead the row has gained since, and the
+ * row in hand is the truth about itself.
+ *
+ * Without a reader it falls back rather than lying: a row with a lead but no
+ * stored depth is a helper at depth 1 (1 is the shallowest it can be), rooted
+ * at its lead, and a row with no lead is its own root at depth 0. So a caller
+ * that cannot read the store still answers "is this a helper" correctly, which
+ * is the question the sidebar filter asks; only the exact level and root are
+ * provisional, and every caller that writes the catalogue passes a reader.
+ *
+ * A helper's depth is never below 1, whatever the chain or the memo holds.
+ */
+export function resolveEntryLineage(params: {
+  sessionKey: string;
+  entry: LineageFields | null | undefined;
+  read?: LineageEntryReader;
+  /** Trusted-walk answers shared across a sweep (see resolveLineageChain). */
+  memo?: Map<string, ResolvedLineage>;
+}): EntryLineage {
+  const key = params.sessionKey.trim();
+  const entry = params.entry;
   const lead = isTeamExcludedSessionKey(key) ? null : leadKeyOf(entry);
   if (!lead) {
-    return { leadKey: null, rootKey: key, depth: 0, isHelper: false };
+    return { leadKey: null, rootKey: key, depth: 0, isHelper: false, proven: true };
   }
   const storedRoot = trimmed(entry?.rootSessionKey);
-  const storedDepth =
-    typeof entry?.spawnDepth === "number" && Number.isFinite(entry.spawnDepth) && entry.spawnDepth > 0
-      ? Math.min(Math.trunc(entry.spawnDepth), MAX_LINEAGE_DEPTH)
-      : null;
+  const storedDepth = storedDepthOf(entry);
+  const read = params.read;
+  if (!storedRoot && read) {
+    const above = resolveLineageChain({
+      sessionKey: lead,
+      read: (k) => (k === key ? entry : read(k)),
+      trustStamps: true,
+      memo: params.memo,
+    });
+    return {
+      leadKey: lead,
+      rootKey: above.rootKey,
+      depth: Math.min(above.depth + 1, MAX_LINEAGE_DEPTH),
+      isHelper: true,
+      proven: above.proven,
+    };
+  }
   return {
     leadKey: lead,
-    // An unbackfilled helper roots at its lead: wrong only for a chain deeper
-    // than two, and it still groups the chat with somebody rather than
-    // stranding it as its own root, which would put it back in the sidebar.
+    // Rooting at the lead is wrong for a chain deeper than two, but it still
+    // groups the chat with somebody rather than stranding it as its own root,
+    // which would put it back in the sidebar.
     rootKey: storedRoot ?? lead,
     depth: storedDepth ?? 1,
     isHelper: true,
+    proven: storedRoot !== null && storedDepth !== null,
   };
+}
+
+/** Read the lineage a row already carries; see resolveEntryLineage. */
+export function lineageFromEntry(
+  sessionKey: string,
+  entry: LineageFields | null | undefined,
+  read?: LineageEntryReader,
+): SessionLineage {
+  const { leadKey, rootKey, depth, isHelper } = resolveEntryLineage({ sessionKey, entry, read });
+  return { leadKey, rootKey, depth, isHelper };
 }
 
 /**
@@ -127,12 +311,14 @@ export function lineageFromEntry(sessionKey: string, entry: LineageFields | null
  *
  * `leadEntry` is the lead's own row when the caller already holds it, which
  * every spawner does. Passing null is safe and costs correctness only for a
- * chain deeper than two: the child then roots at its lead.
+ * chain deeper than two: the child then roots at its lead. `read` lets an
+ * unstamped lead climb to its real root instead (see lineageFromEntry).
  */
 export function lineageUnder(params: {
   sessionKey: string;
   leadKey: string | null | undefined;
   leadEntry?: LineageFields | null;
+  read?: LineageEntryReader;
 }): SessionLineage {
   const key = params.sessionKey.trim();
   const lead = isTeamExcludedSessionKey(key) ? null : trimmed(params.leadKey);
@@ -141,7 +327,7 @@ export function lineageUnder(params: {
     // is its root, so the team query never has a null case to special-case.
     return { leadKey: null, rootKey: key, depth: 0, isHelper: false };
   }
-  const leadLineage = lineageFromEntry(lead, params.leadEntry);
+  const leadLineage = lineageFromEntry(lead, params.leadEntry, params.read);
   const depth = Math.min(leadLineage.depth + 1, MAX_LINEAGE_DEPTH);
   return {
     leadKey: lead,

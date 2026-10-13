@@ -19,6 +19,7 @@ import { recordSessionCompactionPolicy } from "./context-usage.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 import { loadSessionMeta, loadSessionMetaPoint } from "./session-files.js";
 import { indexTranscriptMessage } from "./session-index-message.js";
+import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { lineageFromEntry } from "./session-lineage.js";
 import { reconcileAuthoritativeSessionTitle, setAuthoritativeSessionTitle } from "./session-title-authority.js";
 
@@ -107,8 +108,11 @@ export function installSessionIndexHooks(api: EasyPluginApi): void {
       unsupportedUsageSessions.delete(sessionKey);
       // Projected from the entry the guard above has already point-read, so
       // the sidebar can filter helper chats in SQL without this hook adding a
-      // read to a turn path.
-      const lineage = lineageFromEntry(sessionKey, meta);
+      // read to a turn path. The reader is used only by a helper with no
+      // stamped root (one that predates the stamps), which climbs to its real
+      // root instead of re-projecting its lead as the root over a row the
+      // lineage sweep corrected.
+      const lineage = lineageFromEntry(sessionKey, meta, readLeadEntryFromStore);
       const titleCandidate = sessionIndexOnStart({
         sessionKey,
         sessionId,
