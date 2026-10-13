@@ -1,6 +1,6 @@
 # Building and releasing
 
-This page covers building each part of Easy from a checkout, the container images a release produces, and how a published release reaches a customer's installation.
+This page covers building each part of Player One from a checkout, the container images a release produces, and how a published release reaches a customer's installation.
 
 Deployment and hosting operations are private and are not documented here. The public story stops where the images are published: registries, hosts, clusters and the platform that rolls an installation onto a new build are not part of this documentation.
 
@@ -128,7 +128,7 @@ Every image build is triggered by a tag push or run by hand. A plain `v*` tag re
 | UI (Build) | `.github/workflows/ui-build.yml` | The UI image from `Dockerfile.ui` | `v*`, `ui-v*`, manual |
 | Search Indexer (Build) | `.github/workflows/search-indexer-build.yml` | The search indexer, context `services/search-indexer` | `v*`, `search-v*`, manual |
 | Voice Bot (Build) | `.github/workflows/voice-bot-build.yml` | The voice bot, context `services/voice-bot` | `v*`, `voice-v*`, manual |
-| Easy Vault (Build) | `.github/workflows/easy-vault-build.yml` | The static credential broker from `services/vault` | Pushes and pull requests touching `services/vault/**`, manual, and as a called job of the runtime build |
+| Player One Vault (Build) | `.github/workflows/easy-vault-build.yml` | The static credential broker from `services/vault` | Pushes and pull requests touching `services/vault/**`, manual, and as a called job of the runtime build |
 | claw-code (Build & Publish) | `.github/workflows/claw-code-build.yml` | The `claw` CLI from the submodule | Pushes and pull requests touching `services/claw-code`, `.gitmodules` or the workflow, manual |
 | Checks (on demand) | `.github/workflows/checks.yml` | Nothing. Typecheck, runtime suite, UI lint and tests, cross-project unit suite | Manual only |
 

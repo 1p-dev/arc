@@ -64,7 +64,7 @@ The runtime image installs that stack behind the `EASY_INSTALL_BROWSER` build ar
 
 ## Downloads
 
-A download made in the visible window lands on the Easy machine, in a per-session folder under `Easy Downloads` inside the profile directory. It is not on the person's device yet.
+A download made in the visible window lands on the Player One machine, in a per-session folder under `Player One Downloads` inside the profile directory. It is not on the person's device yet.
 
 `GET /v1/browser-login/<token>/status` lists the session's completed regular files and `/downloads/<name>` streams one as an attachment. The script injected into the proxied viewer (`runtime/src/browser/novnc-clipboard-bridge.ts`) polls that list and starts a local save for each new file; where the viewing browser blocks it, **Save downloaded file** in the noVNC tray or **Save N** in the preview pill does it by hand. Agents get `downloadDir` and each file's `sourcePath` back, so a file can reach a workspace directly.
 

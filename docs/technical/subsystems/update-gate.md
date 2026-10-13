@@ -69,7 +69,7 @@ The directive then stops on the next turn, but the screen does not vanish undern
 
 ## Ways out
 
-**Skip update** opens a confirmation headed **Skip this update?**, warning that skipping may leave Easy partly updated, then calls `update.skip`. The ordering is the design: `skipUpdateGate` derives both versions server side, prepends `Update from X -> Y was skipped and must be resumed as soon as possible.` to main's `AGENTS.md`, and only then records `operator-deferred` and advances the marker. A failed reminder write leaves the gate open and surfaces the error; the method is idempotent on retry.
+**Skip update** opens a confirmation headed **Skip this update?**, warning that skipping may leave Player One partly updated, then calls `update.skip`. The ordering is the design: `skipUpdateGate` derives both versions server side, prepends `Update from X -> Y was skipped and must be resumed as soon as possible.` to main's `AGENTS.md`, and only then records `operator-deferred` and advances the marker. A failed reminder write leaves the gate open and surfaces the error; the method is idempotent on retry.
 
 Asking the assistant to skip in chat reaches the same place through `site_admin`, and `update.clear` remains a last-ditch exit. `EASY_UPDATE_GATE` set to `off`, `skip`, `disabled`, `false` or `0` disables the directive and the status read for a whole installation; a typo leaves the gate on, because failing towards a visible update is the safe direction. The skill still works there, so an operator on a disabled host can ask for the updates to be run by hand.
 

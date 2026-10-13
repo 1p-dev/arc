@@ -10,6 +10,6 @@ If you are documenting a feature for customers, edit it on that branch of `agenc
 
 ## What is still here
 
-- [Technical documentation](technical/README.md): the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host Easy.
+- [Technical documentation](technical/README.md): the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host Player One.
 
 Two supporting files are also kept: `images/`, because the repository README uses the logo files in it, and `_check.mjs`, which is the link and style checker for the technical pages. Run it with `node docs/_check.mjs`.

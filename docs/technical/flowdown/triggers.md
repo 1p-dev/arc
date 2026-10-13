@@ -77,7 +77,7 @@ A one-shot URL is minted inside a running artefact with `rt.webhook.register({ex
 
 Two switches gate all of it (`runtime/src/flowdown/runtime/capabilities.ts`). `EASY_PUBLIC_URL` must name the externally reachable base URL, or no URL can be minted and `flow.runtime.capabilities` reports `webhooks.available: false` with the reason. `hooks.enabled` must be true in configuration, or nothing answers on the path. The compiler checks both before picking a webhook template.
 
-Easy's persistent agent hooks are a separate feature sharing the path. They are served at `hooks.path`, `/hooks` by default, and on the public `/webhooks` prefix too, which is what tenant ingress routes; names the runtime owns resolve first and anything else falls through untouched. They run an agent turn rather than starting a flow run: see [Scheduling and webhooks](../subsystems/scheduling.md).
+Player One's persistent agent hooks are a separate feature sharing the path. They are served at `hooks.path`, `/hooks` by default, and on the public `/webhooks` prefix too, which is what tenant ingress routes; names the runtime owns resolve first and anything else falls through untouched. They run an agent turn rather than starting a flow run: see [Scheduling and webhooks](../subsystems/scheduling.md).
 
 ## Where triggers appear
 

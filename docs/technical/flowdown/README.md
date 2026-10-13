@@ -4,7 +4,7 @@ This page explains how [Flows](https://docs.host.example.com/parts/flows/) works
 
 Flowdown is the name of both the language and the runtime that executes it. Customers meet it as flows; on technical pages the language is Flowdown and the component that runs a flow is the Flowdown runtime, part of the wider [runtime](../runtime/README.md).
 
-A flow is a Markdown file that describes a business process in ordinary language. The file is not the program. A compile job turns it into an executable artefact, the runtime starts and supervises that artefact as a separate process, and the artefact calls back into Easy for the parts only Easy can do: agent judgement, human approval, notifications, saved results.
+A flow is a Markdown file that describes a business process in ordinary language. The file is not the program. A compile job turns it into an executable artefact, the runtime starts and supervises that artefact as a separate process, and the artefact calls back into Player One for the parts only Player One can do: agent judgement, human approval, notifications, saved results.
 
 That split is the design. Control flow is settled before the flow ever runs and belongs to ordinary software, so a run is repeatable and its record complete; judgement is delegated to a model only where the source asks for it. The source stays business-readable, and the linter exists to prove it is clear enough to compile without guessing.
 

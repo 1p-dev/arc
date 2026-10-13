@@ -1,10 +1,10 @@
-# Easy MCP server
+# Player One MCP server
 
-This page explains how a coding harness connects to Easy over MCP. On screen it is Admin > Communications > MCP (`/admin/mcp`), and its keys are on the MCP tab of Admin > Security > API keys (`/admin/api-keys/mcp`).
+This page explains how a coding harness connects to Player One over MCP. On screen it is Admin > Communications > MCP (`/admin/mcp`), and its keys are on the MCP tab of Admin > Security > API keys (`/admin/api-keys/mcp`).
 
-A coding harness (Claude Code, Codex, Cursor, VS Code, or any other MCP client) reaches an installation at one address, `<installation>/mcp`, with one API key. Through it the harness talks to Easy's agents, reads their chats, answers the decisions waiting for the operator, notifies the operator, searches Easy's memory, and takes on work Easy's agents leave for it. Everything goes through that one endpoint and that one key: no second login, and nothing to install on the harness's computer.
+A coding harness (Claude Code, Codex, Cursor, VS Code, or any other MCP client) reaches an installation at one address, `<installation>/mcp`, with one API key. Through it the harness talks to Player One's agents, reads their chats, answers the decisions waiting for the operator, notifies the operator, searches Player One's memory, and takes on work Player One's agents leave for it. Everything goes through that one endpoint and that one key: no second login, and nothing to install on the harness's computer.
 
-This is the opposite direction to [Coding harness](coding-harness.md), where Easy drives a coding CLI over ACP. Here the harness drives Easy.
+This is the opposite direction to [Coding harness](coding-harness.md), where Player One drives a coding CLI over ACP. Here the harness drives Player One.
 
 ## The endpoint
 
@@ -26,8 +26,8 @@ On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the ru
    claude mcp add --transport http easy https://<installation>/mcp --header "Authorization: Bearer <key>"
    ```
 
-   A client that only runs local (stdio) servers goes through `npx mcp-remote <installation>/mcp --header "Authorization: Bearer <key>"`. Easy ships no stdio package.
-3. The operator pastes the setup prompt from the MCP page into the harness. The harness calls `setup` and saves the Easy skill (see below).
+   A client that only runs local (stdio) servers goes through `npx mcp-remote <installation>/mcp --header "Authorization: Bearer <key>"`. Player One ships no stdio package.
+3. The operator pastes the setup prompt from the MCP page into the harness. The harness calls `setup` and saves the Player One skill (see below).
 
 Making the key also makes a contact: channel `mcp`, address the key id (`ak_...`), the key's name, an agent the operator verified (`ensureChannelContact` in `runtime/src/gateway/server-methods/api-keys.ts`). That contact is who the harness is in chats, participants and Contacts. Revoking the key leaves the contact, so history stays attributed; a new key is a new contact.
 
@@ -64,18 +64,18 @@ Without `mcp.owner`, a harness turn is a non-owner turn: owner-only tools stay o
 
 With `mcp.owner` (Owner on the page), `resolveSessionOwnerAuthority` treats a `remote_peer` turn from `sourceChannel: "mcp"` as the owner, with source `delegated`, when the key is live and carries the scope. The key is read at dispatch (`runtime/src/gateway/mcp-owner-delegation.ts`), so revoking it also covers turns already queued. The tag then says `acting for the operator`, the message may steer a running turn, and a delegated turn never stamps the session as owned. An A2A peer never passes this arm.
 
-## Easy leaves work for a harness
+## Player One leaves work for a harness
 
-The harness stays passive. The operator starts it and says "connect to Easy and watch"; the harness reads its `inbox` when it chooses and answers with `chat_send`. Easy never starts or pushes to a harness. The chat is the inbox, and nothing new is stored:
+The harness stays passive. The operator starts it and says "connect to Player One and watch"; the harness reads its `inbox` when it chooses and answers with `chat_send`. Player One never starts or pushes to a harness. The chat is the inbox, and nothing new is stored:
 
 1. An agent sends with the ordinary `message` tool (shown to the model as `oc_message`): channel `mcp`, target the harness's key id. The `contacts-manage` skill tells agents how.
 2. The `mcp` channel is a bundled extension, `runtime/extensions/mcp`, whose send delivers nothing. The delivery mirror every channel send runs writes the message as the agent's row in `agent:<sender>:mcp:default:direct:<key id, lowercased>`. The chat belongs to the agent that sent (`SENDER_OWNED_OUTBOUND_CHANNELS` in `runtime/src/infra/outbound/outbound-session.ts`), so the answer wakes the agent that asked.
 3. `inbox(after?)` calls `inbox.read` (`runtime/src/gateway/server-methods/inbox.ts`): rows from anyone but the harness, in its `mcp` chats and in the chats it started with `chat_start`, after an opaque cursor. A row shows once it is two seconds old, so a write in flight is read next time rather than skipped. Without a cursor it answers what is waiting: what others said after the harness last spoke in each chat, within seven days.
 4. The harness answers with `chat_send` into that chat, through the door above. The agent's next turn sees the answer as the harness speaking.
 
-## setup and the Easy skill
+## setup and the Player One skill
 
-`setup` (`runtime/src/mcp-server/tools/setup.ts`) is open to every key and calls no runtime method. It answers who the harness is (the key's name, its contact handle, its scopes, whether it acts as the operator), what it may and may not do in plain words, its tools, the installation's address and Easy version, and the Easy skill: name, version, a short sha-256, where each harness keeps skills, and the text. The harness writes the file; the server writes nothing on the client.
+`setup` (`runtime/src/mcp-server/tools/setup.ts`) is open to every key and calls no runtime method. It answers who the harness is (the key's name, its contact handle, its scopes, whether it acts as the operator), what it may and may not do in plain words, its tools, the installation's address and Player One version, and the Player One skill: name, version, a short sha-256, where each harness keeps skills, and the text. The harness writes the file; the server writes nothing on the client.
 
 The skill ships once, as `runtime/assets/docs/mcp-harness/SKILL.md`. Read it there; it is not repeated here. Its version is `metadata.version` in its own front matter and nowhere else, so a saved copy carries its version.
 

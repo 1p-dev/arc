@@ -2,7 +2,7 @@
 
 This page explains the search behind [Memory](https://docs.host.example.com/parts/memory/) and [It remembers](https://docs.host.example.com/can-do/it-remembers/).
 
-Easy keeps two indexes over the same content and one tool that reads them together. Fold is the semantic index: text is embedded and found by meaning. The chat index is the keyword index, a SQLite FTS5 table. An agent chooses neither, because `context_search` fans out to both and to the live catalogues beside them.
+Player One keeps two indexes over the same content and one tool that reads them together. Fold is the semantic index: text is embedded and found by meaning. The chat index is the keyword index, a SQLite FTS5 table. An agent chooses neither, because `context_search` fans out to both and to the live catalogues beside them.
 
 ## What Fold is
 
@@ -117,7 +117,7 @@ Deploying the search stack is [Search deployment](../operate/search.md).
 
 ## When indexing fails
 
-Fold calls the runtime without a model field, so its work resolves through generic passthrough; if that route exhausts its fallback chain with nothing available, indexing stops with no visible cause. The failure is therefore raised rather than logged. `reportImplicitPassthroughModelFailure` in `runtime/src/gateway/passthrough-model-alert.ts` emits one aggregate `agent_end` event carrying `terminal`, `failureReason` and `implicitModel`, and the hook in `runtime/src/gateway/passthrough-hooks.ts` turns it into a critical Site Assist notification whose **Fix with Easy** action opens the Help panel with a repair prompt.
+Fold calls the runtime without a model field, so its work resolves through generic passthrough; if that route exhausts its fallback chain with nothing available, indexing stops with no visible cause. The failure is therefore raised rather than logged. `reportImplicitPassthroughModelFailure` in `runtime/src/gateway/passthrough-model-alert.ts` emits one aggregate `agent_end` event carrying `terminal`, `failureReason` and `implicitModel`, and the hook in `runtime/src/gateway/passthrough-hooks.ts` turns it into a critical Site Assist notification whose **Fix with Player One** action opens the Help panel with a repair prompt.
 
 The alert is narrow by design: a request naming a model stays silent, `agent:passthrough` included, as do provider test sessions keyed `agent:passthrough:test:<provider>/<model>`; a `dedupeKey` holds one pending alert at a time.
 

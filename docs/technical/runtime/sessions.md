@@ -65,7 +65,7 @@ Where the target already has a streaming run, delivery steers into it rather tha
 
 ## Compaction
 
-The default path is Easy-owned (`agents.defaults.compaction.mode: "safeguard"`); the mode `"default"` leaves compaction to the embedded agent.
+The default path is Player One-owned (`agents.defaults.compaction.mode: "safeguard"`); the mode `"default"` leaves compaction to the embedded agent.
 
 The trigger is demand-driven rather than a percentage of the window: compaction fires when the request genuinely cannot be assembled, on a provider overflow rejection or when the output-allowance guard raises `output_allowance_exhausted`. An estimated early trigger exists only when `agents.defaults.compaction.triggerTokens` is set. The cut lands at a safe seam, because a pending compaction throws `EasyCompactionSafeSeamPause` at the next pre-call boundary.
 

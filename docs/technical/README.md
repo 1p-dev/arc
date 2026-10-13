@@ -1,6 +1,6 @@
 # Technical documentation
 
-How Easy is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Easy does and how to use it, start at the [customer documentation](https://docs.host.example.com/).
+How Player One is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Player One does and how to use it, start at the [customer documentation](https://docs.host.example.com/).
 
 This documentation is being written. Pages marked as not yet written are listed so the shape is visible.
 
@@ -42,7 +42,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Update gate and release notes](subsystems/update-gate.md)
 - [Resource awareness](subsystems/resources.md)
 - [Coding harness](subsystems/coding-harness.md)
-- [Easy MCP server](subsystems/easy-mcp.md)
+- [Player One MCP server](subsystems/easy-mcp.md)
 - [Managed browser](subsystems/browser.md)
 - [UI cards](subsystems/ui-cards.md)
 
@@ -65,7 +65,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [Engram](memory/engram.md)
 - [Web UI architecture](ui/README.md)
 - [Services](services/README.md)
-- [Easy Rider](subsystems/easy-rider.md)
+- [Player One Rider](subsystems/easy-rider.md)
 
 ## Reference (Phase 3)
 
@@ -86,7 +86,7 @@ This documentation is being written. Pages marked as not yet written are listed 
 - [The scriptable provider](develop/scriptable-provider.md)
 - [Conventions and contributing](develop/contributing.md)
 - [Plugin migration status](develop/plugin-migration.md)
-- [Operating Easy](operate/README.md)
+- [Operating Player One](operate/README.md)
 - [Self-hosting](operate/self-hosting.md)
 - [Providers](operate/providers.md)
 - [Search deployment](operate/search.md)

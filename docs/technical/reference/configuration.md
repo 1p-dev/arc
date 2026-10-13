@@ -130,12 +130,12 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.defaults.compaction.reserveTokens` | integer |  | Token headroom reserved for reply generation and tool output after compaction runs. | next read |
 | `agents.defaults.compaction.reserveTokensFloor` | integer |  | Minimum floor enforced for reserveTokens in Pi compaction paths (0 disables the floor guard). | next read |
 | `agents.defaults.compaction.timeoutSeconds` | integer | `900` | Maximum time in seconds allowed for a single compaction operation before it is aborted. | next read |
-| `agents.defaults.compaction.triggerTokens` | integer |  | Optional projected-input token threshold for Easy-owned compaction. | next read |
+| `agents.defaults.compaction.triggerTokens` | integer |  | Optional projected-input token threshold for Player One-owned compaction. | next read |
 | `agents.defaults.compaction.truncateAfterCompaction` | boolean |  | Deprecated compatibility key. | next read |
 | `agents.defaults.contextPruning` | object |  |  | next read |
 | `agents.defaults.contextTokens` | integer |  |  | next read |
 | `agents.defaults.elevatedDefault` | `off` \| `on` \| `ask` \| `full` |  |  | next read |
-| `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Easy sessions. | next read |
+| `agents.defaults.embeddedPi` | object |  | Embedded Pi runner hardening controls for how workspace-local Pi settings are trusted and applied in Player One sessions. | next read |
 | `agents.defaults.embeddedPi.projectSettingsPolicy` | `trusted` \| `sanitize` \| `ignore` |  | How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is. | next read |
 | `agents.defaults.envelopeElapsed` | `on` \| `off` |  | Include elapsed time in message envelopes ("on" or "off"). | next read |
 | `agents.defaults.envelopeTimestamp` | `on` \| `off` |  | Include absolute timestamps in message envelopes ("on" or "off"). | next read |
@@ -250,11 +250,11 @@ The agent roster: the fallback agent id, the defaults every agent inherits, and 
 | `agents.list[].reasoningDefault` | `on` \| `off` \| `stream` |  | Optional per-agent default reasoning visibility (on\|off\|stream). | next read |
 | `agents.list[].runtime` | object |  | Optional runtime descriptor for this agent. | next read |
 | `agents.list[].runtime.acp` | object |  | ACP runtime defaults for this agent when runtime.type=acp. | next read |
-| `agents.list[].runtime.acp.agent` | string |  | Optional ACP harness agent id to use for this Easy agent. | next read |
+| `agents.list[].runtime.acp.agent` | string |  | Optional ACP harness agent id to use for this Player One agent. | next read |
 | `agents.list[].runtime.acp.backend` | string |  | Optional ACP backend override for this agent's ACP sessions (falls back to global acp.backend). | next read |
 | `agents.list[].runtime.acp.cwd` | string |  | Optional default working directory for this agent's ACP sessions. | next read |
 | `agents.list[].runtime.acp.mode` | `persistent` \| `oneshot` |  | Optional ACP session mode default for this agent (persistent or oneshot). | next read |
-| `agents.list[].runtime.type` | `embedded` | `Easy runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
+| `agents.list[].runtime.type` | `embedded` | `Player One runtime` | Runtime type for this agent: "embedded"   or "acp" (ACP harness defaults). | next read |
 | `agents.list[].sandbox` | object |  |  | next read |
 | `agents.list[].sandbox.browser.cdpSourceRange` | string |  | Per-agent override for CDP source CIDR allowlist. | next read |
 | `agents.list[].sandbox.browser.network` | string |  | Per-agent override for sandbox browser Docker network. | next read |
@@ -438,7 +438,7 @@ Which chat commands are available and how they are surfaced.
 | `commands.bashForegroundMs` | integer | `2000` | How long bash waits before backgrounding. | restart |
 | `commands.config` | boolean | `false` | Allow /config chat command to read/write config on disk. | restart |
 | `commands.debug` | boolean | `false` | Allow /debug chat command for runtime-only overrides. | restart |
-| `commands.mcp` | boolean | `false` | Allow /mcp chat command to manage Easy MCP server config under mcp.servers. | restart |
+| `commands.mcp` | boolean | `false` | Allow /mcp chat command to manage Player One MCP server config under mcp.servers. | restart |
 | `commands.native` | boolean \| `auto` | `auto` | Registers native slash/menu commands with channels that support command registration (Discord, Slack, Telegram). | restart |
 | `commands.nativeSkills` | boolean \| `auto` | `auto` | Registers native skill commands so users can invoke skills directly from provider command menus where supported. | restart |
 | `commands.ownerAllowFrom` | string \| number[] |  | Explicit owner allowlist for owner-only tools/commands. | restart |
@@ -529,7 +529,7 @@ Environment import from the login shell and explicit variable injection into the
 | `env.shellEnv` | object |  | Shell environment import controls for loading variables from your login shell during startup. | restart |
 | `env.shellEnv.enabled` | boolean |  | Enables loading environment variables from the user shell profile during startup initialization. | restart |
 | `env.shellEnv.timeoutMs` | integer |  | Maximum time in milliseconds allowed for shell environment resolution before fallback behavior applies. | restart |
-| `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Easy. | restart |
+| `env.vars` | record of string |  | Explicit key/value environment variable overrides merged into runtime process environment for Player One. | restart |
 | `env.vars.*` | string |  |  | restart |
 
 ## gateway
@@ -721,7 +721,7 @@ Which memory engine serves the memory tools.
 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
-| `memory.backend` | `builtin` \| `qmd` |  | Selects the global memory engine: "builtin" uses Easy memory internals, while "qmd" uses the QMD sidecar pipeline. | restart |
+| `memory.backend` | `builtin` \| `qmd` |  | Selects the global memory engine: "builtin" uses Player One memory internals, while "qmd" uses the QMD sidecar pipeline. | restart |
 | `memory.citations` | `auto` \| `on` \| `off` |  | Controls citation visibility in replies: "auto" shows citations when useful, "on" always shows them, and "off" hides them. | restart |
 | `memory.qmd` | object |  |  | restart |
 | `memory.qmd.command` | string | `resolved from PATH` | Sets the executable path for the `qmd` binary used by the QMD backend. | restart |
@@ -805,7 +805,7 @@ Provenance stamps written by the runtime on every config write. System managed; 
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `meta.lastTouchedAt` | string \| any |  | ISO timestamp of the last config write (auto-set). | next read |
-| `meta.lastTouchedVersion` | string |  | Auto-set when Easy writes the config. | next read |
+| `meta.lastTouchedVersion` | string |  | Auto-set when Player One writes the config. | next read |
 
 ## models
 
@@ -831,7 +831,7 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers.*.headers` | record of string \| SecretRef |  | Static HTTP headers merged into provider requests for tenant routing, proxy auth, or custom runtime requirements. | hot |
 | `models.providers.*.headers.*` | string \| SecretRef |  |  | hot |
 | `models.providers.*.imageBaseUrl` | string |  | Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat); image_generate and live model discovery prefer this when set, else fall back to baseUrl. | hot |
-| `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
+| `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Player One injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
 | `models.thinkingReplayByProvider` | record of boolean |  | Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. | hot |
 | `models.thinkingReplayByProvider.*` | boolean |  |  | hot |
@@ -1077,7 +1077,7 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.exec.cleanupMs` | integer |  |  | next read |
 | `tools.exec.host` | `sandbox` \| `gateway` \| `node` |  | Selects execution host strategy for shell commands, typically controlling local vs delegated execution environment. | next read |
 | `tools.exec.node` | string |  | Node binding configuration for exec tooling when command execution is delegated through connected nodes. | next read |
-| `tools.exec.nodeHost` | `allow` \| `deny` | `allow` | Whether an explicit host="node" may run on the user's Easy Rider computer whatever tools.exec.host is set to. | next read |
+| `tools.exec.nodeHost` | `allow` \| `deny` | `allow` | Whether an explicit host="node" may run on the user's Player One Rider computer whatever tools.exec.host is set to. | next read |
 | `tools.exec.nodeOutput` | object |  |  | next read |
 | `tools.exec.notifyOnExit` | boolean |  | When true (default), an ordinary interactive exec registers an in-memory completion callback after backgrounding. | next read |
 | `tools.exec.notifyOnExitEmptySuccess` | boolean |  | Deprecated compatibility setting. | next read |
@@ -1254,7 +1254,7 @@ State recorded by the last guided setup run. System managed; do not hand-edit.
 | `wizard.lastRunCommand` | string |  | Command invocation recorded for the latest wizard run to preserve execution context. | next read |
 | `wizard.lastRunCommit` | string |  | Source commit identifier recorded for the last wizard execution in development builds. | next read |
 | `wizard.lastRunMode` | `local` \| `remote` |  | Wizard execution mode recorded as "local" or "remote" for the most recent setup flow. | next read |
-| `wizard.lastRunVersion` | string |  | Easy version recorded at the time of the most recent wizard run on this config. | next read |
+| `wizard.lastRunVersion` | string |  | Player One version recorded at the time of the most recent wizard run on this config. | next read |
 
 ## How this page is produced
 

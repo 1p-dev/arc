@@ -1,6 +1,6 @@
 # Services
 
-Easy runs as one main process, the runtime, plus a small set of separate programs. Each has its own directory under `services/` in the repository. This page says what each one is, why it is separate, how the runtime reaches it, what it stores and what it needs to run.
+Player One runs as one main process, the runtime, plus a small set of separate programs. Each has its own directory under `services/` in the repository. This page says what each one is, why it is separate, how the runtime reaches it, what it stores and what it needs to run.
 
 They are not all the same kind of thing. Three are long-running services with an address of their own: the voice bot, the search indexer and the vault broker. Two are binaries baked into the runtime image that agents run as child processes, `easy-docs` and `claw`. The relay is a Cloudflare Worker the runtime never connects to.
 
@@ -129,7 +129,7 @@ State: shipped. It is used by workspace cloud sync, whose OAuth start path fails
 
 All of it: the runtime and the web UI behind something that routes HTTP to both, the vault broker, `easy-docs` and `claw` inside the runtime image, the voice bot, the search indexer, Fold with its Qdrant vector store, and the relay deployed once for every installation that uses it. Each backs a feature the product promises: voice, chat and workspace search, semantic memory search, workspace cloud sync.
 
-The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Easy.
+The runtime does start without one of them. The feature it backs then reports itself unconfigured on the matching Admin page and the rest keeps working, which is useful while a service is being repaired and is not a supported way to run Player One.
 
 ## Related
 

@@ -1,6 +1,6 @@
 # Self-hosting
 
-This page installs a complete Easy installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and Fold with its Qdrant vector store. It documents the compose files as they are in `ops/deploy/` today; the deployment layout is being reworked and this page will follow it. For what a customer meets afterwards, start at [Your installation](https://docs.host.example.com/parts/your-installation/).
+This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and Fold with its Qdrant vector store. It documents the compose files as they are in `ops/deploy/` today; the deployment layout is being reworked and this page will follow it. For what a customer meets afterwards, start at [Your installation](https://docs.host.example.com/parts/your-installation/).
 
 Use the compose route for anything you intend to keep. Running the runtime from source, on [Setting up a development environment](../develop/setup.md), is for editing the code; it reaches a chat without the services and leaves search, semantic memory and voice unconfigured.
 
@@ -8,7 +8,7 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 
 - A Linux host with Docker and the Compose plugin, git, and enough memory for the stack: the runtime, a headless Chromium it starts on demand, the indexer, Fold and Qdrant. Eight gigabytes is a sensible floor.
 - A hostname the browser can reach if this is more than a local trial, and a reverse proxy or DNS pointing it at the port you choose below.
-- An account with an AI provider to connect once the app is up. Nothing in Easy answers until one is connected, and the credential goes into the vault from the app rather than into a file.
+- An account with an AI provider to connect once the app is up. Nothing in Player One answers until one is connected, and the credential goes into the vault from the app rather than into a file.
 
 ## 1. Clone the repository
 
@@ -97,7 +97,7 @@ The runtime restarts, which drops any reply in flight and any flow run mid-step;
 
 ## Related
 
-- [Operating Easy](README.md), [Providers](providers.md), [Search deployment](search.md), [Health and troubleshooting](health.md)
+- [Operating Player One](README.md), [Providers](providers.md), [Search deployment](search.md), [Health and troubleshooting](health.md)
 - [Services](../services/README.md), for each service in depth
 - [Configuration](../runtime/configuration.md) and [Environment variables](../reference/environment.md)
 - [Building and releasing](../develop/build.md), for the images

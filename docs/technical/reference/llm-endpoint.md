@@ -1,6 +1,6 @@
 # The LLM endpoint
 
-This page is the reference behind [Use Easy from your own apps](https://docs.host.example.com/guides/llm-endpoint/); the capability it belongs to is [Build with it](https://docs.host.example.com/can-do/build-with-it/).
+This page is the reference behind [Use Player One from your own apps](https://docs.host.example.com/guides/llm-endpoint/); the capability it belongs to is [Build with it](https://docs.host.example.com/can-do/build-with-it/).
 
 The installation publishes three HTTP surfaces for external software: one that speaks the OpenAI wire and two that speak the Anthropic Messages wire. A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
 
@@ -333,7 +333,7 @@ The translating surface names models `provider/model`, and Claude Code drives on
     "options": [
       {
         "model": "google/gemini-3-flash-preview",
-        "label": "Gemini 3 Flash (via Easy)",
+        "label": "Gemini 3 Flash (via Player One)",
         "behavesAs": "claude-sonnet-4-6"
       }
     ]
@@ -351,10 +351,10 @@ An unmapped id also leaves Claude Code assuming a 200k context window for auto-c
 
 The endpoint is raw inference behind an authentication boundary. Every one of these is absent by construction, not by configuration:
 
-- No agent. No agent identity, no system prompt of Easy's, no instruction scopes.
+- No agent. No agent identity, no system prompt of Player One's, no instruction scopes.
 - No session or transcript. Nothing is created, nothing is resumed, nothing appears in chat history.
 - No memory, no Memory Spaces, no search.
-- No tools of Easy's own, and no server-side tool loop. Function tools you send are forwarded to the model and their calls come back to you to run.
+- No tools of Player One's own, and no server-side tool loop. Function tools you send are forwarded to the model and their calls come back to you to run.
 - No project, no workspace, no sandbox, no file access.
 - No state between calls. Send the full history every time.
 - No provider credentials of yours. The installation's own provider credentials are used and never returned.
@@ -410,4 +410,4 @@ Admin > LLM Endpoints advertises the proxy paths alone, and the customer guide p
 - [Protocol and connection](../runtime/protocol.md)
 - [Runtime RPC methods](rpc-methods.md)
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md)
-- Customer pages: [Use Easy from your own apps](https://docs.host.example.com/guides/llm-endpoint/) and [Build with it](https://docs.host.example.com/can-do/build-with-it/)
+- Customer pages: [Use Player One from your own apps](https://docs.host.example.com/guides/llm-endpoint/) and [Build with it](https://docs.host.example.com/can-do/build-with-it/)

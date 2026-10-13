@@ -48,7 +48,7 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Job context | model tail | the active job, orchestration agents |
 | Interrupts, in this order: open flow asks, open operator questions, recent large uploads, the low-disk safeguard directive and skill body, then the loop-break warning last | model tail (the asks, uploads and safeguard since v0.3.257, #867) | Flowdown pending asks, the operator channel's unanswered questions, the large-upload tracker, the cached safeguard state (default agent only), the failure-loop tracker |
 
-The per-computer Easy Rider lines are not in the prompt at all. A chat reads them in its transcript, as typed `rider-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/rider-lines.ts`, `runtime/src/infra/rider-session-lines.ts`, #810).
+The per-computer Player One Rider lines are not in the prompt at all. A chat reads them in its transcript, as typed `rider-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/rider-lines.ts`, `runtime/src/infra/rider-session-lines.ts`, #810).
 
 Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. And nothing on the model tail enters the system prompt at all: each part moves within a chat (job context whenever a task transitions, the surfaces on every attach and detach, the component versions with the voice tunnel, the safeguard with disk state), and anything moving inside the cached prefix invalidates everything behind it.
 

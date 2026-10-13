@@ -51,7 +51,7 @@ Choose the custom option, give it a name and a base URL, and pick the API type (
 
 ## The data terms confirmation
 
-A model provider handles the customer's data under its own terms, not Easy's, so every connect screen asks the customer to confirm that they have checked them. The box names the provider, and the wording differs a little by kind of connection: a subscription sign-in notes that consumer plans may use chats for training unless that is turned off with the provider, an API key notes that API accounts usually have their own commercial terms, and a custom endpoint speaks of whoever runs it. The wording is general on purpose. Easy does not state another company's terms as fact.
+A model provider handles the customer's data under its own terms, not Player One's, so every connect screen asks the customer to confirm that they have checked them. The box names the provider, and the wording differs a little by kind of connection: a subscription sign-in notes that consumer plans may use chats for training unless that is turned off with the provider, an API key notes that API accounts usually have their own commercial terms, and a custom endpoint speaks of whoever runs it. The wording is general on purpose. Player One does not state another company's terms as fact.
 
 | Behaviour | Detail |
 |---|---|
@@ -83,7 +83,7 @@ Environment variables are the older route and remain supported for hosts that mu
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `fal` | `FAL_KEY` |
 
-A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Easy Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). Easy Provider (`easy-voice`) is the one provider nobody connects: the platform links that key at boot, the provider reads Included, it transcribes voice notes and nothing else, and the Providers page never offers it ([Models, providers and routing](../subsystems/models.md) has the rule).
+A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). Player One Provider (`easy-voice`) is the one provider nobody connects: the platform links that key at boot, the provider reads Included, it transcribes voice notes and nothing else, and the Providers page never offers it ([Models, providers and routing](../subsystems/models.md) has the rule).
 
 A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
 

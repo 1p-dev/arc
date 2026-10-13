@@ -2,7 +2,7 @@
 
 This page explains how [Projects](https://docs.host.example.com/parts/projects/) works.
 
-A project is Easy's context boundary for one initiative. It groups chats and durable entities so that lists, search, prompt assembly and skill resolution show one body of work rather than everything on the installation. Projects belong to the runtime, and every installation has at least one.
+A project is Player One's context boundary for one initiative. It groups chats and durable entities so that lists, search, prompt assembly and skill resolution show one body of work rather than everything on the installation. Projects belong to the runtime, and every installation has at least one.
 
 ## The project record
 

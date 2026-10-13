@@ -25,7 +25,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 
 | Tool | Purpose | Kind | Toolsets | Groups | Limits |
 |---|---|---|---|---|---|
-| `a2a_connections` | Manage connections to agents on other Easy instances. | deferred | - | main | - |
+| `a2a_connections` | Manage connections to agents on other Player One instances. | deferred | - | main | - |
 | `agent_chat` | Persistent typed agent chat | core | - | coordinator, main, worker | - |
 | `agent_create` | Provision a new agent with workspace and bootstrap files. | deferred | `agent-admin` | main | - |
 | `agent_delete` | Safely remove an agent from the platform (the ONLY sanctioned delete path, never edit openclaw.json by hand). | deferred | `agent-admin` | main | - |
@@ -42,7 +42,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `chat_folders` | List and organise the current Project's chats in nested sidebar folders, including paging, assignment, reparenting, ordering and safe subtree deletion. | core | `project-admin-set`, `project-set` | coordinator, main, worker | - |
 | `chat_info` | Identify the CURRENT chat/session this agent is running in. | deferred | `job-debug` | coordinator, main, worker | - |
 | `cli_mirror` | Run a workspace CLI command and/or tail a workspace file, mirroring output into this session as it is produced. | deferred | - | coordinator, main, worker | - |
-| `connections` | Set up and manage tenant-owned external connections through Easy, including Google Workspace OAuth | core | `agent-admin` | main | - |
+| `connections` | Set up and manage tenant-owned external connections through Player One, including Google Workspace OAuth | core | `agent-admin` | main | - |
 | `contact_lists_manage` | Create, rename, describe, list, or delete CONTACT LISTS, the named directories that own contacts. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `contacts_manage` | Add, update, list, or remove people (and their channels) in a contacts directory. | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `context_connections` | Inspect and manage which agents, shared Memory Spaces, standalone Workspaces and standalone Fold sources apply to a project. | deferred | - | coordinator, main, worker | - |
@@ -76,8 +76,8 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `flowdown_scan_scripts` | Static scan of helper scripts a flow shells out to (Check 1 + Check 3 from the pre-flight contract). | deferred | `flowdown-coordinator` | coordinator, main, worker | - |
 | `fold_indexing` | Pause or resume background indexing for one search index or all accessible indexes, or queue indexing for one index. | deferred | - | main | - |
 | `fold_relocate` | Move a memory system's Fold project to a new on-disk location WITHOUT re-indexing, preserves every memory, vector and embedding. | deferred | - | main | - |
-| `fold_sources` | List and manage explicitly added custom Fold sources for an Easy project. | deferred | - | coordinator, main, worker | - |
-| `fold_status` | Check one Fold search index or every accessible index Easy knows about. | deferred | - | main | - |
+| `fold_sources` | List and manage explicitly added custom Fold sources for a Player One project. | deferred | - | coordinator, main, worker | - |
+| `fold_status` | Check one Fold search index or every accessible index Player One knows about. | deferred | - | main | - |
 | `forge_pack_open` | Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). | deferred | `agent-admin` | main | - |
 | `gateway` | Restart, apply config, or run updates on the running runtime process | core | - | main | - |
 | `hosting` | (Formerly named host_site, if earlier turns or memories mention host_site, this is the same tool.) Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. | deferred | - | coordinator, main, worker | - |
@@ -95,7 +95,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `job_workspace_repair` | Check and repair broken workspace links on a job. | deferred | `job-admin` | coordinator, main | - |
 | `judge` | Ask a connected judgment model (TypeSafe Jev) typed questions about a piece of text and get probabilities back. | core | - | coordinator, main, worker | - |
 | `list_flows` | Enumerate Flowdown source files across workspaces. | deferred | `flowdown-coordinator` | coordinator, main | - |
-| `logs_query` | Query current or historical ranges from the same bounded Easy runtime and plugin log source shown on the System Logs page. | deferred | `job-debug` | coordinator, main, worker | - |
+| `logs_query` | Query current or historical ranges from the same bounded Player One runtime and plugin log source shown on the System Logs page. | deferred | `job-debug` | coordinator, main, worker | - |
 | `memory_get` | Read memory files | core | - | main, worker | - |
 | `memory_search` | Semantic search | core | - | main, worker | - |
 | `memory_system_attach_fold` | Make a registered memory system searchable, and REPAIR a broken binding. | deferred | - | main | - |
@@ -114,7 +114,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `oc_acp_test` | Run ONE bounded ACP turn against a coding harness via acpx and report whether it actually works, surfacing the REAL error on failure (e.g. | deferred | `agent-admin` | main | - |
 | `oc_acpx_setup` | Turn on the bundled acpx runtime for a managed coding harness the safe way: idempotently enable plugins.allow/entries.acpx + the acp config block via the sanctioned config writer, prepare the harness-specific auth bridge, then report... | deferred | `agent-admin` | main | - |
 | `oc_active_runs` | List the agent runs the runtime currently tracks as in-flight. | deferred | `sessions` | coordinator, main, worker | - |
-| `oc_agents_list`<br>core id `agents_list` | Authoritative roster of Easy agents for teammate and task dispatch, each with role, domain and a one-line description. | core | - | coordinator, main, worker | - |
+| `oc_agents_list`<br>core id `agents_list` | Authoritative roster of Player One agents for teammate and task dispatch, each with role, domain and a one-line description. | core | - | coordinator, main, worker | - |
 | `oc_browser`<br>core id `browser` | Control a browser (status/start/stop/profiles/tabs/snapshot/screenshot/actions) | core | `web` | coordinator, main, worker | - |
 | `oc_context_usage` | Current prompt/window plus provider token use for the last reply and since compaction (`tokenUsage`; legacy sessions are unsupported). | deferred | - | coordinator, main, sandbox, support, worker | floor |
 | `oc_cron`<br>core id `cron` | Manage runtime cron jobs (status/list/add/update/remove/run/wake) | core | - | main, worker | - |
@@ -167,7 +167,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `providers` | Connect an AI provider using a permanent native credentialRef returned by secure browser capture. | deferred | `agent-admin` | main | - |
 | `providers_info` | List every configured model provider on this instance and the signed-in account behind each OAuth subscription, the raw onboard.status data (email, branded plan, org, rate tier, and the full per-provider `details` bag). | deferred | `models-providers` | main | - |
 | `read` | Read file contents | core | - | coordinator, main, sandbox, support, worker | floor |
-| `remote_send` | Send a message to the other side of this chat: whoever on another Easy instance is in it. | deferred | - | sandbox | floor |
+| `remote_send` | Send a message to the other side of this chat: whoever on another Player One instance is in it. | deferred | - | sandbox | floor |
 | `routing` | The Model Router: which models serve which work on this instance (rules match on agent, surface, voice, task, job, flow, channel, and scope; first match wins; each route is a complete ordered chain of primary + fallbacks; the default chain... | deferred | `models-providers` | main | - |
 | `run_complete` | Mark a run as done with a summary and report downstream runs unblocked by completion. | deferred | `coordinator-control`, `job-runs` | coordinator, main | - |
 | `run_create` | Create a planned run for a job without starting execution. | deferred | `job-runs` | coordinator, main | - |
@@ -219,7 +219,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `tool_retire` | Soft-delete a dynamic tool. | deferred | - | main | - |
 | `tool_secret_delete` | Remove a secret slot. | deferred | - | main | - |
 | `tool_secret_list` | Return the list of secret slot names currently registered, with createdAt / lastUsedAt / description. | deferred | - | main | - |
-| `tool_secret_set` | Attach an existing Easy Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. | deferred | - | main | - |
+| `tool_secret_set` | Attach an existing Player One Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. | deferred | - | main | - |
 | `tool_test` | Preview or execute a dynamic tool against sample input. | deferred | - | main | - |
 | `tool_update` | Replace an existing dynamic tool's definition. | deferred | - | main | - |
 | `tools_list` | Show your current tool visibility config (force-loaded, hinted) plus every toolset you can promote. | deferred | - | coordinator, main, worker | - |
@@ -305,7 +305,7 @@ A group is the template an operator picks for an agent. It resolves to a `profil
 |---|---|---|
 | `coder`<br>Coder (legacy)<br>deprecated | Deprecated alias for Worker. Kept to avoid churn on existing agents. New agents should use Worker. Resolves to the `coding` profile plus an `alsoAllow` list. | 120 |
 | `coordinator`<br>Coordinator | Orchestrates jobs, delegates to workers, manages workspaces and runs. File/shell tools (read/write/edit/apply_patch/exec/process) are loadable on demand via tools_load (exec-approval gated at runtime), not force-loaded. No provisioning. Resolves to the `messaging` profile plus an `alsoAllow` list. | 137 |
-| `engram`<br>Engram | Reserved Memory Space sleep agent. Easy supplies and clamps its complete native tool surface. Resolves to an exclusive `allow` list. | none |
+| `engram`<br>Engram | Reserved Memory Space sleep agent. Player One supplies and clamps its complete native tool surface. Resolves to an exclusive `allow` list. | none |
 | `main`<br>Main | Operator agent. Full catalogue minus worker task-lifecycle tools (task_claim/complete/fail/submit_plan/log/session_digest). Resolves to the `full` profile plus an `alsoAllow` list. Denies `session_digest`, `task_add`, `task_attach`, `task_claim`, `task_complete`, `task_drop`, `task_fail`, `task_link_session`, `task_log`, `task_retry`, `task_submit_plan`. | 209 |
 | `passthrough`<br>Passthrough | Deny all tools. Used for bare relays with no agent logic. Denies `*`. | none |
 | `support`<br>Support (public) | Reduced toolset for customer-facing agents. No shell execution, file mutation, agent/job control or internal search. Non-sandboxed support agents retain caller-scoped exec recovery. Resolves to an exclusive `allow` list plus a separate sandbox allowlist. | 15 |

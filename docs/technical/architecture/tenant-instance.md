@@ -2,11 +2,11 @@
 
 This page explains what is inside [Your installation](https://docs.host.example.com/parts/your-installation/).
 
-One installation is one customer's whole copy of Easy: a runtime process, a handful of companion services, and two directory trees that hold everything the customer owns. There is no shared database behind it and no central store any of it is derived from. Copy the two trees and you have moved the installation.
+One installation is one customer's whole copy of Player One: a runtime process, a handful of companion services, and two directory trees that hold everything the customer owns. There is no shared database behind it and no central store any of it is derived from. Copy the two trees and you have moved the installation.
 
 ## Two roots, not one
 
-Easy keeps state in two roots. They are the same directory on bare metal and different mounts in a container, which is why a path that behaves correctly on a laptop proves nothing about a hosted deployment.
+Player One keeps state in two roots. They are the same directory on bare metal and different mounts in a container, which is why a path that behaves correctly on a laptop proves nothing about a hosted deployment.
 
 **The state directory** holds mutable runtime state: the live config file, the databases, per-agent registration and transcripts. `EASY_STATE_DIR` names it, and the container image sets it to `/data/state`. With no override, a fresh install resolves it to `~/.easy`.
 

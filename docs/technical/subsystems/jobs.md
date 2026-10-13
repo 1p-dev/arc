@@ -6,7 +6,7 @@ A job is the unit of coordinated multi-agent work: a brief, a team, a living pla
 
 ## Vocabulary
 
-A job has **phases**, which run in order, and **tasks**, which run in parallel inside a phase. In code the phase record is called a run: the table is `runs`, the field is `runId`, the tools are `job_run` and `run_complete`. Elsewhere in Easy a run is one execution of a flow or a scheduled task, so read `runId` on a job as "which phase".
+A job has **phases**, which run in order, and **tasks**, which run in parallel inside a phase. In code the phase record is called a run: the table is `runs`, the field is `runId`, the tools are `job_run` and `run_complete`. Elsewhere in Player One a run is one execution of a flow or a scheduled task, so read `runId` on a job as "which phase".
 
 ## The records
 

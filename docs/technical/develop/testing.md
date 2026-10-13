@@ -1,6 +1,6 @@
 # Testing
 
-Easy has four test packages and nine vitest configurations in the runtime alone, with a runner that decides which of them applies to a given path. This page covers the tiers, the commands for the cases that come up daily, and the rules a change has to respect on a machine other people are using.
+Player One has four test packages and nine vitest configurations in the runtime alone, with a runner that decides which of them applies to a given path. This page covers the tiers, the commands for the cases that come up daily, and the rules a change has to respect on a machine other people are using.
 
 The fuller procedure lives in the repository's development skills: `router-testing` chooses the check, `testing-runner` covers invocation, `testing-isolation` covers mocks and the shared module registry, `testing-fixtures` covers seeding state, `testing-live` covers real agents and live probes, and `testing-discipline` covers tests that pass for the wrong reason. `test-harness-provider` and `fake-provider` document the two deterministic model fixtures.
 

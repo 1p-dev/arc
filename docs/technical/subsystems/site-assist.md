@@ -63,7 +63,7 @@ A repeat send with identical text, surface and path is a no-op open, not a secon
 
 `OperatorRequestAction` in `runtime/src/channels/operator/registry.ts` carries three kinds of one-click action. `site_assist` holds a `prompt` and an optional `label`: clicking it opens Help and sends the prompt into the continual session. `notifySiteAssist` mints one.
 
-The shipped example is the passthrough alert in `runtime/src/gateway/passthrough-hooks.ts`: when a blank-model passthrough request has exhausted every fallback candidate, the hook raises a critical notification labelled "Fix with Easy" whose prompt tells the assistant to repair passthrough routing so Fold indexing resumes. The click in `ui/src/components/OperatorInbox.tsx` takes a server-side claim lease first, so two open windows cannot both send the repair.
+The shipped example is the passthrough alert in `runtime/src/gateway/passthrough-hooks.ts`: when a blank-model passthrough request has exhausted every fallback candidate, the hook raises a critical notification labelled "Fix with Player One" whose prompt tells the assistant to repair passthrough routing so Fold indexing resumes. The click in `ui/src/components/OperatorInbox.tsx` takes a server-side claim lease first, so two open windows cannot both send the repair.
 
 ## Presentation, stacking and the phone
 

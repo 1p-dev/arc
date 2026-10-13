@@ -545,7 +545,7 @@ Provider keys are recognised by provider id. The map is generated from the exten
 
 Setting a provider key in the environment is the fallback path. The supported path is to connect the provider, which stores the credential in the vault; see [Models, providers and routing](../subsystems/models.md).
 
-Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Easy Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
+Two names in this table are platform credentials, which no provider key lookup reads: `GOOGLE_API_KEY` is Fold's embedding key and `GROQ_API_KEY` is Player One Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
 
 | Provider id | Names accepted, in order |
 | --- | --- |

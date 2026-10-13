@@ -1,6 +1,6 @@
 # Conventions and contributing
 
-The repository root carries the short form of this page as `CONTRIBUTING.md`, and `SECURITY.md` beside it holds the trust model and the private reporting route for vulnerabilities. This page carries the conventions a change to the Easy repository has to meet, the order to do the work in, and the short list of rules that exist because breaking one of them took a running installation down.
+The repository root carries the short form of this page as `CONTRIBUTING.md`, and `SECURITY.md` beside it holds the trust model and the private reporting route for vulnerabilities. This page carries the conventions a change to the Player One repository has to meet, the order to do the work in, and the short list of rules that exist because breaking one of them took a running installation down.
 
 The repository root `AGENTS.md` is the router. It holds the fundamentals and points at one skill per area under `dev-skills/`, which is where the fuller procedures live: `router-coding` for writing code, `git-discipline` for staging and committing, `repo-hygiene` for anything committed, `router-testing` and `testing-discipline` for tests, `config-safety` for configuration and state paths, and `router-build-deploy` for builds and releases. Each sub-project adds its own file on top: `runtime/AGENTS.md` for the runtime, `ui/AGENTS.md` for the web front end. Read the sub-project file before writing code in it.
 
@@ -122,4 +122,4 @@ These caused real outages. They are rules, not preferences.
 - [The canon: one owner per fact](../runtime/canon.md)
 - [Configuration](../runtime/configuration.md)
 - [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)
-- [Operating Easy](../operate/README.md)
+- [Operating Player One](../operate/README.md)

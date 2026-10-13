@@ -6,7 +6,7 @@ The runtime answers four HTTP probes and one RPC, and they answer different ques
 
 ## The endpoints
 
-All four are served by the runtime process on its own port, 18789 by default. `/health` is claimed by the Easy HTTP handler before the runtime config is loaded, so it still answers when config loading is the thing that failed. The other three are served by the probe stage at the end of the request chain.
+All four are served by the runtime process on its own port, 18789 by default. `/health` is claimed by the Player One HTTP handler before the runtime config is loaded, so it still answers when config loading is the thing that failed. The other three are served by the probe stage at the end of the request chain.
 
 | Path | What it checks | What a non-200 means |
 |---|---|---|
@@ -34,7 +34,7 @@ If you are wiring a container platform, the three probes ask three different que
 
 The shipped image already carries a health check on `/health` with a 120 second start period, three retries and a 30 second interval. `docker inspect --format='{{.State.Health.Status}}' <container>` reads the result: `starting`, `healthy` or `unhealthy`. In Compose, a dependent service waits with `condition: service_healthy`.
 
-Two optional compatibility listeners exist for deployments that have not yet moved off their old ports, set by `EASY_COMPAT_PUBLIC_PORT` and `EASY_COMPAT_INTERNAL_PORT` (with `EASY_COMPAT_PUBLIC_HOST` defaulting to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`). They are extra listeners in the same process, not separate processes, and they serve only the Easy auth and health routes plus plugin `/internal/` routes. They never carry the WebSocket endpoint or the Control UI. The internal port must differ from the runtime port. New configuration should target 18789 directly.
+Two optional compatibility listeners exist for deployments that have not yet moved off their old ports, set by `EASY_COMPAT_PUBLIC_PORT` and `EASY_COMPAT_INTERNAL_PORT` (with `EASY_COMPAT_PUBLIC_HOST` defaulting to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`). They are extra listeners in the same process, not separate processes, and they serve only the Player One auth and health routes plus plugin `/internal/` routes. They never carry the WebSocket endpoint or the Control UI. The internal port must differ from the runtime port. New configuration should target 18789 directly.
 
 ## First checks
 
@@ -126,7 +126,7 @@ Between the two, do not treat a severe symptom as proof of a platform fault. Fin
 
 ## Related
 
-- [Operating Easy](README.md), the index for this section.
+- [Operating Player One](README.md), the index for this section.
 - [Configuration](../runtime/configuration.md), for `easy.json` and the environment.
 - [Health endpoints](../reference/health.md) and [Environment variables](../reference/environment.md), the reference pages.
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md), for what lives on disk.

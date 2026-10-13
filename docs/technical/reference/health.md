@@ -8,7 +8,7 @@ Four components answer a health question of their own: the runtime over HTTP and
 
 The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`gateway.port` in `easy.json`, on a fresh install). All four HTTP probes are served there.
 
-`/health` is claimed by the Easy authentication handler in `runtime/src/gateway/easy-auth-http.ts` before the runtime loads its configuration, so it still answers when configuration loading is the thing that failed. The other three are served by the `gateway-probes` stage at the end of the request chain in `runtime/src/gateway/server-http.ts`. That stage's route table also maps `/health` to the shallow live answer, but the fallback is unreachable in the shipped runtime, because the Easy handler is always installed ahead of it.
+`/health` is claimed by the Player One authentication handler in `runtime/src/gateway/easy-auth-http.ts` before the runtime loads its configuration, so it still answers when configuration loading is the thing that failed. The other three are served by the `gateway-probes` stage at the end of the request chain in `runtime/src/gateway/server-http.ts`. That stage's route table also maps `/health` to the shallow live answer, but the fallback is unreachable in the shipped runtime, because the Player One handler is always installed ahead of it.
 
 ### HTTP probes
 
@@ -132,7 +132,7 @@ Both are diagnostics, not the probe contract. `/health` reads the JSON with a 75
 
 ### Compatibility listeners
 
-Two optional extra listeners run in the same process, off unless `EASY_COMPAT_PUBLIC_PORT` or `EASY_COMPAT_INTERNAL_PORT` is set. `EASY_COMPAT_PUBLIC_HOST` defaults to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`. They serve only the Easy authentication and health routes plus plugin `/internal/` routes, never the WebSocket endpoint or the Control UI, and the internal port must differ from the runtime port.
+Two optional extra listeners run in the same process, off unless `EASY_COMPAT_PUBLIC_PORT` or `EASY_COMPAT_INTERNAL_PORT` is set. `EASY_COMPAT_PUBLIC_HOST` defaults to `0.0.0.0` and `EASY_COMPAT_INTERNAL_HOST` to `127.0.0.1`. They serve only the Player One authentication and health routes plus plugin `/internal/` routes, never the WebSocket endpoint or the Control UI, and the internal port must differ from the runtime port.
 
 | Path | Listener | Method | Auth | Body |
 |---|---|---|---|---|

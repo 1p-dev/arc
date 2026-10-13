@@ -1,8 +1,8 @@
 # Architecture overview
 
-This page explains what is inside the product described in [What Easy is](https://docs.host.example.com/start/what-is-easy/).
+This page explains what is inside the product described in [What Player One is](https://docs.host.example.com/start/what-is-easy/).
 
-An Easy installation is a handful of processes running on the customer's own machine or cluster. One of them, the runtime, does nearly all of the work. The others exist because they need a different language, a different security boundary or a different release cycle.
+A Player One installation is a handful of processes running on the customer's own machine or cluster. One of them, the runtime, does nearly all of the work. The others exist because they need a different language, a different security boundary or a different release cycle.
 
 The runtime is a fork of an open-source agent runtime and no longer tracks it; the upstream licence notice travels with the code and with every published image, as [Licensing](../licensing.md) records.
 
@@ -53,7 +53,7 @@ Three conversations do not start in the browser:
 
 ## Where state lives
 
-Easy keeps two roots, and they coincide only on a single-host install.
+Player One keeps two roots, and they coincide only on a single-host install.
 
 **The state directory** holds mutable runtime state: the live configuration file (`easy.json` on a fresh install), per-agent registration, sessions and transcripts under `agents/`, and the databases.
 
@@ -79,4 +79,4 @@ Setup is agent-first. You ask the assistant to connect a provider, add a channel
 - [Services](../services/README.md)
 - [Web UI architecture](../ui/README.md)
 - [Self-hosting](../operate/self-hosting.md)
-- [What Easy is](https://docs.host.example.com/start/what-is-easy/)
+- [What Player One is](https://docs.host.example.com/start/what-is-easy/)
