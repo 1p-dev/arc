@@ -1,4 +1,4 @@
-# Contributing to Easy
+# Contributing to Player One
 
 Thank you for considering it. This page is the short version. [Conventions and contributing](docs/technical/develop/contributing.md) carries the full procedure, the conventions table and the guards that exist because breaking one of them took a running installation down; read it before your first change.
 
@@ -12,7 +12,7 @@ Security is the exception. If you think you have found a vulnerability, follow [
 
 - **Bugs and small fixes.** Open a pull request. Link an existing issue if there is one. A bug report, and the reproduction in a fix, names the model that was driving the turn, because most of what an agent observes depends on it.
 - **Documentation corrections.** Open a pull request.
-- **New features and architecture changes.** Open an issue first and wait for a maintainer to agree the shape. Most features are not accepted into the core: Easy has a plugin SDK, and a feature that can live as an extension or a skill should. Work done before that conversation may be declined however good it is.
+- **New features and architecture changes.** Open an issue first and wait for a maintainer to agree the shape. Most features are not accepted into the core: Player One has a plugin SDK, and a feature that can live as an extension or a skill should. Work done before that conversation may be declined however good it is.
 - **Refactor-only changes.** Do not open one unless a maintainer asked for that refactor as part of a concrete fix.
 - **Test or CI changes chasing failures already red on `main`.** Do not open one. Those are known and tracked; a test change is welcome when it is needed to prove a fix or cover new behaviour in the same pull request.
 - **Changes to persistent storage or the configuration schema.** Open an issue and get the design agreed before writing it.
@@ -53,9 +53,9 @@ British English across the repository, with one exception: code, comments and do
 
 ## Maintainers
 
-Easy is growing a maintainer team slowly and deliberately. Being a maintainer is a responsibility, not a title: it means triaging issues, reviewing pull requests and keeping the project moving, consistently.
+Player One is growing a maintainer team slowly and deliberately. Being a maintainer is a responsibility, not a title: it means triaging issues, reviewing pull requests and keeping the project moving, consistently.
 
-If you have landed pull requests here and want to do more, email hello@host.example.com with links to your pull requests on Easy, links to other open-source work you maintain or contribute to, your GitHub handle, a short introduction covering your background and the areas you care about, and how much time you can realistically give. Engineering, documentation and community work all count. Allow a few weeks for a reply.
+If you have landed pull requests here and want to do more, email hello@host.example.com with links to your pull requests on Player One, links to other open-source work you maintain or contribute to, your GitHub handle, a short introduction covering your background and the areas you care about, and how much time you can realistically give. Engineering, documentation and community work all count. Allow a few weeks for a reply.
 
 ## Licence
 

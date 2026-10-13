@@ -1,12 +1,12 @@
 # Security policy
 
-This document describes the trust model Easy is built on, names the boundaries the project treats as load-bearing, says which reports are security reports, and lists what an operator has to do for any of it to hold. It describes design intent. It is not a warranty, a certification or a promise of any outcome: Easy is supplied under the MIT licence, as is, and the person who runs an installation is responsible for it.
+This document describes the trust model Player One is built on, names the boundaries the project treats as load-bearing, says which reports are security reports, and lists what an operator has to do for any of it to hold. It describes design intent. It is not a warranty, a certification or a promise of any outcome: Player One is supplied under the MIT licence, as is, and the person who runs an installation is responsible for it.
 
 ## 1. Reporting a vulnerability
 
 Report privately, either through GitHub's private vulnerability reporting on the repository (Security > Report a vulnerability) or by email to hello@host.example.com with "Security" in the subject. Do not open a public issue, pull request or discussion for anything you believe is a vulnerability.
 
-Easy has no bug bounty programme and offers no guaranteed response time. Reports are read and answered in good faith as capacity allows.
+Player One has no bug bounty programme and offers no guaranteed response time. Reports are read and answered in good faith as capacity allows.
 
 A useful report includes:
 
@@ -20,7 +20,7 @@ Read sections 2 and 3 first. A report showing the limits of a heuristic this pol
 
 ## 2. Trust model
 
-Easy is a single-operator installation. One person, or one small group who trust each other, owns an installation, its agents, its memory and its connected accounts. Easy does not model mutually distrustful operators sharing one installation, and it does not treat the language model as a trusted party. Everything below follows from those two statements.
+Player One is a single-operator installation. One person, or one small group who trust each other, owns an installation, its agents, its memory and its connected accounts. Player One does not model mutually distrustful operators sharing one installation, and it does not treat the language model as a trusted party. Everything below follows from those two statements.
 
 ### 2.1 Definitions
 
@@ -29,7 +29,7 @@ Easy is a single-operator installation. One person, or one small group who trust
 - **Trusted agent.** An ordinary agent: the main assistant, the coordinator, the general worker, any forged internal specialist. It runs with the tool policy the operator gave it.
 - **Sandboxed agent.** A customer-facing agent under Linux-level isolation with a fixed tool floor, reachable by members of the public through a channel binding.
 - **Input surface.** Any way content enters a model's context: operator messages, channel messages, email, web pages, files in a workspace, tool results, MCP server responses, memory recalled from Fold, skill and knowledge files.
-- **Trust envelope.** Whatever the runtime's own user can reach on the host, plus every account the operator connected. Running Easy grants it that much.
+- **Trust envelope.** Whatever the runtime's own user can reach on the host, plus every account the operator connected. Running Player One grants it that much.
 
 ### 2.2 The model is not trusted
 
@@ -37,11 +37,11 @@ Assume any content on any input surface can steer a model, and that a model can 
 
 ### 2.3 Boundaries
 
-These are the mechanisms Easy relies on. A report that crosses one of them is in scope.
+These are the mechanisms Player One relies on. A report that crosses one of them is in scope.
 
 **The operating system.** The runtime's own user holds the state directory, the vault database, the key ring and the source at mode 700.
 
-Easy is a single-user platform, and since the operator ruling of 7 September 2026 (release 0.3.206) it says so in code as well as in this document. Every unsandboxed command runs as the runtime's own user: the exec tool, the CLI backends, MCP servers started over standard input and output, the coding harnesses, the flow runtime and the document toolchain alike. The per-agent Linux principals and the loopback SSH transport that once carried them are deleted, and so is the separate identity the vault launcher used to run under. Nothing separates one trusted agent from another at the operating-system level, and nothing is meant to: what bounds a trusted agent is its tool policy and its approvals, and what bounds the installation is the account the runtime itself runs as.
+Player One is a single-user platform, and since the operator ruling of 7 September 2026 (release 0.3.206) it says so in code as well as in this document. Every unsandboxed command runs as the runtime's own user: the exec tool, the CLI backends, MCP servers started over standard input and output, the coding harnesses, the flow runtime and the document toolchain alike. The per-agent Linux principals and the loopback SSH transport that once carried them are deleted, and so is the separate identity the vault launcher used to run under. Nothing separates one trusted agent from another at the operating-system level, and nothing is meant to: what bounds a trusted agent is its tool policy and its approvals, and what bounds the installation is the account the runtime itself runs as.
 
 A sandboxed agent is the exception, and keeps its jail: a separate unprivileged Linux user (uid 20000 to 20999) with a mode 700 home and workspace, reached over loopback SSH with forwarding and password login disabled, provisioned by the one binary the runtime holds a sudoers line for. Jailed agents sharing a host are separated by uid and mode bits, not by namespaces; a wrong mode is a real hole, and `sudo sandbox-agent check` exists to catch drift.
 
@@ -75,7 +75,7 @@ The following are useful and are not boundaries. Defeating one is not a vulnerab
 
 Authenticated operators are trusted for that installation. Session identifiers are routing handles, not authorisation boundaries. If one operator can read another's conversations on the same installation, that is the model working as designed; people who must not see each other's data need separate installations.
 
-A skill, a plugin, an extension or an MCP server the operator installs runs inside the trust envelope. A shipped skill is a Markdown file the model reads; a plugin or extension is code running as the runtime's user; an MCP server is a process the runtime spawns and whose responses are an input surface. Installing one is an act of trust equal to running that code yourself, and reviewing it means reading its code and scripts, not its description. A malicious or buggy third-party skill, plugin or MCP server is not a vulnerability in Easy. A bug in the install or discovery path that hides from the operator what they are installing is (section 3.1).
+A skill, a plugin, an extension or an MCP server the operator installs runs inside the trust envelope. A shipped skill is a Markdown file the model reads; a plugin or extension is code running as the runtime's user; an MCP server is a process the runtime spawns and whose responses are an input surface. Installing one is an act of trust equal to running that code yourself, and reviewing it means reading its code and scripts, not its description. A malicious or buggy third-party skill, plugin or MCP server is not a vulnerability in Player One. A bug in the install or discovery path that hides from the operator what they are installing is (section 3.1).
 
 ### 2.6 External surfaces
 
@@ -112,7 +112,7 @@ Out of scope means not a vulnerability under this policy. Most of these are stil
 - What a chosen posture permits: a trusted agent's shell reaching host state when no exec sandbox is configured; a tool doing what its policy allows; an operator-enabled option that weakens a default.
 - Anything that requires write access to the state directory, the configuration, the key ring or a workspace, which is already inside the trust envelope.
 - One operator reading another's data on a shared installation.
-- One trusted agent reaching another trusted agent's files or processes on the host. Easy is a single-user platform and trusted agents share the runtime's own user by design (section 2.3); an agent that must be confined belongs in the sandbox.
+- One trusted agent reaching another trusted agent's files or processes on the host. Player One is a single-user platform and trusted agents share the runtime's own user by design (section 2.3); an agent that must be confined belongs in the sandbox.
 - Third-party skills, plugins, extensions and MCP servers behaving badly once installed.
 - Public exposure of the runtime, the services or their ports without HTTPS, authentication and a firewall in front.
 - Third-party credentials the operator connected being misused by a service the operator connected them to.
@@ -135,7 +135,7 @@ Matching isolation to the trust of the content an agent will read is the one dec
 - Revoke devices you no longer recognise on Admin > Devices, rotate API keys you no longer need on Admin > API keys, and read the vault's Activity tab occasionally.
 - Keep the installation current. Fixes are released through the images and tags described in the technical documentation, and an installation that stops updating stops receiving them.
 
-None of these steps is done for you, and none is verified by Easy at runtime. They are the operator's responsibility.
+None of these steps is done for you, and none is verified by Player One at runtime. They are the operator's responsibility.
 
 ## 5. Disclosure
 

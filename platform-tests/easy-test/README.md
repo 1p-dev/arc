@@ -1,6 +1,6 @@
 # easy-test
 
-Test harness library for Easy runtime systems. Three channels: WebSocket RPC, SSH server inspection, agent trace collection.
+Test harness library for Player One runtime systems. Three channels: WebSocket RPC, SSH server inspection, agent trace collection.
 
 ## Install
 

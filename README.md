@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/easy-logo-white.svg">
-  <img src="docs/images/easy-logo-black.svg" alt="Easy" width="340">
+  <img src="docs/images/easy-logo-black.svg" alt="Player One" width="340">
 </picture>
 <br><br>
 
@@ -12,15 +12,15 @@
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.host.example.com/)
 
-> Easy is a UI-first self-hosted agentic platform based on proto-holographic memory. Its self-healing, self-learning runtime turns language models into a working team of agents with durable memory, tools, skills, channels and scheduled work. It also runs flows: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs.
+> Player One is a UI-first self-hosted agentic platform based on proto-holographic memory. Its self-healing, self-learning runtime turns language models into a working team of agents with durable memory, tools, skills, channels and scheduled work. It also runs flows: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs.
 
 ## Why?
 
-We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Easy puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026.
+We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Player One puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026.
 
 Another reason was trust. Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. We wanted the same features they offer on their sites, with the freedom of owning our data, chats, jobs and projects, and without the mess of switching between them and finding half our history in one place and half in the other.
 
-And then there was memory. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours: if AGI arrives one day, everything you have taught it will need exporting, and that will probably not be possible. So from the start Easy has run on Fold, our memory store, which remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
+And then there was memory. An assistant that forgets everything between conversations is useless, and the memory that builds up on one of the big sites is theirs, not yours: if AGI arrives one day, everything you have taught it will need exporting, and that will probably not be possible. So from the start Player One has run on Fold, our memory store, which remembers by meaning, and on Engram, the curator that organises what agents learn and keeps that memory healthy. Both were built because the systems that did this well were becoming closed, and we wanted the opposite.
 
 ## What it does
 
@@ -42,7 +42,7 @@ And then there was memory. An assistant that forgets everything between conversa
 
 Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
-Easy is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
+Player One is provider-agnostic. An installation connects the AI accounts it is given, whether subscription sign-ins or API keys, and routes every turn through a catalogue-driven router with failover across accounts and models. Nothing in the platform is tied to one model vendor.
 
 ## What it consists of
 
@@ -66,7 +66,7 @@ A complete installation runs all of these. The runtime and the web UI ship as tw
 
 ## Documentation
 
-- [Using Easy](https://docs.host.example.com/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/host.example.com` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
+- [Using Player One](https://docs.host.example.com/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/host.example.com` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
 - [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
 Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).
@@ -76,7 +76,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 - Install a complete installation with Docker Compose: [Self-hosting](docs/technical/operate/self-hosting.md). The runtime, the web UI, the search indexer, and Fold with Qdrant come up from one compose file; the voice bot and the OAuth relay follow.
 - Build and run from a checkout: [Setting up a development environment](docs/technical/develop/setup.md). Node 22.19 or later and pnpm 10.23 for the runtime, npm for the UI, Docker for the container route and the sandbox images.
 - Build the images and understand a release: [Building and releasing](docs/technical/develop/build.md).
-- Run an installation: [Operating Easy](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).
+- Run an installation: [Operating Player One](docs/technical/operate/README.md), including [the search stack](docs/technical/operate/search.md), [providers](docs/technical/operate/providers.md) and [health](docs/technical/operate/health.md).
 - Call the models an installation has connected from your own software: [The LLM endpoint](docs/technical/reference/llm-endpoint.md).
 
 ## Contributing and security
@@ -87,7 +87,7 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 ## Heritage and licence
 
-The Easy name and logo are trademarks of Smart Apps Limited and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
+The Player One name and logo are trademarks of Smart Apps Limited and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
 Easy began as its own project and adopted OpenClaw, the open-source agent harness, as the foundation of its runtime, then forked and diverged. It is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and a one-way migration tool is planned. [Heritage](docs/technical/heritage.md) tells the story.
 

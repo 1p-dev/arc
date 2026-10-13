@@ -1,6 +1,6 @@
 # @so-very-easy/web-sdk
 
-Talk to an Easy agent through its public link, from a browser, Node 20+, Deno or a worker. It wraps the official [`@a2a-js/sdk`](https://github.com/a2aproject/a2a-js) JSON-RPC client (the same version the Easy runtime uses) and adds what an Easy link offers beyond plain A2A: a conversation that survives a reload, the caller declaration, who answered, and typed refusals.
+Talk to a Player One agent through its public link, from a browser, Node 20+, Deno or a worker. It wraps the official [`@a2a-js/sdk`](https://github.com/a2aproject/a2a-js) JSON-RPC client (the same version the Player One runtime uses) and adds what a Player One link offers beyond plain A2A: a conversation that survives a reload, the caller declaration, who answered, and typed refusals.
 
 It is the base SDK only. There is no user interface.
 
@@ -40,7 +40,7 @@ for await (const event of agent.stream("Do you ship to Spain?")) {
 | `caller`          | `"person"`                                 | Who is talking, `"person"` or `"agent"`. Sent on every message as `metadata["easy.caller"]`. It only decides how the operator's contact list files you. |
 | `fetch`           | the global `fetch`                         | The `fetch` to use, for tests or a runtime without one.                                                                                       |
 | `conversationKey` | none                                       | Keeps several conversations with one link on one page apart.                                                                                  |
-| `visitorId`       | `true`                                     | Sends a random 128-bit id, kept per Easy instance, as `metadata["easy.visitor"]`, so the operator's contact list keeps one contact for you across conversations. It is a key, never a credential: it cannot open or continue a conversation. `false` turns it off. |
+| `visitorId`       | `true`                                     | Sends a random 128-bit id, kept per Player One instance, as `metadata["easy.visitor"]`, so the operator's contact list keeps one contact for you across conversations. It is a key, never a credential: it cannot open or continue a conversation. `false` turns it off. |
 
 ## Errors
 
@@ -70,7 +70,7 @@ npm run typecheck   # the core without Node types, then the tests
 npm run size        # what a browser app pays for connectAgent
 ```
 
-The end-to-end test against a real Easy instance is `runtime/test/a2a/web-sdk-journey.e2e.test.ts`.
+The end-to-end test against a real Player One instance is `runtime/test/a2a/web-sdk-journey.e2e.test.ts`.
 
 ## Licence
 

@@ -2,7 +2,7 @@
 
 Adds an **optional** agent tool `llm-task` for running **JSON-only** LLM tasks (drafting, summarizing, classifying) with optional JSON Schema validation.
 
-Designed to be called from workflow engines (for example, Lobster via `openclaw.invoke --each`) without adding new OpenClaw code per workflow.
+Designed to be called from workflow engines (for example, Lobster via `openclaw.invoke --each`) without adding new Player One code per workflow.
 
 ## Enable
 
@@ -84,6 +84,6 @@ Returns `details.json` containing the parsed JSON (and validates against `schema
 
 ## Bundled extension note
 
-This extension depends on OpenClaw internal modules (the embedded agent runner). It is intended to ship as a **bundled** OpenClaw extension (like `lobster`) and be enabled via `plugins.entries` + tool allowlists.
+This extension depends on Player One internal modules (the embedded agent runner). It is intended to ship as a **bundled** Player One extension (like `lobster`) and be enabled via `plugins.entries` + tool allowlists.
 
 It is **not** currently designed to be copied into `~/.openclaw/extensions` as a standalone plugin directory.

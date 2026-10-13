@@ -1,6 +1,6 @@
 # Scripts
 
-Utilities for converting Easy JSONL session files into readable markdown.
+Utilities for converting Player One JSONL session files into readable markdown.
 
 ## Scripts
 

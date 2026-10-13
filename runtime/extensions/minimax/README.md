@@ -1,4 +1,4 @@
-# MiniMax (OpenClaw plugin)
+# MiniMax (Player One plugin)
 
 Bundled MiniMax plugin for both:
 

@@ -1,6 +1,6 @@
 # @openclaw/voice-call
 
-Official Voice Call plugin for **OpenClaw**.
+Official Voice Call plugin for **Player One**.
 
 Providers:
 
@@ -13,7 +13,7 @@ Docs: `https://docs.openclaw.ai/plugins/voice-call` Plugin system: `https://docs
 
 ## Install (local dev)
 
-### Option A: install via OpenClaw (recommended)
+### Option A: install via Player One (recommended)
 
 ```bash
 openclaw plugins install @openclaw/voice-call
@@ -101,7 +101,7 @@ Voice Call uses the core `messages.tts` configuration for streaming speech on ca
 ## CLI
 
 ```bash
-openclaw voicecall call --to "+15555550123" --message "Hello from OpenClaw"
+openclaw voicecall call --to "+15555550123" --message "Hello from Player One"
 openclaw voicecall continue --call-id <id> --message "Any questions?"
 openclaw voicecall speak --call-id <id> --message "One moment"
 openclaw voicecall end --call-id <id>

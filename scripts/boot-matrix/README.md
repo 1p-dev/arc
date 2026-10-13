@@ -54,17 +54,17 @@ carrying persisted absolute paths in both the gateway spelling and the Fold
 spelling (`/data/workspaces/...`).
 
 Both persistent roots are bind mounts, and the image itself pins the state dir
-(`ENV EASY_STATE_DIR=/data/state`), so the Easy-name alias step is refused on
+(`ENV EASY_STATE_DIR=/data/state`), so the Player One-name alias step is refused on
 each of its two independent conditions -- mountpoint and env-pin -- exactly as
 it is on a real tenant.
 
 Checks: one boot converges (config guard non-fatal on the source-less installs
 record, retirement scrub, retired load paths dropped, agent-files migration);
-health ready; the Easy-name step is a structural no-op (no `~/.easy`, no
-`easy.json`, no links created, no Easy spelling anywhere in the persisted
+health ready; the Player One-name step is a structural no-op (no `~/.easy`, no
+`easy.json`, no links created, no Player One spelling anywhere in the persisted
 config, every tenant-owned artefact byte-identical); zero `[easy-name-split]`
 and zero `[easyclaw-load-path]` notices; the second boot is a no-op (config
-byte-identical, no `Config overwrite` line, no new links, no Easy-named entry).
+byte-identical, no `Config overwrite` line, no new links, no Player One-named entry).
 
 ### `tenant-fresh`
 
@@ -103,7 +103,7 @@ file-level form of the compatibility the 1.1 ruling requires on k8s: the chart
 hardcodes that exact path for the search-indexer
 (`SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`), and it has to keep opening the live
 config after the rename. So it is asserted POSITIVELY -- a symlink whose
-realpath and inode are the Easy-named file's -- and excused from the stray scan
+realpath and inode are the Player One-named file's -- and excused from the stray scan
 only while it IS that link. A real file there is a tenant born on the legacy
 name in the home tree, and a missing link breaks the indexer; both still fail,
 and `check.test.sh` pins each.
@@ -117,7 +117,7 @@ where the F5 exception below shows up; it changes no naming verdict.
 
 One empty `/home/node`, no path env at all. A brand-new install on a
 home-default layout, where the boot itself decides the names and the canon
-resolver's fresh-install default is the Easy one. Checks: the install is born on
+resolver's fresh-install default is the Player One one. Checks: the install is born on
 `~/.easy/easy.json` with no `~/.openclaw` at all; no legacy-named entry is
 created anywhere; the second boot is a no-op.
 
@@ -141,7 +141,7 @@ condition the shipped unit spec uses for its bare-metal case
 
 Checks: the alias links are created with **relative** targets (`~/.easy ->
 .openclaw`, `easy.json -> openclaw.json`); the shipped resolver answers the
-Easy spelling after the boot and the legacy one before it (the control); all
+Player One spelling after the boot and the legacy one before it (the control); all
 four spellings of the config file are the same inode; the retirement scrub ran;
 the second boot is a no-op.
 

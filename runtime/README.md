@@ -1,4 +1,4 @@
-# Easy runtime
+# Player One runtime
 
 This directory is the runtime of the Easy platform: a hard fork of [OpenClaw](https://github.com/openclaw/openclaw), maintained as part of this repository.
 
@@ -7,7 +7,7 @@ This directory is the runtime of the Easy platform: a hard fork of [OpenClaw](ht
 - **Upstream**: OpenClaw, created by Peter Steinberger and contributors, licensed under the MIT licence.
 - **Fork point**: upstream tag `v2026.3.23`. We previously tracked upstream and rebased our patches onto its releases; as of 2026-06 the fork is permanent and no longer tracks upstream.
 - **Fork history**: the fork lived at `agency-agent/openclaw` (branch `g1`) and carried 215 commits on top of the base tag (161 fork changes plus 54 upstream `2026.3.23-2` correction picks). It was vendored into this repository as `runtime/` on 2026-06-11 (from fork commit `1725883`). The fork repository is retained, unmodified, as the historical archive; per-commit history older than the import lives there. The full change inventory is in [FORK-CHANGES.md](FORK-CHANGES.md).
-- **Trim**: at import time the tree was reduced to what the Easy platform runs. Removed: the native apps (`apps/ios`, `apps/android`, `apps/macos`), the Control UI (`ui/`), the bundled skills tree (Easy ships its own skills via the plugin), upstream CI and maintainer tooling, the docs i18n pipeline, and legacy compatibility packages. Channel and provider extensions are retained.
+- **Trim**: at import time the tree was reduced to what the Player One platform runs. Removed: the native apps (`apps/ios`, `apps/android`, `apps/macos`), the Control UI (`ui/`), the bundled skills tree (Player One ships its own skills via the plugin), upstream CI and maintainer tooling, the docs i18n pipeline, and legacy compatibility packages. Channel and provider extensions are retained.
 
 ## Licence
 

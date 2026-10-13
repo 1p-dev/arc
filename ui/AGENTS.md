@@ -1,6 +1,6 @@
-# Easy UI
+# Player One UI
 
-React/TypeScript front-end for the Easy platform.
+React/TypeScript front-end for the Player One platform.
 
 ## Stack
 
@@ -30,7 +30,7 @@ Rationale: the project already has 50+ shadcn components installed in `src/compo
 Before building new UI, look at what already exists. Match the patterns, spacing, colours, and layout conventions that are already in place. Specifically:
 
 - **Colour palette**: use the CSS variables defined in `src/index.css` (`--background`, `--foreground`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, etc.). Never hard-code hex/rgb values.
-- **Typography**: follow the type scale below. The site wears Inter (Google Fonts) with the system sans stack as fallback; the Easy Rider panel wears the OS face. Add no other fonts.
+- **Typography**: follow the type scale below. The site wears Inter (Google Fonts) with the system sans stack as fallback; the Player One Rider panel wears the OS face. Add no other fonts.
 - **Spacing & sizing**: follow the existing Tailwind spacing scale. Look at sibling components for reference.
 - **Border radius**: `--radius` is 16px (`--radius-lg`), with 8px for inputs and chips, 12px for inner cards and menus, 24px for large sheets; nested radii are concentric. See `dev-skills/ui-tokens`.
 - **Layout**: the app uses a sidebar + main content layout (`src/components/Layout.tsx`, `src/components/Sidebar.tsx`). New pages slot into this layout via React Router.

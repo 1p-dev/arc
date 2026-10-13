@@ -1,6 +1,6 @@
-# OpenClaw ACP Bridge
+# Player One ACP Bridge
 
-This document describes how the Easy ACP (Agent Client Protocol) bridge works, how it maps ACP sessions to Runtime sessions, and how IDEs should invoke it.
+This document describes how the Player One ACP (Agent Client Protocol) bridge works, how it maps ACP sessions to Runtime sessions, and how IDEs should invoke it.
 
 ## Overview
 
@@ -28,7 +28,7 @@ Key goals:
 | Session modes | Partial | `session/set_mode` is supported and the bridge exposes initial Gateway-backed session controls for thought level, tool verbosity, reasoning, usage detail, and elevated actions. Broader ACP-native mode/config surfaces are still out of scope. |
 | Session info and usage updates | Partial | The bridge emits `session_info_update` and best-effort `usage_update` notifications from cached Runtime session snapshots. Usage is approximate and only sent when Runtime token totals are marked fresh. |
 | Tool streaming | Partial | `tool_call` / `tool_call_update` events include raw I/O, text content, and best-effort file locations when Runtime tool args/results expose them. Embedded terminals and richer diff-native output are still not exposed. |
-| Per-session MCP servers (`mcpServers`) | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the Easy runtime or agent instead. |
+| Per-session MCP servers (`mcpServers`) | Unsupported | Bridge mode rejects per-session MCP server requests. Configure MCP on the Player One runtime or agent instead. |
 | Client filesystem methods (`fs/read_text_file`, `fs/write_text_file`) | Unsupported | The bridge does not call ACP client filesystem methods. |
 | Client terminal methods (`terminal/*`) | Unsupported | The bridge does not create ACP client terminals or stream terminal ids through tool calls. |
 | Session plans / thought streaming | Unsupported | The bridge currently emits output text and tool status, not ACP plan or thought updates. |
@@ -44,7 +44,7 @@ Key goals:
 
 ## How can I use this
 
-Use ACP when an IDE or tooling speaks Agent Client Protocol and you want it to drive an Easy Runtime session.
+Use ACP when an IDE or tooling speaks Agent Client Protocol and you want it to drive a Player One Runtime session.
 
 Quick steps:
 
@@ -86,7 +86,7 @@ Add a custom ACP agent in `~/.config/zed/settings.json`:
 ```json
 {
   "agent_servers": {
-    "OpenClaw ACP": {
+    "Player One ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp"],
@@ -101,7 +101,7 @@ To target a specific Runtime or agent:
 ```json
 {
   "agent_servers": {
-    "OpenClaw ACP": {
+    "Player One ACP": {
       "type": "custom",
       "command": "openclaw",
       "args": ["acp", "--url", "wss://gateway-host:18789", "--token", "<token>", "--session", "agent:design:main"],
@@ -111,7 +111,7 @@ To target a specific Runtime or agent:
 }
 ```
 
-In Zed, open the Agent panel and select “Easy ACP” to start a thread.
+In Zed, open the Agent panel and select “Player One ACP” to start a thread.
 
 ## Execution Model
 
@@ -126,7 +126,7 @@ In Zed, open the Agent panel and select “Easy ACP” to start a thread.
 By default each ACP session is mapped to a dedicated Runtime session key:
 
 - `acp-bridge:<uuid>` unless overridden. The Runtime files it under its default agent as `agent:<agentId>:acp-bridge:<uuid>`.
-- The prefix is not `acp:`: keys shaped `agent:<agentId>:acp:<uuid>` belong to Easy's own coding-harness child chats, which the Runtime refuses to address until its ACP runtime has set them up.
+- The prefix is not `acp:`: keys shaped `agent:<agentId>:acp:<uuid>` belong to Player One's own coding-harness child chats, which the Runtime refuses to address until its ACP runtime has set them up.
 - The Runtime's answer to a prompt's `chat.send` names the full key the chat is filed under, and the bridge addresses the session by that key from then on, because the run's streamed events carry it. This is what lets a bare key (the default, or `--session main`) receive its replies. A run is still stopped under the key its `chat.send` named.
 
 You can override or reuse sessions in two ways:
