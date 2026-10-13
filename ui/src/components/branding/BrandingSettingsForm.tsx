@@ -27,7 +27,6 @@ function ImageUploadSlot({
   onRemove,
   label,
   sizeClassName = "h-40 w-40 sm:h-44 sm:w-44",
-  background,
   hint,
 }: {
   value?: string;
@@ -35,9 +34,6 @@ function ImageUploadSlot({
   onRemove: () => void;
   label: string;
   sizeClassName?: string;
-  /** Inline style for the slot when EMPTY (no image) — useful to preview
-   *  how the asset will look on its target surface (dark navy topbar). */
-  background?: React.CSSProperties;
   hint?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -98,7 +94,6 @@ function ImageUploadSlot({
               ? "border-primary bg-primary/10 ring-4 ring-primary/20 shadow-[0_0_0_1px_hsl(var(--primary)/0.45),0_0_32px_hsl(var(--primary)/0.35)]"
               : "border-border shadow-none",
           )}
-          style={value ? undefined : background}
         >
           {value ? (
             <>
@@ -113,10 +108,7 @@ function ImageUploadSlot({
               </span>
             </>
           ) : (
-            <span className={cn(
-              "flex flex-col items-center gap-1",
-              background ? "text-white/80" : "text-muted-foreground",
-            )}>
+            <span className="flex flex-col items-center gap-1 text-muted-foreground">
               <Upload className="h-6 w-6" />
               <span className="text-xs font-medium">{label}</span>
             </span>
@@ -158,17 +150,12 @@ export function BrandingSettingsForm({
   const [logoTouched, setLogoTouched] = useState(false);
   const [siteIconDataUrl, setSiteIconDataUrl] = useState<string | undefined>(undefined);
   const [siteIconTouched, setSiteIconTouched] = useState(false);
-  // App icon and topbar wordmark are hosted assets (their dataURLs are stripped
-  // from the wire), so local state starts empty and the CURRENT asset is shown
-  // from the hosted `topbarLogoUrl` (via context). Like the
-  // logo, only write them on save when the operator actually changed them this
-  // session (the `*Touched` flag): omitting the key preserves the existing hosted
-  // asset; sending `null` for an untouched field would clear it.
-  const [topbarLogoDataUrl, setTopbarLogoDataUrl] = useState<string | undefined>(undefined);
-  const [topbarLogoTouched, setTopbarLogoTouched] = useState(false);
+  // The topbar wordmark had a slot here until 2026-10-13 (planning/ui-shell
+  // B69): there is no top bar to show it, so the page has two images and Save
+  // never sends `topbarLogoDataUrl`.
   const [cropFile, setCropFile] = useState<{
     file: File;
-    target: "site" | "icon" | "topbar";
+    target: "site" | "icon";
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -180,20 +167,15 @@ export function BrandingSettingsForm({
     setLogoTouched(false);
     setSiteIconDataUrl(undefined);
     setSiteIconTouched(false);
-    setTopbarLogoDataUrl(undefined);
-    setTopbarLogoTouched(false);
-    // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon/hasTopbarLogo),
+    // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon),
     // NOT the dataURL fields — those are stripped from the wire and always
     // undefined, so they'd never fire this effect to clear the *Touched flags
     // after a save (which would re-upload the full base64 on the next save).
-  }, [
-    settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasSiteIcon,
-    settings.hasTopbarLogo,
-  ]);
+  }, [settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasSiteIcon]);
 
   const validateAndStart = useCallback((
     file: File,
-    target: "site" | "icon" | "topbar",
+    target: "site" | "icon",
   ) => {
     if (!file.type.startsWith("image/")) {
       setError("Choose an image file.");
@@ -204,15 +186,6 @@ export function BrandingSettingsForm({
       return;
     }
     setError(null);
-    if (target === "topbar") {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result === "string") { setTopbarLogoDataUrl(result); setTopbarLogoTouched(true); }
-      };
-      reader.readAsDataURL(file);
-      return;
-    }
     setCropFile({ file, target });
   }, []);
 
@@ -232,14 +205,13 @@ export function BrandingSettingsForm({
         patch.siteName = nextName;
         patch.siteDescription = nextDescription;
       }
-      // Only write image assets (display logo, app icon, topbar wordmark) when the
+      // Only write image assets (display logo, app icon) when the
       // operator actually changed them this session. Their dataURLs are stripped
       // from the wire and served as hosted assets, so omitting the key preserves
       // the existing hosted asset; sending `null` for an untouched field would
       // clear it, and re-sending the unchanged dataURL would waste the upload.
       if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
       if (siteIconTouched) patch.siteIconDataUrl = siteIconDataUrl ?? null;
-      if (topbarLogoTouched) patch.topbarLogoDataUrl = topbarLogoDataUrl ?? null;
       await update(patch);
       onComplete?.();
     } catch (saveError) {
@@ -249,7 +221,6 @@ export function BrandingSettingsForm({
     }
   }, [
     companyName, description, logoDataUrl, logoTouched, siteIconDataUrl, siteIconTouched,
-    topbarLogoDataUrl, topbarLogoTouched,
     onComplete, settings.brandingCompletedAt, showSite, update,
   ]);
 
@@ -262,11 +233,6 @@ export function BrandingSettingsForm({
     if (!window.confirm("Remove the current app icon?")) return;
     setSiteIconDataUrl(undefined);
     setSiteIconTouched(true);
-  }, []);
-  const askRemoveTopbarLogo = useCallback(() => {
-    if (!window.confirm("Remove the topbar logo?")) return;
-    setTopbarLogoDataUrl(undefined);
-    setTopbarLogoTouched(true);
   }, []);
 
   const canSave = companyName.trim().length > 0;
@@ -392,22 +358,17 @@ export function BrandingSettingsForm({
 
       <AvatarCropDialog
         file={cropFile?.file ?? null}
-        title={
-          cropFile?.target === "topbar" ? "Adjust topbar logo"
-          : cropFile?.target === "icon" ? "Adjust app icon"
-          : "Adjust display logo"
-        }
+        title={cropFile?.target === "icon" ? "Adjust app icon" : "Adjust display logo"}
         description={cropFile?.target === "site"
           ? "The complete logo is resized without changing its proportions."
           : "Drag the image to position it inside the crop."}
         outputType="image/png"
         outputQuality={0.92}
         viewportSize={360}
-        mode={cropFile?.target === "site" || cropFile?.target === "topbar" ? "raw" : "square"}
+        mode={cropFile?.target === "site" ? "raw" : "square"}
         allowModeChange={false}
         onConfirm={(dataUrl) => {
-          if (cropFile?.target === "topbar") { setTopbarLogoDataUrl(dataUrl); setTopbarLogoTouched(true); }
-          else if (cropFile?.target === "icon") { setSiteIconDataUrl(dataUrl); setSiteIconTouched(true); }
+          if (cropFile?.target === "icon") { setSiteIconDataUrl(dataUrl); setSiteIconTouched(true); }
           else { setLogoDataUrl(dataUrl); setLogoTouched(true); }
           setCropFile(null);
         }}

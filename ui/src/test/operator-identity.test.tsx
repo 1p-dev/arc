@@ -17,7 +17,7 @@ vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn()
 vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
 vi.mock("@/contexts/SiteSettingsContext", () => ({
   useSiteSettings: () => ({
-    settings: { siteName: "Acme", siteDescription: "Example", hasSiteLogo: false, hasSiteIcon: false, hasTopbarLogo: false },
+    settings: { siteName: "Acme", siteDescription: "Example", hasSiteLogo: false, hasSiteIcon: false },
     ready: true,
     update: vi.fn(),
   }),

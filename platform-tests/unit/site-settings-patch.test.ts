@@ -238,3 +238,89 @@ describe("Branding's retired colours", () => {
     expect(storedFile()).toMatchObject({ siteName: "Acme", siteDescription: "Acme's agents" });
   });
 });
+
+/**
+ * The topbar wordmark (`topbarLogoDataUrl`), the light-on-dark logo for the
+ * old navy top bar, retired on 2026-10-13 (operator ruling, planning/ui-shell
+ * B69) under the same rules as the colours above: a patch naming it is
+ * answered ok and stores nothing; a stored value is never read, never sent
+ * (no `topbarLogoDataUrl`, and no `hasTopbarLogo` flag at all), and leaves the
+ * file on the next write. No migration. The write's materialise also deletes
+ * the hosted `topbar-logo.png` an older build left.
+ */
+describe("Branding's retired topbar wordmark", () => {
+  const WORDMARK = "data:image/png;base64,iVBORw0KGgo=";
+  const wordmarkFile = () => nodePath.join(stateDir, "branding", "topbar-logo.png");
+
+  it("accepts a patch that still carries it, and stores, answers and hosts nothing", async () => {
+    const next = await writeSiteSettings(stateDir, { siteName: "Acme", topbarLogoDataUrl: WORDMARK } as never);
+
+    expect(next.siteName).toBe("Acme");
+    expect(next).not.toHaveProperty("topbarLogoDataUrl");
+    expect(storedFile()).not.toHaveProperty("topbarLogoDataUrl");
+    expect(await readSiteSettings(stateDir)).not.toHaveProperty("topbarLogoDataUrl");
+    expect(storedFile()).toMatchObject({ siteName: "Acme" });
+    expect(nodeFs.existsSync(wordmarkFile())).toBe(false);
+  });
+
+  it("accepts a patch that clears it with null, the way an old Branding page removed it", async () => {
+    const next = await writeSiteSettings(stateDir, { siteName: "Acme", topbarLogoDataUrl: null } as never);
+    expect(next.siteName).toBe("Acme");
+    expect(storedFile()).not.toHaveProperty("topbarLogoDataUrl");
+  });
+
+  it("answers ok through site.settings.set itself, with neither the image nor a flag for it in the reply", async () => {
+    const previous = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
+    try {
+      let reply: { ok: boolean; payload: unknown; error: unknown } | undefined;
+      await siteSettingsHandlers["site.settings.set"]({
+        params: { settings: { siteName: "Acme", topbarLogoDataUrl: WORDMARK } },
+        respond: (ok: boolean, payload: unknown, error: unknown) => {
+          reply = { ok, payload, error };
+        },
+      } as never);
+
+      expect(reply?.ok).toBe(true);
+      expect(reply?.error).toBeUndefined();
+      const settings = (reply?.payload as { settings: Record<string, unknown> }).settings;
+      expect(settings.siteName).toBe("Acme");
+      expect(settings).not.toHaveProperty("topbarLogoDataUrl");
+      expect(settings).not.toHaveProperty("hasTopbarLogo");
+      expect(storedFile()).not.toHaveProperty("topbarLogoDataUrl");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = previous;
+      }
+    }
+  });
+
+  it("ignores a stored value on read, sends it nowhere, and the next write drops it and its hosted file", async () => {
+    nodeFs.writeFileSync(
+      nodePath.join(stateDir, "site-settings.json"),
+      JSON.stringify({ siteName: "Acme", siteDescription: "d", topbarLogoDataUrl: WORDMARK }),
+    );
+    nodeFs.mkdirSync(nodePath.dirname(wordmarkFile()), { recursive: true });
+    nodeFs.writeFileSync(wordmarkFile(), "WORDMARK");
+
+    const read = await readSiteSettings(stateDir);
+    // An older build's index still says it had one: the flag is gone either way.
+    const olderIndex = { hasLogo: false, hasIconAssets: false, hasTopbarLogo: true } as never;
+    const preAuth = toClientSettings(read, olderIndex, { includeHelpUrl: false });
+    const rpc = toClientSettings(read, null);
+    for (const shape of [read, preAuth, rpc]) {
+      expect(shape).not.toHaveProperty("topbarLogoDataUrl");
+      expect(shape).not.toHaveProperty("hasTopbarLogo");
+    }
+    // Reading changes nothing on disk: there is no migration, so a rollback
+    // before the next save still finds the source.
+    expect(storedFile()).toMatchObject({ topbarLogoDataUrl: WORDMARK });
+
+    await writeSiteSettings(stateDir, { siteDescription: "Acme's agents" });
+    expect(storedFile()).not.toHaveProperty("topbarLogoDataUrl");
+    expect(storedFile()).toMatchObject({ siteName: "Acme", siteDescription: "Acme's agents" });
+    expect(nodeFs.existsSync(wordmarkFile())).toBe(false);
+  });
+});

@@ -5,8 +5,11 @@
  * avoids an import cycle). Callers pass a plain settings-shaped object; this
  * decodes the display-logo and square-icon dataURLs into raw bytes and stamps
  * the version. No colour is part of the brand: the manifest's colours are the
- * page neutral on every tenant (planning/ui-shell B66, 2026-10-13). The dataURLs are the current at-rest representation; when we
- * later move the masters to hosted files, only this adapter changes.
+ * page neutral on every tenant (planning/ui-shell B66, 2026-10-13). Nor is the
+ * topbar wordmark, retired the same day (B69): a settings object that still
+ * carries `topbarLogoDataUrl` gives the brand nothing from it. The dataURLs
+ * are the current at-rest representation; when we later move the masters to
+ * hosted files, only this adapter changes.
  */
 
 export interface BrandSource {
@@ -16,9 +19,6 @@ export interface BrandSource {
   logo: Buffer | null;
   /** Decoded square site-icon source, or null when the generated initial is used. */
   icon: Buffer | null;
-  /** Decoded light-on-dark topbar wordmark bytes, or null when unset. Hosted
-   *  as a single PNG, independent of the master logo. */
-  topbarLogo: Buffer | null;
   /** Cache-busting version stamp (the brand's updatedAt). */
   version: number;
 }
@@ -29,7 +29,6 @@ export interface BrandSettingsLike {
   siteDescription: string;
   siteLogoDataUrl?: string;
   siteIconDataUrl?: string;
-  topbarLogoDataUrl?: string;
   updatedAt?: number;
 }
 
@@ -55,7 +54,6 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
     siteDescription: s.siteDescription,
     logo: decodeDataUrl(s.siteLogoDataUrl),
     icon: decodeDataUrl(s.siteIconDataUrl),
-    topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),
     version: s.updatedAt ?? 0,
   };
 }

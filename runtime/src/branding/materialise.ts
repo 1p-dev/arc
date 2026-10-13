@@ -19,10 +19,10 @@ import {
   ICONS,
   ICON_RASTER_FILES,
   INDEX_FILE,
+  LEGACY_TOPBAR_LOGO_FILE,
   MANIFEST_FILE,
   MASTER_FILE,
   MASTER_MAX_EDGE,
-  TOPBAR_LOGO_FILE,
 } from "./spec.js";
 import { buildIco, compressMaster, renderIcon } from "./transcode.js";
 
@@ -32,7 +32,9 @@ export interface BrandingIndex {
   /** Whether the square favicon/PWA derivatives were rendered successfully.
    *  A raw master logo can still be served when this is false. */
   hasIconAssets: boolean;
-  hasTopbarLogo: boolean;
+  // `hasTopbarLogo` was here until the topbar wordmark was retired
+  // (planning/ui-shell B69, 2026-10-13). An index an older build wrote may
+  // still carry it; nothing reads it, and the next materialise drops it.
   sourceHash: string;
   generatedAt: number;
 }
@@ -49,17 +51,18 @@ export function brandSourceHash(src: BrandSource): string {
   // to the neutral default. File names and the `?v=` version (updatedAt) do
   // not change, so no URL moves.
   h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
-  h.update(src.icon ?? Buffer.from("noicon")).update("\0topbar\0");
-  h.update(src.topbarLogo ?? Buffer.from("notopbar"));
+  h.update(src.icon ?? Buffer.from("noicon"));
+  // The topbar wordmark was hashed here too until it was retired
+  // (planning/ui-shell B69, 2026-10-13). Dropping it changes every stored hash
+  // once more, so each instance re-materialises on its next boot reconcile,
+  // and that pass is what deletes an older build's `topbar-logo.png`.
   return h.digest("hex");
 }
 
 /**
- * Render one bounded PNG asset (display logo, topbar wordmark)
- * into the branding dir, or remove it when the source is absent. If sharp can't
- * load, the original bytes are served
- * un-resized rather than dropping the asset. Each source is independent, so
- * clearing one never wipes another.
+ * Render one bounded PNG asset (the display logo) into the branding dir, or
+ * remove it when the source is absent. If sharp can't load, the original
+ * bytes are served un-resized rather than dropping the asset.
  */
 async function materialiseSingle(stateDir: string, bytes: Buffer | null, file: string, maxEdge: number): Promise<void> {
   if (!bytes) {
@@ -127,10 +130,15 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     await Promise.all(ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })));
   }
 
-  // The topbar wordmark, hosted as a single PNG, independent of both site
-  // branding sources. The operator's own avatar is not branding any more: it
-  // is their contact card's picture.
-  await materialiseSingle(stateDir, src.topbarLogo, TOPBAR_LOGO_FILE, MASTER_MAX_EDGE);
+  // The topbar wordmark is not branding any more (planning/ui-shell B69,
+  // 2026-10-13): nothing writes or serves it, so an older build's copy is
+  // dead bytes and goes here, on every pass, which is a no-op once it has
+  // gone. The boot reconcile reaches this through the hash change above, so
+  // no migration is needed. A rollback before the next settings write still
+  // has the source in `site-settings.json` and regenerates the file. The
+  // operator's own avatar is not branding either: it is their contact card's
+  // picture (`LEGACY_USER_AVATAR_FILE`, removed by its own cleanup).
+  await fs.rm(brandingFile(stateDir, LEGACY_TOPBAR_LOGO_FILE), { force: true });
 
   const manifest = buildWebManifest({
     siteName: src.siteName,
@@ -144,7 +152,6 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     version: src.version,
     hasLogo: Boolean(src.logo),
     hasIconAssets,
-    hasTopbarLogo: Boolean(src.topbarLogo),
     sourceHash: brandSourceHash(src),
     generatedAt: Date.now(),
   };

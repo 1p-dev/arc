@@ -63,3 +63,30 @@ describe("brand source and the retired Branding colours (B66)", () => {
     expect(after).not.toBe(before);
   });
 });
+
+describe("brand source and the retired topbar wordmark (B69)", () => {
+  const settings = { siteName: "Easy", siteDescription: "AI you get to keep." };
+  // An older settings file may still hold the wordmark: readSiteSettings drops
+  // it, and a caller that passes it anyway must not reach the brand.
+  const withWordmark = { ...settings, topbarLogoDataUrl: "data:image/png;base64,iVBORw0KGgo=" } as typeof settings;
+
+  it("carries no topbar wordmark from site settings", () => {
+    const src = brandSourceFromSettings(withWordmark);
+    expect(src).not.toHaveProperty("topbarLogo");
+    expect(Object.keys(src).toSorted()).toEqual(["icon", "logo", "siteDescription", "siteName", "version"]);
+  });
+
+  it("hashes the same with or without an old wordmark, so it never triggers a re-materialise", () => {
+    expect(brandSourceHash(brandSourceFromSettings(withWordmark))).toBe(
+      brandSourceHash(brandSourceFromSettings(settings)),
+    );
+  });
+
+  it("still re-materialises when the display logo changes", () => {
+    const before = brandSourceHash(brandSourceFromSettings(settings));
+    const after = brandSourceHash(
+      brandSourceFromSettings({ ...settings, siteLogoDataUrl: "data:image/png;base64,iVBORw0KGgo=" }),
+    );
+    expect(after).not.toBe(before);
+  });
+});

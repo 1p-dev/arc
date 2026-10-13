@@ -85,6 +85,13 @@ function resolveHelpUrl(): string | undefined {
  * `settings.json`, the brand source nor `instance.overview`, and the next
  * settings write leaves it out of the file. No migration: until that write,
  * a runtime rollback still finds the colours.
+ *
+ * `topbarLogoDataUrl`, the light-on-dark wordmark for the old navy top bar,
+ * went the same way the same day (operator ruling, planning/ui-shell B69):
+ * same rules, so a patch naming it is answered ok and stores nothing, a
+ * stored value is never read, and neither `hasTopbarLogo` nor
+ * `/__branding__/topbar-logo.png` exists any more (`materialiseBranding`
+ * deletes an older build's file).
  */
 export interface SiteSettings {
   siteName: string;
@@ -93,9 +100,6 @@ export interface SiteSettings {
   siteLogoDataUrl?: string;
   /** Independent square icon source for browser and installed-app icons. */
   siteIconDataUrl?: string;
-  /** Light-on-dark wordmark for the navy topbar. Falls back to
-   *  siteLogoDataUrl on the topbar when unset. */
-  topbarLogoDataUrl?: string;
   brandingCompletedAt?: string;
   updatedAt?: number;
 }
@@ -213,8 +217,8 @@ function cleanLogoDataUrl(value: unknown): string | undefined {
  * SVG (e.g. a libvips build without librsvg) the un-resized SVG bytes would be
  * written and then served as `image/png` — a content-type lie that renders
  * inconsistently. The avatar always arrives as a PNG from the crop dialog, so
- * restricting to raster here costs nothing and closes that hole. (The logo and
- * topbar wordmark keep accepting SVG, where a crisp vector mark is desirable.)
+ * restricting to raster here costs nothing and closes that hole. (The display
+ * logo keeps accepting SVG, where a crisp vector mark is desirable.)
  */
 function cleanRasterDataUrl(value: unknown): string | undefined {
   const img = cleanOptionalString(value, MAX_LOGO_DATA_URL_CHARS);
@@ -248,10 +252,6 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   if (icon) {
     settings.siteIconDataUrl = icon;
   }
-  const topbarLogo = cleanLogoDataUrl(value.topbarLogoDataUrl);
-  if (topbarLogo) {
-    settings.topbarLogoDataUrl = topbarLogo;
-  }
   const completedAt = cleanOptionalString(value.brandingCompletedAt, 64);
   if (completedAt) {
     settings.brandingCompletedAt = completedAt;
@@ -274,7 +274,7 @@ export async function readSiteSettings(stateDir: string): Promise<StoredSiteSett
  * its validator rejects) deletes the stored key, while an absent key leaves it
  * alone.
  */
-type ClearableSiteSettingKey = "siteLogoDataUrl" | "siteIconDataUrl" | "topbarLogoDataUrl" | "brandingCompletedAt";
+type ClearableSiteSettingKey = "siteLogoDataUrl" | "siteIconDataUrl" | "brandingCompletedAt";
 
 /**
  * A patch for `writeSiteSettings`.
@@ -309,8 +309,9 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   // `userName`, `userRole` and `userAvatarDataUrl` are not settings any more
   // (`LEGACY_OPERATOR_SITE_SETTING_KEYS`): a patch naming them changes nothing.
   // Nor are Branding's retired colours (`topbarColor`, `accentColor`,
-  // `topbarIconColor`; see `SiteSettings`): a patch naming them is still
-  // answered ok, and `current` never held them, so they leave the file here.
+  // `topbarIconColor`; see `SiteSettings`), nor the topbar wordmark
+  // (`topbarLogoDataUrl`): a patch naming them is still answered ok, and
+  // `current` never held them, so they leave the file here.
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
@@ -329,17 +330,6 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
       merged.siteIconDataUrl = icon;
     } else {
       delete merged.siteIconDataUrl;
-    }
-  }
-
-  // Topbar logo (light-on-dark variant for the navy topbar). Optional —
-  // when null/invalid we delete so the topbar falls back to siteLogoDataUrl.
-  if ("topbarLogoDataUrl" in raw) {
-    const topbarLogo = cleanLogoDataUrl(raw.topbarLogoDataUrl);
-    if (topbarLogo) {
-      merged.topbarLogoDataUrl = topbarLogo;
-    } else {
-      delete merged.topbarLogoDataUrl;
     }
   }
 
@@ -366,15 +356,14 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
 }
 
 /**
- * Shape the settings sent to the UI. The heavy base64 image dataURLs (site
- * logo, site icon, topbar wordmark, operator avatar — often hundreds of KB
- * each) are never
- * put on the wire: the UI renders each from its hosted `/__branding__/<file>`
- * asset instead, cache-busted by `updatedAt`. The `hasSiteLogo` /
- * `hasSiteIcon` / `hasTopbarLogo` booleans tell the UI which
- * hosted URLs exist. The raw bytes remain the on-disk source (and the hosted
- * assets are materialised from them on every write + the boot reconcile); the
- * SET path still accepts a dataURL on upload.
+ * Shape the settings sent to the UI. The heavy base64 image dataURLs (the
+ * display logo and the app icon, often hundreds of KB each) are never put on
+ * the wire: the UI renders each from its hosted `/__branding__/<file>` asset
+ * instead, cache-busted by `updatedAt`. The `hasSiteLogo` / `hasSiteIcon`
+ * booleans tell the UI which hosted URLs exist (`hasTopbarLogo` went with the
+ * topbar wordmark, planning/ui-shell B69). The raw bytes remain the on-disk
+ * source (and the hosted assets are materialised from them on every write +
+ * the boot reconcile); the SET path still accepts a dataURL on upload.
  *
  * Also the shape echoed at the unauthenticated `/__branding__/settings.json`
  * route (see register/http-routes.ts) — the login screen reads it pre-auth, so
@@ -396,7 +385,6 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
 export type ClientSiteSettings = SiteSettings & {
   hasSiteLogo: boolean;
   hasSiteIcon: boolean;
-  hasTopbarLogo: boolean;
   helpUrl?: string;
 };
 
@@ -420,11 +408,9 @@ export function toClientSettings(
     // the pre-first-materialise compatibility path.
     hasSiteLogo: Boolean(settings.siteLogoDataUrl) && (index ? index.hasLogo : true),
     hasSiteIcon: Boolean(settings.siteIconDataUrl) && (index ? index.hasIconAssets : true),
-    hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
   };
   delete out.siteLogoDataUrl;
   delete out.siteIconDataUrl;
-  delete out.topbarLogoDataUrl;
   delete (out as { siteLogoFormatVersion?: unknown }).siteLogoFormatVersion;
   if (opts?.includeHelpUrl !== false) {
     const helpUrl = resolveHelpUrl();

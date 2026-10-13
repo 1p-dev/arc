@@ -64,7 +64,7 @@ import {
   ICO_FILE,
   BRANDING_DIRNAME,
   LEGACY_USER_AVATAR_FILE,
-  TOPBAR_LOGO_FILE,
+  LEGACY_TOPBAR_LOGO_FILE,
   DEFAULT_THEME_COLOR,
 } from "../../runtime/src/branding/spec.js";
 import { readSiteSettings, toClientSettings, writeSiteSettings } from "../../runtime/src/platform/site-settings.js";
@@ -131,15 +131,19 @@ describe("branding/http fallback manifest", () => {
   it("serves the page neutral before the first materialise, whatever colour a stale reader still passes", async () => {
     // No manifest on disk, so the handler builds one from the meta. The meta
     // carried the topbar colour until Branding's colours were retired (B66).
-    const handler = createBrandingHttpHandler(dir, async () => ({
-      siteName: "Acme",
-      siteDescription: "desc",
-      topbarColor: "#202451",
-      accentColor: "#5354d8",
-      version: 3,
-      hasLogo: false,
-      hasIconAssets: false,
-    }) as never);
+    const handler = createBrandingHttpHandler(
+      dir,
+      async () =>
+        ({
+          siteName: "Acme",
+          siteDescription: "desc",
+          topbarColor: "#202451",
+          accentColor: "#5354d8",
+          version: 3,
+          hasLogo: false,
+          hasIconAssets: false,
+        }) as never,
+    );
     let status = 0;
     let body = "";
     const res = {
@@ -188,7 +192,12 @@ describe("branding/source", () => {
     // An older settings object may still carry Branding's retired colours
     // (planning/ui-shell B66). They are not part of the brand any more.
     const plain = { siteName: "Meadow", siteDescription: "desc" };
-    const coloured = { ...plain, topbarColor: "#202451", accentColor: "#5354d8", topbarIconColor: "#ffffff" };
+    const coloured = {
+      ...plain,
+      topbarColor: "#202451",
+      accentColor: "#5354d8",
+      topbarIconColor: "#ffffff",
+    };
     const src = brandSourceFromSettings(coloured);
     for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
       expect(src, key).not.toHaveProperty(key);
@@ -405,11 +414,14 @@ describe("branding: the operator's old avatar", () => {
   it("is a plain 404 at /__branding__/user-avatar.png, even with an older build's copy on disk, never a redirect", async () => {
     await fs.mkdir(path.join(dir, BRANDING_DIRNAME), { recursive: true });
     await fs.writeFile(brandingFile(dir, LEGACY_USER_AVATAR_FILE), "OLDFACE");
-    await fs.writeFile(brandingFile(dir, TOPBAR_LOGO_FILE), "WORDMARK");
+    await fs.writeFile(brandingFile(dir, MASTER_FILE), "LOGO");
 
-    expect(await get(`/__branding__/${LEGACY_USER_AVATAR_FILE}`)).toEqual({ status: 404, body: "not found" });
-    // The standalone asset beside it is still served: the route itself works.
-    expect(await get(`/__branding__/${TOPBAR_LOGO_FILE}`)).toEqual({ status: 200, body: "WORDMARK" });
+    expect(await get(`/__branding__/${LEGACY_USER_AVATAR_FILE}`)).toEqual({
+      status: 404,
+      body: "not found",
+    });
+    // The display logo beside it is still served: the route itself works.
+    expect(await get(`/__branding__/${MASTER_FILE}`)).toEqual({ status: 200, body: "LOGO" });
   });
 
   it("is no longer materialised, whatever an older settings file still holds", async () => {
@@ -421,6 +433,107 @@ describe("branding: the operator's old avatar", () => {
     const index = await materialiseBranding(dir, src);
     expect(await exists(brandingFile(dir, LEGACY_USER_AVATAR_FILE))).toBe(false);
     expect(index).not.toHaveProperty("hasUserAvatar");
+  });
+});
+
+/**
+ * The topbar wordmark, retired on 2026-10-13 (operator ruling,
+ * planning/ui-shell B69). Nothing materialises or serves `topbar-logo.png`
+ * any more, and `materialiseBranding` deletes the copy an older build left.
+ * The boot reconcile reaches that deletion with no migration, because
+ * dropping the wordmark from the source hash makes every older index stale.
+ */
+describe("branding: the retired topbar wordmark", () => {
+  let dir: string;
+  beforeEach(async () => {
+    sharpControl.fail = false;
+    dir = await makeTmpDir();
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  async function staleWordmark(): Promise<string> {
+    await fs.mkdir(path.join(dir, BRANDING_DIRNAME), { recursive: true });
+    const file = brandingFile(dir, LEGACY_TOPBAR_LOGO_FILE);
+    await fs.writeFile(file, "WORDMARK");
+    return file;
+  }
+
+  it("is a plain 404 at /__branding__/topbar-logo.png, even with an older build's copy on disk", async () => {
+    await staleWordmark();
+    const handler = createBrandingHttpHandler(dir, async () => ({
+      siteName: "Acme",
+      siteDescription: "desc",
+      version: 1,
+      hasLogo: false,
+      hasIconAssets: false,
+    }));
+    let status = 0;
+    let body = "";
+    const res = {
+      writeHead: (code: number) => {
+        status = code;
+      },
+      end: (chunk?: string | Buffer) => {
+        body = chunk === undefined ? "" : String(chunk);
+      },
+    };
+    expect(await handler({ url: `/__branding__/${LEGACY_TOPBAR_LOGO_FILE}?v=1`, method: "GET" }, res as never)).toBe(
+      true,
+    );
+    expect({ status, body }).toEqual({ status: 404, body: "not found" });
+  });
+
+  it("is deleted by materialise, and not rewritten from settings that still hold it", async () => {
+    const stale = await staleWordmark();
+    const index = await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "Meadow",
+        siteDescription: "desc",
+        siteLogoDataUrl: PNG_DATA_URL,
+        topbarLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 3,
+      } as never),
+    );
+    expect(await exists(stale)).toBe(false);
+    expect(index).not.toHaveProperty("hasTopbarLogo");
+    // The display logo beside it is untouched.
+    expect(index.hasLogo).toBe(true);
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+    const onDisk = JSON.parse(await fs.readFile(brandingFile(dir, INDEX_FILE), "utf-8"));
+    expect(onDisk).not.toHaveProperty("hasTopbarLogo");
+  });
+
+  it("is removed by the boot reconcile of an instance an older build materialised", async () => {
+    const src = brandSourceFromSettings({
+      siteName: "Meadow",
+      siteDescription: "desc",
+      updatedAt: 3,
+    });
+    const stale = await staleWordmark();
+    // What an older build left: its own wordmark, and an index whose hash
+    // covered it, so it cannot match the current one.
+    await fs.writeFile(
+      brandingFile(dir, INDEX_FILE),
+      JSON.stringify({
+        version: 3,
+        hasLogo: false,
+        hasIconAssets: false,
+        hasTopbarLogo: true,
+        sourceHash: "an older build's hash",
+        generatedAt: 1,
+      }),
+    );
+
+    const result = await reconcileBranding(dir, src);
+    expect(result.regenerated).toBe(true);
+    expect(await exists(stale)).toBe(false);
+    expect(result.index).not.toHaveProperty("hasTopbarLogo");
+
+    // Once it has gone the next boot is the usual no-op.
+    expect((await reconcileBranding(dir, src)).regenerated).toBe(false);
   });
 });
 
@@ -533,17 +646,18 @@ describe("site-settings/toClientSettings", () => {
         siteDescription: "desc",
         siteLogoDataUrl: PNG_DATA_URL,
         siteIconDataUrl: PNG_DATA_URL,
-        topbarLogoDataUrl: PNG_DATA_URL,
         updatedAt: 7,
       },
       null,
     );
     expect(client.hasSiteLogo).toBe(true);
     expect(client.hasSiteIcon).toBe(true);
-    expect(client.hasTopbarLogo).toBe(true);
     expect(client.siteLogoDataUrl).toBeUndefined();
     expect(client.siteIconDataUrl).toBeUndefined();
-    expect(client.topbarLogoDataUrl).toBeUndefined();
+    // The topbar wordmark was retired on 2026-10-13 (planning/ui-shell B69):
+    // the shape has no flag for it at all.
+    expect(client).not.toHaveProperty("hasTopbarLogo");
+    expect(client).not.toHaveProperty("topbarLogoDataUrl");
     // The operator's own fields are their contact card's now, and this shape is
     // echoed pre-auth: none of them leaves.
     for (const key of ["userName", "userRole", "userAvatarDataUrl", "hasUserAvatar"]) {
@@ -560,12 +674,14 @@ describe("site-settings/toClientSettings", () => {
         siteLogoDataUrl: PNG_DATA_URL,
         siteIconDataUrl: PNG_DATA_URL,
       },
-      // An index an older build wrote still says whether it had the operator's avatar.
-      { hasLogo: false, hasIconAssets: true, hasTopbarLogo: false, hasUserAvatar: true } as any,
+      // An index an older build wrote still says whether it had the operator's
+      // avatar and the topbar wordmark (retired, B69).
+      { hasLogo: false, hasIconAssets: true, hasTopbarLogo: true, hasUserAvatar: true } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
     expect(client.hasSiteIcon).toBe(true);
     expect(client).not.toHaveProperty("hasUserAvatar");
+    expect(client).not.toHaveProperty("hasTopbarLogo");
   });
 
   it("does not expose a stale indexed logo after its legacy source normalises away", () => {
@@ -574,7 +690,7 @@ describe("site-settings/toClientSettings", () => {
         siteName: "Meadow",
         siteDescription: "desc",
       },
-      { hasLogo: true, hasIconAssets: true, hasTopbarLogo: false } as any,
+      { hasLogo: true, hasIconAssets: true } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
     expect(client.hasSiteIcon).toBe(false);
@@ -685,13 +801,13 @@ describe("site-settings site-logo format migration", () => {
     expect(settings).toMatchObject({
       siteName: "Legacy",
       siteDescription: "legacy desc",
-      topbarLogoDataUrl: PNG_DATA_URL,
       updatedAt: 2,
     });
     expect(settings).not.toHaveProperty("logoScale");
-    // Branding's colours were retired on 2026-10-13 (planning/ui-shell B66):
-    // a stored value is not read, like logoScale before them.
-    for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
+    // Branding's colours and the topbar wordmark were retired on 2026-10-13
+    // (planning/ui-shell B66 and B69): a stored value is not read, like
+    // logoScale before them.
+    for (const key of ["topbarColor", "accentColor", "topbarIconColor", "topbarLogoDataUrl"]) {
       expect(settings, key).not.toHaveProperty(key);
     }
     // The operator's own fields are not Branding's: read only by the move onto

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cropState = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
@@ -18,7 +18,6 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
       siteDescription: "AI agent orchestration platform",
       hasSiteLogo: true,
       hasSiteIcon: false,
-      hasTopbarLogo: false,
     },
     update: (patch: Record<string, unknown>) => state.update(patch),
     siteLogoUrl: "/__branding__/logo.png",
@@ -106,5 +105,42 @@ describe("BrandingSettingsForm image handling", () => {
       expect(patch).not.toHaveProperty(key);
     }
     expect(patch).toMatchObject({ siteName: "Easy", siteDescription: "AI agent orchestration platform" });
+  });
+
+  it("has no topbar logo control, and Save sends no topbarLogoDataUrl (retired on 2026-10-13, B69)", async () => {
+    const update = vi.fn(() => Promise.resolve());
+    state.update = update;
+    render(<BrandingSettingsForm />);
+
+    // Two images and only two: the display logo and the app icon.
+    const fileInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="file"]'));
+    expect(fileInputs.map((input) => input.getAttribute("aria-label"))).toEqual([
+      "Display logo image file",
+      "App icon image file",
+    ]);
+    expect(screen.queryByText(/topbar/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/topbar/i)).not.toBeInTheDocument();
+
+    // Change both images, so Save has every image key it can send.
+    const DISPLAY = "data:image/png;base64,ZGlzcGxheQ==";
+    const ICON = "data:image/png;base64,aWNvbg==";
+    fireEvent.change(screen.getByLabelText("Display logo image file"), {
+      target: { files: [new File(["logo"], "wide-logo.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(cropState.props?.file).toBeInstanceOf(File));
+    expect(cropState.props?.title).toBe("Adjust display logo");
+    act(() => (cropState.props?.onConfirm as (dataUrl: string) => void)(DISPLAY));
+
+    fireEvent.change(screen.getByLabelText("App icon image file"), {
+      target: { files: [new File(["icon"], "icon.png", { type: "image/png" })] },
+    });
+    await waitFor(() => expect(cropState.props?.title).toBe("Adjust app icon"));
+    act(() => (cropState.props?.onConfirm as (dataUrl: string) => void)(ICON));
+
+    fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    const patch = (update.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(patch).toMatchObject({ siteLogoDataUrl: DISPLAY, siteIconDataUrl: ICON });
+    expect(patch).not.toHaveProperty("topbarLogoDataUrl");
   });
 });

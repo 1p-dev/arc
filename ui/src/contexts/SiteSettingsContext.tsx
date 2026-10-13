@@ -25,19 +25,14 @@ export interface SiteSettings {
   /** Whether an app icon exists server-side. The heavy dataURL is omitted from
    *  routine responses; render the hosted `siteIconUrl` instead. */
   hasSiteIcon?: boolean;
-  /** Brand logo for the dark navy topbar. Falls back to siteLogoDataUrl
-   *  when not set, but uploading a dedicated light-on-dark variant
-   *  guarantees the topbar reads cleanly. */
-  topbarLogoDataUrl?: string;
-  /** Whether a topbar wordmark exists server-side (hosted at
-   *  `/__branding__/topbar-logo.png`). The heavy dataURL is no longer sent on
-   *  the wire; render from `topbarLogoUrl` instead. */
-  hasTopbarLogo?: boolean;
   /*
    * The three Branding colours (`topbarColor`, `accentColor`,
    * `topbarIconColor`) were retired on 2026-10-13 (planning/ui-shell B66):
-   * nothing in the shell is tenant-coloured. A runtime that still returns
-   * them is ignored by `normaliseSettings`, which keeps known keys only.
+   * nothing in the shell is tenant-coloured. The topbar wordmark
+   * (`topbarLogoDataUrl`, `hasTopbarLogo` and the hosted `topbar-logo.png`)
+   * went the same day (B69): there is no top bar to show it. A runtime that
+   * still returns any of them is ignored by `normaliseSettings`, which keeps
+   * known keys only.
    */
   /** Deployment-provided help-centre URL (HELP_URL env var on the runtime).
    *  When set, the sidebar Help item opens this instead of the built-in
@@ -63,8 +58,6 @@ function normaliseSettings(raw: unknown): SiteSettings {
   if (typeof value.hasSiteLogo === "boolean") settings.hasSiteLogo = value.hasSiteLogo;
   if (typeof value.siteIconDataUrl === "string" && value.siteIconDataUrl) settings.siteIconDataUrl = value.siteIconDataUrl;
   if (typeof value.hasSiteIcon === "boolean") settings.hasSiteIcon = value.hasSiteIcon;
-  if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
-  if (typeof value.hasTopbarLogo === "boolean") settings.hasTopbarLogo = value.hasTopbarLogo;
   // http(s) only, mirroring the server-side guard — this URL is handed to
   // window.open(), so anything else is dropped rather than trusted.
   if (typeof value.helpUrl === "string" && /^https?:\/\//i.test(value.helpUrl.trim())) settings.helpUrl = value.helpUrl.trim();
@@ -101,16 +94,9 @@ interface SiteSettingsContextValue {
    * and does not travel in routine settings responses.
    */
   siteIconUrl?: string;
-  /**
-   * Hosted URL for the topbar wordmark (`/__branding__/topbar-logo.png?v=<updatedAt>`),
-   * or `undefined` when none exists. The topbar falls back to `siteLogoUrl` when
-   * no dedicated wordmark is set.
-   */
-  topbarLogoUrl?: string;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     siteIconDataUrl?: string | null;
-    topbarLogoDataUrl?: string | null;
   }) => Promise<void>;
 }
 
@@ -151,7 +137,6 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const update = useCallback(async (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
     siteIconDataUrl?: string | null;
-    topbarLogoDataUrl?: string | null;
   }) => {
     let optimistic = normaliseSettings({ ...settings, ...patch });
     setSettings((prev) => {
@@ -218,16 +203,9 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const siteIconUrl = brandBase && (settings.hasSiteIcon ?? Boolean(settings.siteIconDataUrl))
     ? `${brandBase}/icon-512.png?v=${settings.updatedAt ?? 0}`
     : undefined;
-  // The topbar wordmark, same hosted-asset pattern as the logo (bytes served
-  // under /__branding__, cache-busted by updatedAt). The `?? Boolean(dataUrl)`
-  // keeps the optimistic just-uploaded dataURL working before the server
-  // round-trip swaps in `hasTopbarLogo`.
-  const topbarLogoUrl = brandBase && (settings.hasTopbarLogo ?? Boolean(settings.topbarLogoDataUrl))
-    ? `${brandBase}/topbar-logo.png?v=${settings.updatedAt ?? 0}`
-    : undefined;
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, ready, siteLogoUrl, siteIconUrl, topbarLogoUrl, update }}>
+    <SiteSettingsContext.Provider value={{ settings, ready, siteLogoUrl, siteIconUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

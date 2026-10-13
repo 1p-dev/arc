@@ -76,10 +76,14 @@ export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICON_RASTER_
  */
 export const LEGACY_USER_AVATAR_FILE = "user-avatar.png";
 
-/** The light-on-dark topbar wordmark variant. A logo-shaped (not square) asset,
- *  bounded like the master logo and served as a single PNG. Materialised
- *  independently of the master logo. */
-export const TOPBAR_LOGO_FILE = "topbar-logo.png";
+/**
+ * Where the light-on-dark topbar wordmark was materialised until 2026-10-13.
+ * The top bar is gone and Branding's topbar logo with it (operator ruling,
+ * planning/ui-shell B69), so nothing writes or serves this file: a request
+ * for it is an ordinary 404. Named only so `materialiseBranding` can remove
+ * the copy an older build left behind.
+ */
+export const LEGACY_TOPBAR_LOGO_FILE = "topbar-logo.png";
 
 /**
  * The manifest's theme and background colour on every tenant: the light page

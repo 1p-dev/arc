@@ -19,7 +19,7 @@ import type { ServerResponse } from "http";
 import { fallbackIconSvg, ogSvg } from "./defaults.js";
 import { buildWebManifest } from "./manifest.js";
 import { brandingFile } from "./paths.js";
-import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE, TOPBAR_LOGO_FILE } from "./spec.js";
+import { ICO_FILE, ICONS, MANIFEST_FILE, MASTER_FILE } from "./spec.js";
 
 export interface BrandMeta {
   siteName: string;
@@ -39,13 +39,12 @@ export type BrandMetaReader = () => Promise<BrandMeta>;
 
 const RASTER_FILES = new Set<string>([MASTER_FILE, ...ICONS.map((i) => i.file)]);
 
-// Standalone hosted PNGs that have NO generated fallback: the topbar wordmark.
-// Unlike the logo rasters (which fall back to a generated initial icon so a
-// favicon request never 404s), it must 404 when absent so the UI's own
-// fallback runs (topbar wordmark -> site logo). The operator's avatar used to
-// be here as `user-avatar.png`; it is their contact card's picture now, and a
-// request for the old name is the plain 404 at the end of the handler.
-const STANDALONE_FILES = new Set<string>([TOPBAR_LOGO_FILE]);
+// Two hosted PNGs used to be served here with no generated fallback, and both
+// are gone: the operator's avatar (`user-avatar.png`), which is their contact
+// card's picture now, and the topbar wordmark (`topbar-logo.png`), retired
+// with the top bar (planning/ui-shell B69, 2026-10-13). A request for either
+// name is the plain 404 at the end of the handler, even while an older
+// build's copy is still on disk, so a stale file is never served.
 
 function send(res: ServerResponse, status: number, body: string | Buffer, headers: Record<string, string>): void {
   res.writeHead(status, { "Access-Control-Allow-Origin": "*", ...headers });
@@ -136,19 +135,6 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
       // No materialised .ico (no site icon, or generated where sharp was absent) —
       // fall back to the generated SVG so the request still gets a valid image.
       send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
-      return true;
-    }
-
-    if (STANDALONE_FILES.has(pathName)) {
-      const onDisk = await readFileOrNull(brandingFile(stateDir, pathName));
-      if (onDisk) {
-        send(res, 200, onDisk, cacheHeaders(meta.version, "image/png"));
-        return true;
-      }
-      // No materialised asset — 404 (no logo/initials fallback) so the UI falls
-      // through to its own chain (Gravatar/initials for the avatar, site logo
-      // for the topbar wordmark).
-      send(res, 404, "not found", { "Content-Type": "text/plain", "Cache-Control": "no-store" });
       return true;
     }
 

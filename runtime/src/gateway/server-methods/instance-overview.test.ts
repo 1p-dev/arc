@@ -167,10 +167,13 @@ beforeEach(() => {
     accentColor: "#123456",
     siteLogoDataUrl: "data:image/png;base64,AA",
   });
+  // An index an older build wrote still carries `hasTopbarLogo`, retired with
+  // the topbar wordmark on 2026-10-13 (planning/ui-shell B69). The overview
+  // never sent it and must not start: `site` stays the name and `hasLogo`.
   mocks.readBrandingIndex.mockResolvedValue({
     hasLogo: true,
     hasIconAssets: false,
-    hasTopbarLogo: false,
+    hasTopbarLogo: true,
   });
   mocks.peekProcessEasyAuthService.mockReturnValue(undefined);
 });
@@ -201,6 +204,13 @@ describe("instance.overview payload", () => {
 
     expect(overview.site).not.toHaveProperty("accentColor");
     expect(Object.keys(overview.site).toSorted()).toEqual(["hasLogo", "name"]);
+  });
+
+  it("sends no topbar logo flag, even from an older index that still says it had one (B69)", async () => {
+    const overview = await buildInstanceOverview(client({ role: "operator" }));
+
+    expect(overview.site).not.toHaveProperty("hasTopbarLogo");
+    expect(overview.site).toEqual({ name: "Acme", hasLogo: true });
   });
 
   it("gives each agent the avatar URL agents.list gives, relative and versioned", async () => {
