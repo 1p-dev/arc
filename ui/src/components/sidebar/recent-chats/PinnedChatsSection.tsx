@@ -54,10 +54,12 @@ export interface PinnedChatsSectionProps {
   clearSelection: () => void;
   selectionBusyAction: SidebarSelectionBusyAction;
   onNavigate?: () => void;
-  /** The team rows to slide open around a pinned row, the same function the
+  /** The team rows to slide open under a pinned row, the same function the
    *  recent list uses, so a pinned chat shows its team exactly as a recent
-   *  one does (operator, 2026-09-16). Null when the row has none. */
-  teamRowsFor?: (sessionKey: string, position: "above" | "below") => ReactNode;
+   *  one does (operator, 2026-09-16). Null when the row has none. Nothing is
+   *  drawn above a pinned row: there it would sit under the previous pin and
+   *  read as its child (operator, 2026-10-13). */
+  teamRowsFor?: (sessionKey: string) => ReactNode;
   /** Lower-cased key of the open chat's root lead, when the open chat is one
    *  of its helpers: that pin is marked as the parent of the selection. */
   parentKey?: string | null;
@@ -206,7 +208,6 @@ export function PinnedChatsSection({
               const startSelection = protectedSession ? null : () => { void beginSelectionMode(s.key); };
               return (
                 <Fragment key={s.key}>
-                {teamRowsFor ? teamRowsFor(s.key, "above") : null}
                 <RowActionsContextMenu
                   items={menuItems}
                   arrow={selectionMode && isSelected}
@@ -360,7 +361,7 @@ export function PinnedChatsSection({
                   ) : null}
                 </div>
                 </RowActionsContextMenu>
-                {teamRowsFor ? teamRowsFor(s.key, "below") : null}
+                {teamRowsFor ? teamRowsFor(s.key) : null}
                 </Fragment>
               );
             })}

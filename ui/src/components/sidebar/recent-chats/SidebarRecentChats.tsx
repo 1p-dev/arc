@@ -162,6 +162,44 @@ export function inheritTeam(
   return null;
 }
 
+/**
+ * Where the open chat's team hangs in the list, from the open chat's key
+ * (lower-cased), its team and the lower-cased keys the list holds, pinned
+ * rows included.
+ *
+ * On the open chat's own row, unless the open chat is a helper: then on its
+ * root lead's row, which is marked as the parent (`parentKey`), so selecting
+ * a helper from the strip, the map or the list itself lands in the same place
+ * (operator, 2026-09-16). The scope follows the helper's agent as it always
+ * did, so the root's row is often not in the list any more: then `standIn` is
+ * the root, drawn as a row at the top of the list for as long as the helper
+ * is open, and the helper list hangs off that.
+ *
+ * A helper that has a row of its own while its root is not listed (pinned,
+ * or under the Helpers filter) keeps its team on that row, no stand-in: the
+ * chat that opened it on an "Opened by" line under the row, then its helpers.
+ * Never above the row, where it sat between two unrelated pins and read as
+ * the previous one's child (operator, 2026-10-13).
+ */
+export function sidebarTeamAnchor(
+  activeKey: string | undefined,
+  team: SessionTeam | null,
+  listedKeys: ReadonlySet<string>,
+): { anchorKey: string | undefined; parentKey: string | null; standIn: SessionTeamRow | null } {
+  const rootKey = team && team.leads.length > 0 ? team.rootKey.toLowerCase() : "";
+  const rootRowVisible = !!rootKey && listedKeys.has(rootKey);
+  const helperRowVisible = !!activeKey && listedKeys.has(activeKey);
+  const root = team?.leads[0];
+  const standIn = root && !rootRowVisible && !helperRowVisible ? root : null;
+  const rootAnchored = !!rootKey && (rootRowVisible || standIn !== null);
+  const anchorKey = rootAnchored ? rootKey : activeKey;
+  return {
+    anchorKey,
+    parentKey: rootAnchored && anchorKey !== activeKey ? rootKey : null,
+    standIn,
+  };
+}
+
 export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, rider }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -515,40 +553,33 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
   const rowsByFolder = organisedSessions.rowsByFolder;
   const groups = useMemo(() => groupByDay(organisedSessions.recent), [organisedSessions.recent]);
-  // Where the open chat's team slides open. On the open chat's own row,
-  // unless the open chat is a helper: then on its root lead's row, which is
-  // marked as the parent, so selecting a helper from the strip, the map or
-  // the list itself lands in the same place (operator, 2026-09-16). The
-  // scope follows the helper's agent as it always did, so the root's row is
-  // often not in the list any more: then a stand-in row for the root sits at
-  // the top of the list for as long as the helper is open, and the helper
-  // list hangs off that. Under the Helpers filter the helper has its own
-  // row, and that keeps its chain above and helpers below, no stand-in.
-  const activeRootKeyLower = activeRootKey.toLowerCase();
+  // Where the open chat's team slides open (sidebarTeamAnchor): the root's
+  // row, a stand-in for it, or the open chat's own row.
   const listedKeys = useMemo(
     () => new Set([...sessions, ...pinnedSessions].map((session) => session.key.toLowerCase())),
     [pinnedSessions, sessions],
   );
-  const rootRowVisible = !!activeRootKeyLower && listedKeys.has(activeRootKeyLower);
-  const helperRowVisible = !!activeKey && listedKeys.has(activeKey);
+  const teamAnchor = useMemo(
+    () => sidebarTeamAnchor(activeKey, activeTeam, listedKeys),
+    [activeKey, activeTeam, listedKeys],
+  );
+  const standInRoot = teamAnchor.standIn;
   const parentStandIn = useMemo((): TaggedSessionRow | null => {
-    const root = activeTeam?.leads[0];
-    if (!root || rootRowVisible || helperRowVisible) return null;
+    if (!standInRoot) return null;
     return {
-      key: root.key,
+      key: standInRoot.key,
       kind: "direct",
-      label: root.displayName?.trim() || root.label?.trim() || undefined,
-      agentId: root.agentId,
-      updatedAt: root.lastActiveAt ? Date.parse(root.lastActiveAt) : null,
+      label: standInRoot.displayName?.trim() || standInRoot.label?.trim() || undefined,
+      agentId: standInRoot.agentId,
+      updatedAt: standInRoot.lastActiveAt ? Date.parse(standInRoot.lastActiveAt) : null,
       isPinned: false,
       unread: false,
       unreadAgentCount: 0,
       pinLabel: null,
     };
-  }, [activeTeam, rootRowVisible, helperRowVisible]);
-  const rootAnchored = !!activeRootKeyLower && (rootRowVisible || parentStandIn !== null);
-  const teamAnchorKey = rootAnchored ? activeRootKeyLower : activeKey;
-  const teamParentKey = rootAnchored && teamAnchorKey !== activeKey ? teamAnchorKey : null;
+  }, [standInRoot]);
+  const teamAnchorKey = teamAnchor.anchorKey;
+  const teamParentKey = teamAnchor.parentKey;
   // Clicking the open lead's own row folds its helper list away and clicking
   // it again brings the list back, instead of re-opening the chat already on
   // screen (operator, 2026-09-16). Only that row folds: the helper list under
@@ -1418,24 +1449,24 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // One chat row, shared by the day groups and by the folder tree. `padLeft`
   // indents a row nested inside a folder; day-group rows pass nothing.
   // Built once per render and handed to every row (see ChatRow).
-  // The team rows around a list row, the same function for the recent list
-  // and the pinned section. Team rows open a chat through openSession, as
-  // the list rows do, so a helper opens as smoothly as any other chat.
-  const teamRowsFor = (sessionKey: string, position: "above" | "below"): ReactNode => {
+  // The team rows under a list row, the same function for the recent list
+  // and the pinned section; nothing is drawn above a row (sidebarTeamAnchor).
+  // Team rows open a chat through openSession, as the list rows do, so a
+  // helper opens as smoothly as any other chat.
+  const teamRowsFor = (sessionKey: string): ReactNode => {
     if (!activeTeam || !teamAnchorKey || sessionKey.toLowerCase() !== teamAnchorKey) return null;
-    if (position === "below" && helpersCollapsed) return null;
     return (
       <SidebarTeamRows
         team={activeTeam}
         rootTeam={teamParentKey ? activeRootTeam : undefined}
         leadTeam={teamParentKey ? activeLeadTeam : undefined}
         currentKey={teamParentKey ? activeKey ?? undefined : undefined}
-        position={position}
+        helpersFolded={helpersCollapsed}
         agents={sidebarAgents}
         onOpen={openSession}
         onNavigate={onNavigate}
         // "More helpers (N)" reveals the whole list under this lead, in place.
-        onShowAllHelpers={position === "below" && teamAnchorKey ? () => helperCollapse.reveal(teamAnchorKey) : undefined}
+        onShowAllHelpers={() => helperCollapse.reveal(teamAnchorKey)}
       />
     );
   };
@@ -1465,9 +1496,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // (operator, 2026-09-16: "if I slip it a little and try and drag").
   const renderChatRow = (s: TaggedSessionRow, padLeft = 0): ReactNode => (
     <Fragment key={s.key}>
-      {teamRowsFor(s.key, "above")}
       {chatRow(s, chatRowContext, padLeft)}
-      {teamRowsFor(s.key, "below")}
+      {teamRowsFor(s.key)}
     </Fragment>
   );
 

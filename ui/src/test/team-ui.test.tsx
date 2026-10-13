@@ -78,27 +78,27 @@ describe("the Show helpers icon", () => {
 });
 
 describe("the sidebar slide-open", () => {
-  it("renders nothing above a chat with no leads", () => {
-    render(
+  it("draws no Opened by line for a chat with no leads", () => {
+    const { container } = render(
       <MemoryRouter>
-        <SidebarTeamRows team={team()} position="above" />
+        <SidebarTeamRows team={team()} />
       </MemoryRouter>,
     );
-    expect(screen.queryByTestId("sidebar-team-leads")).toBeNull();
+    expect(screen.queryByTestId("team-row-opener")).toBeNull();
+    expect(container.firstChild).toBeNull();
   });
 
-  it("renders the whole lead chain above, root first", () => {
+  it("names the chat that opened it on one Opened by line, not the whole chain (sidebar-opened-by)", () => {
     const rootLead = row({ key: "agent:main:chat:root", displayName: "Root" });
     const midLead = row({ key: "agent:main:subagent:mid", displayName: "Mid", depth: 1, role: "child" });
     render(
       <MemoryRouter>
-        <SidebarTeamRows team={team({ leads: [rootLead, midLead] })} position="above" />
+        <SidebarTeamRows team={team({ leads: [rootLead, midLead], current: row({ key: "agent:main:subagent:x", depth: 2 }) })} />
       </MemoryRouter>,
     );
-    const rows = screen.getAllByTestId("team-row-lead");
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toContain("Root");
-    expect(rows[1]?.textContent).toContain("Mid");
+    const rows = screen.getAllByTestId("team-row-opener");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toBe("Opened by Mid");
   });
 
   it("renders active helpers below and counts the rest behind More helpers", () => {
@@ -106,7 +106,6 @@ describe("the sidebar slide-open", () => {
       <MemoryRouter>
         <SidebarTeamRows
           team={team({ helpers: { active: [HELPER], moreCount: 7 }, totalHelpers: 8 })}
-          position="below"
         />
       </MemoryRouter>,
     );
@@ -120,7 +119,6 @@ describe("the sidebar slide-open", () => {
       <MemoryRouter>
         <SidebarTeamRows
           team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
-          position="below"
           onOpen={onOpen}
         />
       </MemoryRouter>,
@@ -139,7 +137,6 @@ describe("the sidebar slide-open", () => {
       <MemoryRouter>
         <SidebarTeamRows
           team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
-          position="below"
           agents={agents}
         />
       </MemoryRouter>,
@@ -185,19 +182,14 @@ describe("the sidebar slide-open", () => {
       expect(moreCount).toBe(2);
     });
 
-    it("renders nothing above the root and the current row with aria-current below it", () => {
+    it("draws no Opened by line under the root, and the current row with aria-current", () => {
       const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [], moreCount: 0 } });
-      const { rerender } = render(
+      render(
         <MemoryRouter>
-          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={HELPER.key} position="above" />
+          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={HELPER.key} />
         </MemoryRouter>,
       );
-      expect(screen.queryByTestId("sidebar-team-leads")).toBeNull();
-      rerender(
-        <MemoryRouter>
-          <SidebarTeamRows team={helperTeam} rootTeam={rootTeam} currentKey={HELPER.key} position="below" />
-        </MemoryRouter>,
-      );
+      expect(screen.queryByTestId("team-row-opener")).toBeNull();
       const current = screen.getAllByTestId("team-row-helper").filter((el) => el.getAttribute("aria-current") === "page");
       expect(current).toHaveLength(1);
       expect(current[0]?.textContent).toContain("Helper A");
@@ -248,7 +240,6 @@ describe("the sidebar slide-open", () => {
             rootTeam={rootTeam}
             leadTeam={leadTeam}
             currentKey={HAIKU[1]!.key}
-            position="below"
           />
         </MemoryRouter>,
       );
@@ -331,7 +322,7 @@ describe("the sidebar slide-open", () => {
       const helperTeam = team({ leads: [ROOT], current: HELPER, helpers: { active: [GRANDCHILD], moreCount: 0 } });
       render(
         <MemoryRouter>
-          <SidebarTeamRows team={helperTeam} rootTeam={null} currentKey={HELPER.key} position="below" />
+          <SidebarTeamRows team={helperTeam} rootTeam={null} currentKey={HELPER.key} />
         </MemoryRouter>,
       );
       expect(screen.getAllByTestId("team-row-helper").map((el) => el.textContent)).toEqual(
@@ -373,7 +364,6 @@ describe("the sidebar slide-open", () => {
       <MemoryRouter>
         <SidebarTeamRows
           team={team({ helpers: { active: [HELPER], moreCount: 0 }, totalHelpers: 1 })}
-          position="below"
         />
       </MemoryRouter>,
     );

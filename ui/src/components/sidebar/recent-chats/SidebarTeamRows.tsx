@@ -1,4 +1,3 @@
-import { ChevronUp } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -7,13 +6,19 @@ import type { SessionTeam, SessionTeamRow } from "@/hooks/useSessionTeam";
 import type { AgentEntry } from "@/monitors/agents";
 
 /**
- * The team of the selected chat, slid open in place around a row.
+ * The team of the selected chat, slid open in place under a row.
  *
- * Anchored on the selected chat's own row: lead chain above (up triangles),
- * helper chats below (the agent's avatar is the mark). The leads always show, however long the
- * chain; the helpers show those active in the last 24 hours and then a "More
- * helpers" row for the rest, which the gateway counts in SQL rather than
- * returning.
+ * Anchored on the selected chat's own row (a root, or a helper with a row of
+ * its own whose root is not in the list): the chat that opened it on an
+ * "Opened by" line under the row, then its helper chats (the agent's avatar
+ * is the mark). Nothing is drawn above the row any more. The parent chain
+ * used to sit there, indented by depth with an up-chevron, and under a pinned
+ * helper it landed between two unrelated pins, where it read as the previous
+ * pin's child (operator, 2026-10-13). Below the row, labelled, the parent can
+ * only belong to the row it is under. Only the immediate parent is named;
+ * its own row leads further up. The helpers show those active in the last 24
+ * hours and then a "More helpers" row for the rest, which the gateway counts
+ * in SQL rather than returning.
  *
  * Anchored on the ROOT's row while a helper is selected (`rootTeam` given):
  * the root's helper list stays open under the root, as it was when the root
@@ -47,13 +52,20 @@ function teamRowTitle(row: SessionTeamRow): string {
 function TeamRow({
   row,
   direction,
+  depth = row.depth,
   agents,
   current = false,
   onOpen,
   onNavigate,
 }: {
   row: SessionTeamRow;
-  direction: "lead" | "helper";
+  /** "opener" is the open chat's parent on its "Opened by" line; "helper"
+   *  is any chat below a lead. */
+  direction: "opener" | "helper";
+  /** The level the row is indented to. A helper sits at its own depth; the
+   *  opener sits at the open chat's helpers' level, under the open chat,
+   *  never at its own depth, which is shallower than the row it hangs off. */
+  depth?: number;
   /** The agent list, so the avatar is the agent's real one (an uploaded
    *  identity avatar is only known from the list, not from the id). */
   agents?: readonly AgentEntry[];
@@ -67,11 +79,17 @@ function TeamRow({
 }) {
   const navigate = useNavigate();
   const agent = agents?.find((candidate) => candidate.id === row.agentId) ?? { id: row.agentId };
-  const description = row.description?.trim() || undefined;
+  const opener = direction === "opener";
+  const name = teamRowTitle(row);
+  // The opener is one line: the label takes the room a description would.
+  const description = opener ? undefined : row.description?.trim() || undefined;
   return (
     <button
       type="button"
       data-testid={`team-row-${direction}`}
+      // The label and the name are cut short in a narrow sidebar; the whole
+      // line shows on hover.
+      title={opener ? `Opened by ${name}` : undefined}
       data-team-row-current={current ? "true" : undefined}
       // A navigation row like the list's own, so the sidebar's open path can
       // paint it selected at once and un-paint the row it replaces.
@@ -97,10 +115,21 @@ function TeamRow({
           : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
       )}
       // Indent by level so a three-deep team reads as a shape rather than a list.
-      style={{ paddingLeft: `${8 + Math.min(row.depth, 4) * 8}px` }}
+      style={{ paddingLeft: `${8 + Math.min(depth, 4) * 8}px` }}
     >
-      {direction === "lead" ? (
-        <ChevronUp className={cn("h-3 w-3 shrink-0", current ? "opacity-90" : "opacity-60")} aria-hidden="true" />
+      {opener ? (
+        // The muted label; the parent's name after it is the link's text.
+        // Dimmed through the colour, as the description is (ClearType).
+        <>
+          <span
+            data-team-row-label
+            className="shrink-0 [color:color-mix(in_srgb,currentColor_70%,transparent)]"
+          >
+            Opened by
+          </span>
+          {/* The words' space for the accessible name; the flex row drops it from the layout. */}
+          {" "}
+        </>
       ) : null}
       <img
         src={getAgentAvatarUrl(agent)}
@@ -112,7 +141,7 @@ function TeamRow({
       {/* The chat's name leads; what the spawner said it is for sits under it,
           on one line, and only when there is something to say. */}
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{teamRowTitle(row)}</span>
+        <span className="block truncate">{name}</span>
         {description ? (
           // Dimmed through the colour, not `opacity`: an element with opacity
           // below 1 is drawn through an offscreen group, and text in one loses
@@ -235,7 +264,7 @@ export function SidebarTeamRows({
   rootTeam,
   leadTeam,
   currentKey,
-  position,
+  helpersFolded = false,
   agents,
   onShowAllHelpers,
   onOpen,
@@ -250,8 +279,9 @@ export function SidebarTeamRows({
   leadTeam?: SessionTeam | null;
   /** The selected chat's key (any case), highlighted when it appears here. */
   currentKey?: string;
-  /** "above" renders the lead chain, "below" the helpers. */
-  position: "above" | "below";
+  /** The open chat's helper list is folded away (lead-helper-collapse). The
+   *  "Opened by" line is not a helper and stays. */
+  helpersFolded?: boolean;
   /** The agent list, for the rows' real avatars. */
   agents?: readonly AgentEntry[];
   onShowAllHelpers?: () => void;
@@ -264,7 +294,7 @@ export function SidebarTeamRows({
   const anchoredOnRoot = rootTeam !== undefined && !!currentKey && team.leads.length > 0;
   if (anchoredOnRoot) {
     // The root has nothing above it, and everything below it is one list.
-    if (position === "above") return null;
+    if (helpersFolded) return null;
     const { rows, moreCount } = rootAnchoredRows(team, rootTeam ?? null, currentKey, leadTeam ?? null);
     if (rows.length === 0 && moreCount === 0) return null;
     return (
@@ -277,24 +307,25 @@ export function SidebarTeamRows({
     );
   }
 
-  if (position === "above") {
-    if (team.leads.length === 0) return null;
-    return (
-      <div className="flex flex-col" data-testid="sidebar-team-leads">
-        {team.leads.map((row) => (
-          <TeamRow key={row.key} row={row} direction="lead" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
-        ))}
-      </div>
-    );
-  }
-
-  if (team.helpers.active.length === 0 && team.helpers.moreCount === 0) return null;
+  // Anchored on the open chat's own row: the chat that opened it, then its
+  // helpers, both at the helpers' level under the row.
+  const parent = team.leads[team.leads.length - 1];
+  const showHelpers = !helpersFolded && (team.helpers.active.length > 0 || team.helpers.moreCount > 0);
+  if (!parent && !showHelpers) return null;
+  const underRow = (team.current?.depth ?? team.leads.length) + 1;
   return (
-    <div className="flex flex-col" data-testid="sidebar-team-helpers">
-      {team.helpers.active.map((row) => (
-        <TeamRow key={row.key} row={row} direction="helper" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
-      ))}
-      <MoreHelpers count={team.helpers.moreCount} onClick={onShowAllHelpers} />
-    </div>
+    <>
+      {parent ? (
+        <TeamRow row={parent} direction="opener" depth={underRow} agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
+      ) : null}
+      {showHelpers ? (
+        <div className="flex flex-col" data-testid="sidebar-team-helpers">
+          {team.helpers.active.map((row) => (
+            <TeamRow key={row.key} row={row} direction="helper" agents={agents} onOpen={onOpen} onNavigate={onNavigate} />
+          ))}
+          <MoreHelpers count={team.helpers.moreCount} onClick={onShowAllHelpers} />
+        </div>
+      ) : null}
+    </>
   );
 }
