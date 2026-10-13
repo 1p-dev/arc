@@ -840,7 +840,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
                 // A flashcard under the top one is a plain edge: nothing of its own shows (DECISIONS 93).
                 data-flip={flip ? "" : undefined}
                 data-behind={flip && i < n - 1 ? "" : undefined}
-                style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--uc-sel-ring)` : shadow, visibility: open ? "hidden" : "visible" }}
+                style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--uc-sel-ring)` : shadow, visibility: open ? "hidden" : undefined }}
                 initial={false}
                 animate={{ transform: poseTransform(s.x, s.y, s.r) }}
                 // Under the fan, a mark that brings the next card to the top moves the hidden deck at once.
