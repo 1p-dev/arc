@@ -247,22 +247,27 @@ export function RunTable({
   children,
   footer,
 }: {
-  /** Headings for the progress, time and when columns. */
-  columns: { progress: string; time: string; when: string };
+  /**
+   * Headings for the progress, time and when columns. Leave out for no
+   * heading row: the dashboard's list lets its group rows head it instead.
+   */
+  columns?: { progress: string; time: string; when: string };
   label: string;
   children: ReactNode;
   footer?: ReactNode;
 }) {
   return (
     <div className="overflow-hidden rounded-2xl bg-card shadow-surface">
-      <div aria-hidden className={cn(GRID, RUN_TABLE_HEADER_FILL, "hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground md:grid")}>
-        <span />
-        <span>Name</span>
-        <span>{columns.progress}</span>
-        <span className="text-right">{columns.time}</span>
-        <span className="text-right">{columns.when}</span>
-        <span />
-      </div>
+      {columns ? (
+        <div aria-hidden className={cn(GRID, RUN_TABLE_HEADER_FILL, "hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground md:grid")}>
+          <span />
+          <span>Name</span>
+          <span>{columns.progress}</span>
+          <span className="text-right">{columns.time}</span>
+          <span className="text-right">{columns.when}</span>
+          <span />
+        </div>
+      ) : null}
       <ul aria-label={label}>{children}</ul>
       {footer}
     </div>

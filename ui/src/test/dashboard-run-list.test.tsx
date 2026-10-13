@@ -47,6 +47,7 @@ vi.mock("@/lib/agentAvatar", () => ({
 }));
 
 import { RunList } from "@/components/dashboard/RunList";
+import { RunTable } from "@/components/dashboard/RunTable";
 
 const NOW = Date.now();
 
@@ -264,5 +265,25 @@ describe("Running and recent", () => {
       // A translucent fill (`bg-muted/30`) under text is what ruling 4 forbids.
       expect(item.className).not.toMatch(/bg-muted\/\d/);
     }
+  });
+
+  it("has no column headings: the Running now group row heads the table", () => {
+    renderRunning([card({})]);
+    const list = screen.getByRole("list", { name: "Running and recent" });
+    const table = list.parentElement as HTMLElement;
+    expect(table.firstElementChild).toBe(list);
+    expect(within(table).queryByText("Progress")).not.toBeInTheDocument();
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent(/^Running now/);
+  });
+
+  it("still draws a heading row for a table that asks for one", () => {
+    render(
+      <RunTable label="Runs" columns={{ progress: "Progress", time: "Duration", when: "Finished" }}>
+        <li>row</li>
+      </RunTable>,
+    );
+    const table = screen.getByRole("list", { name: "Runs" }).parentElement as HTMLElement;
+    expect(within(table).getByText("Duration")).toBeInTheDocument();
+    expect(table.firstElementChild).not.toBe(screen.getByRole("list", { name: "Runs" }));
   });
 });

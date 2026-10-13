@@ -268,7 +268,8 @@ export function RunList({
           </Select>
         </div>
       </div>
-      <RunTable label="Running and recent" columns={{ progress: "Progress", time: "Time", when: "When" }} footer={footer}>
+      {/* No column headings (operator, 2026-10-13): "Running now" heads the table. */}
+      <RunTable label="Running and recent" footer={footer}>
         {showLive ? (
           <>
             <RunTableGroup
