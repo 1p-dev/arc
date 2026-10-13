@@ -1,14 +1,15 @@
 /** @vitest-environment jsdom */
 
-// A long teammate card shows about five lines of its rendered markdown and a
-// small "Show more" under them; a click opens the rest at once, exactly as the
+// A long teammate card shows three lines of its rendered markdown, two whole and
+// the third fading out (operator, 2026-10-13; it was five), and a small
+// "Show more" under them; a click opens the rest at once, exactly as the
 // card drew it before (operator, 2026-10-02). A short card has no link. Only
 // teammate cards fold: the agent's own long reply and the operator's own long
 // message are drawn whole, as they always were.
 //
 // jsdom lays nothing out, so heights come from a stub: an element holding more
 // than LONG_TEXT_CHARS characters of text is TALL_PX high, anything else
-// SHORT_PX. The cut is five lines of the body's line height (about 120 px), so
+// SHORT_PX. The cut is three lines of the body's line height (about 72 px), so
 // a tall body runs past it and a short one fits. The stub is blind to the clamp,
 // which makes it fair for the agent's reply too: were that reply ever wrapped,
 // it would fold here.
@@ -302,7 +303,7 @@ describe("a long teammate card", () => {
     const box = body(container);
     expect(box).toHaveAttribute("data-show-more", "folded");
 
-    // Wider: the same words now fit in five lines.
+    // Wider: the same words now fit in three lines.
     heightOverride = (element) => (element.parentElement === box ? SHORT_PX : undefined);
     act(() => resizeCallbacks.forEach((fire) => fire()));
     expect(box).toHaveAttribute("data-show-more", "fits");
@@ -317,13 +318,13 @@ describe("a long teammate card", () => {
 });
 
 describe("where the cut falls", () => {
-  it("does not fold a body that runs past five lines by a sliver, and folds one a whole line longer", () => {
+  it("does not fold a body that runs past three lines by a sliver, and folds one a whole line longer", () => {
     const { container } = renderRow(teammateRow(LONG_MARKDOWN));
     const box = body(container);
     const cut = Number.parseInt(box.style.maxHeight, 10);
-    const line = cut / 5;
+    const line = cut / 3;
 
-    // Five lines and the gaps between two paragraphs: "Show more" would reveal nothing.
+    // Three lines and the gaps between two paragraphs: "Show more" would reveal nothing.
     heightOverride = (element) => (element.parentElement === box ? cut + Math.floor(line / 4) : undefined);
     act(() => resizeCallbacks.forEach((fire) => fire()));
     expect(box).toHaveAttribute("data-show-more", "fits");

@@ -1,5 +1,7 @@
 // A long body shown as its first few lines, with a small "Show more" under it
-// that opens the rest at once, and "Show less" to fold it again.
+// that opens the rest at once, and "Show less" to fold it again. By default the
+// cut is three lines: two read whole and the third fades out (operator,
+// 2026-10-13: "reduce teammate chats to 2 lines with the 3 fading out").
 //
 // Clamped by RENDERED height, never by characters, so it holds for any markdown
 // (headings, lists, code blocks, tables, pictures): the cut is `lines` times the
@@ -37,7 +39,7 @@ function lineHeightOf(element: Element): number {
 
 export function ShowMoreClamp({
   storeKey,
-  lines = 5,
+  lines = 3,
   children,
 }: {
   /** Names this body for its open state, stable across remounts. */
