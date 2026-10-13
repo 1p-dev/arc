@@ -12,6 +12,12 @@ export const MOBILE_NAVIGATION_DRAWER_ID = "mobile-navigation-drawer";
 const TOGGLE_CLASS =
   "shell-backed flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full [corner-shape:round] bg-card text-muted-foreground shadow-raised transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-[30px] md:w-[30px] md:rounded-[var(--radius-md)] md:[corner-shape:squircle] md:bg-transparent md:shadow-none md:hover:bg-sidebar-accent md:before:hidden";
 
+// While tabs hold the sidebar's room the chat is a narrow column whose controls float on the floating row's surface,
+// so the icon wears it too, as a round item beside the chat's centred pill (planning/panels ruling 24, operator
+// 2026-10-13: "in a panel ... same style as the centered info panel", only in that mode).
+const FLOATING_TOGGLE_CLASS =
+  "shell-float flex w-8 shrink-0 cursor-pointer items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
 export interface SidebarToggleProps {
   className?: string;
   /**
@@ -89,7 +95,7 @@ export const SidebarToggle = forwardRef<HTMLButtonElement, SidebarToggleProps>(
         aria-label={label}
         title={label}
         aria-expanded={shown}
-        className={cn(TOGGLE_CLASS, className)}
+        className={cn(overrideHidden ? FLOATING_TOGGLE_CLASS : TOGGLE_CLASS, className)}
       >
         <PanelLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
         {/* A tablet wide enough for the column gets the same reach. */}

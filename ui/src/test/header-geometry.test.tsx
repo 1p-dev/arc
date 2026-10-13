@@ -194,6 +194,9 @@ describe("the one sidebar icon", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("override");
     const restore = screen.getByRole("button", { name: "Show sidebar" });
     expect(restore).toHaveAttribute("aria-expanded", "false");
+    // Beside tabs it is a round item on the floating row's surface, like the chat's centred pill.
+    expect(restore.className).toContain("shell-float");
+    expect(restore.className).not.toContain("md:bg-transparent");
     fireEvent.click(restore);
     expect(screen.getByTestId("state")).toHaveTextContent("override+peek");
     // A second click is ignored rather than closing it under the pointer.
