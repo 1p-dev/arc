@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Dashboard (/dashboard)
 
-The operator's overview. Status cards across the top (the instance, the current project, live work, what needs attention, system resources), then any health warnings, then one list of work: what is running now at the top, then what finished in the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
+The operator's overview. Status cards across the top (the current project, or **All projects** with a line on what that scope covers when it is chosen; live work; what needs attention; system resources), then any health warnings as cards in the same row, then one list of work: what is running now at the top, then what finished in the last 24 hours. It is the single answer to "what is my instance doing on its own right now, and what just finished or failed". Talk to the operator about "the things running for you", not the subsystems underneath.
 
 The list follows the persisted scope in the sidebar's project row; **All projects** broadens it to the whole instance.
 

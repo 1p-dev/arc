@@ -355,4 +355,23 @@ describe("DashboardStatusRow", () => {
     expect(warning).toHaveClass("min-h-36", "rounded-2xl", "sm:col-span-2", "border-l-warning");
     expect(within(warning).getByRole("link", { name: "Engram is in safety cooldown" })).toHaveAttribute("href", "/admin/engram");
   });
+
+  it("names the scope instead of a project when All projects is chosen", () => {
+    state.project = { ...state.project, allProjects: true, selectedProject: null };
+    renderStatusRow();
+
+    const card = screen.getByRole("region", { name: "All projects" });
+    expect(within(card).getByRole("heading", { name: "All projects" })).toHaveClass("text-destructive");
+    expect(card).toHaveTextContent("Everything across every project");
+    expect(card).not.toHaveTextContent("agents");
+    expect(screen.queryByText("Current project")).not.toBeInTheDocument();
+    expect(within(card).queryByRole("link")).toBeNull();
+  });
+
+  it("keeps the current project card when Projects is off, whatever the scope says", () => {
+    state.project = { ...state.project, enabled: false, allProjects: true };
+    renderStatusRow();
+    expect(screen.queryByRole("region", { name: "All projects" })).not.toBeInTheDocument();
+    expect(screen.getByText("Current project")).toBeInTheDocument();
+  });
 });

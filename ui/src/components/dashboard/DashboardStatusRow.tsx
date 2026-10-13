@@ -7,6 +7,7 @@ import {
   CircleAlert,
   FolderKanban,
   Gauge,
+  Globe2,
 } from "lucide-react";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { useProject } from "@/contexts/ProjectContext";
@@ -175,6 +176,30 @@ function CurrentProjectCard({
   );
 }
 
+/**
+ * The first card in All projects scope. No project is selected, so it names
+ * the scope as the sidebar's project row does (the red globe, the red name:
+ * a scope the operator chose) and says what it covers, with no counts.
+ */
+function AllProjectsCard() {
+  return (
+    <section
+      aria-label="All projects"
+      className="relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
+          <Globe2 aria-hidden className="h-5 w-5" />
+        </span>
+        <h2 className="min-w-0 flex-1 text-sm font-semibold text-destructive">All projects</h2>
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+        Everything across every project: the work, figures and warnings on this page cover the whole instance, not one project.
+      </p>
+    </section>
+  );
+}
+
 function pressureLabel(state: PressureState | undefined, stale: boolean): string {
   if (stale) return "Stale";
   if (!state) return "–";
@@ -229,7 +254,7 @@ export function collectProviderAttentionItems(
  * banners under it (each renders nothing when there is nothing to say).
  */
 export function DashboardStatusRow({ feed: automations, children }: { feed: AutomationsFeed; children?: ReactNode }) {
-  const { selectedProject, loading: projectLoading } = useProject();
+  const { enabled: projectsEnabled, allProjects, selectedProject, loading: projectLoading } = useProject();
   const resources = useSystemResources();
   const providerHealth = useProviderHealth();
   const providerUsage = useProviderUsage();
@@ -294,7 +319,11 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
   return (
     <section aria-label="Dashboard overview" className="w-full">
       <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.35fr)_minmax(15rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
-        <CurrentProjectCard project={selectedProject} loading={projectLoading} />
+        {projectsEnabled && allProjects ? (
+          <AllProjectsCard />
+        ) : (
+          <CurrentProjectCard project={selectedProject} loading={projectLoading} />
+        )}
         <StatusCard
           title="Live work"
           href={liveHref}
