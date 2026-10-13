@@ -1,33 +1,24 @@
-import { AlertTriangle, ChevronRight, CirclePause, ShieldAlert } from "lucide-react";
-import { Link } from "react-router-dom";
+import { AlertTriangle, CirclePause, ShieldAlert } from "lucide-react";
 
 import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
 import { formatEngramTime } from "@/lib/engram-format";
-import { cn } from "@/lib/utils";
-import { noticeClassName } from "@/components/ui/notice";
+import { DashboardAlertCard } from "./DashboardAlertCard";
 
 export function EngramCoordinatorAlert() {
   const { data, error, capable } = useEngramCoordinator(1);
   if (capable === false) return null;
   if (error) {
     return (
-      <section role="alert" aria-label="Engram coordinator status">
-        <Link
-          to="/admin/engram"
-          className={cn(
-            noticeClassName({ tone: "danger", accent: true }, false),
-            "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          )}
-        >
-          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
-          <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-foreground">Engram status is unavailable</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">The latest coordinator check failed. Review Engram before relying on the last known state.</p>
-            <p className="mt-1 line-clamp-2 text-xs">{error}</p>
-          </div>
-          <ChevronRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-        </Link>
-      </section>
+      <DashboardAlertCard
+        tone="danger"
+        icon={AlertTriangle}
+        label="Engram"
+        ariaLabel="Engram coordinator status"
+        href="/admin/engram"
+        title="Engram status is unavailable"
+        description="The latest coordinator check failed. Review Engram before relying on the last known state."
+        detail={error}
+      />
     );
   }
   if (!data) return null;
@@ -69,30 +60,17 @@ export function EngramCoordinatorAlert() {
   const detail = runtimeUnavailable ? pause.reason : settings.lastFailureReason;
 
   return (
-    <section
+    <DashboardAlertCard
+      tone={destructive ? "danger" : muted ? "neutral" : "warning"}
+      icon={Icon}
+      label="Engram"
       role={circuitDisabled || runtimeUnavailable || cooldown ? "alert" : "status"}
-      aria-label="Engram coordinator status"
-    >
-      <Link
-        to="/admin/engram"
-        className={cn(
-          noticeClassName({ tone: destructive ? "danger" : muted ? "neutral" : "warning", accent: !muted }, false),
-          "group flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        )}
-      >
-        <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
-          {detail && !muted ? (
-            <p className="mt-1 line-clamp-2 text-xs">
-              {detail}
-            </p>
-          ) : null}
-        </div>
-        <ChevronRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none" />
-      </Link>
-    </section>
+      ariaLabel="Engram coordinator status"
+      href="/admin/engram"
+      title={title}
+      description={description}
+      detail={detail && !muted ? detail : undefined}
+    />
   );
 }
 

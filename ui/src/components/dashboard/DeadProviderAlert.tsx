@@ -1,10 +1,8 @@
-import { KeyRound, ChevronRight } from "lucide-react";
-import { Link } from "react-router-dom";
+import { KeyRound } from "lucide-react";
 
 import { useProviderHealth } from "@/gateway/jobsApi";
 import { providerHealthIndicatesSignedOut, type ProviderAccountIssue } from "@/gateway/providerUsage";
-import { cn } from "@/lib/utils";
-import { noticeClassName } from "@/components/ui/notice";
+import { DashboardAlertCard } from "./DashboardAlertCard";
 
 /**
  * Dead provider sign-ins, surfaced where the operator actually looks.
@@ -48,28 +46,21 @@ export function DeadProviderAlert() {
   const reason = !plural ? dead[0]?.refreshReason?.trim() : undefined;
 
   return (
-    <section role="alert" aria-label="Provider sign-in status">
-      <Link
-        to="/admin/providers"
-        className={cn(
-          noticeClassName({ tone: "danger", accent: true }, false),
-          "flex items-start gap-3 px-[14px] py-3 transition-shadow hover:[--notice-shadow:var(--shadow-raised)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        )}
-      >
-        <KeyRound aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--notice-icon))]" />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-foreground">
-            {plural ? `${dead.length} provider accounts are signed out` : "A provider account is signed out"}
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {shown}
-            {extra} can no longer refresh {plural ? "their sign-ins" : "its sign-in"}
-            {reason ? `: ${reason}` : ""}. Agents fall back to other accounts where they can;
-            reconnect to restore {plural ? "them" : "it"}.
-          </p>
-        </div>
-        <ChevronRight aria-hidden className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-      </Link>
-    </section>
+    <DashboardAlertCard
+      tone="danger"
+      icon={KeyRound}
+      label="Providers"
+      ariaLabel="Provider sign-in status"
+      href="/admin/providers"
+      title={plural ? `${dead.length} provider accounts are signed out` : "A provider account is signed out"}
+      description={
+        <>
+          {shown}
+          {extra} can no longer refresh {plural ? "their sign-ins" : "its sign-in"}
+          {reason ? `: ${reason}` : ""}. Agents fall back to other accounts where they can;
+          reconnect to restore {plural ? "them" : "it"}.
+        </>
+      }
+    />
   );
 }

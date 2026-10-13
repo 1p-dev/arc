@@ -44,6 +44,8 @@ vi.mock("@/gateway/jobsApi", () => ({
 }));
 
 import { DashboardStatusRow } from "@/components/dashboard/DashboardStatusRow";
+import { DashboardAlertCard } from "@/components/dashboard/DashboardAlertCard";
+import { AlertTriangle } from "lucide-react";
 
 const project = {
   id: "project-1",
@@ -362,5 +364,30 @@ describe("DashboardStatusRow", () => {
     const currentProject = screen.getByRole("link", { name: "Open Client Launch project" });
     expect(currentProject).not.toHaveTextContent("No project description");
     expect(currentProject.querySelector("p")).toBeNull();
+  });
+
+  it("puts warning cards after the status cards in the same grid, two columns wide (B70 follow-up)", () => {
+    render(
+      <MemoryRouter>
+        <DashboardStatusRow feed={state.feed}>
+          <DashboardAlertCard
+            tone="warning"
+            icon={AlertTriangle}
+            label="Engram"
+            ariaLabel="Engram coordinator status"
+            href="/admin/engram"
+            title="Engram is in safety cooldown"
+            description="New sleep runs are paused."
+          />
+        </DashboardStatusRow>
+      </MemoryRouter>,
+    );
+
+    const grid = screen.getByRole("region", { name: "Dashboard overview" }).firstElementChild as HTMLElement;
+    const warning = screen.getByRole("alert", { name: "Engram coordinator status" });
+    expect(warning.parentElement).toBe(grid);
+    expect(grid.lastElementChild).toBe(warning);
+    expect(warning).toHaveClass("min-h-36", "rounded-2xl", "sm:col-span-2", "border-l-warning");
+    expect(within(warning).getByRole("link", { name: "Engram is in safety cooldown" })).toHaveAttribute("href", "/admin/engram");
   });
 });

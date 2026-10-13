@@ -275,7 +275,12 @@ export function collectProviderAttentionItems(
   return [...items.values()];
 }
 
-export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFeed }) {
+/**
+ * The status cards, then any warning cards passed as children: they continue
+ * the same grid, so warnings wrap onto a second row instead of stacking as
+ * banners under it (each renders nothing when there is nothing to say).
+ */
+export function DashboardStatusRow({ feed: automations, children }: { feed: AutomationsFeed; children?: ReactNode }) {
   const { selectedProject, loading: projectLoading } = useProject();
   const resources = useSystemResources();
   const providerHealth = useProviderHealth();
@@ -435,6 +440,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             },
           ]}
         />
+        {children}
       </div>
     </section>
   );

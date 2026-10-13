@@ -12,9 +12,9 @@ import { useProject } from "@/contexts/ProjectContext";
  *
  * Layout:
  *   ┌─────────────────────────────────────────────────────────┐
- *   │  Branding + live project and system status              │
- *   ├─────────────────────────────────────────────────────────┤
- *   │  Attention notices (providers, engram, memory sleep)    │
+ *   │  Branding + live project and system status, then any    │
+ *   │  warning cards (providers, engram, memory sleep) in the │
+ *   │  same grid, wrapping onto a second row                  │
  *   ├─────────────────────────────────────────────────────────┤
  *   │  One list: running now on top (agents, jobs, flows,     │
  *   │  scheduled tasks), then the last 24 hours' finished     │
@@ -42,10 +42,11 @@ export function DashboardHome() {
 
   return (
     <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">
-      <DashboardStatusRow feed={automations} />
-      <DeadProviderAlert />
-      <EngramCoordinatorAlert />
-      <MemorySleepFaults />
+      <DashboardStatusRow feed={automations}>
+        <DeadProviderAlert />
+        <EngramCoordinatorAlert />
+        <MemorySleepFaults />
+      </DashboardStatusRow>
       <RunList feed={automations} scope={{ ...scope, refreshKey: liveKey }} />
     </div>
   );
