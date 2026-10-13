@@ -28,6 +28,9 @@ import {
 import { agentRunsLocally } from "@/lib/agent-detail-policy";
 import { useAgentList } from "@/monitors/hooks";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
+import { useOrderedProjects } from "@/hooks/useOrderedProjects";
+
+const NO_PROJECTS: Array<{ id: string; name: string }> = [];
 
 import { ShareLink } from "./ShareLink";
 import { Notice, NoticeTitle } from "@/components/ui/notice";
@@ -127,7 +130,8 @@ export function PublishSection({
   const projectContext = useProjectOptional();
   // Only offered where projects are on. The list is the one the rest of the UI
   // uses, default project included.
-  const projects = projectContext?.enabled ? projectContext.projects : [];
+  // In the selector's order: pinned, then most recently used.
+  const projects = useOrderedProjects(projectContext?.enabled ? projectContext.projects : NO_PROJECTS);
   const newChatsFormId = useId();
   /** The form's choice. Empty until touched, which means the project the person is in. */
   const [formProjectId, setFormProjectId] = useState("");

@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   unlink: vi.fn(),
   refreshMonitor: vi.fn(),
   selectedProjectId: "project-a",
+  pinned: new Set<string>(),
   projects: [] as Array<{
     id: string;
     name: string;
@@ -51,6 +52,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
     ),
     setSelectedProjectId: vi.fn(),
   }),
+  useProjectOptional: () => ({ pinnedProjectIds: state.pinned }),
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/gateway/contextConnectionsApi", () => ({
@@ -71,6 +73,8 @@ vi.mock("@/monitors/projects", () => ({
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 
 beforeEach(() => {
+  state.pinned = new Set();
+  localStorage.removeItem("aa:recentProjectUsage");
   state.enabled = true;
   state.membership = ["project-a"];
   state.selectedProjectId = "project-a";
@@ -510,5 +514,22 @@ describe("EntityProjectsTab", () => {
     await waitFor(() => expect(beta).toBeChecked());
     expect(alpha).not.toBeChecked();
     expect(state.unlink).not.toHaveBeenCalled();
+  });
+});
+
+describe("the order of the projects offered", () => {
+  it("is the project selector's: pinned first, then the most recently used", async () => {
+    state.pinned = new Set(["project-b"]);
+    localStorage.setItem("aa:recentProjectUsage", JSON.stringify({ "project-a": 200, "00000000-0000-0000-0000-000000000000": 100 }));
+    render(
+      <MemoryRouter>
+        <EntityProjectsTab entityType="flow" entityId="flow-1" entityLabel="this flow" />
+      </MemoryRouter>,
+    );
+    const list = await screen.findByTestId("entity-projects-list");
+    await waitFor(() => expect(list.textContent).toContain("Beta"));
+    const text = list.textContent ?? "";
+    expect(text.indexOf("Beta")).toBeLessThan(text.indexOf("Alpha"));
+    expect(text.indexOf("Alpha")).toBeLessThan(text.indexOf("Default Project"));
   });
 });

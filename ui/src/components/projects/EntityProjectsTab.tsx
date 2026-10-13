@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { useOrderedProjects } from "@/hooks/useOrderedProjects";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -75,7 +76,9 @@ export function EntityProjectsTab({
 }) {
   const navigate = useNavigate();
   const gateway = useGateway();
-  const { enabled, projects } = useProject();
+  const { enabled, projects: unorderedProjects } = useProject();
+  // The selector's order: pinned, then most recently used (useOrderedProjects).
+  const projects = useOrderedProjects(unorderedProjects);
   const [projectIds, setProjectIds] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingProjectId, setSavingProjectId] = useState<string | null>(null);
@@ -115,7 +118,8 @@ export function EntityProjectsTab({
     () => new Set(currentAuthority?.lockedProjectIds ?? []),
     [currentAuthority?.lockedProjectIds],
   );
-  const projectIdSignature = projects.map((project) => project.id).join("\u0000");
+  // The context's own order: a reorder (a project used, a pin) is not a reason to read the links again.
+  const projectIdSignature = unorderedProjects.map((project) => project.id).join("\u0000");
 
   const refresh = useCallback(async () => {
     if (!enabled || followsOwner) return;
