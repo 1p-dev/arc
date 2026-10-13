@@ -1135,10 +1135,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // first tab, and sessionIndexSetPanels clears it. Dropped a release after
   // planning/panels phase 1.
   migrateAddColumn(db, "session_index", "currentPreview", "TEXT");
-  // The chat's tabs beside it (planning/panels), as JSON owned by
-  // panels/store.ts. Supersedes currentPreview, which is read once to convert
-  // into a tab and no longer written.
-  migrateAddColumn(db, "session_index", "panels", "TEXT");
   // Provenance flag: set to 1 once the user manually renames this session. The
   // auto-titler writes its title with source 'auto', which is refused while
   // this is 1, so a generated title can never

@@ -187,6 +187,14 @@ function ensureSessionIndexMetadataColumns(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === "isArchived")) {
     db.exec("ALTER TABLE session_index ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0 CHECK (isArchived IN (0, 1))");
   }
+  // The chat's tabs beside it (planning/panels), JSON owned by panels/store.ts.
+  // Every existing chat starts with none (NULL), and a chat whose old pane left
+  // a `currentPreview` converts it into its first tab on first read. The CHECK
+  // is on the CREATE TABLE only: SQLite cannot add one by ALTER, and the panels
+  // store writes only JSON it serialised itself.
+  if (!columns.some((column) => column.name === "panels")) {
+    db.exec("ALTER TABLE session_index ADD COLUMN panels TEXT");
+  }
   if (!columns.some((column) => column.name === "contextProjectionSource")) {
     db.exec(
       "ALTER TABLE session_index ADD COLUMN contextProjectionSource TEXT CHECK (contextProjectionSource IS NULL OR contextProjectionSource IN ('transcript-path', 'compaction'))",

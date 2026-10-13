@@ -757,6 +757,33 @@ describe("easy.db schema", () => {
     db.close();
   });
 
+  it("adds the chats' tabs column to an existing chat catalogue, empty for every row it had (planning/panels)", () => {
+    // The first deploy declared `panels` only in the CREATE TABLE above, so an
+    // existing easy.db never had it and every panels call failed with
+    // "no such column: panels" (mai, 2026-10-13). This is the upgrade path.
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    migrateEasyDb(db);
+    db.exec("ALTER TABLE session_index DROP COLUMN panels");
+    db.prepare("INSERT INTO session_index (sessionKey, createdAt, updatedAt, currentPreview) VALUES (?, ?, ?, ?)").run(
+      "agent:main:aa:one",
+      "2026-10-13T00:00:00.000Z",
+      "2026-10-13T00:00:00.000Z",
+      JSON.stringify({ kind: "url", url: "https://example.test/", mode: "wide" }),
+    );
+
+    migrateEasyDb(db);
+
+    expect(db.prepare("PRAGMA table_info(session_index)").all()).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "panels", type: "TEXT", notnull: 0 })]),
+    );
+    expect(db.prepare("SELECT panels, currentPreview FROM session_index").get()).toEqual({
+      panels: null,
+      currentPreview: JSON.stringify({ kind: "url", url: "https://example.test/", mode: "wide" }),
+    });
+    db.close();
+  });
+
   it("stores several browser profiles per Project with one default", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
