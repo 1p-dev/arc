@@ -170,6 +170,16 @@ function clip(text: string, max: number = HINT_MAX): string {
   return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
 }
 
+/**
+ * A command as a person reads it on the progress line: the escape sequences a
+ * shell string carries (\n, \r, \t inside printf or echo -e) read as a space,
+ * not as a backslash and a letter (operator, 2026-10-13: "shouldnt see \n in
+ * the thinking"). Display only: the command itself is untouched.
+ */
+export function readableCommand(command: string): string {
+  return command.replace(/\\[nrt]/g, " ");
+}
+
 const RAW_SEARCH_MARK = " (raw)";
 
 /**
@@ -208,7 +218,7 @@ export function toolHint(toolName: string, args: Record<string, unknown> | undef
         ),
       );
     case "command":
-      return clip(firstString(args, ["command", "cmd"]).split("\n")[0] ?? "");
+      return clip(readableCommand(firstString(args, ["command", "cmd"]).split("\n")[0] ?? ""));
     case "query":
       return toolName === "context_search"
         ? contextSearchHint(args)
