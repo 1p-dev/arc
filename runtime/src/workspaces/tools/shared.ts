@@ -112,7 +112,7 @@ export function resolveToolWorkspaceId(
     return {
       ok: false,
       code: WORKSPACE_ID_REQUIRED_CODE,
-      message: `workspaceId is required to delete: this chat has no project, and a delete never guesses. Your own workspace is "${own.name}", workspaceId ${own.id}; pass it to delete from there, or the id of the workspace the file is in.`,
+      message: `workspaceId is required to delete: this chat has no project, and a delete never guesses. Your own workspace is "${own.name}", workspaceId ${own.id}; pass that id to delete the file in it, or the id of the workspace the file is in.`,
     };
   }
   if (own) {
