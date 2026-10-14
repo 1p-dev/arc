@@ -11,10 +11,10 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/broker"
-	"github.com/agency-agent/easy/native/easy-vault/internal/healthclient"
-	"github.com/agency-agent/easy/native/easy-vault/internal/peer"
-	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
+	"github.com/1p-dev/1p/services/vault/internal/broker"
+	"github.com/1p-dev/1p/services/vault/internal/healthclient"
+	"github.com/1p-dev/1p/services/vault/internal/peer"
+	"github.com/1p-dev/1p/services/vault/internal/protocol"
 )
 
 const usage = "usage: easy-vault <command> [arguments...]"

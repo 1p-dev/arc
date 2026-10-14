@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
-	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
+	"github.com/1p-dev/1p/services/vault/internal/contract"
+	"github.com/1p-dev/1p/services/vault/internal/opaque"
 )
 
 // #578 follow-up. A streamed body is bounded by progress (an idle clock on the

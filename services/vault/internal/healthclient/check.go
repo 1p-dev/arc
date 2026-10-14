@@ -6,8 +6,8 @@ import (
 	"net"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
-	"github.com/agency-agent/easy/native/easy-vault/internal/wire"
+	"github.com/1p-dev/1p/services/vault/internal/protocol"
+	"github.com/1p-dev/1p/services/vault/internal/wire"
 )
 
 var ErrUnhealthy = errors.New("easy-vault broker health response is invalid")

@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/httpbroker"
-	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
-	"github.com/agency-agent/easy/native/easy-vault/internal/session"
-	"github.com/agency-agent/easy/native/easy-vault/internal/wire"
+	"github.com/1p-dev/1p/services/vault/internal/httpbroker"
+	"github.com/1p-dev/1p/services/vault/internal/opaque"
+	"github.com/1p-dev/1p/services/vault/internal/session"
+	"github.com/1p-dev/1p/services/vault/internal/wire"
 )
 
 const compatibilityCertificateExpiryGrace = time.Minute

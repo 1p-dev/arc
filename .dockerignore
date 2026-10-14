@@ -49,7 +49,7 @@ openclaw-change-tracking/
 .claude/
 .worktrees/
 # claw-code SOURCE is never built here — the image takes the prebuilt binary
-# from ghcr.io/agency-agent/claw-bin (see the claw-bin stage).
+# from ghcr.io/1p-dev/1p/claw-bin (see the claw-bin stage).
 services/claw-code/
 
 # ── runtime scoped rules (translated from the former submodule's

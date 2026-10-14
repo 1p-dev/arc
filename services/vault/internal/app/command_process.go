@@ -8,8 +8,8 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/platformsignal"
-	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
+	"github.com/1p-dev/1p/services/vault/internal/platformsignal"
+	"github.com/1p-dev/1p/services/vault/internal/redact"
 )
 
 func runMaterialisedCommand(

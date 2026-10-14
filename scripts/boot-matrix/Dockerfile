@@ -4,7 +4,7 @@
 # the shipped image builds it, on a PUBLIC base only.
 #
 # The production `Dockerfile` at the repository root pulls two private ghcr
-# images (`claw-bin`, `easy-vault-bin`). A development box has no pull rights
+# images (`claw-bin`, `vault-bin`). A development box has no pull rights
 # for them (403), and BuildKit resolves every `FROM` in a Dockerfile before it
 # prunes the graph, so `--target runtime-assets` against the production file
 # fails on a machine that cannot reach them. CI exercises those stages at tag

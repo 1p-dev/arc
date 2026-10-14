@@ -1,7 +1,7 @@
 package wire
 
 import (
-	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
+	"github.com/1p-dev/1p/services/vault/internal/contract"
 )
 
 type ControlHello struct {

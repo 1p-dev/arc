@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/contract"
-	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
-	"github.com/agency-agent/easy/native/easy-vault/internal/peer"
-	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
-	"github.com/agency-agent/easy/native/easy-vault/internal/wire"
+	"github.com/1p-dev/1p/services/vault/internal/contract"
+	"github.com/1p-dev/1p/services/vault/internal/opaque"
+	"github.com/1p-dev/1p/services/vault/internal/peer"
+	"github.com/1p-dev/1p/services/vault/internal/protocol"
+	"github.com/1p-dev/1p/services/vault/internal/wire"
 )
 
 func TestDataSocketExplicitReleaseRevokesSession(t *testing.T) {

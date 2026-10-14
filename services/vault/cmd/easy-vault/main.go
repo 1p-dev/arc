@@ -4,8 +4,8 @@ import (
 	"context"
 	"os"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/app"
-	"github.com/agency-agent/easy/native/easy-vault/internal/platformsignal"
+	"github.com/1p-dev/1p/services/vault/internal/app"
+	"github.com/1p-dev/1p/services/vault/internal/platformsignal"
 )
 
 func main() {

@@ -45,7 +45,7 @@ describe("easy-vault packaging contract", () => {
     expect(gatewayWorkflow).toContain("uses: ./.github/workflows/easy-vault-build.yml");
     expect(gatewayWorkflow).toContain("EASY_VAULT_SHA=${{ needs.easy_vault.outputs.image_tag }}");
     expect(dockerfile).toContain(
-      "FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin",
+      "FROM ghcr.io/1p-dev/1p/vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin",
     );
     expect(dockerfile).toContain(
       "COPY --from=easy-vault-bin /easy-vault /usr/local/bin/easy-vault",

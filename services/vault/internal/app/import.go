@@ -16,9 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/peer"
-	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
-	"github.com/agency-agent/easy/native/easy-vault/internal/runtimehelper"
+	"github.com/1p-dev/1p/services/vault/internal/peer"
+	"github.com/1p-dev/1p/services/vault/internal/redact"
+	"github.com/1p-dev/1p/services/vault/internal/runtimehelper"
 )
 
 const (

@@ -25,7 +25,7 @@ EOF
 
 TAG=""
 GATEWAY_USER="${SUDO_USER:-}"
-IMAGE_REPOSITORY="${EASY_VAULT_IMAGE_REPOSITORY:-ghcr.io/agency-agent/easy-vault-bin}"
+IMAGE_REPOSITORY="${EASY_VAULT_IMAGE_REPOSITORY:-ghcr.io/1p-dev/1p/vault-bin}"
 CONTAINER_RUNTIME="${EASY_VAULT_CONTAINER_RUNTIME:-}"
 
 while [[ $# -gt 0 ]]; do

@@ -1,4 +1,4 @@
-module github.com/agency-agent/easy/native/easy-vault
+module github.com/1p-dev/1p/services/vault
 
 go 1.26.6
 

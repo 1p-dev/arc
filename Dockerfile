@@ -48,11 +48,11 @@ ARG RUNTIME_NODE_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b6
 # `COPY --from=<image:${VAR}>` ("variable expansion is not supported for --from").
 # The supported form is a FROM using the global ARG + a stage name, then
 # `COPY --from=claw-bin` below. See the final stage.
-FROM ghcr.io/agency-agent/claw-bin:${CLAW_SHA} AS claw-bin
+FROM ghcr.io/1p-dev/1p/claw-bin:${CLAW_SHA} AS claw-bin
 
 # easy-vault follows the same prebuilt-binary pattern as claw. The dedicated
 # workflow publishes one scratch image per source commit.
-FROM ghcr.io/agency-agent/easy-vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
+FROM ghcr.io/1p-dev/1p/vault-bin:${EASY_VAULT_SHA} AS easy-vault-bin
 
 # ============================================
 # Stage 1: Easy extension deps (opt-in)
@@ -354,7 +354,7 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
     rm /tmp/runtime-package.json
 
 # Install claw CLI from the claw-code submodule. Built and published by
-# .github/workflows/claw-code-build.yml as ghcr.io/agency-agent/claw-bin:<sha>.
+# .github/workflows/claw-code-build.yml as ghcr.io/1p-dev/1p/claw-bin:<sha>.
 # Pinned via the CLAW_SHA build arg at the top of this file; pulled in as the
 # `claw-bin` named stage (BuildKit forbids a variable in --from directly).
 COPY --from=claw-bin /claw /usr/local/bin/claw

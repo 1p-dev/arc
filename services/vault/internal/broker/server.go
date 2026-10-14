@@ -10,11 +10,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/hardening"
-	"github.com/agency-agent/easy/native/easy-vault/internal/httpbroker"
-	"github.com/agency-agent/easy/native/easy-vault/internal/peer"
-	"github.com/agency-agent/easy/native/easy-vault/internal/protocol"
-	"github.com/agency-agent/easy/native/easy-vault/internal/session"
+	"github.com/1p-dev/1p/services/vault/internal/hardening"
+	"github.com/1p-dev/1p/services/vault/internal/httpbroker"
+	"github.com/1p-dev/1p/services/vault/internal/peer"
+	"github.com/1p-dev/1p/services/vault/internal/protocol"
+	"github.com/1p-dev/1p/services/vault/internal/session"
 )
 
 const (

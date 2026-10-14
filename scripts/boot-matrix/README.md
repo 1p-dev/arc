@@ -152,7 +152,7 @@ the second boot is a no-op.
 layout and boot-relevant ENV on top of a **public** `node:24-bookworm` base.
 
 The production image pulls two private ghcr images (`claw-bin`,
-`easy-vault-bin`). A development box has no pull rights for them, and BuildKit
+`vault-bin`). A development box has no pull rights for them, and BuildKit
 resolves every `FROM` before it prunes the graph, so `--target runtime-assets`
 against the production file fails there. CI exercises those stages at tag time.
 

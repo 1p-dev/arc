@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/redact"
+	"github.com/1p-dev/1p/services/vault/internal/redact"
 	"github.com/creack/pty"
 	"golang.org/x/term"
 )

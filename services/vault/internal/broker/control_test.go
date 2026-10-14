@@ -3,7 +3,7 @@ package broker
 import (
 	"testing"
 
-	"github.com/agency-agent/easy/native/easy-vault/internal/opaque"
+	"github.com/1p-dev/1p/services/vault/internal/opaque"
 )
 
 func TestCancelledAuthorisationDestroysDeliveredSecret(t *testing.T) {
