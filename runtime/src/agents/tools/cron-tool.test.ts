@@ -454,7 +454,7 @@ describe("cron tool", () => {
     const text = readCronPayloadText(1);
     const context = text.slice(text.indexOf("Recent context:\n") + "Recent context:\n".length);
     expect(context.split("\n")).toEqual([
-      `- System:sidekick-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
+      `- System:sidekick-mode-changed: [system] ${TYPED_ENTRY_TEXT.sidekick}`,
       `- System:mode-change: [system] ${TYPED_ENTRY_TEXT.mode}`,
       `- User: ${OPERATOR_FIRST}`,
       `- Assistant: ${AGENT_FIRST}`,

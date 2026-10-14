@@ -205,7 +205,7 @@ describe("session_digest content", () => {
         "",
         "---",
         [
-          `### System:sidekick-mode-changed\n\n[system] ${TYPED_ENTRY_TEXT.rider}\n`,
+          `### System:sidekick-mode-changed\n\n[system] ${TYPED_ENTRY_TEXT.sidekick}\n`,
           `### System:mode-change\n\n[system] ${TYPED_ENTRY_TEXT.mode}\n`,
           `### Operator\n\n${OPERATOR_FIRST}\n`,
           `### Assistant\n\n${AGENT_FIRST}\n`,

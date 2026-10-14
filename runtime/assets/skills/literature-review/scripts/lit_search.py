@@ -18,7 +18,7 @@ REQUEST_TIMEOUT = 30
 # Env vars - NO hardcoded emails
 S2_API_KEY = os.getenv("SEMANTIC_SCHOLAR_API_KEY")
 OA_API_KEY = os.getenv("OPENALEX_API_KEY")
-USER_EMAIL = os.getenv("USER_EMAIL", os.getenv("CLAWDBOT_EMAIL", "anonymous@example.org"))
+USER_EMAIL = os.getenv("USER_EMAIL", "anonymous@example.org")
 
 def get_s2_headers():
     headers = {}

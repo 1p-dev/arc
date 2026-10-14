@@ -21,7 +21,7 @@ import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.
  */
 
 /** The name the skill is saved under, which is also its front-matter `name`. */
-export const HARNESS_SKILL_NAME = "easy";
+export const HARNESS_SKILL_NAME = "player-one";
 
 /** Where the skill ships, inside the runtime's bundled `docs` directory. */
 const HARNESS_SKILL_DOCS_PATH = ["mcp-harness", "SKILL.md"] as const;

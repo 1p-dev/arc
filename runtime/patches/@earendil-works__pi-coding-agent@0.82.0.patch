@@ -1030,7 +1030,7 @@ index 2e8e67c..90eb7d5 100644
  import { SettingsManager } from "./settings-manager.js";
  import { time } from "./timings.js";
 -import { createBashTool, createCodingTools, createEditTool, createFindTool, createGrepTool, createLsTool, createReadOnlyTools, createReadTool, createWriteTool, withFileMutationQueue, } from "./tools/index.js";
-+// Easy headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md
++// Player One headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md
 +const LAZY_COMPAT_STREAM_SIMPLE = Symbol.for("pi-coding-agent.lazy-compat-stream-simple");
 +const lazyCompatStreamSimple = (model, context, options) => lazyStream(model, async () => {
 +    const { streamSimple } = await import("@earendil-works/pi-ai/compat");

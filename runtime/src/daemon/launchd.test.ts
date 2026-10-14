@@ -31,7 +31,7 @@ const defaultProgramArguments = ["node", "-e", "process.exit(0)"];
 
 function expectLaunchctlEnableBootstrapOrder(env: Record<string, string | undefined>) {
   const domain = typeof process.getuid === "function" ? `gui/${process.getuid()}` : "gui/501";
-  const label = "ai.player-one.gateway";
+  const label = "dev.1p.gateway";
   const plistPath = resolveLaunchAgentPlistPath(env);
   const serviceId = `${domain}/${label}`;
   const enableIndex = state.launchctlCalls.findIndex((c) => c[0] === "enable" && c[1] === serviceId);
@@ -207,7 +207,7 @@ describe("launchd runtime parsing", () => {
 
 describe("launchctl list detection", () => {
   it("detects the resolved label in launchctl list", async () => {
-    state.listOutput = "123 0 ai.player-one.gateway\n";
+    state.listOutput = "123 0 dev.1p.gateway\n";
     const listed = await isLaunchAgentListed({
       env: { HOME: "/Users/test", PLAYER_ONE_PROFILE: "default" },
     });
@@ -330,7 +330,7 @@ describe("launchd install", () => {
     });
 
     const domain = typeof process.getuid === "function" ? `gui/${process.getuid()}` : "gui/501";
-    const label = "ai.player-one.gateway";
+    const label = "dev.1p.gateway";
     const serviceId = `${domain}/${label}`;
     expect(result).toEqual({ outcome: "completed" });
     expect(cleanStaleGatewayProcessesSync).toHaveBeenCalledWith(18789);
@@ -456,12 +456,12 @@ describe("resolveLaunchAgentPlistPath", () => {
     {
       name: "uses default label when PLAYER_ONE_PROFILE is unset",
       env: { HOME: "/Users/test" },
-      expected: "/Users/test/Library/LaunchAgents/ai.player-one.gateway.plist",
+      expected: "/Users/test/Library/LaunchAgents/dev.1p.gateway.plist",
     },
     {
       name: "uses profile-specific label when PLAYER_ONE_PROFILE is set to a custom value",
       env: { HOME: "/Users/test", PLAYER_ONE_PROFILE: "jbphoenix" },
-      expected: "/Users/test/Library/LaunchAgents/ai.player-one.jbphoenix.plist",
+      expected: "/Users/test/Library/LaunchAgents/dev.1p.jbphoenix.plist",
     },
     {
       name: "prefers PLAYER_ONE_LAUNCHD_LABEL over PLAYER_ONE_PROFILE",
@@ -487,7 +487,7 @@ describe("resolveLaunchAgentPlistPath", () => {
         PLAYER_ONE_PROFILE: "myprofile",
         PLAYER_ONE_LAUNCHD_LABEL: "   ",
       },
-      expected: "/Users/test/Library/LaunchAgents/ai.player-one.myprofile.plist",
+      expected: "/Users/test/Library/LaunchAgents/dev.1p.myprofile.plist",
     },
   ])("$name", ({ env, expected }) => {
     expect(resolveLaunchAgentPlistPath(env)).toBe(expected);

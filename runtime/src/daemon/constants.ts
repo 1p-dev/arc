@@ -1,10 +1,10 @@
 // Default service labels
-export const GATEWAY_LAUNCH_AGENT_LABEL = "ai.player-one.gateway";
+export const GATEWAY_LAUNCH_AGENT_LABEL = "dev.1p.gateway";
 export const GATEWAY_SYSTEMD_SERVICE_NAME = "player-one-gateway";
 export const GATEWAY_WINDOWS_TASK_NAME = "Player One Gateway";
 export const GATEWAY_SERVICE_MARKER = "player-one";
 export const GATEWAY_SERVICE_KIND = "gateway";
-export const NODE_LAUNCH_AGENT_LABEL = "ai.player-one.node";
+export const NODE_LAUNCH_AGENT_LABEL = "dev.1p.node";
 export const NODE_SYSTEMD_SERVICE_NAME = "player-one-node";
 export const NODE_WINDOWS_TASK_NAME = "Player One Node";
 export const NODE_SERVICE_MARKER = "player-one";
@@ -29,7 +29,7 @@ export function resolveGatewayLaunchAgentLabel(profile?: string): string {
   if (!normalized) {
     return GATEWAY_LAUNCH_AGENT_LABEL;
   }
-  return `ai.player-one.${normalized}`;
+  return `dev.1p.${normalized}`;
 }
 
 export function resolveGatewaySystemdServiceName(profile?: string): string {

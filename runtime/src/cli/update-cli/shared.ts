@@ -55,7 +55,7 @@ export function parseTimeoutMsOrExit(timeout?: string): number | undefined | nul
   return timeoutMs;
 }
 
-const PLAYER_ONE_REPO_URL = "https://github.com/openclaw/openclaw.git";
+const PLAYER_ONE_REPO_URL = "https://github.com/1p-dev/1p.git";
 const MAX_LOG_CHARS = 8000;
 
 export const DEFAULT_PACKAGE_NAME = PLAYER_ONE_PACKAGE_NAME;

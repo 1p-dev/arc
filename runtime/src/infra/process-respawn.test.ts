@@ -62,7 +62,7 @@ function expectLaunchdSupervisedWithoutKickstart(params?: { launchJobLabel?: str
   if (params?.launchJobLabel) {
     process.env.LAUNCH_JOB_LABEL = params.launchJobLabel;
   }
-  process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
+  process.env.PLAYER_ONE_LAUNCHD_LABEL = "dev.1p.gateway";
   const result = restartGatewayProcessWithFreshPid();
   expect(result.mode).toBe("supervised");
   if (params?.detailContains) {
@@ -88,19 +88,19 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("returns supervised when launchd hints are present on macOS (no kickstart)", () => {
     clearSupervisorHints();
     expectLaunchdSupervisedWithoutKickstart({
-      launchJobLabel: "ai.player-one.gateway",
+      launchJobLabel: "dev.1p.gateway",
       detailContains: "launchd restart handoff",
     });
   });
 
   it("returns supervised on macOS when launchd label is set (no kickstart)", () => {
-    expectLaunchdSupervisedWithoutKickstart({ launchJobLabel: "ai.player-one.gateway" });
+    expectLaunchdSupervisedWithoutKickstart({ launchJobLabel: "dev.1p.gateway" });
   });
 
   it("launchd supervisor never returns failed regardless of triggerPlayerOneRestart outcome", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "dev.1p.gateway";
     // Even if triggerPlayerOneRestart *would* fail, launchd path must not call it.
     triggerPlayerOneRestartMock.mockReturnValue({
       ok: false,
@@ -116,7 +116,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("falls back to plain supervised exit when launchd handoff scheduling fails", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.XPC_SERVICE_NAME = "ai.player-one.gateway";
+    process.env.XPC_SERVICE_NAME = "dev.1p.gateway";
     scheduleDetachedLaunchdRestartHandoffMock.mockReturnValue({
       ok: false,
       detail: "spawn failed",
@@ -135,7 +135,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("does not schedule kickstart on non-darwin platforms", () => {
     setPlatform("linux");
     process.env.INVOCATION_ID = "abc123";
-    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "dev.1p.gateway";
 
     const result = restartGatewayProcessWithFreshPid();
 
@@ -147,7 +147,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("returns supervised when XPC_SERVICE_NAME is set by launchd", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.XPC_SERVICE_NAME = "ai.player-one.gateway";
+    process.env.XPC_SERVICE_NAME = "dev.1p.gateway";
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
     expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();

@@ -164,7 +164,7 @@ describe("daemon-cli coverage", () => {
         PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon-state/1p.json",
         PLAYER_ONE_GATEWAY_PORT: "19001",
       },
-      sourcePath: "/tmp/ai.player-one.gateway.plist",
+      sourcePath: "/tmp/dev.1p.gateway.plist",
     });
 
     await runDaemonCommand(["daemon", "status", "--json"]);

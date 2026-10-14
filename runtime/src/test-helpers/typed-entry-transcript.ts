@@ -22,7 +22,7 @@ export const AGENT_SECOND = "Sent.";
 
 /** The text of each entry, by the kind the readers mislabelled. */
 export const TYPED_ENTRY_TEXT = {
-  rider: "Sidekick on Studio PC switched to Full access.",
+  sidekick: "Sidekick on Studio PC switched to Full access.",
   mode: "Speak back is on.",
   notice: "The voice call ended.",
   turnContext: "[Active surfaces: web chat]",
@@ -51,7 +51,7 @@ function entry(type: SystemEntryType, text: string, at: number): Record<string, 
  */
 export function typedEntryChatMessages(): Array<Record<string, unknown>> {
   return [
-    entry("sidekick-mode-changed", TYPED_ENTRY_TEXT.rider, 0),
+    entry("sidekick-mode-changed", TYPED_ENTRY_TEXT.sidekick, 0),
     entry("mode-change", TYPED_ENTRY_TEXT.mode, 1_000),
     { role: "user", content: OPERATOR_FIRST, timestamp: BASE_TS + 2_000 },
     entry("agent-turn-context", TYPED_ENTRY_TEXT.turnContext, 2_001),

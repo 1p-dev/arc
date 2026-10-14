@@ -29,7 +29,6 @@ Help write academic literature reviews using a multi-engine search integration (
 | Variable | Purpose | Default |
 |----------|---------|---------|
 | `USER_EMAIL` | Email for polite API access | `anonymous@example.org` |
-| `CLAWDBOT_EMAIL` | Fallback if USER_EMAIL not set | — |
 
 The public endpoints work without credentials. For higher-rate Semantic Scholar or OpenAlex access, load `vault-use` and run the script as `player-one-vault env <KEY_VARIABLE>='vault:{item-id}' python3 scripts/lit_search.py ...`. Never persist the credential in the shell profile or `.env`.
 

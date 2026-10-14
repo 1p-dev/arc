@@ -4,7 +4,7 @@ import { buildLaunchAgentPlist } from "./launchd-plist.js";
 describe("buildLaunchAgentPlist", () => {
   it("never persists raw vault key material", () => {
     const plist = buildLaunchAgentPlist({
-      label: "ai.player-one.gateway",
+      label: "dev.1p.gateway",
       programArguments: ["1p", "gateway"],
       stdoutPath: "/tmp/player-one.out",
       stderrPath: "/tmp/player-one.err",

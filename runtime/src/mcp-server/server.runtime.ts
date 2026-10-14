@@ -53,7 +53,7 @@ export async function serveMcpRequest(params: {
     contactHandle: async () => readContactHandle(caller.contactId),
   };
   const server = new McpServer(
-    { name: "easy", version: VERSION },
+    { name: "player-one", version: VERSION },
     { instructions: mcpServerInstructions(readHarnessSkill().version) },
   );
   for (const tool of toolsForScopes(MCP_TOOLS, caller.scopes)) {

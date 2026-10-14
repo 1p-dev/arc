@@ -147,14 +147,13 @@ export function aliasTargetRejectionReason(target: string): string | null {
 }
 
 // Same resolution order as the plugin's http-handler getGatewayToken: env
-// wins for deterministic prod, but fall back to CLAWDBOT_/FLOWDOWN_ envs and
+// wins for deterministic prod, but fall back to the FLOWDOWN_ env and
 // finally gateway.auth.token in 1p.json so a dev runtime started
 // without an exported token env var can still serve loopback invokes.
 let _cachedConfigToken: string | null | undefined;
 function resolveGatewayToken(): string | undefined {
   const env =
     process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() ||
-    process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     process.env.FLOWDOWN_AGENT_GATEWAY_TOKEN?.trim();
   if (env) {
     return env;
@@ -201,7 +200,7 @@ export async function invokeAliasTarget(
   const token = resolveGatewayToken();
   if (!token) {
     throw new Error(
-      "no gateway token available (PLAYER_ONE_GATEWAY_TOKEN / CLAWDBOT_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)",
+      "no gateway token available (PLAYER_ONE_GATEWAY_TOKEN / FLOWDOWN_AGENT_GATEWAY_TOKEN / gateway.auth.token)",
     );
   }
 

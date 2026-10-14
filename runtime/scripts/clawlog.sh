@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # Configuration
-SUBSYSTEM="ai.player-one"
+SUBSYSTEM="dev.1p"
 DEFAULT_LEVEL="info"
 
 # Colors for output
@@ -59,7 +59,7 @@ DESCRIPTION:
     Requires sudo access configured for /usr/bin/log command.
 
 LOG FLOW ARCHITECTURE:
-    Player One logs flow through the macOS unified log (subsystem: ai.player-one).
+    Player One logs flow through the macOS unified log (subsystem: dev.1p).
 
 LOG CATEGORIES (examples):
     • voicewake           - Voice wake detection/test harness

@@ -11,14 +11,14 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 180,
+  "revision": 181,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Haiku 5.5**, on Anthropic and Anthropic on Vertex.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic and Anthropic on Vertex.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
       "id": "player-one-voice",
-      "sha256": "eaa809f857a284be3b5ef4d0c44b7792ed97b5c49d80274ae853036417fb98d3",
-      "url": "player-one-voice.eaa809f857a284be.json"
+      "sha256": "a95f251a8c1e4d00eec412fba04c25f0a9e3bd1c77aa12ee87314238f6a6f158",
+      "url": "player-one-voice.a95f251a8c1e4d00.json"
     },
     {
       "id": "anthropic",
@@ -87,8 +87,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "xiaomi-token-plan",
-      "sha256": "6f5b30f2642a435e28043cc1be155a3641365c04be849508f58fb43a249eea74",
-      "url": "xiaomi-token-plan.6f5b30f2642a435e.json"
+      "sha256": "0d8164804a46baa9b857619211d233cdfe7775809ab717382ff777cfb428192a",
+      "url": "xiaomi-token-plan.0d8164804a46baa9.json"
     },
     {
       "id": "together",
@@ -102,8 +102,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "mistral",
-      "sha256": "fd5666eb368911568796924796b18ee8a919d2f5414bbe5c37c15236bc3fcd47",
-      "url": "mistral.fd5666eb36891156.json"
+      "sha256": "6ef922e72ba68e37683ac3c13bf762d6df7258f3be4c2f8639ee44f54f3527f1",
+      "url": "mistral.6ef922e72ba68e37.json"
     },
     {
       "id": "deepseek",
@@ -112,8 +112,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "modelstudio",
-      "sha256": "c0152fd8b9af855291e7ee7055fc46e93749aeace53d7328a59937fbb637f1e8",
-      "url": "modelstudio.c0152fd8b9af8552.json"
+      "sha256": "de803da8ed4b581415df59a037d2d74943c5476f6b8a8f56e7062dee189e7e32",
+      "url": "modelstudio.de803da8ed4b5814.json"
     },
     {
       "id": "modelstudio-api",
@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "f3173d5fbd14e50950fa9a1d0a70ea2084e3af6ac8061ef74d76dc3733eef8f2",
-      "url": "openrouter.f3173d5fbd14e509.json"
+      "sha256": "084e5f88d596112a90edb967b4aa4e24f2095d48585303ed4f30846eb20a8426",
+      "url": "openrouter.084e5f88d596112a.json"
     },
     {
       "id": "anthropic-vertex",
@@ -202,8 +202,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "c2159dabbf6fe044fec888f2432a0cd700f33d1d343465b72da4b28b72ad967c",
-      "url": "synthetic.c2159dabbf6fe044.json"
+      "sha256": "4936d98dabe14b92f4d846db13bba81b5285d529f0b2de313a7155a289784e09",
+      "url": "synthetic.4936d98dabe14b92.json"
     }
   ],
   "rankingSources": [

@@ -335,7 +335,7 @@ describe("session-memory hook", () => {
     const memoryContent = await readSessionTranscript({ sessionContent: typedEntryChatJsonl() });
 
     expect(memoryContent?.split("\n")).toEqual([
-      `System:sidekick-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
+      `System:sidekick-mode-changed: [system] ${TYPED_ENTRY_TEXT.sidekick}`,
       `System:mode-change: [system] ${TYPED_ENTRY_TEXT.mode}`,
       `user: ${OPERATOR_FIRST}`,
       `assistant: ${AGENT_FIRST}`,

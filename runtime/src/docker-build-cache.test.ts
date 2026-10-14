@@ -46,9 +46,6 @@ describe("docker build cache layout", () => {
       "Dockerfile.sandbox-browser",
       "Dockerfile.sandbox-common",
       "scripts/docker/cleanup-smoke/Dockerfile",
-      "scripts/docker/install-sh-smoke/Dockerfile",
-      "scripts/docker/install-sh-e2e/Dockerfile",
-      "scripts/docker/install-sh-nonroot/Dockerfile",
     ]) {
       const dockerfile = await readRepoFile(path);
       expect(dockerfile, `${path} should cache apt package archives`).toContain("target=/var/cache/apt,sharing=locked");
@@ -68,9 +65,6 @@ describe("docker build cache layout", () => {
       "Dockerfile.sandbox-browser",
       "Dockerfile.sandbox-common",
       "scripts/docker/cleanup-smoke/Dockerfile",
-      "scripts/docker/install-sh-smoke/Dockerfile",
-      "scripts/docker/install-sh-e2e/Dockerfile",
-      "scripts/docker/install-sh-nonroot/Dockerfile",
     ]) {
       const dockerfile = await readRepoFile(path);
       expect(dockerfile, `${path} should not have blank lines after a trailing backslash`).not.toMatch(/\\\n\s*\n/);

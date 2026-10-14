@@ -291,7 +291,7 @@ describe("buildServiceEnvironment", () => {
     expect(env.PLAYER_ONE_SYSTEMD_UNIT).toBe("player-one-gateway.service");
     expect(env.PLAYER_ONE_WINDOWS_TASK_NAME).toBe("Player One Gateway");
     if (process.platform === "darwin") {
-      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.player-one.gateway");
+      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("dev.1p.gateway");
     }
   });
 
@@ -319,7 +319,7 @@ describe("buildServiceEnvironment", () => {
     expect(env.PLAYER_ONE_SYSTEMD_UNIT).toBe("player-one-gateway-work.service");
     expect(env.PLAYER_ONE_WINDOWS_TASK_NAME).toBe("Player One Gateway (work)");
     if (process.platform === "darwin") {
-      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.player-one.work");
+      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("dev.1p.work");
     }
   });
 

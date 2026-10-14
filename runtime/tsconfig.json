@@ -21,10 +21,6 @@
       "player-one/extension-api": ["./src/extensionAPI.ts"],
       "player-one/plugin-sdk": ["./src/plugin-sdk/index.ts"],
       "player-one/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
-      "player-one/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"],
-      "player-one/extension-api": ["./src/extensionAPI.ts"],
-      "player-one/plugin-sdk": ["./src/plugin-sdk/index.ts"],
-      "player-one/plugin-sdk/*": ["./src/plugin-sdk/*.ts"],
       "player-one/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"]
     }
   },

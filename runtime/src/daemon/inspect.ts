@@ -65,7 +65,7 @@ function isPlayerOneGatewayLaunchdService(label: string, contents: string): bool
   if (!lowerContents.includes("gateway")) {
     return false;
   }
-  return label.startsWith("ai.player-one.");
+  return label.startsWith("dev.1p.");
 }
 
 function isPlayerOneGatewaySystemdService(name: string, contents: string): boolean {
