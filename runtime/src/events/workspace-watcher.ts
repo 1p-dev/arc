@@ -42,15 +42,72 @@ const WATCH_IGNORED: RegExp[] = [
   // They are rewritten at LLM input/output boundaries, so treating them as a
   // workspace edit makes every live preview reload while the agent talks.
   /(^|[/\\])captures[/\\][a-f0-9]{32}\.json$/i,
+  // Python bytecode is build output: nothing reacts to it, and a workspace
+  // that runs Python holds thousands of these files.
+  /(^|[/\\])__pycache__([/\\]|$)/,
 ];
 
+// A watch costs the main thread work and memory for every file and folder
+// under its root: chokidar reads each directory, lstats each entry and keeps an
+// fs.watch handle and its bookkeeping per entry, files included. Nothing about
+// a workspace bounds that. On 2026-10-14 a job on a customer tenant left about
+// 146,000 entries of hostile-input test fixtures in its workspace: directory
+// chains 1,500 levels deep and symlinks into /usr/lib/python3.11. Every boot
+// walked all of it after readiness, starved /healthz until the liveness probe
+// killed the gateway, and finally ran the heap out of memory, so the tenant
+// restarted every few minutes for two days. These three limits bound the walk
+// whatever a workspace holds. Measured the same day, the largest watched trees
+// were about 40,000 entries (ai.host.example.com) and 14 levels deep.
+
+/** Directory levels below a watch root that are walked and watched. */
+export const WATCH_MAX_DEPTH = 24;
+
+/** Files and folders one watch root holds. Past it, new paths are not
+ *  watched (one warning names the largest areas) until deletions free room. */
+export const WATCH_MAX_ENTRIES = 50_000;
+
+/** Where the budget ran out: the first refused path and the largest areas
+ *  (the first two path segments below the root, e.g. `projects/<id>`). */
+export type WatchBudgetExhausted = {
+  maxEntries: number;
+  firstRefused: string;
+  largest: Array<{ area: string; entries: number }>;
+};
+
+/** The entry budget of one watch root. `size` is what the watch holds now,
+ *  `refused` how many lookups of new paths it turned away. */
+export type WatchBudget = {
+  readonly size: number;
+  readonly refused: number;
+  /** A path chokidar reported gone frees its place. */
+  release(p: string): void;
+};
+
 /** Chokidar `ignored` filter scoped below `root` (see comment above). The
- *  root itself and anything outside it are never ignored here. Exported for
+ *  root itself and anything outside it are never ignored here. With a budget,
+ *  a path the patterns let through must also find room in it. Exported for
  *  tests. */
-export function makeWatchIgnoreFilter(root: string): (p: string) => boolean {
+export function makeWatchIgnoreFilter(
+  root: string,
+  budgetOptions?: { maxEntries: number; onExhausted?: (info: WatchBudgetExhausted) => void },
+): ((p: string) => boolean) & { budget?: WatchBudget } {
   const resolvedRoot = nodePath.resolve(root);
-  return (p: string): boolean => {
-    const rel = nodePath.relative(resolvedRoot, nodePath.resolve(p));
+  const relativeOf = (p: string): string => nodePath.relative(resolvedRoot, nodePath.resolve(p));
+
+  // Keyed by the path below the root, which every call computes anyway.
+  const admitted = new Set<string>();
+  const areaEntries = new Map<string, number>();
+  let refused = 0;
+  let reported = false;
+  // The folder an entry sits in, cut to its first two segments; a top-level
+  // folder is its own area.
+  const areaOf = (rel: string): string => {
+    const parts = rel.split(/[/\\]/);
+    return parts.slice(0, Math.max(1, Math.min(2, parts.length - 1))).join("/");
+  };
+
+  const filter = (p: string): boolean => {
+    const rel = relativeOf(p);
     if (!rel) {
       return false;
     }
@@ -59,8 +116,70 @@ export function makeWatchIgnoreFilter(root: string): (p: string) => boolean {
     if (rel.startsWith("..")) {
       return false;
     } // outside the root — chokidar won't emit these anyway
-    return WATCH_IGNORED.some((re) => re.test(rel));
+    if (WATCH_IGNORED.some((re) => re.test(rel))) {
+      return true;
+    }
+    if (!budgetOptions || admitted.has(rel)) {
+      return false;
+    }
+    if (admitted.size < budgetOptions.maxEntries) {
+      admitted.add(rel);
+      const area = areaOf(rel);
+      areaEntries.set(area, (areaEntries.get(area) ?? 0) + 1);
+      return false;
+    }
+    refused++;
+    if (!reported) {
+      reported = true;
+      const largest = [...areaEntries.entries()]
+        .toSorted((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([area, entries]) => ({ area, entries }));
+      budgetOptions.onExhausted?.({ maxEntries: budgetOptions.maxEntries, firstRefused: rel, largest });
+    }
+    return true;
   };
+
+  if (!budgetOptions) {
+    return filter;
+  }
+  const budget: WatchBudget = {
+    get size() {
+      return admitted.size;
+    },
+    get refused() {
+      return refused;
+    },
+    release(p: string) {
+      const rel = relativeOf(p);
+      if (!admitted.delete(rel)) {
+        return;
+      }
+      const area = areaOf(rel);
+      const left = (areaEntries.get(area) ?? 1) - 1;
+      if (left > 0) {
+        areaEntries.set(area, left);
+      } else {
+        areaEntries.delete(area);
+      }
+    },
+  };
+  return Object.assign(filter, { budget });
+}
+
+/** The chokidar options of a workspace watch. Symlinks are reported but never
+ *  followed: a link may lead anywhere (`/usr/lib`, `/`, back into its own
+ *  tree), and what it leads to is not this workspace's to watch. Exported for
+ *  tests. */
+export function workspaceWatchOptions(ignored: (p: string) => boolean) {
+  return {
+    ignored,
+    ignoreInitial: true,
+    persistent: true,
+    awaitWriteFinish: false,
+    followSymlinks: false,
+    depth: WATCH_MAX_DEPTH,
+  } as const;
 }
 
 type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; foldSubdir?: string };
@@ -118,7 +237,9 @@ function matchWorkspace(
 export type WorkspaceWatcherStats = {
   watcherCount: number;
   workspaceCount: number;
-  roots: Array<{ root: string; workspaces: number }>;
+  /** `entries` is what the watch holds; `refused` counts lookups of new paths
+   *  turned away because the root's budget was full. */
+  roots: Array<{ root: string; workspaces: number; entries?: number; refused?: number }>;
   foldNotifier?: FoldChangeNotifierStats;
 };
 
@@ -163,6 +284,7 @@ export function startWorkspaceWatcher(
         .catch(() => new Set<string>())
     : Promise.resolve(new Set<string>());
   const watchers = new Map<string, FSWatcher>();
+  const watchBudgets = new Map<string, WatchBudget>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const pendingPaths = new Map<string, { paths: Set<string>; truncated: boolean }>();
@@ -260,16 +382,32 @@ export function startWorkspaceWatcher(
     }
 
     try {
-      const watcher = chokidar.watch(root, {
-        ignored: makeWatchIgnoreFilter(root),
-        ignoreInitial: true,
-        persistent: true,
-        awaitWriteFinish: false,
+      const ignored = makeWatchIgnoreFilter(root, {
+        maxEntries: WATCH_MAX_ENTRIES,
+        onExhausted: ({ maxEntries, firstRefused, largest }) => {
+          const areas = largest.map((a) => `${a.area} (${a.entries})`).join(", ");
+          logger?.warn?.(
+            `[workspace-watcher] root=${root} reached its budget of ${maxEntries} files and folders; ` +
+              `new paths are not watched until some are deleted. First refused: ${firstRefused}. Largest areas: ${areas}`,
+          );
+        },
+      });
+      const budget = ignored.budget;
+      const scanStartedAt = Date.now();
+      const watcher = chokidar.watch(root, workspaceWatchOptions(ignored));
+      watcher.on("ready", () => {
+        logger?.info?.(
+          `[workspace-watcher] initial scan done root=${root} entries=${budget?.size ?? "?"} ` +
+            `refused=${budget?.refused ?? 0} in ${Date.now() - scanStartedAt}ms`,
+        );
       });
       watcher.on("all", (eventType: string, changedPath: string) => {
         // Synthetic lifecycle events; not real fs changes.
         if (eventType === "ready" || eventType === "raw" || eventType === "error") {
           return;
+        }
+        if (eventType === "unlink" || eventType === "unlinkDir") {
+          budget?.release(changedPath);
         }
         const changed = nodePath.resolve(changedPath);
         const allEntries = watcherEntries.get(root);
@@ -370,6 +508,9 @@ export function startWorkspaceWatcher(
         logger?.warn?.(`[workspace-watcher] watcher error root=${root}: ${message}`);
       });
       watchers.set(root, watcher);
+      if (budget) {
+        watchBudgets.set(root, budget);
+      }
       watcherEntries.set(root, entries);
       logger?.info?.(`[workspace-watcher] watching root=${root} (${entries.length} workspaces)`);
     } catch (err) {
@@ -392,6 +533,7 @@ export function startWorkspaceWatcher(
       }
       watchers.delete(root);
     }
+    watchBudgets.delete(root);
     watcherEntries.delete(root);
   }
 
@@ -611,6 +753,8 @@ export function startWorkspaceWatcher(
         roots: [...watcherEntries.entries()].map(([root, entries]) => ({
           root,
           workspaces: entries.length,
+          entries: watchBudgets.get(root)?.size,
+          refused: watchBudgets.get(root)?.refused,
         })),
         foldNotifier: foldNotifier.stats(),
       };
