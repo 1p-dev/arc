@@ -90,9 +90,10 @@ describe("workspace_write_file project default", () => {
     expect(requested).toEqual(["ws-somewhere-else"]);
   });
 
-  // INVERSION: a session with no project still has to name a workspace.
-  it("still refuses without a workspaceId when the session has no project", async () => {
-    const result = await write({ sessionKey: "agent:main:no-project" }, {});
+  // INVERSION: a session with no project and no agent to own a workspace still has to name one (the agent's own
+  // workspace as the default is pinned in tools.agent-default.test.ts).
+  it("still refuses without a workspaceId when the session has no project and no agent", async () => {
+    const result = await write({ sessionKey: "no-agent-session" }, {});
     expect(requested).toEqual([]);
     expect(JSON.stringify(result)).toContain("missing_workspace_id");
   });
@@ -169,7 +170,7 @@ describe("every workspace file tool resolves the workspace the same way", () => 
   });
 
   it("refuses in the same words whichever tool asked, when there is nothing to infer", async () => {
-    const context = { sessionKey: "agent:main:no-project" };
+    const context = { sessionKey: "no-agent-session" };
     const refusals = [
       JSON.stringify(await writeFile(context)),
       JSON.stringify(await list(context)),

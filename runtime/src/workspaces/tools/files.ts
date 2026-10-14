@@ -64,6 +64,7 @@ import {
   lockKeyFor,
   resolveAccessibleRef,
   revalidateWorkspaceCommit,
+  ownWorkspaceNote,
   resolveToolWorkspaceId,
   rewriteScope,
   structuralPathRefusal,
@@ -354,6 +355,8 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       try {
         let effectiveWsId: string;
         let effectiveBasePath: string | undefined;
+        // Set when the agent's own workspace was the default: the result says so (shared.ts).
+        let defaultNote: string | null = null;
 
         if (temp) {
           // Route to default workspace's tmp/ folder
@@ -370,6 +373,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           }
           effectiveWsId = chosen.workspaceId;
           effectiveBasePath = rawBasePath;
+          defaultNote = ownWorkspaceNote(chosen);
         }
 
         const resolved = await resolveAccessibleRef(effectiveWsId, effectiveBasePath, context, "manage", relPath);
@@ -500,8 +504,10 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           path: result.path,
           size: result.size,
           modifiedAt: result.modifiedAt,
+          workspaceId: effectiveWsId,
           workspaceLink,
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
+          ...(defaultNote ? { workspaceNote: defaultNote } : {}),
           message: `File written: ${result.path}`,
           hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
@@ -811,7 +817,8 @@ export function createWorkspaceDeleteFileTool(context: WorkspaceCallerContext = 
         recursive?: boolean;
         confirm?: string;
       };
-      const chosen = resolveToolWorkspaceId(workspaceId, context);
+      // A delete never falls back to a default workspace: the refusal names the agent's own (shared.ts).
+      const chosen = resolveToolWorkspaceId(workspaceId, context, { destructive: true });
       if (!chosen.ok) {
         return err(chosen.code, chosen.message);
       }

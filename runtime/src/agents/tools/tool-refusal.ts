@@ -178,6 +178,22 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "cloud_sync_folder_shadowed",
   "workspace_mount_capacity_blocked",
   "workspace_mount_capacity_confirmation_required",
+  // The `panels` tool (the tabs beside the chat, planning/panels): each code is the panels service's answer to a
+  // call it cannot act on, with the remedy in its own sentence ("Use the uiId ui_show returned here", "at most 24
+  // characters", "Close one the person no longer needs"). Passed through as `result.code` from `panels/state.ts`,
+  // `panels/sources.ts` and `panels/service.ts`; the tool's own two are the channel and the missing chat.
+  "panels_unsupported_channel",
+  "no_chat",
+  "invalid_source",
+  "invalid_url",
+  "invalid_view",
+  "view_too_large",
+  "title_required",
+  "title_too_long",
+  "too_many_tabs",
+  "unknown_tab",
+  "unknown_card",
+  "workspace_access_refused",
   // The rest of what those same tools answer no to, read message by message:
   // an argument the tool cannot act on, or a resource it looked for and did not
   // find. Each names the remedy in its own sentence ("Use workspace_write_file

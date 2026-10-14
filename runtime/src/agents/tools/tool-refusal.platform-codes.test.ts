@@ -235,6 +235,9 @@ describe("guard B: the producers are found by reading the tree", () => {
     // the read out of the tool so `memory_systems.read_file` shares it).
     "listing.error": "knowledge/sandbox-memory-search.ts",
     "read.error": "knowledge/sandbox-memory-search.ts",
+    // The `panels` tool forwards the panels service's `PanelRefusal` (`panels/state.ts`, `panels/sources.ts`,
+    // `panels/service.ts`): each registered in `tool-refusal.ts`.
+    "result.code": "panels/state.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {

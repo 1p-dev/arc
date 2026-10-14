@@ -8,6 +8,7 @@ import { lstatSync, realpathSync } from "fs";
 import * as path from "path";
 import { resolveSessionProjectWorkspace } from "../../agents/session-project-workspace.js";
 import { isSamePath, isWithin } from "../../canon/paths.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { getFlowdownCompileDispatch } from "../../flowdown/compile-dispatch-registry.js";
 import { getJob, getJobIdForSession } from "../../jobs/store/jobs.js";
 import type { Workspace, WorkspaceRef } from "../../orchestration/types.js";
@@ -50,31 +51,81 @@ export function rewriteScope(context: WorkspaceCallerContext): string {
  * be able to list the directory it had just written into.
  *
  * The rule: a named workspaceId always wins; otherwise the session's project
- * workspace, when the session has one; otherwise a refusal, in the same words
- * whichever tool asked.
+ * workspace, when the session has one; otherwise the agent's own workspace,
+ * where a chat with no project (or in the Default project) already keeps its
+ * work (exec's directory and media writes resolve there too,
+ * agents/session-project-workspace.ts); otherwise a refusal, in the same words
+ * whichever tool asked. The operator, 2026-10-14: a writer agent in a chat with
+ * no project was refused a save and had to find a workspace itself.
+ *
+ * A delete never guesses: with no workspaceId and no project it refuses, and
+ * the refusal names the agent's own workspace and its id, so the retry is one
+ * step. A file deleted from the wrong workspace costs too much for a default.
  */
 export const WORKSPACE_ID_REQUIRED_CODE = "missing_workspace_id";
 
 export const WORKSPACE_ID_REQUIRED_MESSAGE =
-  "workspaceId is required: this session has no project workspace to infer one from. Use workspace_list to find the workspace UUID.";
+  "workspaceId is required: this session has no project workspace or agent workspace to infer one from. Use workspace_list to find the workspace UUID.";
 
 export type ResolvedToolWorkspaceId =
-  | { ok: true; workspaceId: string }
+  | {
+      ok: true;
+      workspaceId: string;
+      /** Where the id came from: the call, the session's project, or the agent's own workspace as the last default. */
+      from: "named" | "project" | "agent";
+      /** The workspace's name, when it was the agent's own (for the result's note). */
+      workspaceName?: string;
+    }
   | { ok: false; code: typeof WORKSPACE_ID_REQUIRED_CODE; message: string };
+
+/** The calling agent's own workspace (`kind = 'agent'`), or null. The agent comes from the call, else from its session key. */
+function ownAgentWorkspace(context: WorkspaceCallerContext): { id: string; name: string } | null {
+  const agentId = context.agentId?.trim() || /^agent:([^:]+):/.exec(context.sessionKey ?? "")?.[1] || "";
+  if (!agentId) {
+    return null;
+  }
+  try {
+    const row = getOrchestrationDb()
+      .prepare("SELECT id, name FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1")
+      .get(agentId) as { id?: string; name?: string } | undefined;
+    return row?.id ? { id: row.id, name: row.name || row.id } : null;
+  } catch {
+    return null;
+  }
+}
 
 export function resolveToolWorkspaceId(
   rawWorkspaceId: unknown,
   context: WorkspaceCallerContext,
+  options: { destructive?: boolean } = {},
 ): ResolvedToolWorkspaceId {
   const named = typeof rawWorkspaceId === "string" ? rawWorkspaceId.trim() : "";
   if (named) {
-    return { ok: true, workspaceId: named };
+    return { ok: true, workspaceId: named, from: "named" };
   }
   const inferred = resolveSessionProjectWorkspace(context.sessionKey ?? "")?.workspaceId;
   if (inferred) {
-    return { ok: true, workspaceId: inferred };
+    return { ok: true, workspaceId: inferred, from: "project" };
+  }
+  const own = ownAgentWorkspace(context);
+  if (own && options.destructive) {
+    return {
+      ok: false,
+      code: WORKSPACE_ID_REQUIRED_CODE,
+      message: `workspaceId is required to delete: this chat has no project, and a delete never guesses. Your own workspace is "${own.name}", workspaceId ${own.id}; pass it to delete from there, or the id of the workspace the file is in.`,
+    };
+  }
+  if (own) {
+    return { ok: true, workspaceId: own.id, from: "agent", workspaceName: own.name };
   }
   return { ok: false, code: WORKSPACE_ID_REQUIRED_CODE, message: WORKSPACE_ID_REQUIRED_MESSAGE };
+}
+
+/** What a result says when the agent's own workspace was the default: where the file is, and how to put it elsewhere. */
+export function ownWorkspaceNote(chosen: ResolvedToolWorkspaceId): string | null {
+  return chosen.ok && chosen.from === "agent"
+    ? `No workspaceId was given and this chat has no project, so this used your own workspace "${chosen.workspaceName ?? chosen.workspaceId}" (workspaceId ${chosen.workspaceId}). Pass workspaceId to use another.`
+    : null;
 }
 
 export async function resolveAccessibleRef(
