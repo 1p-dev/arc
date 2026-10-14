@@ -574,6 +574,28 @@ describe("easy.db Projects store", () => {
     expect(purgeAbsentProjectEntityLinks()).toBe(0);
   });
 
+  it("files an unlinked flow under its Workspace's projects, and under Default only when the Workspace has none", () => {
+    const testing = createProject({ name: "Testing" });
+    const other = createProject({ name: "Other" });
+    setEntityProjects("workspace", "ws-testing", [testing.id]);
+    setEntityProjects("workspace", "ws-shared", [testing.id, other.id]);
+
+    expect(reconcileProjectEntityIds("flow", ["ws-testing::draft", "ws-shared::report", "ws-loose::note"])).toBe(4);
+    const membership = bulkMembership("flow");
+    expect(membership["ws-testing::draft"]).toEqual([testing.id]);
+    expect(membership["ws-shared::report"]?.toSorted()).toEqual([testing.id, other.id].toSorted());
+    expect(membership["ws-loose::note"]).toEqual([DEFAULT_PROJECT_ID]);
+
+    // Additive: a flow already linked anywhere is left exactly as it is.
+    setEntityProjects("flow", "ws-testing::kept", [other.id]);
+    expect(reconcileProjectEntityIds("flow", ["ws-testing::kept"])).toBe(0);
+    expect(bulkMembership("flow")["ws-testing::kept"]).toEqual([other.id]);
+
+    // Other types keep landing in Default, whatever their id looks like.
+    expect(reconcileProjectEntityIds("contact_list", ["ws-testing::list"])).toBe(1);
+    expect(bulkMembership("contact_list")["ws-testing::list"]).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
   it("reconciles external ids idempotently and deletes all links for an entity", () => {
     expect(reconcileProjectEntityIds("flow", [" ws::flow ", "ws::flow", ""])).toBe(1);
     expect(reconcileProjectEntityIds("flow", ["ws::flow"])).toBe(0);

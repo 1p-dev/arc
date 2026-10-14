@@ -1314,6 +1314,29 @@ export function reconcileProjectEntityIds(entityTypeValue: ProjectEntityType, en
   const cleanIds = [...new Set(entityIds.map((id) => id.trim()).filter(Boolean))];
   const db = getEasyDb();
   const hasLink = db.prepare("SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1");
+  const workspaceProjects = db.prepare(
+    "SELECT project_id FROM project_links WHERE entity_type = 'workspace' AND entity_id = ? ORDER BY project_id",
+  );
+  // Where an entity nobody has linked yet lands. A flow lives in a Workspace
+  // (its id is `<workspaceId>::<name>`, flowProjectEntityId), so it lands in
+  // that Workspace's projects: a flow an agent wrote into a project's
+  // Workspace belongs to that project, and filing it under Default made it
+  // vanish from the project the agent was working in. Default only when the
+  // Workspace is in no project. Every other type lands in Default as before.
+  const landingProjects = (entityId: string): string[] => {
+    if (entityType === "flow") {
+      const separator = entityId.indexOf("::");
+      if (separator > 0) {
+        const projectIds = (workspaceProjects.all(entityId.slice(0, separator)) as Array<{ project_id: string }>).map(
+          (row) => row.project_id,
+        );
+        if (projectIds.length > 0) {
+          return projectIds;
+        }
+      }
+    }
+    return [DEFAULT_PROJECT_ID];
+  };
   let changed = 0;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -1322,7 +1345,7 @@ export function reconcileProjectEntityIds(entityTypeValue: ProjectEntityType, en
         continue;
       }
       if (!hasLink.get(entityType, entityId)) {
-        changed += insertLinks(db, entityType, entityId, [DEFAULT_PROJECT_ID], new Date().toISOString());
+        changed += insertLinks(db, entityType, entityId, landingProjects(entityId), new Date().toISOString());
       }
     }
     db.exec("COMMIT");
