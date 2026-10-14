@@ -17,7 +17,7 @@ import {
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
 } from "../../flowdown/builds/acceptance.js";
 import { cleanupFlowBuildArtifacts } from "../../flowdown/builds/artifact-cleanup.js";
-import { getFlowBuild, getLatestSuccessfulFlowBuild, listFlowBuilds } from "../../flowdown/builds/registry.js";
+import { getFlowBuild, getLatestSuccessfulFlowBuild, isDeletedFlow, listFlowBuilds } from "../../flowdown/builds/registry.js";
 import { type FlowRun } from "../../flowdown/lib/types.js";
 import {
   configureFlowConnectionRuntime,
@@ -372,6 +372,12 @@ export function createFlowRuntimeHandlers(api: EasyPluginApi): Map<string, FlowR
         : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
     if (explicitBuildId && !build) {
       throw new Error(`flow build not found: ${explicitBuildId}`);
+    }
+    // A deleted flow's builds are kept for its past runs, never to start one.
+    if (build?.retiredAt || (!build && !params.artifact && isDeletedFlow({ workspaceId, flowName }))) {
+      throw new Error(
+        `flow_deleted: ${workspaceId}/${flowName} was deleted; its builds are kept only as the history of its past runs.`,
+      );
     }
     if (build && !build.artifactAvailable) {
       throw new Error(`flow build ${build.id} artifact files are no longer available`);

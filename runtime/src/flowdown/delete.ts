@@ -3,9 +3,10 @@
 // A flow is `flows/<folder>/FLOW.md` in a Workspace, named by the `# Flow:`
 // header inside the file rather than by the folder. Deleting one removes that
 // folder (the FLOW.md and its sidecars: bindings, review notes, scripts),
-// unregisters its triggers so nothing starts it again, and drops its project
-// links. Builds and run history stay, as history: a past run still opens, and
-// the build cleanup's own rules decide when an artifact goes.
+// unregisters its triggers, retires its builds and drops its project links.
+// Builds and run history stay, as history: a past run still opens, and the
+// build cleanup's own rules decide when an artifact goes, but a retired build
+// starts nothing (`flow_deleted`), by trigger, by name or by build id.
 //
 // The folder is never taken from the caller. The caller names the flow; the
 // folder is the one the flow listing found, and it is removed through the
@@ -20,6 +21,7 @@ import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { deleteLinksForEntity, flowProjectEntityId } from "../projects/store.js";
 import { deleteWorkspaceTree, getWorkspaceProtection, protectedPathsWithin } from "../workspaces/files.js";
+import { retireFlowBuilds } from "./builds/registry.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { parseFlow } from "./lib/parser.js";
 import { invalidateWorkspaceIndex } from "./lib/resolver.js";
@@ -56,6 +58,8 @@ export interface FlowDeleteResult {
   /** Entries directly inside the removed folder. */
   entries: number;
   triggersRemoved: number;
+  /** Builds retired: kept as history, never started again. */
+  buildsRetired: number;
   projectLinksRemoved: number;
   /** Cleanup after the folder went that did not finish; the flow is gone regardless. */
   warnings: string[];
@@ -231,6 +235,12 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
   } catch (error) {
     warnings.push(`triggers: ${error instanceof Error ? error.message : String(error)}`);
   }
+  let buildsRetired = 0;
+  try {
+    buildsRetired = retireFlowBuilds({ workspaceId, flowName });
+  } catch (error) {
+    warnings.push(`builds: ${error instanceof Error ? error.message : String(error)}`);
+  }
   let projectLinksRemoved = 0;
   try {
     projectLinksRemoved = deleteLinksForEntity("flow", flowProjectEntityId(workspaceId, flowName));
@@ -244,6 +254,7 @@ export async function deleteFlow(params: { workspaceId: string; flowName: string
     path: removed.path.replace(/\\/g, "/"),
     entries: removed.entries,
     triggersRemoved,
+    buildsRetired,
     projectLinksRemoved,
     warnings,
   };

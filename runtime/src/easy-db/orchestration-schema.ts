@@ -577,7 +577,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       cleanedAt      TEXT,
       entryPointInputSchema TEXT,
       supersededAt   TEXT,
-      supersededBy   TEXT
+      supersededBy   TEXT,
+      retiredAt      TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_flow_builds_flow      ON flow_builds(workspaceId, flowName, createdAt);
@@ -1213,6 +1214,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "flow_builds", "artifactAvailable", "INTEGER NOT NULL DEFAULT 1");
   migrateAddColumn(db, "flow_builds", "cleanedAt", "TEXT");
   migrateAddColumn(db, "flow_builds", "entryPointInputSchema", "TEXT");
+  // Set when the flow is deleted (flowdown.deleteFlow): the build stays as
+  // history for the runs that used it, and no start may use it again.
+  migrateAddColumn(db, "flow_builds", "retiredAt", "TEXT");
   migrateAddColumn(db, "flow_builds", "executionProjectId", "TEXT");
   // v6 multi-shape: the canonical shape of this build. Propagated to
   // flow_runs.shape at run creation. Defaults to state-machine (v5 builds).

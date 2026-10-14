@@ -125,7 +125,7 @@ export function registerFlowdownUiRpcs(api: FlowdownUiRpcHost): void {
   });
 
   // Delete a flow: its folder under flows/, its triggers and its project links;
-  // builds and run history stay (flowdown/delete.ts). Strict about arguments,
+  // builds are retired and run history stays (flowdown/delete.ts). Strict about arguments,
   // like every destructive verb here since #548: a key it does not know is
   // refused rather than ignored, and the folder is never taken from the caller.
   //

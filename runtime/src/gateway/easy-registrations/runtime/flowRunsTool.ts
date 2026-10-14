@@ -20,7 +20,7 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
-import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
+import { getLatestSuccessfulFlowBuild, isDeletedFlow } from "../../../flowdown/builds/registry.js";
 // The one Entry Point rule, shared with the artifact runtime and the UI (#584).
 import { checkEntryPointInput } from "../../../flowdown/entry-point-schema.mjs";
 import { parseFlow } from "../../../flowdown/lib/parser.js";
@@ -184,6 +184,9 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
       const build = explicitArtifact ? null : getLatestSuccessfulFlowBuild({ workspaceId, flowName });
       if (build && !build.artifactAvailable) {
         return err("artifact_unavailable", `Build ${build.id} for ${workspaceId}/${flowName} has no artifact files`);
+      }
+      if (!explicitArtifact && !build && isDeletedFlow({ workspaceId, flowName })) {
+        return err("flow_deleted", `${workspaceId}/${flowName} was deleted, so it cannot be started.`);
       }
       if (!explicitArtifact && !build) {
         return err(

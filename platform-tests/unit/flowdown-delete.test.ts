@@ -22,6 +22,7 @@ const stubs = vi.hoisted(() => ({
   listFlows: vi.fn(),
   listRuns: vi.fn(),
   unregister: vi.fn(),
+  retireBuilds: vi.fn(),
   deleteLinks: vi.fn(),
   invalidate: vi.fn(),
   emit: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
 vi.mock("../../runtime/src/flowdown/store/trigger-registry.js", () => ({
   unregisterFlowTriggerStatesForFlow: stubs.unregister,
 }));
+vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({ retireFlowBuilds: stubs.retireBuilds }));
 vi.mock("../../runtime/src/projects/store.js", () => ({
   deleteLinksForEntity: stubs.deleteLinks,
   flowProjectEntityId: (workspaceId: string, flowName: string) => `${workspaceId}::${flowName}`,
@@ -88,6 +90,7 @@ beforeEach(() => {
   stubs.workspaceGet.mockResolvedValue({ id: WS, localPath: workspaceDir, agentId: null, isDefault: false, name: "Home" });
   stubs.listRuns.mockReturnValue([]);
   stubs.unregister.mockReturnValue(2);
+  stubs.retireBuilds.mockReturnValue(3);
   stubs.deleteLinks.mockReturnValue(1);
 });
 
@@ -114,11 +117,13 @@ describe("deleting a flow", () => {
       path: "flows/invoice-intake",
       entries: 3,
       triggersRemoved: 2,
+      buildsRetired: 3,
       projectLinksRemoved: 1,
       warnings: [],
     });
     expect(stubs.listFlows).toHaveBeenCalledWith({ workspaceId: WS, includeUnregisteredTriggers: true });
     expect(stubs.unregister).toHaveBeenCalledWith({ workspaceId: WS, flowName: "invoice-intake", subscriptions: triggers });
+    expect(stubs.retireBuilds).toHaveBeenCalledWith({ workspaceId: WS, flowName: "invoice-intake" });
     expect(stubs.deleteLinks).toHaveBeenCalledWith("flow", `${WS}::invoice-intake`);
     expect(stubs.invalidate).toHaveBeenCalledWith(WS);
     expect(stubs.emit).toHaveBeenCalledWith(WS, expect.objectContaining({ action: "delete", path: "flows/invoice-intake" }));
@@ -179,6 +184,7 @@ describe("deleting a flow", () => {
     expect(fs.existsSync(path.join(target, "keep.txt"))).toBe(true);
     expect(fs.existsSync(path.join(target, "FLOW.md"))).toBe(true);
     expect(stubs.unregister).not.toHaveBeenCalled();
+    expect(stubs.retireBuilds).not.toHaveBeenCalled();
     expect(stubs.deleteLinks).not.toHaveBeenCalled();
   });
 

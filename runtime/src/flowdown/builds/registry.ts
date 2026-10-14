@@ -55,6 +55,12 @@ export interface FlowBuild {
   supersededAt: string | null;
   supersededBy: string | null;
   /**
+   * When the flow this build belongs to was deleted (`flowdown.deleteFlow`).
+   * A retired build is history: past runs keep pointing at it, but no lookup
+   * that starts a run returns it, so a deleted flow cannot be started by name.
+   */
+  retiredAt: string | null;
+  /**
    * JSON Schema for the direct-invocation input (from manifest.entryPoint.inputSchema).
    * Present when the source FLOW.md declared a `## Entry Point` section.
    * Used by flow_runs_start to validate `input` before spawning the artifact.
@@ -127,6 +133,7 @@ export function rowToFlowBuild(row: Record<string, unknown>): FlowBuild {
     cleanedAt: (row.cleanedAt as string) ?? null,
     supersededAt: (row.supersededAt as string) ?? null,
     supersededBy: (row.supersededBy as string) ?? null,
+    retiredAt: (row.retiredAt as string) ?? null,
     entryPointInputSchema: parseEntryPointSchema(row.entryPointInputSchema),
   };
 }
@@ -208,6 +215,7 @@ export function createFlowBuild(params: CreateFlowBuildParams): FlowBuild {
     cleanedAt: null,
     supersededAt: null,
     supersededBy: null,
+    retiredAt: null,
     entryPointInputSchema: params.entryPointInputSchema ?? null,
   };
 
@@ -281,7 +289,7 @@ export function getLatestSuccessfulFlowBuild(params: { workspaceId: string; flow
   const row = db
     .prepare(
       `SELECT * FROM flow_builds
-       WHERE workspaceId = ? AND flowName = ? AND status = 'built'
+       WHERE workspaceId = ? AND flowName = ? AND status = 'built' AND retiredAt IS NULL
        ORDER BY COALESCE(acceptedRevision, 0) DESC, createdAt DESC, id DESC
        LIMIT 1`,
     )
@@ -318,6 +326,32 @@ export function listFlowBuilds(params: ListFlowBuildsParams = {}): FlowBuild[] {
     )
     .all(...args) as Record<string, unknown>[];
   return rows.map(rowToFlowBuild);
+}
+
+/** Retire every build of a deleted flow; returns how many were retired. */
+export function retireFlowBuilds(params: { workspaceId: string; flowName: string }, retiredAt = nowIso()): number {
+  const db = getDb();
+  const result = db
+    .prepare("UPDATE flow_builds SET retiredAt = ? WHERE workspaceId = ? AND flowName = ? AND retiredAt IS NULL")
+    .run(retiredAt, params.workspaceId, params.flowName);
+  return Number(result.changes ?? 0);
+}
+
+/**
+ * True when the flow has only retired builds: it was deleted, so a start by
+ * name is refused as `flow_deleted` rather than as "never compiled".
+ */
+export function isDeletedFlow(params: { workspaceId: string; flowName: string }): boolean {
+  const db = getDb();
+  const row = db
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN retiredAt IS NULL THEN 1 ELSE 0 END) AS live,
+         SUM(CASE WHEN retiredAt IS NOT NULL THEN 1 ELSE 0 END) AS retired
+       FROM flow_builds WHERE workspaceId = ? AND flowName = ?`,
+    )
+    .get(params.workspaceId, params.flowName) as { live: number | null; retired: number | null } | undefined;
+  return Number(row?.retired ?? 0) > 0 && Number(row?.live ?? 0) === 0;
 }
 
 export function markFlowBuildArtifactCleaned(buildId: string, cleanedAt = nowIso()): void {
