@@ -168,6 +168,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // one run (0.3.245): the load is refused so the loop guards can count it,
   // and the sentence names the remedy ("call it directly").
   "tools_load_noop_repeat",
+  // `flow_runs_start` naming a flow that was deleted (`flowdown.deleteFlow`): its builds are retired, kept only as
+  // the history of its past runs, and the sentence says it cannot be started.
+  "flow_deleted",
   // ── The Workspace authority guards. `structuralPathRefusal` and its siblings
   // in `workspaces/tools/` are the producer the 0.3.213 probe caught rendering
   // the full banner: the platform refusing a write to a protected structural
