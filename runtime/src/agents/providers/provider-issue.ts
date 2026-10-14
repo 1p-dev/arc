@@ -45,7 +45,7 @@ export function providerDisplayName(provider: string): string {
 const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
   // An organisation that does not allow subscription sign-in refuses every
   // OAuth request with this code (403 permission_error). Reconnecting signs in
-  // to the same refusal, so the card says what will work (live on ai.host.example.com,
+  // to the same refusal, so the card says what will work (live on tenant-1a2b3c4e,
   // v0.3.282 shakedown, where it said "Reconnect").
   anthropic: (context) => {
     if (context.code !== "oauth_not_allowed_for_organization") {

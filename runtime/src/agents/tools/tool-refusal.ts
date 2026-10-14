@@ -15,7 +15,7 @@
  * already carries the remedy, and nothing about it is a defect to record.
  *
  * The log level took this distinction first (0.3.208, after an honest refusal
- * read as a fault in an ai.host.example.com census, twice). The 0.3.208 shakedown then
+ * read as a fault in an tenant-1a2b3c4e census, twice). The 0.3.208 shakedown then
  * found the other consumer had never been told: the save_memory nudge -- the
  * "distil the failure ... call save_memory" banner -- fired on the Vault's
  * `kind_use_only` refusal, on a `tools_load` `owner_only`, on a
@@ -72,7 +72,7 @@ export const TOOL_REFUSAL_RESULT_FIELD = "refusal" as const;
  * Every other deliberate refusal the platform throws reached the boundary as a
  * bare `Error` and was indistinguishable from a bug.
  *
- * The 0.3.212 shakedown of ai.host.example.com (abnormality 2, and its re-read 2) is
+ * The 0.3.212 shakedown of tenant-1a2b3c4e (abnormality 2, and its re-read 2) is
  * that gap seen live: `exec denied: reading another process's environment or
  * memory needs the process inspection grant for this agent; a request has been
  * sent to the operator` is the platform answering correctly and telling the

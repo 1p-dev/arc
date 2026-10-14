@@ -253,7 +253,7 @@ export type WorkspaceWatcherStats = {
  * of every directory, an lstat of every entry and an inotify watch per
  * directory, all of it on the main thread. Over the workspace base that is
  * every file of every workspace, so it grows with the volume. It started at
- * the plugin load and ran through the whole boot: on ai.host.example.com the boot CPU
+ * the plugin load and ran through the whole boot: on tenant-1a2b3c4e the boot CPU
  * profiler's whole-window line named chokidar and readdirp as the heaviest
  * frames of our dependencies in every boot from 0.3.258 to 0.3.266
  * (`_addToNodeFs` with `setFsWatchListener` or `readdirp _formatEntry`: 3.5 to

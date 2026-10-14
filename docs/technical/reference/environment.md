@@ -492,7 +492,7 @@ Developer and packaging switches. Setting one on a live installation is not supp
 | `EASY_DOCKER_APT_UPGRADE` | `OPENCLAW_DOCKER_APT_UPGRADE` | Set to `0` to skip the package upgrade during the image build. | on | install and container scripts |
 | `EASY_DOCKER_GPG_FINGERPRINT` | `OPENCLAW_DOCKER_GPG_FINGERPRINT` | Expected fingerprint of the Docker signing key during the image build. | pinned in the Dockerfile | install and container scripts |
 | `EASY_DRY_RUN` | `OPENCLAW_DRY_RUN` | Print what the install script would do without doing it. | off | install and container scripts |
-| `EASY_MODEL_CATALOGUE_URL` |  | Where the published model catalogue index is read. Tests point it at a local server. | `https://models.host.example.com/models/index.json` | `runtime/src/catalog/catalogue-refresh.ts` |
+| `EASY_MODEL_CATALOGUE_URL` |  | Where the published model catalogue index is read. Tests point it at a local server. | `https://models.1p.dev/models/index.json` | `runtime/src/catalog/catalogue-refresh.ts` |
 | `EASY_THINKING_BINDING_MISMATCH` |  | Set to `error` to have a model that binds its thinking refuse a request whose earlier conversation changed, instead of dropping the affected thinking block. For tests and test instances, where such an edit can only be a bug. | `drop_block` | `runtime/src/agents/pi-embedded-runner/anthropic-request-shape.ts` |
 | `EASY_GIT_UPDATE` | `OPENCLAW_GIT_UPDATE` | Update the git checkout during install. | on | install and container scripts |
 | `EASY_GUM_VERSION` | `OPENCLAW_GUM_VERSION` | Version of the prompt helper the install script downloads. | pinned in the script | install and container scripts |

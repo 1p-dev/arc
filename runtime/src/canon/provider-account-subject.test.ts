@@ -66,8 +66,8 @@ describe("describeProviderAccount", () => {
   });
 
   it("falls back to the sign-in email before the profile id", () => {
-    expect(describeProviderAccount({ provider: "xai", profileId: "xai:default", email: "d4@host.example.com" }).subject).toBe(
-      "xAI (d4@host.example.com)",
+    expect(describeProviderAccount({ provider: "xai", profileId: "xai:default", email: "d4@example.com" }).subject).toBe(
+      "xAI (d4@example.com)",
     );
     // The operator's own name still wins over the address.
     expect(
@@ -75,7 +75,7 @@ describe("describeProviderAccount", () => {
         provider: "xai",
         profileId: "xai:default",
         accountName: "Grok work",
-        email: "d4@host.example.com",
+        email: "d4@example.com",
       }).subject,
     ).toBe("xAI (Grok work)");
   });

@@ -5,7 +5,7 @@
  * it well, but only where a call site was wrapped: the two recorders are
  * `gateway/system-entry.ts` and `sessions/session-manager-open.ts`, both of
  * them turn-time. Every boot-window line is therefore blind, and the tenant
- * ai.host.example.com showed what that costs: at 0.3.204 the gateway logged
+ * tenant-1a2b3c4e showed what that costs: at 0.3.204 the gateway logged
  * `[event-loop] blocked for 9073ms` at 05:45:27 with nothing logged inside the
  * nine seconds and no suspect on the line, and the boot maximum had grown
  * 4420 -> 6320 -> 9073 ms across 0.3.202/203/204 on the same tenant data with
@@ -75,7 +75,7 @@
  * the thing being measured.
  *
  * -- WHERE THE WINDOW BEGINS, AND WHEN IT OPENS AT ALL ---------------------
- * Both of these were paid for on ai.host.example.com, at 0.3.205, by a profiler that
+ * Both of these were paid for on tenant-1a2b3c4e, at 0.3.205, by a profiler that
  * armed at the CLI entry on every boot. The boot went 34.2 s -> 53.8 s, and
  * all of the growth was ahead of the plugins: core-before-plugin 22.5 s ->
  * 39.2 s while the process burned only 2.8 s more CPU. The cost is not the
@@ -100,7 +100,7 @@
  * arm only after a bad boot with nothing named, on the reasoning that a boot
  * which named its blocks had answered the question. It had answered it for
  * ITSELF: the boot after it is a different boot, on a tenant usually a
- * different release, and on ai.host.example.com the boots after profiled ones carried
+ * different release, and on tenant-1a2b3c4e the boots after profiled ones carried
  * the worst blocks of their releases with nothing named -- 7-9 s at 0.3.208 to
  * 0.3.210 (planning/event-loop-regression-210.md), 8580 ms at 0.3.244 (full
  * shakedown, abnormality 7). A latch that opens every other boot reads exactly
@@ -163,7 +163,7 @@ export const BOOT_BLOCK_ATTRIBUTION_MS = 1000;
  * Twice the attribution threshold. A second of boot lag is common on a loaded
  * tenant and is not worth a diagnostic boot; two seconds is the size that has
  * grown release over release unexplained (4420 -> 6320 -> 9073 ms on
- * ai.host.example.com) and the size the instrument was built for.
+ * tenant-1a2b3c4e) and the size the instrument was built for.
  */
 export const BOOT_BLOCK_ARM_THRESHOLD_MS = 2000;
 
@@ -408,7 +408,7 @@ const PSEUDO_FRAMES = new Set(["(root)", "(program)", "(idle)", "(garbage collec
  * application was doing, not the code that did it, so it is NOT an
  * application frame either: the sample walks up to the caller, and the
  * builtin goes on the second line with the internals. Until 0.3.250 a builtin
- * was named on the primary line, which is how a 19 s block on ai.host.example.com
+ * was named on the primary line, which is how a 19 s block on tenant-1a2b3c4e
  * read `all (native) 17642ms` and a 3 s one `get (native) 3098ms`, with the
  * store method and the caller that paged the whole session store one and two
  * frames above, unnamed.

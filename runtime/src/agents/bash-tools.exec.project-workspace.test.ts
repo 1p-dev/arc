@@ -132,7 +132,7 @@ describe("exec project workspace default", () => {
   });
 
   /**
-   * ai.host.example.com, v0.3.282 shakedown: a run in a Workspace of the session's own
+   * tenant-1a2b3c4e, v0.3.282 shakedown: a run in a Workspace of the session's own
    * project (not its home) was headed "Ran in your agent workspace
    * (zz-shake282-bk)". Only the caller's own workspace is its agent workspace.
    */

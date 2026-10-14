@@ -16,7 +16,7 @@
  * The code is UNAVAILABLE, the same one a busy write lock answers with: both
  * mean "something else holds the config right now, try again", and a caller
  * retrying on code alone must not see two codes for one condition (six
- * concurrent writers on ai.host.example.com at 0.3.219 got four of one and one of
+ * concurrent writers on tenant-1a2b3c4e at 0.3.219 got four of one and one of
  * the other). INVALID_REQUEST said the caller had sent something wrong, which
  * it had not.
  */

@@ -417,7 +417,7 @@ describe("Project default Workspace backup", () => {
     ).toBeUndefined();
   });
 
-  // ai.host.example.com, 2026-10-02 (v0.3.282 shakedown): one Workspace ticked in the
+  // tenant-1a2b3c4e, 2026-10-02 (v0.3.282 shakedown): one Workspace ticked in the
   // Workspaces section brought the project's home Workspace and its 1,151
   // files; the row said "1 Workspace" and info.txt said 2. Operator ruling,
   // same day: a home nobody ticked travels as its record only (it restores as

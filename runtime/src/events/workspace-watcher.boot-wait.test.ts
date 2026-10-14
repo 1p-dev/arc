@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * A chokidar watch walks its whole tree on the main thread before it watches
  * anything, and over the workspace base that is every file of every
  * workspace. Started at the plugin load, the walk ran through the whole boot:
- * on ai.host.example.com the boot CPU profiler's whole-window line put chokidar and
+ * on tenant-1a2b3c4e the boot CPU profiler's whole-window line put chokidar and
  * readdirp frames at the top of every boot from 0.3.258 to 0.3.266, competing
  * with the boot steps the readiness marker waits for (#878). Only that
  * first walk is deferred, and only at the boot: these cases pin that nothing

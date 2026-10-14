@@ -5,7 +5,7 @@
  * is indistinguishable, from the outside, from one whose project is fine. It
  * is offered as connectable, it links without complaint, and then every
  * `context_search` that includes it carries a raw `Fold API POST
- * /projects/<id>/search failed (404)` strand. Nine of ai.host.example.com's 55 rows
+ * /projects/<id>/search failed (404)` strand. Nine of tenant-1a2b3c4e's 55 rows
  * were in that state.
  *
  * The shape of the answer: the state is PERSISTED on the row and maintained by
@@ -87,7 +87,7 @@ export function foldSourceEndpointKey(source: FoldSource, defaultEndpointKey: st
  *
  * Both, because the search path resolves both: a row whose stored id has gone
  * stale but whose slug still names a live project is searched successfully
- * through the slug (proved on ai.host.example.com, where such a row returned real
+ * through the slug (proved on tenant-1a2b3c4e, where such a row returned real
  * 0.81-scored hits). Marking it missing would break a source that works.
  */
 function sourceRefs(source: FoldSource): { id: string | null; slug: string | null } {

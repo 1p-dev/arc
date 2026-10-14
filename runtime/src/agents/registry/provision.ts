@@ -706,7 +706,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // One read per agent, several agents at a time. This was three reads per
   // agent one after another here, after `prompt-mode:enforce` had read every
   // file once more in a boot-task slot this step then waited for: 3.6 s and
-  // 12.1 s on ai.host.example.com at 0.3.269, the provisioning the last boot step to
+  // 12.1 s on tenant-1a2b3c4e at 0.3.269, the provisioning the last boot step to
   // close before readiness.
   const RESERVED_HINT_AGENTS = new Set(["main", "coordinator", FLOWDOWN_COMPILER_AGENT_ID, "passthrough"]);
   const promptTargets: PromptConfigBootTarget[] = [];

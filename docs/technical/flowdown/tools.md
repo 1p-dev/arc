@@ -1,6 +1,6 @@
 # Flow tools and runtime methods
 
-This page is the surface reference for [Flows](https://docs.host.example.com/parts/flows/): the agent tools, the runtime methods for builds, runs, providers, triggers, events and approvals, the bridge a running artefact calls, and the `flowdown` CLI.
+This page is the surface reference for [Flows](https://docs.1p.dev/parts/flows/): the agent tools, the runtime methods for builds, runs, providers, triggers, events and approvals, the bridge a running artefact calls, and the `flowdown` CLI.
 
 Setting a flow up is a conversation. The assistant drives the same tools and runtime methods listed here, and Dashboard > Flows (`/manage/flows`) is where the result is seen and adjusted. Flows are early access.
 
@@ -283,4 +283,4 @@ Three scripts under `flowdown/` run the same libraries outside a running install
 - [Scheduling and webhooks](../subsystems/scheduling.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Tools and toolsets](../reference/tools.md)
-- [Flows](https://docs.host.example.com/parts/flows/)
+- [Flows](https://docs.1p.dev/parts/flows/)

@@ -275,7 +275,7 @@ describe("callGateway url resolution", () => {
     // back to the pod's own ingress (HTTP 200, no 101) and dies with a 1006 closure.
     // It must fall back to loopback even though isSecureWebSocketUrl normalizes
     // https:// to wss:// and accepts it.
-    process.env.OPENCLAW_GATEWAY_URL = "https://ai.host.example.com";
+    process.env.OPENCLAW_GATEWAY_URL = "https://ai.example.com";
     process.env.EASY_GATEWAY_TOKEN = "env-token";
 
     await callGateway({ method: "health" });
@@ -465,7 +465,7 @@ describe("buildGatewayConnectionDetails", () => {
     try {
       // The public ingress (https:// normalizes to wss:// and passes the security
       // check) must NOT become the self-connection target -- it hairpins and dies 1006.
-      process.env.OPENCLAW_GATEWAY_URL = "https://ai.host.example.com";
+      process.env.OPENCLAW_GATEWAY_URL = "https://ai.example.com";
 
       const details = buildGatewayConnectionDetails();
 

@@ -306,7 +306,7 @@ function isNonLearnableTransientTransport(value: unknown): boolean {
  *
  * The banner ("distil the failure ... call save_memory") exists for a fault: a
  * thrown error, a timeout, an `UNAVAILABLE`. The 0.3.208 shakedown of
- * ai.host.example.com watched it render on the Vault's `kind_use_only` refusal, on a
+ * tenant-1a2b3c4e watched it render on the Vault's `kind_use_only` refusal, on a
  * `tools_load` `owner_only`, on a `channel_pairing` INVALID_REQUEST and on a
  * name that is not a tool (abnormality 2) -- every one of them the platform
  * answering correctly, and every one of them pointing the agent at a durable

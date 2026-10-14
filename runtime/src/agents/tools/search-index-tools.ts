@@ -87,7 +87,7 @@ export function createSearchQueryTool() {
 /**
  * Operator-only, deliberately.
  *
- * The 0.3.210 shakedown of ai.host.example.com (abnormality 8) found this tool outside
+ * The 0.3.210 shakedown of tenant-1a2b3c4e (abnormality 8) found this tool outside
  * the `coder` and `general` agents' policy -- both worker-grouped -- and asked
  * whether that was an omission. It is not. What comes back is the indexer's own
  * URL, its version, and document and run totals for the WHOLE instance: an

@@ -4,7 +4,7 @@ This document describes the trust model Player One is built on, names the bounda
 
 ## 1. Reporting a vulnerability
 
-Report privately, either through GitHub's private vulnerability reporting on the repository (Security > Report a vulnerability) or by email to hello@host.example.com with "Security" in the subject. Do not open a public issue, pull request or discussion for anything you believe is a vulnerability.
+Report privately, either through GitHub's private vulnerability reporting on the repository (Security > Report a vulnerability) or by email to hello@1p.dev with "Security" in the subject. Do not open a public issue, pull request or discussion for anything you believe is a vulnerability.
 
 Player One has no bug bounty programme and offers no guaranteed response time. Reports are read and answered in good faith as capacity allows.
 

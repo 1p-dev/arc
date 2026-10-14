@@ -19,7 +19,7 @@ import { resolveStateDir } from "easy/plugin-sdk/state-paths";
  * include `/skill`, and the plugin commands) each skill gets its own command;
  * when they do not all fit, none do, and `/skill` dispatches every skill by
  * name. What changed is when the skills are read. The provider used to list
- * every agent's skills on its start path, synchronously, and on ai.host.example.com
+ * every agent's skills on its start path, synchronously, and on tenant-1a2b3c4e
  * that was 2.3 s holding the event loop during the boot to find 197 commands
  * and throw the 161 skill commands away. Now:
  *

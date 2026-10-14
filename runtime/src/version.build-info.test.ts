@@ -1,7 +1,7 @@
 /**
  * `dist/build-info.json` reports the version that will be deployed.
  *
- * Abnormality 4 of the 0.3.208 shakedown of ai.host.example.com: the tenant's
+ * Abnormality 4 of the 0.3.208 shakedown of tenant-1a2b3c4e: the tenant's
  * `build-info.json` read `version: "0.0.0"` while the CLI banner and `status`
  * both said 0.3.208. The commit was right, so the build was still provable --
  * but a version field reading 0.0.0 misleads anyone checking a build from disk.

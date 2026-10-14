@@ -6,7 +6,7 @@
  * (`elevenLabsPlanRefusesVoice`). A render through the REST endpoint says so
  * (402 `paid_plan_required`, which `audio_say` reports), but a live call's
  * streaming socket does not: it closes each reply with no audio and no error,
- * so the call was silent and nobody was told (ai.host.example.com, v0.3.285). So the
+ * so the call was silent and nobody was told (tenant-1a2b3c4e, v0.3.285). So the
  * runtime reads the plan's tier and the voice's category, two reads that cost
  * no characters, and acts on them: a call starts on the house voice instead
  * (a premade voice every plan renders) and logs why, and the Voice pages show

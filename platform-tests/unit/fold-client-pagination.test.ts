@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Fold paginates GET /projects (default page = 20). listProjects() used to
 // issue one bare GET and silently return page 1 — on the 39-project
-// ai.host.example.com tenant the orphan sweep, the UI project picker and the
+// tenant-1a2b3c4e tenant the orphan sweep, the UI project picker and the
 // context-source sync all saw only the first 20 (live-verified 2026-07-04).
 // listProjects now pages through until `total` is reached.
 

@@ -97,7 +97,7 @@ describe("listPersistedAgentProfiles", () => {
 
   it("reads several profiles at once and keeps directory order (agent-profile-hydration, #878's boot)", async () => {
     // One after another, each read waited its turn on a loop the rest of the
-    // boot was holding: 19 to 27 s of wall on ai.host.example.com for ~22 agents.
+    // boot was holding: 19 to 27 s of wall on tenant-1a2b3c4e for ~22 agents.
     const ids = Array.from({ length: 12 }, (_, i) => `agent-${String(i).padStart(2, "0")}`);
     for (const agentId of ids) {
       await writeAgentProfile({ ...scout, agentId, name: agentId }, env);

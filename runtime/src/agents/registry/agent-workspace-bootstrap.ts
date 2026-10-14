@@ -195,7 +195,7 @@ export async function bootstrapAgentWorkspace(params: {
   // Independent files are written together, not one after another: core agent
   // provisioning runs this for every core agent on every boot, where each await
   // waits its turn on a loop the rest of the boot is holding (12.1 s of
-  // provisioning on ai.host.example.com at 0.3.269, for a converged install that wrote
+  // provisioning on tenant-1a2b3c4e at 0.3.269, for a converged install that wrote
   // nothing). `filesWritten` keeps the order it always had.
   await Promise.all([ensureDir(workspace), ensureDir(agentDir)]);
 

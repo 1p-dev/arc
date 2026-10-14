@@ -1,7 +1,7 @@
 /**
  * The container runtime boot ORDER, driven through the real CLI entry.
  *
- * ai.host.example.com crash-looped on 0.3.177 with a persisted config still naming the
+ * tenant-1a2b3c4e crash-looped on 0.3.177 with a persisted config still naming the
  * retired `<image>/easy-models` and `<image>/email` load paths. The repair for
  * exactly that config already existed -- `RETIRED_ROOT_BUNDLED_EXTENSION_IDS`
  * in config/container-bootstrap.ts, called from server.impl.ts before plugin
@@ -319,7 +319,7 @@ describe("container gateway boot order", () => {
   // field, sanitize cannot repair it by dropping the reported path, run.ts's
   // own loadConfig() dies fail-closed, and the reconcile that scrubs exactly
   // this record never runs: any future tightened/required field in any
-  // persisted record resurrects the ai.host.example.com crash-loop shape.
+  // persisted record resurrects the tenant-1a2b3c4e crash-loop shape.
   it("boots and converges when an installs record predates the required source field", async () => {
     const fixture = await createContainerFixture({ installsRecord: { version: "1.0.0" } });
     try {

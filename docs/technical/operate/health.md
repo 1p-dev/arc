@@ -1,6 +1,6 @@
 # Health and troubleshooting
 
-This page is the machine-side companion to [When something goes wrong](https://docs.host.example.com/guides/troubleshooting/), which covers the same ground from inside the app.
+This page is the machine-side companion to [When something goes wrong](https://docs.1p.dev/guides/troubleshooting/), which covers the same ground from inside the app.
 
 The runtime answers four HTTP probes and one RPC, and they answer different questions. Most faults are settled by asking the right one first, before touching anything. Inside the app the main assistant does the same work through the `heal` skill family; this page is for whoever has shell access to the machine.
 
@@ -135,4 +135,4 @@ Between the two, do not treat a severe symptom as proof of a platform fault. Fin
 - [Jobs and orchestration](../subsystems/jobs.md) and [Flowdown overview](../flowdown/README.md), for what a restart does to work in progress.
 - [Vault](../subsystems/vault.md), for the key ring and the broker.
 - [Search deployment](search.md) and [Fold, full-text search and context search](../memory/search.md), for the search stack.
-- [When something goes wrong](https://docs.host.example.com/guides/troubleshooting/), the customer page this explains.
+- [When something goes wrong](https://docs.1p.dev/guides/troubleshooting/), the customer page this explains.

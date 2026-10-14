@@ -1967,7 +1967,7 @@ async function agentCommandInternalAdmitted(
     // dispatch and the chain's next candidate takes its place; the chat's own
     // effort level was typed against the pin, so the substitute resolves its
     // own -- exactly what the mid-run walk does for a candidate replacing the
-    // primary. Live on ai.host.example.com 0.3.238: a chat pinned to an unconnected
+    // primary. Live on tenant-1a2b3c4e 0.3.238: a chat pinned to an unconnected
     // xai/grok-4.6 at `low` served anthropic/claude-opus-5 and ran it at low,
     // while the sibling chat pinned to Opus 5 with no level ran its own
     // default.

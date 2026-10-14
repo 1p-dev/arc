@@ -1,7 +1,7 @@
 /**
  * An honest refusal is not an error line.
  *
- * The 0.3.206 ai.host.example.com shakedown asked `channel_pairing` about a channel the
+ * The 0.3.206 tenant-1a2b3c4e shakedown asked `channel_pairing` about a channel the
  * tenant does not have, and the runtime answered correctly:
  * `Invalid channel: telegram (expected one of: whatsapp, discord)`, an
  * `INVALID_REQUEST`. The tool did its job and the sentence names exactly what

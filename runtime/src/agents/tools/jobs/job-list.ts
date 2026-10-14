@@ -9,7 +9,7 @@ const MAX_LIMIT = 200;
  * The list an agent reads to answer "is there an open job for this already?".
  * Active jobs newest first by default: a tenant with two hundred finished
  * jobs paid 58 KB per call for the whole history when the question was
- * about the one job still running (ai.host.example.com, 2026-09-16). `status`,
+ * about the one job still running (tenant-1a2b3c4e, 2026-09-16). `status`,
  * `keywords` and `limit` widen or narrow the page, and the answer says how
  * many rows it left out so a wider ask is a choice, not a guess.
  */
@@ -73,7 +73,7 @@ export function createJobListTool() {
       // rides each row as `relevance`, so the tier a row sits in can be read
       // from the answer rather than inferred from the order: a page whose
       // matches all sit in the title reads as recency order, and without the
-      // number that is indistinguishable from no ranking at all (ai.host.example.com,
+      // number that is indistinguishable from no ranking at all (tenant-1a2b3c4e,
       // 0.3.244 shakedown, abnormality 10).
       const relevance = (job: (typeof jobs)[number]): number => {
         const title = job.title.toLowerCase();

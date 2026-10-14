@@ -1,6 +1,6 @@
 # Vault
 
-This page explains how [Vault and sandboxing](https://docs.host.example.com/parts/vault/) works.
+This page explains how [Vault and sandboxing](https://docs.1p.dev/parts/vault/) works.
 
 Vault answers one question: how does an API key, password or private key reach the process that needs it without passing through a model, a transcript or a log. The answer is a split. Values are encrypted in a database the runtime owns, while everything an agent handles is searchable metadata plus an opaque reference. A native launcher injects the value into one child process as it runs, and strips it out of what that process prints.
 
@@ -109,4 +109,4 @@ Vault reduces routine exposure; it does not contain a deliberately hostile comma
 - [Backup and restore](backup-restore.md)
 - [Tools and tool policy](../runtime/tools.md)
 - [UI cards](ui-cards.md)
-- [Vault and sandboxing](https://docs.host.example.com/parts/vault/), the customer page this explains
+- [Vault and sandboxing](https://docs.1p.dev/parts/vault/), the customer page this explains

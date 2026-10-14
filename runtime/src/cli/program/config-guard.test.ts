@@ -163,7 +163,7 @@ describe("ensureConfigReady", () => {
 
     // The shipped container argv is `runtime --bind lan --port 18789`, which
     // getCommandPathWithRootOptions reads as ["gateway", "lan"]. Keying the
-    // exception on the subcommand crash-looped ai.host.example.com on 0.3.177.
+    // exception on the subcommand crash-looped tenant-1a2b3c4e on 0.3.177.
     const containerGatewayRuntime = await runEnsureConfigReady(["gateway", "lan"]);
     expect(containerGatewayRuntime.exit).not.toHaveBeenCalled();
   });

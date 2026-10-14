@@ -81,7 +81,7 @@ export function workspaceWriteNotice(params: {
 
 /**
  * The workspace a write landed in, in words that say whose it is. Only the
- * calling agent's own workspace is "your agent workspace": on ai.host.example.com
+ * calling agent's own workspace is "your agent workspace": on tenant-1a2b3c4e
  * (v0.3.282 shakedown) a run in a Workspace of the session's own project was
  * called that, which reads as the agent having wandered off home.
  */

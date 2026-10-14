@@ -303,7 +303,7 @@ const VERB_WORDING: Record<WorkspaceMutationVerb, string> = {
 /**
  * Refuse a mutation of a structural Workspace path, or answer `null`.
  *
- * The 0.3.198 shakedown of ai.host.example.com destroyed a real `AGENTS.md` through
+ * The 0.3.198 shakedown of tenant-1a2b3c4e destroyed a real `AGENTS.md` through
  * `workspace_write_file` and then `workspace_delete_file` (finding N9). Both
  * calls were accepted, and the runtime logged neither. The protection list
  * existed; the callers never asked it. Only `deleteTree` did, so the promise

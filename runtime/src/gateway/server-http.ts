@@ -1244,7 +1244,7 @@ export function createGatewayHttpServer(opts: {
       //
       // A readiness probe is the one request whose latency is its answer --
       // kubectl fails it on a timeout and takes the pod out of service, which the
-      // full shakedown on ai.host.example.com saw at six concurrent turns. Sitting last
+      // full shakedown on tenant-1a2b3c4e saw at six concurrent turns. Sitting last
       // meant a probe waited on the Control UI's asset resolution and its
       // filesystem reads before being answered, and that is the expensive part of
       // this walk. control-ui-routing.ts already excludes the four probe paths from

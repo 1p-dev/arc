@@ -8,7 +8,7 @@
  * RPC. A tool that decides for itself and throws had nothing to carry, so it
  * reached the boundary as a bare `Error` -- indistinguishable from a bug.
  *
- * The 0.3.212 shakedown of ai.host.example.com is that gap live (abnormality 2, and its
+ * The 0.3.212 shakedown of tenant-1a2b3c4e is that gap live (abnormality 2, and its
  * re-read 2): `exec denied: reading another process's environment or memory
  * needs the process inspection grant for this agent; a request has been sent to
  * the operator` rendered the full save_memory banner. The platform had answered

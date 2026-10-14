@@ -436,7 +436,7 @@ describe("runEasyBootSequence", () => {
  * behind the runtime -- comfortably past the boot profiler's wind-down, where
  * `bootTime` is a pass-through by design so the same helpers can sit on
  * runtime hot paths. A step timed there has no start line, no done line and no
- * span in the timing JSON: on ai.host.example.com the availability sweep marked six
+ * span in the timing JSON: on tenant-1a2b3c4e the availability sweep marked six
  * rows in the database and left no trace of having run.
  */
 // The 0.3.274 shakedown, instance.example.com upgraded from 0.3.255: for about ten
@@ -513,7 +513,7 @@ describe("the delayed fold-heal block", () => {
 
   // Operator ruling, 2026-09-04: the index report is REMOVED from boot. It was
   // a report with no reader -- since #681 stripped its reindex re-queue it fed
-  // one log line and nothing else -- and on ai.host.example.com 0.3.188 that line cost
+  // one log line and nothing else -- and on tenant-1a2b3c4e 0.3.188 that line cost
   // 54.4s of wall in the first minute after a roll. The index state is read on
   // demand instead: the Memories page's Rescan (`memory_systems.scan`, the
   // `memory_system_rescan` tool) and the Fold health surfaces

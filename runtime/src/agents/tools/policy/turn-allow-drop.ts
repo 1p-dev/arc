@@ -14,7 +14,7 @@ import { isOwnerOnlyToolName } from "./owner-only.js";
  * live tool set: unregistered, sandbox-stripped, or policy-clamped" -- or, when
  * an owner-only name happens to sit in the list, "owner-only, stripped for
  * non-owner sender" -- describes a registry fault that is not there. Both
- * readings were taken from ai.host.example.com's 0.3.193 shakedown capture and cost two
+ * readings were taken from tenant-1a2b3c4e's 0.3.193 shakedown capture and cost two
  * lanes a day between them.
  */
 export type TurnAllowDropLog = {

@@ -1156,7 +1156,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
             // selection filters it out before any attempt -- no dispatch, no bench,
             // no usageStats movement. Correct, but from outside indistinguishable
             // from an account that was never seen (a staged drill read as dead on
-            // ai.host.example.com, 2026-08-21). Name the exclusion once per run per account
+            // tenant-1a2b3c4e, 2026-08-21). Name the exclusion once per run per account
             // so the quiet path leaves a decision line.
             const announcedTerminalExclusions = new Set<string>();
             const announceTerminalExclusions = (order: string[]) => {

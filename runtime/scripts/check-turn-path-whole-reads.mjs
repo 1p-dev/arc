@@ -497,7 +497,7 @@ export function findViolations(content, fileName) {
  * for the whole of the Phase 0 and Phase 1 conversion: `sessions.list`,
  * `sessions.resolve` and `sessions.usage` each read and JSON-parsed every row of
  * `sessions.db` to answer a request that returns a page or one row (about 600 ms
- * at 7,000 sessions on ai.host.example.com, synchronously on the shared event loop, in
+ * at 7,000 sessions on tenant-1a2b3c4e, synchronously on the shared event loop, in
  * front of every other client call in flight).
  *
  * This list is deliberately stricter than the turn-path rule: no annotation
@@ -715,7 +715,7 @@ function main() {
 
   if (importers.violations.length > 0) {
     console.error("A module outside the session store imports a whole-store function (GitHub #735).");
-    console.error("These read and JSON.parse every row of a namespace. On ai.host.example.com that was");
+    console.error("These read and JSON.parse every row of a namespace. On tenant-1a2b3c4e that was");
     console.error("140 to 370 ms a call at 7,962 sessions, nine times a boot, and nothing in the");
     console.error("log could say which caller it was -- which is why there are no callers now.");
     console.error("");

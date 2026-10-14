@@ -148,7 +148,7 @@ function appendUnique(values: string[], value: string): boolean {
  * every boot from then on prints "Invalid config ... plugin path not found".
  *
  * This is a RENAME, so the repair is a rename: the entry is repointed at the
- * `runtime/` twin, never dropped. The 2026-09-01 ai.host.example.com post-mortem is
+ * `runtime/` twin, never dropped. The 2026-09-01 tenant-1a2b3c4e post-mortem is
  * explicit that dropping a load path merely because it fails to resolve would
  * silently delete a customer's plugin registration (`<state>/plugins/...` on a
  * tenant PVC is a real shape), so the three conditions here are all necessary:

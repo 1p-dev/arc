@@ -149,7 +149,7 @@ export async function workspaceExists(ref: WorkspaceRef): Promise<boolean> {
  * Folding it on POSIX renamed the caller's file behind their back -- `a\b.txt`
  * became the directory `a` holding `b.txt` -- and left the write, the listing
  * and the returned `workspace://` link disagreeing about the name (0.3.210
- * shakedown of ai.host.example.com, abnormality 4).
+ * shakedown of tenant-1a2b3c4e, abnormality 4).
  *
  * The authority half matters more than the cosmetics. `requireWorkspaceFileAccess`
  * resolves the caller's spelling with `path.resolve` and never folded, so the
@@ -1898,7 +1898,7 @@ export async function deleteWorkspaceDirectory(
  * The agent-facing file tool could delete single files only while the operator
  * RPC `workspace.files.delete` has always been recursive, so an agent could
  * create a directory tree it had no supported way to remove: the 2026-09-04
- * shakedown of ai.host.example.com left a 1.2 MB flow source tree and three job output
+ * shakedown of tenant-1a2b3c4e left a 1.2 MB flow source tree and three job output
  * directories behind for exactly that reason (finding F5), and the operator had
  * to sweep them over the RPC.
  *
@@ -2187,7 +2187,7 @@ export async function mkdirWorkspace(ref: WorkspaceRef, relativePath: string): P
  *
  * These used to be listed only for agent workspaces, so a project default and a
  * named standalone were left with an empty protection list. The 0.3.198
- * shakedown of ai.host.example.com found that the hard way (finding N9): a boundary
+ * shakedown of tenant-1a2b3c4e found that the hard way (finding N9): a boundary
  * probe overwrote the Testing workspace's real `AGENTS.md` with 40 bytes and
  * then deleted it, and the runtime logged nothing. `AGENTS.md` is loaded into
  * an agent's prompt on every turn, so rewriting it rewrites the standing orders

@@ -10,7 +10,7 @@ const log = createSubsystemLogger("providers-discovery");
 // system entry on the main session -- the #442/#453 pattern used by the
 // credential-degradation and provider-terminal notices beside this file.
 //
-// The failure it replaces: on ai.host.example.com a discovery provider whose stored key
+// The failure it replaces: on tenant-1a2b3c4e a discovery provider whose stored key
 // was refused answered 401 to a fetch every 30-40 seconds for a whole shakedown
 // and said so only in the subsystem log, where nobody was looking. The retry is
 // now bounded by the discovery cache's back-off; this is the other half, so the

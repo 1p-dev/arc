@@ -22,7 +22,7 @@
  *
  * History: from 0.3.253 the marks printed only with that switch and nothing
  * else carried them, so no boot said where its first ten seconds went (an
- * unattributed ~11 s on ai.host.example.com at 0.3.258). 0.3.259 put them in the
+ * unattributed ~11 s on tenant-1a2b3c4e at 0.3.258). 0.3.259 put them in the
  * summary under a `[boot] core marks` prefix, which a reader counting
  * `[core-boot]` lines still read as none. They carry `[core-boot]` again.
  *

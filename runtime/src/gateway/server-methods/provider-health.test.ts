@@ -205,12 +205,12 @@ describe("provider health RPC", () => {
     });
 
     it("prefers the operator's account name, then the sign-in email", () => {
-      expect(buildProviderHealthSnapshot(deadXai({ email: "d4@host.example.com" }), NOW).issues[0]).toMatchObject({
-        accountSubject: "xAI (d4@host.example.com)",
-        label: "d4@host.example.com",
+      expect(buildProviderHealthSnapshot(deadXai({ email: "d4@example.com" }), NOW).issues[0]).toMatchObject({
+        accountSubject: "xAI (d4@example.com)",
+        label: "d4@example.com",
       });
       expect(
-        buildProviderHealthSnapshot(deadXai({ displayName: "Grok work", email: "d4@host.example.com" }), NOW).issues[0],
+        buildProviderHealthSnapshot(deadXai({ displayName: "Grok work", email: "d4@example.com" }), NOW).issues[0],
       ).toMatchObject({ accountSubject: "xAI (Grok work)", label: "Grok work" });
     });
 

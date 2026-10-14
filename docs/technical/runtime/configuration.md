@@ -1,6 +1,6 @@
 # Configuration
 
-This page explains where a Player One installation keeps its configuration and how it is changed. The customer view is [Your installation](https://docs.host.example.com/parts/your-installation/).
+This page explains where a Player One installation keeps its configuration and how it is changed. The customer view is [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Configuration is one JSON5 document plus the environment around it. The runtime validates that document against a strict schema on every load, so a single unknown key or out-of-range enum value stops it starting. Every supported write path therefore goes through one transaction that validates the candidate before it touches the live file, takes a backup, and replaces the file atomically under a lock.
 
@@ -162,4 +162,4 @@ The procedure for changing configuration on a running installation, including wh
 - [Models, providers and routing](../subsystems/models.md)
 - [Vault](../subsystems/vault.md)
 - [Self-hosting](../operate/self-hosting.md)
-- [Your installation](https://docs.host.example.com/parts/your-installation/)
+- [Your installation](https://docs.1p.dev/parts/your-installation/)

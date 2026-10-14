@@ -51,7 +51,7 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // only exec-approval entry that STARTS a turn is that followup -- the
   // `requested` and `resolved` entries are transcript appends -- and it exists
   // so the agent can carry on the work the approval gate interrupted. Tool-free
-  // it could only narrate: on ai.host.example.com (0.3.193, 21:52:36.807Z) a scheduled
+  // it could only narrate: on tenant-1a2b3c4e (0.3.193, 21:52:36.807Z) a scheduled
   // cron run parked on an approval, was granted allow-once, and its resumed
   // turn arrived with all twelve of its role tools stripped, so the second half
   // of its task was never attempted and a chat with nobody to type into it had

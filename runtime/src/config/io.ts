@@ -1295,7 +1295,7 @@ function finalizeSnapshotConfig(validatedConfig: EasyConfig): EasyConfig {
   // view after a sanitised boot, and what every secrets refresh re-derives
   // from after a config write. Without them a tenant that never wrote
   // agents.defaults.compaction.mode ran pi's own compactor from the first
-  // config write onwards (ai.host.example.com, 2026-09-13: 37 of 37 compaction
+  // config write onwards (tenant-1a2b3c4e, 2026-09-13: 37 of 37 compaction
   // entries fromHook=false), while loadConfig() on the same file said
   // "safeguard".
   const snapshotConfig = normalizeConfigPaths(

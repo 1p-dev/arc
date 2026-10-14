@@ -1,6 +1,6 @@
 # Flowdown lint rules
 
-This page lists every rule the Flowdown linter applies, for the feature described in [Flows](https://docs.host.example.com/parts/flows/).
+This page lists every rule the Flowdown linter applies, for the feature described in [Flows](https://docs.1p.dev/parts/flows/).
 
 Flows are early access. A flow is a `FLOW.md` file and the linter is the gate in front of a build: [Linter and compiler](../flowdown/compiler.md) describes the pipeline, and [Language reference](../flowdown/language.md) defines the sections, headings and keywords the rules below refer to. This page is the lookup table for the codes.
 
@@ -146,4 +146,4 @@ Pass-2 rules are defined by the body of the `flowdown-lint` skill, which is both
 - [Triggers and providers](../flowdown/triggers.md)
 - [Flow tools and runtime methods](../flowdown/tools.md)
 - [Tools and toolsets](tools.md)
-- [Flows](https://docs.host.example.com/parts/flows/), the customer page this explains
+- [Flows](https://docs.1p.dev/parts/flows/), the customer page this explains

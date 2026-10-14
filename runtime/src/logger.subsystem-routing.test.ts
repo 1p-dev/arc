@@ -1,7 +1,7 @@
 /**
  * One failure, one record.
  *
- * The 0.3.208 shakedown of ai.host.example.com read `[tools] channel_pairing failed:
+ * The 0.3.208 shakedown of tenant-1a2b3c4e read `[tools] channel_pairing failed:
  * ...` twice for a single refusal -- identical text, 11 ms apart, once at INFO
  * and once at WARN (recorded as a minor with the abnormalities). Beside it, the
  * same tool's stack line, `tools: channel_pairing failed stack: ...`, appeared

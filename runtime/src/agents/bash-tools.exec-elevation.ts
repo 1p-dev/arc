@@ -195,7 +195,7 @@ function buildRefusal(inputs: ExecElevationInputs, gate: "unresolved" | "enabled
  * (`get-reply-directives.ts`, the `?? "on"` fallback), so every exec in such a
  * run became an elevated command on the gateway host, met the empty tenant
  * allowlist with `ask: on-miss`, and raised an approval card. The 2026-09-07
- * incident on ai.host.example.com counted thirteen of those in one chat: the operator
+ * incident on tenant-1a2b3c4e counted thirteen of those in one chat: the operator
  * answered three, ten expired at 120 s and their commands were dropped unrun,
  * and the same commands ran unprompted in the same chat whenever the turn
  * happened to enter through a path that resolved no elevation at all.

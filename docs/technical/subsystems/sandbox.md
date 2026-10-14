@@ -1,6 +1,6 @@
 # Sandboxed agents
 
-This page explains the sandboxing half of [Vault and sandboxing](https://docs.host.example.com/parts/vault/).
+This page explains the sandboxing half of [Vault and sandboxing](https://docs.1p.dev/parts/vault/).
 
 A sandboxed agent is a customer-facing agent under Linux-level isolation with a fixed, tiny tool list. The question the design answers is not "can this agent be tricked by a message it reads", which is assumed, but "what can it reach once it has been". Every constraint below follows from that.
 
@@ -89,4 +89,4 @@ Afterwards the owner edits through `sandbox_agent_edit` and shares workspaces th
 - [Memory overview](../memory/README.md)
 - [Prompt assembly and instruction scopes](../runtime/prompt-assembly.md)
 - [Configuration](../runtime/configuration.md)
-- [Vault and sandboxing](https://docs.host.example.com/parts/vault/), the customer page this explains
+- [Vault and sandboxing](https://docs.1p.dev/parts/vault/), the customer page this explains

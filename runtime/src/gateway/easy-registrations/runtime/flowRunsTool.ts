@@ -60,7 +60,7 @@ type PagingBound = { ok: true; value: number | undefined } | { ok: false; messag
  * Read one paging bound, or say why it cannot be read.
  *
  * `flow_runs_list({limit: -5})` answered `ok` on 0.3.210 (shakedown of
- * ai.host.example.com, abnormality 5). The store folds a non-positive limit to 1, so
+ * tenant-1a2b3c4e, abnormality 5). The store folds a non-positive limit to 1, so
  * the call served one row and reported nothing about the number it was given:
  * the caller reads that single run as the answer to the question they asked.
  *

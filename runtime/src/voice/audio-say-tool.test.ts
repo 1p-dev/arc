@@ -459,7 +459,7 @@ describe("a refusal from the plan is not a key fault", () => {
   });
 
   it("reports a library voice on the free plan as the voice's plan, not as credits", async () => {
-    // ai.host.example.com, 2026-10-02: this 402 reached the agent as out_of_credits.
+    // tenant-1a2b3c4e, 2026-10-02: this 402 reached the agent as out_of_credits.
     stubFetch(
       Buffer.from(
         JSON.stringify({

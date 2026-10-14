@@ -1,6 +1,6 @@
 # Engram
 
-This page explains the curator behind [Engram](https://docs.host.example.com/parts/engram/) and the organising half of [Memory](https://docs.host.example.com/parts/memory/).
+This page explains the curator behind [Engram](https://docs.1p.dev/parts/engram/) and the organising half of [Memory](https://docs.1p.dev/parts/memory/).
 
 Engram is a reserved system agent (`ENGRAM_AGENT_ID = "engram"`) that consolidates one Memory Space per run. Its job is classification and organisation: turning the notes agents leave in a Space's inbox into an evolving, interlinked graph of knowledge that Fold can recall from cleanly. Fold stores and recalls; Engram decides what a note is about, where it belongs and what matters most. The name is the point: in human memory an engram is a trace, and a memory emerges from related traces rather than living in one record.
 
@@ -62,4 +62,4 @@ Admin > Engram (`/admin/engram`) is the control room, with History (`/admin/engr
 - [Fold](fold.md) and [Fold, full-text search and context search](search.md), the recall side
 - [Agents and Forge](../subsystems/agents.md), for the reserved agents
 - [Runtime RPC methods](../reference/rpc-methods.md), for the `engram.*` methods
-- [Engram](https://docs.host.example.com/parts/engram/), the customer page this explains
+- [Engram](https://docs.1p.dev/parts/engram/), the customer page this explains

@@ -27,7 +27,7 @@ type HookOutcome = { blocked: true; reason: string } | { blocked: false; params:
  * refusal so the tool boundary stamps the mark on the result it builds, logs
  * the line at warn, and the save_memory nudge stays quiet. Thrown as a plain
  * Error it read as a fault: every call the circuit breaker blocked in the
- * 0.3.244 shakedown of ai.host.example.com carried "distil the failure ... call
+ * 0.3.244 shakedown of tenant-1a2b3c4e carried "distil the failure ... call
  * save_memory({ skill, lesson })" and re-armed the MANDATORY save warning in
  * the next prompt (abnormality 4) -- an instruction to write a durable note
  * about the platform doing its job. The reason reaches the model unchanged.

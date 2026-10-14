@@ -44,7 +44,7 @@ import { readPublishedIndex } from "./catalogue-format.js";
 import { bundledCatalogue, type CatalogueSnapshot, currentCatalogue, replaceCatalogue } from "./catalogue-holder.js";
 
 /** Where the published index lives. HTTPS only; the signature is what makes it trusted. */
-export const MODEL_CATALOGUE_INDEX_URL = "https://models.host.example.com/models/index.json";
+export const MODEL_CATALOGUE_INDEX_URL = "https://models.1p.dev/models/index.json";
 
 /** Overrides the index URL (tests point it at a local server). */
 export const MODEL_CATALOGUE_URL_ENV = "EASY_MODEL_CATALOGUE_URL";

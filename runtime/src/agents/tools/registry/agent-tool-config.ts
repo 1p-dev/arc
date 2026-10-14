@@ -169,7 +169,7 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * v4 → v5 (2026-07-02): `memory_system_rescan` + `memory_system_attach_fold`
  *   added to `TOOLS_MEMORY_SYSTEMS`. The 0.3.53 update note depends on both
  *   (registry title refresh + switching on search for never-wired memories);
- *   the live run on ai.host.example.com skipped those steps because no tool existed.
+ *   the live run on tenant-1a2b3c4e skipped those steps because no tool existed.
  * v5 → v6 (2026-07-11): `project_list` added to `TOOLS_ANY_ACTIVE` so agents
  *   can resolve an explicit `project_id` before using a creation tool.
  * v6 → v7 (2026-07-16): `oc_vault` added to every ordinary active role and

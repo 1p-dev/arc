@@ -1525,7 +1525,7 @@ async function executeSwitch(sessionKey: string, params: Record<string, unknown>
     // The effort half of 8115d598c: the patch THROWS "invalid thinkingLevel"
     // the same way it throws a model refusal, and it fell to the blanket catch
     // as models_failed, a fault, while the resolver already carried the
-    // effort_unknown refusal (ai.host.example.com 0.3.219 shakedown, A4).
+    // effort_unknown refusal (tenant-1a2b3c4e 0.3.219 shakedown, A4).
     const refusal = message.startsWith("invalid thinkingLevel")
       ? effortRefusalFromPatchError(rawThinking)
       : modelRefusalFromResolverError(message, rawModel);

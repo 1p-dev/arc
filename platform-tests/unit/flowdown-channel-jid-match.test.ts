@@ -156,7 +156,7 @@ describe("#140 WhatsApp JID <-> E.164 trigger matching", () => {
 // payload holds our address, so the matcher accepts that too.
 describe("email conversation binding and chatId compatibility", () => {
   const baseEmail = { source: "channel", channel: "email", messageType: "text" };
-  const OURS = "support@host.example.com";
+  const OURS = "support@1p.dev";
   const SENDER = "alice@example.com";
 
   /** The shape the email bridge produces once conversationId is the sender. */

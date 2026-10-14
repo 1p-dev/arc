@@ -596,7 +596,7 @@ export function noteGatewayInterruptedRun(params: {
       allowWhileDraining: true,
       // The marker outlives the run on purpose. This notice is queued on the
       // very lane the shutdown is draining, and on a pod roll the process can
-      // be gone before it runs (ai.host.example.com, 2026-09-10: a helper aborted at
+      // be gone before it runs (tenant-1a2b3c4e, 2026-09-10: a helper aborted at
       // 19:43:47Z, no notice in its transcript, no marker at the next boot,
       // and it never resumed). A turn the next start resumes keeps its marker
       // even once the notice lands; any other caller's marker is cleared then,

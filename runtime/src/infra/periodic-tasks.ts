@@ -2,7 +2,7 @@
  * The seam every periodic task in the runtime goes through, so that a block on a
  * timer's cadence names the timer.
  *
- * ai.host.example.com on 0.3.213 carried a block on a strict 30 second cadence, landing
+ * tenant-1a2b3c4e on 0.3.213 carried a block on a strict 30 second cadence, landing
  * at 32 and 2 seconds past each minute, over a 40 minute window:
  *
  *   07:19:32 397ms cpu=65%   07:20:32 205ms cpu=83%   07:21:32 268ms cpu=85%

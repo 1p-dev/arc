@@ -9,7 +9,7 @@ import type { SystemEntryType } from "../sessions/system-entry.js";
  * A scheduled turn that parks on an exec approval must be able to finish its
  * work once the approval is granted.
  *
- * ai.host.example.com, 0.3.193, 21:52:36.807Z (full shakedown, abnormality N2): a cron
+ * tenant-1a2b3c4e, 0.3.193, 21:52:36.807Z (full shakedown, abnormality N2): a cron
  * run asked for an approval, the scheduled turn correctly ended because a
  * scheduled run cannot answer an interactive one, the operator granted
  * allow-once, the gateway ran the command -- and the followup turn that resumed

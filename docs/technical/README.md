@@ -1,6 +1,6 @@
 # Technical documentation
 
-How Player One is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Player One does and how to use it, start at the [customer documentation](https://docs.host.example.com/).
+How Player One is built: the components, the runtime, the flow language, the memory stack, the services, reference material, and how to develop, operate and self-host it. For what Player One does and how to use it, start at the [customer documentation](https://docs.1p.dev/).
 
 This documentation is being written. Pages marked as not yet written are listed so the shape is visible.
 

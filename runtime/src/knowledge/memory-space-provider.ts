@@ -112,7 +112,7 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
  * sleep disable of 2026-07-21 still carry a `memory_sleep_emergency_disable`
  * trigger that pins every registry row to 0, so reading the mirror seeded each
  * new Space with sleep off although it was created with sleep on (v0.3.280
- * and v0.3.282 shakedowns on ai.host.example.com). A Space Easy already knows keeps
+ * and v0.3.282 shakedowns on tenant-1a2b3c4e). A Space Easy already knows keeps
  * its coordinator row; this seed never changes it.
  */
 function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {

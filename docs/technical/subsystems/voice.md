@@ -1,6 +1,6 @@
 # Voice
 
-This page explains how [Voice](https://docs.host.example.com/parts/voice/) works.
+This page explains how [Voice](https://docs.1p.dev/parts/voice/) works.
 
 Voice is not a separate agent or a separate history. A spoken turn enters the same session as a typed one, is routed by the same rules, and reaches the same tools and memory. Only the transport differs: a dedicated Python service carries the audio, the runtime carries the conversation.
 
@@ -140,4 +140,4 @@ Open at the time of writing: a hosted proof on a tenant, the per-provider flush 
 - [Configuration](../runtime/configuration.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Environment variables](../reference/environment.md)
-- [Voice](https://docs.host.example.com/parts/voice/), the customer page
+- [Voice](https://docs.1p.dev/parts/voice/), the customer page

@@ -79,7 +79,7 @@ const SESSION_CAPTURE_FILE_RE = /^[0-9a-f]{32}\.json$/;
  * instance) came from the 2026-09-14 fleet sweep, and that census counted only
  * the workspaces Fold holds an attachment on. It therefore missed the
  * passthrough workspaces, which is where the largest piles actually are:
- * ai.host.example.com's holds 17,992 hash-named captures and was still growing by about
+ * tenant-1a2b3c4e's holds 17,992 hash-named captures and was still growing by about
  * 24 an hour when it was counted. A busier tenant than that one would have
  * walked straight into the old 20,000 ceiling.
  *

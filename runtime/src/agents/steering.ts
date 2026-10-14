@@ -163,7 +163,7 @@ export type SteerNextRunOptions = {
  *   coming even when no pi run is registered for the second or two between two.
  * - A dispatched turn is on neither the lane nor the run registry while it
  *   prepares (`[commands/agent] [turn-timing] prepare`, 100-500 ms on
- *   ai.host.example.com). Without `hasPendingSessionTurn` that window reads as a quiet
+ *   tenant-1a2b3c4e). Without `hasPendingSessionTurn` that window reads as a quiet
  *   lane and the caller starts a competing turn instead of arming.
  * - The run registry covers the rest.
  */

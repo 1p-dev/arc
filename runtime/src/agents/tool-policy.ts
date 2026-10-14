@@ -70,7 +70,7 @@ export type PluginToolGroups = {
  * The distinction exists because it was got wrong: an allowlist naming
  * `connections`, `channel_pairing` or `fold_indexing` was reported as
  * "unknown entries" on two tenants (2026-08-08 on one, 2026-09-04 on
- * ai.host.example.com) and read both times as a config fault. All three are
+ * tenant-1a2b3c4e) and read both times as a config fault. All three are
  * registered owner-only tools, and `applyOwnerOnlyToolPolicy` had removed
  * them for a non-owner sender before the policy pipeline ever saw the set.
  */

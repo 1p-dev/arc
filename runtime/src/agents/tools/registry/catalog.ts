@@ -358,7 +358,7 @@ function stemsMatch(a: string, b: string): boolean {
  * keywords "job haiku" and no question to read -- ties every job tool on the
  * name segment, and a tie broken on the name answered `debug_job_trace` then
  * `job_cancel`, with `job_create` nowhere in the two rows the [tools] group
- * shows (ai.host.example.com, 0.3.244 shakedown, abnormality 3). The words cannot
+ * shows (tenant-1a2b3c4e, 0.3.244 shakedown, abnormality 3). The words cannot
  * settle that tie, but the toolset table can: it is the catalogue's own account
  * of each family, and its member order is authored -- `job-admin` reads
  * "Create, list, close, and inspect jobs" and lists `job_create` first. So a

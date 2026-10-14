@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * `299847619` gave every resolver in `workspaces/files.ts` the
  * platform-conditional `toPosixSeparators` and left the authority guards
- * folding unconditionally. The 0.3.212 shakedown of ai.host.example.com found the
+ * folding unconditionally. The 0.3.212 shakedown of tenant-1a2b3c4e found the
  * consequence (abnormality 1): `workspace_write_file {path:"engram\\x.txt"}` was
  * refused `"engram/x.txt" is inside "engram"` -- a path that neither existed nor
  * would have been created, because on POSIX that name is one ordinary file at

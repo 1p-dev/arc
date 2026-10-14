@@ -46,7 +46,7 @@ const MAX_VISIBLE = 8;
  * retires to the "+N" list; it does not vanish. So the read must not be the
  * gateway's default window, which is the same day and hands the strip nothing
  * once a chat's last helper is a day old: the strip then stood empty above a
- * chat with twenty-seven helpers (ai.host.example.com, 2026-09-17). Sixty-four is the
+ * chat with twenty-seven helpers (tenant-1a2b3c4e, 2026-09-17). Sixty-four is the
  * gateway's own page size, and past it the tree modal is the surface.
  */
 export const STRIP_HELPER_LIMIT = 64;

@@ -23,7 +23,7 @@ import { createWorkspaceDeleteFileTool } from "../../runtime/src/workspaces/tool
 /**
  * An agent has to be able to delete a directory tree it created.
  *
- * The full shakedown of ai.host.example.com (2026-09-04, finding F5) could not finish
+ * The full shakedown of tenant-1a2b3c4e (2026-09-04, finding F5) could not finish
  * its own sweep: `workspace_delete_file` deletes single files, while the
  * operator RPC `workspace.files.delete` has always been recursive, so a 1.2 MB
  * flow source tree and three job output directories were left behind for the

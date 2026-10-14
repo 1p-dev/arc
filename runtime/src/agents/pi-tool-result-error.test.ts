@@ -84,7 +84,7 @@ describe("tool result error alignment", () => {
 
   // The trap that made the first cut of that skip still read as a failure: an
   // `ok: false` alongside the skip status flips it straight back to an error.
-  // Live on ai.host.example.com at v0.3.169 (2026-08-23T17:26:42Z): a successful timer
+  // Live on tenant-1a2b3c4e at v0.3.169 (2026-08-23T17:26:42Z): a successful timer
   // cancel reached the agent under "the tool call below failed", because
   // "canceled" matches the failure regex. The agent re-set the timer, twice.
   it("does not treat a cancellation the tool was asked to perform as an error", () => {

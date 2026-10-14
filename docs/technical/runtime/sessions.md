@@ -1,6 +1,6 @@
 # Sessions and chat history
 
-This page explains how [Conversations](https://docs.host.example.com/working/conversations/) works.
+This page explains how [Conversations](https://docs.1p.dev/working/conversations/) works.
 
 A conversation is not one object. It is a routing record, an append-only file, several caches derived from it, and a durable queue for anything that wants to speak into it. Knowing which is authoritative is most of what a developer needs here.
 
@@ -97,4 +97,4 @@ One caveat applies to accounting work: a thread has no single token size, becaus
 - [Models, providers and routing](../subsystems/models.md)
 - [Fold, full-text search and context search](../memory/search.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- Customer page: [Conversations](https://docs.host.example.com/working/conversations/)
+- Customer page: [Conversations](https://docs.1p.dev/working/conversations/)

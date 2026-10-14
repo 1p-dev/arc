@@ -45,7 +45,7 @@ If you would like to be recognised as an official or certified Player One host, 
 
 ## Asking permission
 
-Most requests are straightforward and we answer quickly. Write to **trademarks@host.example.com** with what you want to do and how the name would appear.
+Most requests are straightforward and we answer quickly. Write to **trademarks@1p.dev** with what you want to do and how the name would appear.
 
 If you think we have got the balance wrong somewhere, tell us that too.
 

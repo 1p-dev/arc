@@ -10,7 +10,7 @@ import type { ChannelPlugin } from "./types.js";
 // plugin implementations (email) throw when no accounts are configured rather
 // than returning undefined. That throw used to propagate out of every periodic
 // `channel-health-monitor` snapshot run and crash the runtime on tenants with
-// no email account configured (see ai.host.example.com gateway-0.2.89 restart loop).
+// no email account configured (see tenant-1a2b3c4e gateway-0.2.89 restart loop).
 // Treat a throw the same as "no default", so the fallback chain
 // (accountIds[0] -> DEFAULT_ACCOUNT_ID) takes over.
 export function resolveChannelDefaultAccountId<ResolvedAccount>(params: {

@@ -609,7 +609,7 @@ export function createAgentCreateTool(
             // recoverable later. The agent is otherwise fully provisioned.
             // MUST be logged, never swallowed bare: a silent failure here left
             // duplicate-named agents (eira-2) with foldProjectId null and no
-            // trace to debug from (found live on ai.host.example.com, 2026-07-02).
+            // trace to debug from (found live on tenant-1a2b3c4e, 2026-07-02).
             console.warn(
               `[agent-create] fold attach failed for workspace ${agentWorkspaceId} (agent ${normalised}): ` +
                 (err instanceof Error ? err.message : String(err)),

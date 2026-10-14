@@ -448,7 +448,7 @@ describe("AgentSlider active-agent spacing", () => {
     // The gateway's default team read is the same day. The strip's rule below
     // retires a day-old face to the "+N" list, which only holds if the read
     // brings the day-old faces at all: at 0.3.246 it did not, and a chat with
-    // twenty-seven helpers, none from that day, showed nothing (ai.host.example.com,
+    // twenty-seven helpers, none from that day, showed nothing (tenant-1a2b3c4e,
     // 2026-09-17). The strip's read is pinned here, by name.
     state.group = {
       rootKey: ROOT_KEY,

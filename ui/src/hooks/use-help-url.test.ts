@@ -12,11 +12,11 @@ describe("openHelp (#142)", () => {
 
   it("opens the help URL in a popup window with geometry, not a bare tab", () => {
     const spy = vi.spyOn(window, "open").mockReturnValue(null);
-    openHelp("https://host.example.com/help/");
+    openHelp("https://1p.dev/help/");
 
     expect(spy).toHaveBeenCalledTimes(1);
     const [url, target, features] = spy.mock.calls[0];
-    expect(url).toBe("https://host.example.com/help/");
+    expect(url).toBe("https://1p.dev/help/");
     expect(target).toBe("_blank");
     // A real window requires a geometry/popup token; "noopener,noreferrer" alone
     // would be stripped to nothing and open a tab.

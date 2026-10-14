@@ -1,6 +1,6 @@
 # Projects
 
-This page explains how [Projects](https://docs.host.example.com/parts/projects/) works.
+This page explains how [Projects](https://docs.1p.dev/parts/projects/) works.
 
 A project is Player One's context boundary for one initiative. It groups chats and durable entities so that lists, search, prompt assembly and skill resolution show one body of work rather than everything on the installation. Projects belong to the runtime, and every installation has at least one.
 
@@ -100,4 +100,4 @@ Setup is agent-first. Asking the assistant for a project runs `project_admin`; t
 - [Skills mechanism](../runtime/skills.md)
 - [Sessions and chat history](../runtime/sessions.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- [Projects](https://docs.host.example.com/parts/projects/), the customer page this explains
+- [Projects](https://docs.1p.dev/parts/projects/), the customer page this explains

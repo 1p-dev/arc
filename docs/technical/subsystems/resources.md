@@ -1,6 +1,6 @@
 # Resource awareness
 
-This page explains the machine health part of [Your installation](https://docs.host.example.com/parts/your-installation/).
+This page explains the machine health part of [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Everything an installation runs shares one container with one memory limit, one CPU quota and one set of disks, so a single runaway build can take the whole thing down. Four pieces answer that: a sampler that measures the envelope, a governor and a turn budget that slow background work, a hard safeguard for disk, and a read-only page. The monitor never decides policy, and the page never acts.
 
@@ -106,4 +106,4 @@ Asking the assistant directly reaches the same place. Agents read `resource_stat
 - [Configuration](../runtime/configuration.md)
 - [Health and troubleshooting](../operate/health.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- [Your installation](https://docs.host.example.com/parts/your-installation/)
+- [Your installation](https://docs.1p.dev/parts/your-installation/)

@@ -28,7 +28,7 @@ export const WORKSPACE_CONTENT_CAP_BYTES = 32 * 1024;
 
 /**
  * Structured machine data (dumps, exports, datasets) dominates raw byte counts -- 159MB of
- * the 216MB measured on the ai.host.example.com tenant was .json -- while carrying little prose a
+ * the 216MB measured on the tenant-1a2b3c4e tenant was .json -- while carrying little prose a
  * text search needs. A small cap still indexes package.json-sized configs whole.
  */
 export const STRUCTURED_CONTENT_CAP_BYTES = 4 * 1024;

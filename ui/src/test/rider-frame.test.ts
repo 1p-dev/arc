@@ -91,7 +91,7 @@ describe("isOwnGateway", () => {
     expect(isOwnGateway("host.example.com", ["host.example.com"])).toBe(true);
     expect(isOwnGateway("ws://localhost:3248/ws", ["localhost:3248"])).toBe(true);
     // A tenant: the site on an alias, the gateway on the host it publishes.
-    expect(isOwnGateway("wss://host.example.com", ["ai.host.example.com", "host.example.com"])).toBe(true);
+    expect(isOwnGateway("wss://host.example.com", ["tenant-1a2b3c4e", "host.example.com"])).toBe(true);
   });
 
   it("refuses another host, another port and anything that is not a URL", () => {

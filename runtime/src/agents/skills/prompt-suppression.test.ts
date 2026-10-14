@@ -100,7 +100,7 @@ describe("configured skills suppression renders silently (#660)", () => {
 
     expect(snapshot.prompt).toBe("");
     expect(prompt).toBe("");
-    // The exact artefact reported live on ai.host.example.com 0.3.178.
+    // The exact artefact reported live on tenant-1a2b3c4e 0.3.178.
     expect(prompt).not.toContain("Skills truncated");
     expect(prompt).not.toMatch(cliCommandPattern("skills check"));
     expect(prompt).not.toContain("<available_skills>");

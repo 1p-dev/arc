@@ -395,7 +395,7 @@ describe("agent tool allowlists", () => {
   });
 
   /**
-   * The 0.3.210 shakedown of ai.host.example.com (abnormality 8) found
+   * The 0.3.210 shakedown of tenant-1a2b3c4e (abnormality 8) found
    * `search_index_status` outside the `coder` and `general` agents' policy and
    * asked whether that was deliberate. It is: the tool answers with the
    * indexer's own URL, its version, and document and run totals for the whole

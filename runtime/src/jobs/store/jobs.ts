@@ -528,7 +528,7 @@ async function settleJobWorkspaces(
  * What a delete may be leaving behind, so the next stale announcement is
  * attributable.
  *
- * The 0.3.212 shakedown of ai.host.example.com (abnormality 4) watched three lifecycle
+ * The 0.3.212 shakedown of tenant-1a2b3c4e (abnormality 4) watched three lifecycle
  * events arrive for a job across the two minutes AFTER `job_delete` removed it,
  * one of them re-announcing success with links into a workspace that had been
  * settled. The delete is genuine -- `job_status` answers `not_found`.

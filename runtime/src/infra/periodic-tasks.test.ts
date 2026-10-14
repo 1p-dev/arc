@@ -1,7 +1,7 @@
 /**
  * The seam that makes a periodic timer name itself.
  *
- * ai.host.example.com on 0.3.213 blocked for 205-453 ms on a strict 30 second cadence,
+ * tenant-1a2b3c4e on 0.3.213 blocked for 205-453 ms on a strict 30 second cadence,
  * at 32 and 2 seconds past each minute, burning 46-96 per cent CPU through every
  * one of those windows -- and not one of those lines named anything, because the
  * runtime had two `recordLoopHolder` call sites and neither was on a timer.

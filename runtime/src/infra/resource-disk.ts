@@ -1091,7 +1091,7 @@ function foldAttributionTail(entries: DiskUsageEntry[], topN: number): DiskUsage
  * none of them accounts for. The walk is bounded on purpose (the entry and time
  * budgets above), so the rows measure PART of the disk. Every reader that
  * presents them has to present the remainder beside them, or a partial
- * measurement reads as the whole story: on ai.host.example.com (#918) the rows totalled
+ * measurement reads as the whole story: on tenant-1a2b3c4e (#918) the rows totalled
  * 13 GB of 21 GB used and nothing said so, and resource_status named a 1 MiB
  * row as the largest consumer of a disk at 88%.
  *

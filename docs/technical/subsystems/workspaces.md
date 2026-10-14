@@ -1,6 +1,6 @@
 # Workspaces and cloud sync
 
-This page explains how [Workspaces and files](https://docs.host.example.com/parts/workspaces/) works.
+This page explains how [Workspaces and files](https://docs.1p.dev/parts/workspaces/) works.
 
 A workspace is two things held in step: a row in the `workspaces` table of the orchestration store, and a real directory on the server filesystem. The row carries the identity (`id`, `slug`, `name`, `localPath`, `isDefault`, `isManual`, `agentId`, `kind`, `foldProjectId`, `foldSubdir`, `isPinned`) and every other part of the subsystem resolves through it. Agents address a workspace by its opaque `id`, never by name and never by a path they assembled themselves.
 
@@ -85,4 +85,4 @@ Manage > Files (`/workspaces`) lists every workspace, with the type filter as it
 - [Fold, full-text search and context search](../memory/search.md)
 - [The canon: one owner per fact](../runtime/canon.md)
 - [Environment variables](../reference/environment.md)
-- Customer page: [Workspaces and files](https://docs.host.example.com/parts/workspaces/)
+- Customer page: [Workspaces and files](https://docs.1p.dev/parts/workspaces/)

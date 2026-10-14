@@ -1,6 +1,6 @@
 # Prompt assembly and instruction scopes
 
-This page explains how [Agents](https://docs.host.example.com/parts/agents/) get their standing instructions, and the scopes described in [Projects](https://docs.host.example.com/working/projects/).
+This page explains how [Agents](https://docs.1p.dev/parts/agents/) get their standing instructions, and the scopes described in [Projects](https://docs.1p.dev/working/projects/).
 
 Every turn builds its own system prompt. Nothing is assembled once and reused: files are read from disk, skills and tools resolve for this agent and this session, and the result is ordered so the part shared with every other agent comes first and a provider's prompt cache can reuse it.
 
@@ -124,4 +124,4 @@ Read the capture rather than reasoning from the code. A whole section missing us
 - [Skills mechanism](skills.md), [Tools and tool policy](tools.md), [Configuration](configuration.md)
 - [Agents and Forge](../subsystems/agents.md), [Projects](../subsystems/projects.md), [Sandboxed agents](../subsystems/sandbox.md)
 - [Memory overview](../memory/README.md), [Update gate and release notes](../subsystems/update-gate.md)
-- Customer pages: [Agents](https://docs.host.example.com/parts/agents/), [Organising with projects](https://docs.host.example.com/working/projects/)
+- Customer pages: [Agents](https://docs.1p.dev/parts/agents/), [Organising with projects](https://docs.1p.dev/working/projects/)

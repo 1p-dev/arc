@@ -604,7 +604,7 @@ describe("updateSessionStoreAfterAgentRun", () => {
 });
 
 describe("promoteSessionFallbackModel", () => {
-  // #715, found live on ai.host.example.com during the 0.3.216 shakedown: when a
+  // #715, found live on tenant-1a2b3c4e during the 0.3.216 shakedown: when a
   // session was pinned to a model and that model's provider failed, the chain
   // substituted another model and the substitute was written into the
   // session's own override -- wiping both the original choice and the
@@ -711,7 +711,7 @@ describe("promoteSessionFallbackModel", () => {
   });
 
   it("keeps a level the operator typed on the turn and drops one that belonged to the pin", async () => {
-    // ai.host.example.com 0.3.238, shakedown item 12: the level was typed into the
+    // tenant-1a2b3c4e 0.3.238, shakedown item 12: the level was typed into the
     // same sessions.patch that set the pin, so it reads back with source
     // "session" and used to survive the promotion untouched. Only a level
     // typed on THIS turn is a live instruction and travels.

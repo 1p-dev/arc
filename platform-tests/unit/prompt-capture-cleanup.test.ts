@@ -387,7 +387,7 @@ describe("the read-only pre-check", () => {
     // Not a style assertion: these are what stand between an unattended sweep
     // and a pile nobody has explained. The 2026-09-14 census counted only the
     // workspaces Fold is attached to and so missed the passthrough ones, where
-    // the real piles are: ai.host.example.com's held 17,992 captures and was growing by
+    // the real piles are: tenant-1a2b3c4e's held 17,992 captures and was growing by
     // about 24 an hour. The ceilings have to clear that with room to spare.
     expect(DEFAULT_CEILINGS.maxFilesPerWorkspace).toBe(MAX_FILES_PER_WORKSPACE);
     expect(MAX_FILES_PER_WORKSPACE).toBeGreaterThan(5 * 17_992);

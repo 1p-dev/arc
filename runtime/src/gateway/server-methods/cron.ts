@@ -117,7 +117,7 @@ function resolveCronCreatedByFromClient(client: GatewayClient | null | undefined
  * its wire `createdBy` refused. Before this check the gate was
  * `if (clientIdentity)`, so those callers had their wire value stored unchecked
  * and the elevation ladder later resolved `allowFrom` against an identity the
- * caller had minted for itself (0.3.206 ai.host.example.com shakedown, abnormality 1).
+ * caller had minted for itself (0.3.206 tenant-1a2b3c4e shakedown, abnormality 1).
  */
 function clientMayVouchForCronCreatedBy(client: GatewayClient | null | undefined): boolean {
   return client?.internal?.allowCronCreatedBy === true;

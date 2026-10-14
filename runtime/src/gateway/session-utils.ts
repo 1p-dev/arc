@@ -612,7 +612,7 @@ function mergeSessionEntryIntoCombined(params: {
 /**
  * Every agent's sessions, canonicalised into one map. Whoever calls this reads
  * and JSON-parses EVERY row of `sessions.db` (about 600 ms at 7,000 sessions on
- * ai.host.example.com, synchronously on the shared event loop) -- so the question is
+ * tenant-1a2b3c4e, synchronously on the shared event loop) -- so the question is
  * always "does this caller need every session, or does it need one?".
  *
  * After #727 there are exactly two kinds of caller left, and a third that is not
@@ -1719,7 +1719,7 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
  *
  * What this replaces: `loadCombinedSessionStoreForGateway` then
  * `generateSessionsListResult`, which JSON-parsed and canonicalised every row of
- * `sessions.db` (about 600 ms at 7,000 sessions on ai.host.example.com, synchronously on
+ * `sessions.db` (about 600 ms at 7,000 sessions on tenant-1a2b3c4e, synchronously on
  * the event loop) to answer a listing that returns twenty. GitHub #727.
  *
  * Two behaviours are deliberately different from the map version, both pinned by

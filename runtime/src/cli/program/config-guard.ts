@@ -8,7 +8,7 @@ import { shouldMigrateStateFromPath } from "../argv.js";
 // plugin roots on disk before discovery -- and every other runtime subcommand
 // either talks to an already-running runtime over RPC or controls the service.
 // Exiting here takes that repair with it, and the container has no other way to
-// self-heal: ai.host.example.com crash-looped on 0.3.177 because it did.
+// self-heal: tenant-1a2b3c4e crash-looped on 0.3.177 because it did.
 //
 // It must NOT key on the subcommand. Issue #221 let the bare `runtime` through
 // and the container still died, because the shipped argv is

@@ -122,7 +122,7 @@ describe("fold change notifier", () => {
   });
 
   it("watch-ignore filter is scoped BELOW the root — a dot-dir in the root's own path must not kill the watcher", async () => {
-    // Live incident (ai.host.example.com, 2026-07-04): the standard workspace base is
+    // Live incident (tenant-1a2b3c4e, 2026-07-04): the standard workspace base is
     // ~/.openclaw/workspaces; testing the dot-regex against ABSOLUTE paths
     // matched "/.openclaw/" and chokidar ignored the root itself — zero dirs
     // watched on every standard install since the chokidar switch.

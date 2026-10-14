@@ -1,6 +1,6 @@
 # Update gate and release notes
 
-This page explains how [Your installation](https://docs.host.example.com/parts/your-installation/) is brought up to date.
+This page explains how [Your installation](https://docs.1p.dev/parts/your-installation/) is brought up to date.
 
 Two separate things get called an update. The **platform upgrade** moves an installation onto a new build, from the customer's own account outside the installation, and is the trigger for everything below rather than part of it. The **update gate** runs inside the installation once that build is up: it compares the running version against the last version walked through here, and when release notes shipped in between it puts the main assistant through a walkthrough that explains the release in plain language and repairs what the new version needs.
 
@@ -91,4 +91,4 @@ The file addresses another model running as the main assistant, so it is second 
 - [Memory overview](../memory/README.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Environment variables](../reference/environment.md)
-- [Your installation](https://docs.host.example.com/parts/your-installation/)
+- [Your installation](https://docs.1p.dev/parts/your-installation/)

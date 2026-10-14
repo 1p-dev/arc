@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatContextUsageShort, formatTokenCount } from "./status.js";
 
 /**
- * Operator's confirmed bug on ai.host.example.com (2026-08-21): the context dialog
+ * Operator's confirmed bug on tenant-1a2b3c4e (2026-08-21): the context dialog
  * divided a count measured on Opus 5 by the override model's window and showed
  * 100%. The /status and /compact lines divide `totalTokens` by the session
  * entry's `contextTokens`; both are written by the SAME usage snapshot (the

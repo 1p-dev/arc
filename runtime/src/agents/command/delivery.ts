@@ -131,7 +131,7 @@ export async function deliverAgentCommandResult(params: {
 
   // The reply is printed only for a caller that asked to see it: the CLI's `agent` command. Every other
   // caller runs inside the gateway, whose stdout is the tenant log, so a reply printed there is chat text
-  // in the log that admins and log tooling read (found on ai.host.example.com, v0.3.282 and v0.3.284). The
+  // in the log that admins and log tooling read (found on tenant-1a2b3c4e, v0.3.282 and v0.3.284). The
   // caller gets the payloads back either way.
   const printReply = opts.printReply === true;
   const normalizedPayloads = normalizeOutboundPayloadsForJson(payloads ?? []);

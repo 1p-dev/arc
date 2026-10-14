@@ -39,7 +39,7 @@ function channelExtensionDirs(): string[] {
 }
 
 // The whole runtime: content reached the tenant log from outside the channel code more than once (a
-// teammate's replies from src/agents/command on ai.host.example.com, the forge_templates search brief from
+// teammate's replies from src/agents/command on tenant-1a2b3c4e, the forge_templates search brief from
 // src/agents/forge on mai), so the scan has no notion of a "message path".
 const RUNTIME_SOURCE = ["src", "extensions"].map((dir) => path.join(runtimeRoot, dir));
 

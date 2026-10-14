@@ -18,7 +18,7 @@ import {
  * per user, and the browser filled up with them (operator, 2026-09-16).
  */
 
-const USER = "someone@host.example.com";
+const USER = "someone@1p.dev";
 const PROJECT = "proj-1";
 const KEY = chatFoldersStorageKey(USER, PROJECT);
 const VIEW_KEY = chatFoldersViewStorageKey(USER);

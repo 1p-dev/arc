@@ -312,7 +312,7 @@ export function credentialExpiryOf(profile: unknown): number | undefined {
  * carry no window, so the cooldown list cannot see them, and a card built from
  * that list alone told the operator "rate-limited, 7 hours to go" about the two
  * accounts on their weekly limit while the third, the one they could actually
- * fix, went unmentioned (ai.host.example.com, 2026-09-10 20:33Z).
+ * fix, went unmentioned (tenant-1a2b3c4e, 2026-09-10 20:33Z).
  */
 export function listReconnectNeededAccounts(store: AuthProfileStore, profileIds: string[]): ReconnectNeededAccount[] {
   const accounts = readStoredAccounts(store);

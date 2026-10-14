@@ -3,7 +3,7 @@
 /**
  * Settled screenshots in a long reply mount ONCE.
  *
- * The operator's report of 2026-09-17 (ai.host.example.com 0.3.247): "there's a lot of
+ * The operator's report of 2026-09-17 (tenant-1a2b3c4e 0.3.247): "there's a lot of
  * remounting when seeing images in the chat stream, between tool calls etc --
  * maybe other things too -- but images show it most."
  *

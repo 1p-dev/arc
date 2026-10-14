@@ -19,7 +19,7 @@
  * cut of this guard let it through: `if (clientIdentity)` meant a backend client
  * -- `easy gateway call` on the loopback -- had its wire `createdBy` stored
  * unchecked, and that is the identity the elevation ladder later resolves
- * `allowFrom` against (0.3.206 ai.host.example.com shakedown, abnormality 1). It is
+ * `allowFrom` against (0.3.206 tenant-1a2b3c4e shakedown, abnormality 1). It is
  * refused now, except from the one caller that genuinely vouches for an identity
  * the gateway cannot see: the in-process cron tool, which stamps the channel
  * identity of the turn it runs inside and reaches the gateway on a connection

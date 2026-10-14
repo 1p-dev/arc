@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CLI_MIRROR_STDIO } from "../../runtime/src/agents/tools/cli-mirror.js";
 
 /**
- * Regression cover for the 2026-08-16 "claw is stuck" report on ai.host.example.com.
+ * Regression cover for the 2026-08-16 "claw is stuck" report on tenant-1a2b3c4e.
  *
  * cli_mirror spawned with Node's default stdio, so the child got an stdin pipe
  * that cli_mirror never wrote to and never closed. A CLI that drains stdin

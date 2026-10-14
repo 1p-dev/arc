@@ -1,6 +1,6 @@
 # Flowdown
 
-This page explains how [Flows](https://docs.host.example.com/parts/flows/) works.
+This page explains how [Flows](https://docs.1p.dev/parts/flows/) works.
 
 Flowdown is the name of both the language and the runtime that executes it. Customers meet it as flows; on technical pages the language is Flowdown and the component that runs a flow is the Flowdown runtime, part of the wider [runtime](../runtime/README.md).
 
@@ -73,4 +73,4 @@ Some provider security backstops are also still maturing, host enforcement among
 - [Jobs and orchestration](../subsystems/jobs.md)
 - [Workspaces and cloud sync](../subsystems/workspaces.md)
 - [Projects](../subsystems/projects.md)
-- [Flows](https://docs.host.example.com/parts/flows/), the customer page this explains
+- [Flows](https://docs.1p.dev/parts/flows/), the customer page this explains

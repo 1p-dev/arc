@@ -160,7 +160,7 @@ describe("a cold boot (unchanged semantics)", () => {
 });
 
 describe("readiness waits for the boot steps (#878)", () => {
-  // ai.host.example.com at 0.3.258 wrote the marker when the catalogue loaded, 27 s
+  // tenant-1a2b3c4e at 0.3.258 wrote the marker when the catalogue loaded, 27 s
   // before its boot steps finished; Kubernetes routed on it, and both
   // WebSocket connects in that window timed out at 10 s with the loop blocked
   // for 200 to 1700 ms at a time.

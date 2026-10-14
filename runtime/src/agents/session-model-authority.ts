@@ -322,7 +322,7 @@ export function formatProviderNotConnectedRefusal(provider: string, candidate: s
  * knows, not what this instance can reach, so a row of a provider nobody has
  * connected passed the catalogue check and the pin was written; every run
  * after it then walked the chain and answered on something else, with the
- * card saying so (ai.host.example.com 0.3.219 shakedown, A3). Agent-only for the
+ * card saying so (tenant-1a2b3c4e 0.3.219 shakedown, A3). Agent-only for the
  * same reason as the catalogue arm: an operator may pin ahead of connecting.
  * Fails OPEN when the account order cannot be read.
  */

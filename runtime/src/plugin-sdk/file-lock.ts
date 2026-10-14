@@ -233,7 +233,7 @@ function isOwnerProvablyDead(record: LockRecord, staleMs: number): boolean {
     // Another host cannot be probed for its PID. On Kubernetes every pod has
     // its own hostname and the replacement pod shares the volume, so a lock a
     // dead pod left behind would otherwise stay busy until someone deleted it
-    // by hand (ai.host.example.com, 2026-09-10: nine hours of refused config writes).
+    // by hand (tenant-1a2b3c4e, 2026-09-10: nine hours of refused config writes).
     // Silence is the proof instead: a live owner heartbeats every stale/2,
     // and one that wakes after its record was replaced fails closed through
     // assertOwned, so a reclaim can only fail that writer's turn, never
@@ -733,7 +733,7 @@ export type LockCandidateSweep = {
  *
  * An acquirer writes `<lock>.candidate-<digest>` and hard-links it to the lock
  * to take it; release and reclaim remove it. A process killed between the two
- * (an evicted pod, a SIGKILL) leaves it for good: ai.host.example.com still carried one
+ * (an evicted pod, a SIGKILL) leaves it for good: tenant-1a2b3c4e still carried one
  * from the 2026-09-10 dead-pod incident sixteen days later (#879). A candidate
  * is removed only when it is PROVABLY dead, by the same proof reclaim uses:
  * it is not the lock or the reclaim barrier (not the same inode as either), its

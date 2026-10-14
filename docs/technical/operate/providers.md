@@ -1,6 +1,6 @@
 # Providers
 
-This page is the operator's side of [Connect your AI accounts](https://docs.host.example.com/guides/connect-providers/); the product concept it configures is [Models and providers](https://docs.host.example.com/parts/models/).
+This page is the operator's side of [Connect your AI accounts](https://docs.1p.dev/guides/connect-providers/); the product concept it configures is [Models and providers](https://docs.1p.dev/parts/models/).
 
 A new installation gates on `onboard.status` until a credential exists, so connecting one provider account is the first thing that happens. What follows covers what the runtime needs from a provider, how a key or a sign-in reaches it, how to check an account is healthy, how to order accounts and models, and what adding a provider the runtime does not know involves. How the router then picks a model for a turn is [Models, providers and routing](../subsystems/models.md), and this page does not repeat it.
 
@@ -192,5 +192,5 @@ The provider is not finished when those pass, but when a live probe dispatches w
 - [Environment variables](../reference/environment.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md)
-- [Connect your AI accounts](https://docs.host.example.com/guides/connect-providers/), the customer guide this explains
-- [Models and providers](https://docs.host.example.com/parts/models/), the customer page for the concept
+- [Connect your AI accounts](https://docs.1p.dev/guides/connect-providers/), the customer guide this explains
+- [Models and providers](https://docs.1p.dev/parts/models/), the customer page for the concept

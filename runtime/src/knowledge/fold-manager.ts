@@ -1109,7 +1109,7 @@ async function foldProjectDeletionBlocker(
  * drops the row. Deleting the project and leaving the row behind therefore
  * manufactured a stale source -- the next sweep marks it `missing` and the
  * operator is shown an orphan the platform itself made (seven of them on
- * ai.host.example.com, 2026-09-04, one created by that run's own probe delete). A
+ * tenant-1a2b3c4e, 2026-09-04, one created by that run's own probe delete). A
  * workspace corpus row is the same shape with a different keeper -- the live
  * `workspaces` row carrying the project id -- and lapses the same way when
  * agent teardown drops it.

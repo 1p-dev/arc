@@ -20,7 +20,7 @@ import {
 } from "../../runtime/src/workspaces/tools.js";
 
 /**
- * The guard the 0.3.198 shakedown of ai.host.example.com proved did not exist.
+ * The guard the 0.3.198 shakedown of tenant-1a2b3c4e proved did not exist.
  *
  * Its boundary probe overwrote the Testing workspace's real `AGENTS.md` with 40
  * bytes through `workspace_write_file`, then removed it with

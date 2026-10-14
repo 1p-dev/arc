@@ -259,7 +259,7 @@ describe("deliverAgentCommandResult", () => {
     );
   });
 
-  // Found on ai.host.example.com (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
+  // Found on tenant-1a2b3c4e (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
   // untagged lines. Every turn that is not a web chat send (team chat, subagents, jobs, A2A and hosted
   // chats, voice, the HTTP APIs) runs with `defaultRuntime`, whose log is the gateway's own stdout, and
   // this function echoed each reply there. Only the CLI, which asked to see the reply, may print it.

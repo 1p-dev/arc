@@ -5,7 +5,7 @@ import { classifyBridgeThrow } from "./local-bridge.js";
 // caller-input error -- SessionInputTargetNotFoundError, "the target chat does
 // not exist" -- reached the flow artifact as an indistinguishable internal
 // fault. The artifact crashed unhandled and a healing pass ran that could not
-// help. Observed on ai.host.example.com, 2026-08-23.
+// help. Observed on tenant-1a2b3c4e, 2026-08-23.
 //
 // The production discriminator is the error's `name`, the same way
 // job-completion-turn.ts already identifies this error across the

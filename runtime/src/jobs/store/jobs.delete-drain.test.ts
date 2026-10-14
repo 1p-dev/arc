@@ -2,7 +2,7 @@
  * What a delete owes: the job's queued announcements die with it, and the id
  * cannot be written again.
  *
- * The 0.3.212 shakedown of ai.host.example.com watched a deleted job keep talking --
+ * The 0.3.212 shakedown of tenant-1a2b3c4e watched a deleted job keep talking --
  * a completion announcement re-announcing success with links into a workspace
  * that had already been settled, arriving two minutes after `job_delete`
  * (planning/job-stale-events.md). Reading the paths found a worse sibling: the

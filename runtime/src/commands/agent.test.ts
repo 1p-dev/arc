@@ -896,7 +896,7 @@ describe("agentCommand", () => {
       // The parent is a Telegram DM whose peer is on the allow-list. No
       // elevatedDefault, so the owner resolves at `on` -- availability, which
       // the exec table elevates nothing below `full` from without the call
-      // asking. On ai.host.example.com at 10:28Z on 2026-09-07 the old reading of `on`
+      // asking. On tenant-1a2b3c4e at 10:28Z on 2026-09-07 the old reading of `on`
       // sent every worker command to interactive approval; the requests timed
       // out, the commands were dropped unrun and the build stalled.
       await agentCommandFromIngress(
@@ -3065,7 +3065,7 @@ describe("agentCommand", () => {
     });
 
     it("resolves the substitute's OWN effort, not the level typed alongside the refused pin", async () => {
-      // ai.host.example.com 0.3.238, shakedown item 12: a chat pinned to xai/grok-4.6
+      // tenant-1a2b3c4e 0.3.238, shakedown item 12: a chat pinned to xai/grok-4.6
       // with `low` set in the same sessions.patch -- xai not connected on that
       // tenant -- was substituted BEFORE the run and served
       // anthropic/claude-test-opus at low, while the sibling chat pinned to Opus 5
@@ -4108,7 +4108,7 @@ describe("agentCommand", () => {
     });
   });
 
-  // Found on ai.host.example.com (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
+  // Found on tenant-1a2b3c4e (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
   // untagged lines. Every turn that is not a web chat send reaches this door with `defaultRuntime`, whose
   // log is the gateway's stdout: through the runtime's `agent` RPC (gateway/server-methods/agent.ts) for
   // team chat, subagents, jobs, A2A and hosted chats, and directly for the HTTP APIs, voice among them.

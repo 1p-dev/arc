@@ -1,4 +1,4 @@
-// Builds the Pages site for https://models.host.example.com/ from the catalogue:
+// Builds the Pages site for https://models.1p.dev/ from the catalogue:
 //
 //   MODELS_CATALOGUE_SIGNING_KEY=<Ed25519 private key, PEM> \
 //     node scripts/models-catalogue/sign.mjs src/catalog/models <site dir>

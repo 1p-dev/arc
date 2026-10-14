@@ -1,7 +1,7 @@
 /**
  * The save_memory nudge fires for faults, never for refusals.
  *
- * Abnormality 2 of the 0.3.208 shakedown of ai.host.example.com: the "distil the
+ * Abnormality 2 of the 0.3.208 shakedown of tenant-1a2b3c4e: the "distil the
  * failure ... call save_memory" banner rendered on the Vault's `kind_use_only`
  * refusal, on a `tools_load` `owner_only`, on a `channel_pairing`
  * INVALID_REQUEST and on a name that is not a tool. Each of those is the

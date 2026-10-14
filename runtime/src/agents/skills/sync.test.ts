@@ -348,7 +348,7 @@ describe("the hybrid prune (C4)", () => {
 
   it("checks every candidate at once rather than one after another (#878's boot)", async () => {
     // Twenty-odd checks in a row, each waiting its turn on a loop the rest of
-    // the boot was holding, were 4 to 5 s of wall on ai.host.example.com for a prune
+    // the boot was holding, were 4 to 5 s of wall on tenant-1a2b3c4e for a prune
     // that removed nothing. Four role dirs times two retired names is eight
     // candidates before the child-data ones.
     await buildBundle({ retiredRole: ["old-a", "old-b"] });
@@ -424,7 +424,7 @@ describe("the orphan and custom merges (C6)", () => {
   });
 
   it("checks every custom skill at once, on the parse and on the cached path (0.3.269's boot)", async () => {
-    // One stat after another over ai.host.example.com's 152 custom-skill folders, each
+    // One stat after another over tenant-1a2b3c4e's 152 custom-skill folders, each
     // waiting its turn on a boot the other steps were holding, was most of the
     // 11 s tail that made an upgrade with no skill changes a 16 s skills-sync.
     await buildBundle();
@@ -493,7 +493,7 @@ describe("the search index", () => {
 
 describe("the file sync copies only the skills that changed", () => {
   // The boot decided with one hash over every SKILL.md: any change re-read and
-  // re-compared all ~430 skills (24 s of wall on ai.host.example.com's 0.3.266 upgrade
+  // re-compared all ~430 skills (24 s of wall on tenant-1a2b3c4e's 0.3.266 upgrade
   // boot), and a change to a skill's other files alone changed nothing, so it
   // was never copied. Each skill now carries the build's digest of its whole
   // folder, and the instance records the digest of what it installed.

@@ -456,7 +456,7 @@ function migrate(db: DatabaseSync): void {
   // v7: a partial index over the rows that carry ACP metadata (`$.acp`), so
   // the ACP startup identity scan reads those rows and nothing else. Until now
   // that scan paged every row of every agent namespace at boot, JSON and all,
-  // to find the handful with `acp`: on ai.host.example.com at 0.3.249 that was 8,127
+  // to find the handful with `acp`: on tenant-1a2b3c4e at 0.3.249 that was 8,127
   // rows and 30 MB of blobs for 22 hits, one synchronous 19 s block while the
   // volume was cold, and it grew with every chat. Gated on the index being
   // absent, like v6, and quarantine-and-retry like the other expression
@@ -1065,7 +1065,7 @@ export function dbReadAllEntries(storePath: string, caller: string): Record<stri
   const ns = sessionStoreNamespace(storePath);
   const out: Record<string, SessionEntry> = {};
   // This is the read+parse-ALL-rows path. It is synchronous, it scales with
-  // conversation count, and until now it was invisible: on ai.host.example.com on
+  // conversation count, and until now it was invisible: on tenant-1a2b3c4e on
   // 2026-09-08 one pass over the `main` namespace cost 604 ms of the tenant's
   // own CPU (300 ms in SQLite, 304 ms in `JSON.parse`) for 7,343 rows carrying
   // 27.7 MB of `data_json`, and not one of the 222 `[event-loop] blocked` lines
@@ -1101,7 +1101,7 @@ export function dbReadAllEntries(storePath: string, caller: string): Record<stri
   const elapsedMs = Date.now() - startedAt;
   // The caller is part of the name because the namespace alone could not close
   // #735: eight `read-all:main` holds of 140-370 ms arrived together five
-  // minutes after every boot on ai.host.example.com and NOTHING in the log said which
+  // minutes after every boot on tenant-1a2b3c4e and NOTHING in the log said which
   // periodic job they belonged to, so the attribution had to be inferred from
   // code rather than read off the instrument. A tag is required at every call
   // site (no default) for exactly that reason -- an optional one would have
@@ -1262,7 +1262,7 @@ export function dbReadUpdatedAt(storePath: string, sessionKey: string): number |
  * Every namespace the store holds rows for. A sweep that must address every
  * agent's rows (the lineage backfill) asks this rather than the config: the
  * store carries namespaces no config names (passthrough, engram, retired
- * agents), and on ai.host.example.com at 0.3.238 the main namespace was 2,268 rows of
+ * agents), and on tenant-1a2b3c4e at 0.3.238 the main namespace was 2,268 rows of
  * 7,951 across 23.
  */
 export function dbListNamespaces(): string[] {

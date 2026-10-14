@@ -205,7 +205,7 @@ describe("InlineSystemTimeline", () => {
   // A compaction entry pi's own compactor wrote carries no operation id, so
   // its report row is keyed by the entry id while the completion marker still
   // names the runtime's operation id. The divider must find the row anyway
-  // (ai.host.example.com, 2026-09-13: "No compaction history is recorded" on a manual
+  // (tenant-1a2b3c4e, 2026-09-13: "No compaction history is recorded" on a manual
   // compaction whose report was in the store).
   it("falls back to the entry id when no report carries the marker's operation id", async () => {
     gateway.request.mockResolvedValue({

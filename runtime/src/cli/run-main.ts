@@ -106,7 +106,7 @@ export async function runCli(argv: string[] = process.argv) {
     }
 
     // The marks below split the pre-main window (`cli-loaded` to `cli-entry`,
-    // 14.5 s on ai.host.example.com at 0.3.251 with nothing logged inside it) into
+    // 14.5 s on tenant-1a2b3c4e at 0.3.251 with nothing logged inside it) into
     // the steps it is made of: the program build, the core CLI, the primary
     // sub-CLI's module graph (for `gateway`, the whole server), plugin command
     // registration when it runs, and the parse that lands in the command.

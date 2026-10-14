@@ -131,7 +131,7 @@ function yieldToEventLoop(): Promise<void> {
 /**
  * `listSkillCommandsForAgents`, handing the event loop back between
  * workspaces. The listing reads and parses every skill of every agent's
- * workspace synchronously: 2.3 s in one block on ai.host.example.com, whose 22 agents
+ * workspace synchronously: 2.3 s in one block on tenant-1a2b3c4e, whose 22 agents
  * made Discord list 197 commands (#882). In slices, a caller running after the
  * boot holds the loop for one workspace at a time instead. Same answer, same
  * order.

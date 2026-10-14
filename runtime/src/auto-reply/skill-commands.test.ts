@@ -118,7 +118,7 @@ describe("resolveSkillCommandInvocation", () => {
 
 describe("listSkillCommandsForAgentsInSlices", () => {
   // The listing reads every skill of every agent's workspace synchronously:
-  // 2.3 s in one block on ai.host.example.com's 22 agents (#882). In slices it hands
+  // 2.3 s in one block on tenant-1a2b3c4e's 22 agents (#882). In slices it hands
   // the loop back between workspaces and gives the same answer.
   const tempDirs: string[] = [];
   afterAll(async () => {

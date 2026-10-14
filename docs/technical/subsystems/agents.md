@@ -1,6 +1,6 @@
 # Agents and Forge
 
-This page explains how [Agents](https://docs.host.example.com/parts/agents/) works.
+This page explains how [Agents](https://docs.1p.dev/parts/agents/) works.
 
 An agent is three things held apart on purpose: a registration record, a workspace of files, and a capability profile the rest of the platform reasons over. Only the first confers existence. A directory, a profile card or a stale project link can each describe an unregistered agent, and none of them admits one.
 
@@ -86,7 +86,7 @@ Setup here is agent-first: agents are created by asking the main assistant, not 
 
 ## Related
 
-- [Agents](https://docs.host.example.com/parts/agents/), the customer page this explains
+- [Agents](https://docs.1p.dev/parts/agents/), the customer page this explains
 - [Tools and tool policy](../runtime/tools.md)
 - [Skills mechanism](../runtime/skills.md)
 - [Prompt assembly and instruction scopes](../runtime/prompt-assembly.md)

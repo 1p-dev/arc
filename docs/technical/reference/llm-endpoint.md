@@ -1,6 +1,6 @@
 # The LLM endpoint
 
-This page is the reference behind [Use Player One from your own apps](https://docs.host.example.com/guides/llm-endpoint/); the capability it belongs to is [Build with it](https://docs.host.example.com/can-do/build-with-it/).
+This page is the reference behind [Use Player One from your own apps](https://docs.1p.dev/guides/llm-endpoint/); the capability it belongs to is [Build with it](https://docs.1p.dev/can-do/build-with-it/).
 
 The installation publishes three HTTP surfaces for external software: one that speaks the OpenAI wire and two that speak the Anthropic Messages wire. A call reaches a model and nothing else: the runtime resolves the model, forwards the request through the provider's own transport and returns the answer in the wire format the caller expects. Nothing in the request touches an agent, a session, a project or a workspace.
 
@@ -410,4 +410,4 @@ Admin > LLM Endpoints advertises the proxy paths alone, and the customer guide p
 - [Protocol and connection](../runtime/protocol.md)
 - [Runtime RPC methods](rpc-methods.md)
 - [Anatomy of a tenant installation](../architecture/tenant-instance.md)
-- Customer pages: [Use Player One from your own apps](https://docs.host.example.com/guides/llm-endpoint/) and [Build with it](https://docs.host.example.com/can-do/build-with-it/)
+- Customer pages: [Use Player One from your own apps](https://docs.1p.dev/guides/llm-endpoint/) and [Build with it](https://docs.1p.dev/can-do/build-with-it/)

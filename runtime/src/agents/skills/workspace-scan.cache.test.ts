@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// #678: on ai.host.example.com the `skills` strand of context_search timed out at its
+// #678: on tenant-1a2b3c4e the `skills` strand of context_search timed out at its
 // 2000 ms budget on every call, warm or cold, while every other in-process
 // strand answered in under 600 ms. The strand's only filesystem work is
 // `discoverWorkspaceSkills`, which walked the calling agent's whole workspace

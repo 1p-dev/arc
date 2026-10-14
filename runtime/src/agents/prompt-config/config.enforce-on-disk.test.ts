@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * It was two boot steps and four reads per agent: `prompt-mode:enforce` read
  * every file for the mode in a boot-task slot, then provisioning, which had
  * queued behind it for that slot, read every file three more times, one strip
- * at a time and one agent after another. On ai.host.example.com at 0.3.269 that was
+ * at a time and one agent after another. On tenant-1a2b3c4e at 0.3.269 that was
  * 3.6 s and then 12.1 s, provisioning the last step to close before readiness
  * (#878's wait). The pins: one read per agent, several agents at once, at most
  * one write, and the same rules the separate steps applied.

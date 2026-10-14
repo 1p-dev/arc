@@ -405,7 +405,7 @@ export function abortEmbeddedPiRun(sessionId?: string, opts?: { mode?: "all" | "
  *
  * A dispatched turn spends real time preparing before `runEmbeddedPiAgent`
  * enqueues it (`[commands/agent] [turn-timing] prepare` measured 100-500 ms on
- * ai.host.example.com), and during that window nothing is on the lane and no pi run is
+ * tenant-1a2b3c4e), and during that window nothing is on the lane and no pi run is
  * registered. A caller asking "is a run coming on this session?" -- the armed
  * steer's precondition -- would read a quiet lane and answer no. Callers that
  * dispatch a turn bracket it with this so the answer stays honest from dispatch

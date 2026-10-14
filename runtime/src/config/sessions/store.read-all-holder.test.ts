@@ -2,7 +2,7 @@
  * The whole-store read charges itself to a name, always.
  *
  * `loadSessionStore` reads and `JSON.parse`s every row of one agent's
- * namespace, synchronously. On ai.host.example.com on 2026-09-08 that measured 604 ms
+ * namespace, synchronously. On tenant-1a2b3c4e on 2026-09-08 that measured 604 ms
  * for the `main` namespace -- 7,343 rows carrying 27.7 MB of `data_json`, 300 ms
  * in SQLite and 304 ms in `JSON.parse`, on the tenant's own CPU -- and not one
  * of the 222 `[event-loop] blocked` lines that shakedown produced named it,
@@ -128,7 +128,7 @@ describe("the whole-store session read names itself", () => {
   /**
    * #735. The namespace alone could not close the issue: eight
    * `read-all:main` holds of 140-370 ms arrived together at boot + 6 m 13 s on
-   * ai.host.example.com, identically on two releases, and nothing in the log said which
+   * tenant-1a2b3c4e, identically on two releases, and nothing in the log said which
    * periodic job they were. The caller is part of the marker so the next boot
    * answers that from the log instead of from code inference.
    */

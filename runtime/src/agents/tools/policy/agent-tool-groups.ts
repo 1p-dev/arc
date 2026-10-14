@@ -207,7 +207,7 @@ export const TOOLS_MEMORY_SYSTEMS = [
   "fold_relocate",
   // Registry reconcile from disk (the Memories UI Rescan, as an agent tool)
   // and first-time Fold attach for an unbound system. Both added after the
-  // 0.3.53 live run on ai.host.example.com: the update note asked for a rescan and an
+  // 0.3.53 live run on tenant-1a2b3c4e: the update note asked for a rescan and an
   // attach, and neither existed as a tool — the steps silently didn't happen.
   "memory_system_rescan",
   "memory_system_attach_fold",

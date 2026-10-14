@@ -17,7 +17,7 @@ export function isToolResultErrorStatus(status: unknown): boolean {
     // last-resort heuristic for tools that declare nothing, and it must not
     // outvote a tool naming the end state it was told to reach.
     //
-    // Live on ai.host.example.com at v0.3.169 (2026-08-23T17:26:42Z): a successful
+    // Live on tenant-1a2b3c4e at v0.3.169 (2026-08-23T17:26:42Z): a successful
     // `timer` cancel returned `{status:"canceled", timerId, name}` and reached
     // the agent under "the tool call below failed", because "canceled" matches
     // /cancel/. The agent then re-set the timer, twice in four minutes.

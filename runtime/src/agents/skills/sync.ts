@@ -501,7 +501,7 @@ async function pruneStaleSkills(
   // Every listing and every SKILL.md check at once, then the removals. Asked
   // one after another they were twenty-odd awaits in a row, each waiting its
   // turn on a loop the rest of the boot is holding: 4 to 5 s of wall on
-  // ai.host.example.com at 0.3.263 to 0.3.266 for a prune that removed nothing, and it
+  // tenant-1a2b3c4e at 0.3.263 to 0.3.266 for a prune that removed nothing, and it
   // sits on the skills chain the readiness marker waits for (#878).
   const [mainEntries, childEntries] = await Promise.all([
     fs.readdir(skillsDir).catch(() => [] as string[]),
@@ -889,7 +889,7 @@ async function syncSkillFiles(
   // The fixed work around the copies runs at once, not in a row. With nothing
   // to copy (every restart) this step is that work alone, and on a boot the
   // other steps are holding, each await in a row waits its own turn (twenty
-  // in a row were 4 to 5 s of skills:prune on ai.host.example.com).
+  // in a row were 4 to 5 s of skills:prune on tenant-1a2b3c4e).
   //
   // One skill at a time: at one CPU the back half is CPU-bound, and copying
   // eight at once was measured to change nothing (the 0.3.266 work); doing
@@ -1042,7 +1042,7 @@ async function ensureSkillsEnabled(
         label: "skills-sync",
         // Almost every boot finds nothing to enable, and saying so now takes
         // one read rather than the lock and the validated write baseline
-        // (10.9 s of wall on ai.host.example.com at 0.3.264, for no change). The same
+        // (10.9 s of wall on tenant-1a2b3c4e at 0.3.264, for no change). The same
         // pure mutation, on a throwaway copy, unlogged.
         nothingToWrite: (config) => !applySkillsConfigMutations(config, skills, SILENT_LOG).changed,
       },
@@ -1344,7 +1344,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   // edits a skill (#697 left every custom skill's emoji behind that way).
   //
   // Every stat at once, in name order. One after another, the 152 folders of
-  // ai.host.example.com's custom-skills were 152 awaits in a row, each waiting its turn
+  // tenant-1a2b3c4e's custom-skills were 152 awaits in a row, each waiting its turn
   // on a boot the other steps were holding: with the orphan merge below, 11 s
   // of the 0.3.269 upgrade boot's 16 s skills-sync, which copied nothing. The
   // cache is read beside them.
@@ -1535,7 +1535,7 @@ type WorkspaceScanCacheEntry = {
  * Per-workspace memo of the workspace-local skill scan.
  *
  * `searchSkills` runs on every `context_search` and every `skills_search`, and
- * it used to re-walk the caller's whole workspace each time. On ai.host.example.com
+ * it used to re-walk the caller's whole workspace each time. On tenant-1a2b3c4e
  * that made the `skills` strand miss its 2000 ms budget on every call while
  * every other in-process strand answered in under 600 ms; the same walk over a
  * BIGGER workspace on an idle host costs 48 ms. The scan is not expensive, the
@@ -1807,7 +1807,7 @@ export async function ensureOrchestrationSkills(
   // pre-custom-skills operator skills) so they stay searchable under the index
   // fast-path. Then merge custom-skills LAST so a custom skill overrides a
   // same-named orphan. Its own span: untimed, this tail was 11 of skills-sync's
-  // 16 s on ai.host.example.com at 0.3.269 and read as the file sync's.
+  // 16 s on tenant-1a2b3c4e at 0.3.269 and read as the file sync's.
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;
   const { orphanCount, customCount } = await bootTime("skills:index-merge", async () => {
     const orphans = await mergeOrphanMainSkillsIntoIndex(retiredNames);

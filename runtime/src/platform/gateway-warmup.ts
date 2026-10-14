@@ -344,7 +344,7 @@ function recordWarmupSpan(
  * Hold the readiness write until the boot's own steps have closed (#878).
  *
  * The marker is what `/health` and so the Kubernetes readiness probe read,
- * and it went out as soon as the catalogue loaded. On ai.host.example.com at 0.3.258
+ * and it went out as soon as the catalogue loaded. On tenant-1a2b3c4e at 0.3.258
  * the boot steps ran on for 27 s after that, the loop blocked for 200 to
  * 1700 ms at a time, and both WebSocket connects routed in that window timed
  * out at 10 s. Yielding inside those steps would not have cleared it: the

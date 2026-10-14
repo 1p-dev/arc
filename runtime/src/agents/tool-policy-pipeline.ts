@@ -87,7 +87,7 @@ export function applyToolPolicyPipeline(params: {
   // recorded -- is the authority `agent.tools.staleName.preview` classifies
   // against. The warning reads the same one so the two cannot disagree about
   // whether a name is dead: they did, and an operator was sent to a removal
-  // action guaranteed to skip (ai.host.example.com, 2026-09-04). Lazy and memoised:
+  // action guaranteed to skip (tenant-1a2b3c4e, 2026-09-04). Lazy and memoised:
   // most constructions never have an unmatched entry, and this is per turn.
   let registeredNames: ReadonlySet<string> | null = null;
   const resolveRegisteredNames = (): ReadonlySet<string> =>

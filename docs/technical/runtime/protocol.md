@@ -1,6 +1,6 @@
 # Protocol and connection
 
-This page explains the wire protocol behind [Your installation](https://docs.host.example.com/parts/your-installation/).
+This page explains the wire protocol behind [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Every interactive surface of Player One speaks to the runtime over a single WebSocket carrying JSON text frames. The web UI, the command line, the voice service and the companion node apps all use the same protocol, and everything rides that one socket: chat, agent lists, job state, file trees, model pickers and live streaming.
 
@@ -122,4 +122,4 @@ A refusal also arrives by two routes. The dispatcher populates the frame's `erro
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Environment variables](../reference/environment.md)
 - [Web UI architecture](../ui/README.md)
-- [Your installation](https://docs.host.example.com/parts/your-installation/)
+- [Your installation](https://docs.1p.dev/parts/your-installation/)

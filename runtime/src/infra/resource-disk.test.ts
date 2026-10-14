@@ -515,7 +515,7 @@ describe("attribution coverage (#918)", () => {
   const gib = (bytes: number) => `${bytes / GIB} GiB`;
 
   it("states the used space the rows leave unmeasured, per mount", () => {
-    // The ai.host.example.com reading: 21 GB used, rows totalling 12.5, two of them cut short by the scan.
+    // The tenant-1a2b3c4e reading: 21 GB used, rows totalling 12.5, two of them cut short by the scan.
     const [state] = diskMountAttribution(
       [mount("/data/state", 30, 9)],
       [

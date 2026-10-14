@@ -1,6 +1,6 @@
 # Site Assist
 
-This page explains how [Help](https://docs.host.example.com/parts/help/) works.
+This page explains how [Help](https://docs.1p.dev/parts/help/) works.
 
 Help is a side panel that runs a chat with the installation's main agent beside whatever page the operator is viewing. It is not a separate support agent: the panel opens the same agent, with the same memory, tools and skills, in a session of its own. The customer-facing name became Help on 2026-09-02; every identifier, path, marker and skill name stayed `site-assist`, and this page quotes them as they are.
 
@@ -93,4 +93,4 @@ The assistant acts through the same tools the pages call, so a page gains covera
 - [Sessions and chat history](../runtime/sessions.md)
 - [Models, providers and routing](models.md)
 - [Web UI architecture](../ui/README.md)
-- [Help](https://docs.host.example.com/parts/help/)
+- [Help](https://docs.1p.dev/parts/help/)

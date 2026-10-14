@@ -1,7 +1,7 @@
 /**
  * Ruling 27: every usable account before the next model, at ACCOUNT SELECTION.
  *
- * The live failure (ai.host.example.com, 0.3.166 cycle): a chat requesting
+ * The live failure (tenant-1a2b3c4e, 0.3.166 cycle): a chat requesting
  * `openai-codex/gpt-5.6-sol` hit the one permanently dead codex account while
  * RESOLVING CREDENTIALS, the provider was abandoned with three healthy accounts
  * untried, and the turn fell to anthropic. Operator, verbatim: "all fallovers

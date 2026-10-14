@@ -134,13 +134,13 @@ describe("provider terminal notices (#453)", () => {
     const rejected = formatProviderTerminalNotice({
       provider: "openai-codex",
       profileId: "openai-codex:work",
-      accountLabel: "d4@host.example.com",
+      accountLabel: "d4@example.com",
       credentialHash: "h",
       attemptCount: 4,
       atMs: 0,
     });
     expect(rejected).toContain(
-      "ChatGPT subscription (d4@host.example.com) can no longer sign in: the provider refused its stored sign-in",
+      "ChatGPT subscription (d4@example.com) can no longer sign in: the provider refused its stored sign-in",
     );
   });
 

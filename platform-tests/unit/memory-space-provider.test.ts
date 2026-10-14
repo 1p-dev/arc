@@ -629,7 +629,7 @@ describe("Memory Space provider", () => {
   });
 
   it("seeds sleep from the Space's own settings, not the registry mirror an emergency trigger pins off", async () => {
-    // ai.host.example.com still carries the 2026-07-21 memory_sleep_emergency_disable
+    // tenant-1a2b3c4e still carries the 2026-07-21 memory_sleep_emergency_disable
     // trigger, so every registry row reads sleep_enabled 0 while the Space's
     // settings.json says what its create asked for.
     mocks.row.sleep_enabled = false;

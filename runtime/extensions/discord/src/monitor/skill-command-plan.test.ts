@@ -19,7 +19,7 @@ import {
  * Discord's skill commands, decided off the start path (#882).
  *
  * The provider listed every agent's skills on its start path, synchronously:
- * 2.3 s holding the event loop during ai.host.example.com's boot, to find 197 commands
+ * 2.3 s holding the event loop during tenant-1a2b3c4e's boot, to find 197 commands
  * against Discord's 100 and throw the 161 skill commands away. The start path
  * now registers the set the last boot decided; after the boot the skills are
  * listed in slices, and Discord's commands are rebuilt only when that
@@ -72,7 +72,7 @@ describe("the registration rule", () => {
     const fits = skills(DISCORD_MAX_COMMANDS - 36);
     expect(decideSkillCommands(36, fits)).toEqual(fits);
     expect(decideSkillCommands(36, skills(DISCORD_MAX_COMMANDS - 35))).toBeNull();
-    // ai.host.example.com: 36 base commands and 161 skills.
+    // tenant-1a2b3c4e: 36 base commands and 161 skills.
     expect(decideSkillCommands(36, skills(161))).toBeNull();
     expect(decideSkillCommands(36, [])).toEqual([]);
   });

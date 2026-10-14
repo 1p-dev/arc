@@ -312,7 +312,7 @@ describe("current context size = final sub-call only (gauge fix)", () => {
   // `lastCallPromptTokens` = derivePromptTokens(normalizeUsage(lastAssistant.usage)).
   // This locks that the final-call figure is the true ~357k context, while the
   // summed figure (~1.07M) is what falsely tripped the gauge to 100% on a 1M
-  // window. Numbers are the live ai.host.example.com session.
+  // window. Numbers are the live tenant-1a2b3c4e session.
   const subCalls = [
     { input: 2, cacheRead: 0, cacheWrite: 354_979 },
     { input: 2, cacheRead: 354_979, cacheWrite: 1_344 },

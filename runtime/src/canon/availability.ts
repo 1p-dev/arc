@@ -200,7 +200,7 @@ export function registerAvailabilityFaultHook(hook: AvailabilityFaultHook | null
  *    (ruling 27, 2026-08-21): the chain is known dead until the operator
  *    reconnects; the old escalating window lapsed and put a dead account back
  *    into selection, where it was picked first and abandoned the provider
- *    (live, ai.host.example.com). Above the timed window so the verdict never carries
+ *    (live, tenant-1a2b3c4e). Above the timed window so the verdict never carries
  *    an `until` for a dead chain;
  * 6b. automatic failure disable (billing/auth_permanent ladder, timed);
  * 7. transient failure cooldown;

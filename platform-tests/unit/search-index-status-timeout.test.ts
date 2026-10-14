@@ -1,7 +1,7 @@
 /**
  * `search.index.status` when the gateway's own probe times out.
  *
- * The 0.3.244 shakedown of ai.host.example.com (abnormality 16) read
+ * The 0.3.244 shakedown of tenant-1a2b3c4e (abnormality 16) read
  * `{"ok":false,"error":"search_indexer_timeout: GET /admin/status did not
  * respond within 10000ms"}` at 16:11 and `ok:true` with 50 successful runs at
  * 16:17, while an in-pod fetch of that same URL answered HTTP 200 in

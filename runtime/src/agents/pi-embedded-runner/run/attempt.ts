@@ -2183,7 +2183,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // name drops by construction, and reporting that as a registry fault --
       // or as the owner-only strip, when an owner-only name happens to sit in
       // the list -- sent two lanes into the tool-loading desync history for a
-      // defect that was not there (ai.host.example.com 0.3.193, N2).
+      // defect that was not there (tenant-1a2b3c4e 0.3.193, N2).
       const dropLog = buildTurnAllowDropLog({
         dropped: droppedFromAllow,
         senderIsOwner: params.senderIsOwner,

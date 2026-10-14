@@ -120,7 +120,7 @@ export type ProviderAccountSubjectInput = {
 export type DescribedProviderAccount = {
   /** "xAI" -- always present, never the bare profile id. */
   provider: string;
-  /** "d4@host.example.com", "FRANK", or the profile id's tail. Absent when unknown. */
+  /** "d4@example.com", "FRANK", or the profile id's tail. Absent when unknown. */
   account?: string;
   /** "xAI (FRANK)", or "xAI" when the account cannot be named. */
   subject: string;

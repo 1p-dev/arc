@@ -68,7 +68,7 @@ describe("presentTerminalModelFailure", () => {
     expect(result.message).not.toContain(`raw ${reason}`);
   });
 
-  // #529 (ai.host.example.com, v0.3.167): the provider rejected the REQUEST -- a
+  // #529 (tenant-1a2b3c4e, v0.3.167): the provider rejected the REQUEST -- a
   // tool_result with no matching tool_use -- and the card told the operator to
   // fix a model chain that was never broken. They added an account and
   // refreshed auth chasing it. A malformed conversation is not a configuration

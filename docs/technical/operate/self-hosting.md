@@ -1,6 +1,6 @@
 # Self-hosting
 
-This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and Fold with its Qdrant vector store. It documents the compose files as they are in `ops/deploy/` today; the deployment layout is being reworked and this page will follow it. For what a customer meets afterwards, start at [Your installation](https://docs.host.example.com/parts/your-installation/).
+This page installs a complete Player One installation on one machine with Docker Compose: the runtime with the vault broker inside it, the web UI, a reverse proxy, the search indexer, and Fold with its Qdrant vector store. It documents the compose files as they are in `ops/deploy/` today; the deployment layout is being reworked and this page will follow it. For what a customer meets afterwards, start at [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Use the compose route for anything you intend to keep. Running the runtime from source, on [Setting up a development environment](../develop/setup.md), is for editing the code; it reaches a chat without the services and leaves search, semantic memory and voice unconfigured.
 

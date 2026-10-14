@@ -55,7 +55,7 @@ describe("reading a failure", () => {
   });
 
   it("reads a 402 by its code: a library voice on the free plan is not an empty account", async () => {
-    // The body ElevenLabs sent ai.host.example.com on 2026-10-02 for a Voice Library
+    // The body ElevenLabs sent tenant-1a2b3c4e on 2026-10-02 for a Voice Library
     // voice on a free account. Read by its status alone it said "out of
     // credits", and the operator would have topped up an account with credits.
     const failure = await readElevenLabsFailure(

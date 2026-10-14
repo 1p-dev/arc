@@ -9,7 +9,7 @@
  * action, and a one-shot deleting itself after a successful run -- left the row
  * pointing at a job that no longer exists.
  *
- * The 0.3.208 shakedown of ai.host.example.com watched Testing's
+ * The 0.3.208 shakedown of tenant-1a2b3c4e watched Testing's
  * `counts.scheduled_task` go 0 -> 3 in a single run and stay there
  * (abnormality 3): three jobs gone from `cron.list`, three membership rows
  * still linked, cleared by hand with `project.unlink`. It is the same leak

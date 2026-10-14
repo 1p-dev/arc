@@ -3,7 +3,7 @@
  *
  * #735: the sweep is a DELETION path, and it is the prime suspect for the burst
  * of eight `session-store:read-all:main` holds that arrives five minutes after
- * every boot on ai.host.example.com. Moving it off the whole-store read is worth doing
+ * every boot on tenant-1a2b3c4e. Moving it off the whole-store read is worth doing
  * and would be unforgivable to get subtly wrong, so the selection is proved
  * against the implementation it replaces before anything deletes: the same set
  * of keys, and the same `sessionId -> sessionFile` map handed to the transcript

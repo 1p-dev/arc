@@ -1,6 +1,6 @@
 # Runtime overview
 
-This page explains what runs inside [your installation](https://docs.host.example.com/parts/your-installation/).
+This page explains what runs inside [your installation](https://docs.1p.dev/parts/your-installation/).
 
 The runtime is the process everything else talks to. It holds chat sessions, builds the prompt for each turn, calls the model, runs the tools, writes the transcript, serves the web UI's connection and the public HTTP endpoints, and carries the background work. The web UI, the voice service, paired companion apps and the command line are its clients. Source lives in `runtime/src/`, the build output in `runtime/dist/`, and the running version is shown on Admin > Runtime (`/admin/gateway`).
 
@@ -81,4 +81,4 @@ One process serves several surfaces on one port.
 - [Configuration](configuration.md), [Plugin SDK and extensions](plugins-and-extensions.md), [The canon: one owner per fact](canon.md)
 - [Architecture overview](../architecture/README.md), [Repository layout](../architecture/repository.md)
 - [Models, providers and routing](../subsystems/models.md), [Runtime RPC methods](../reference/rpc-methods.md), [Licensing](../licensing.md)
-- Customer page: [Your installation](https://docs.host.example.com/parts/your-installation/)
+- Customer page: [Your installation](https://docs.1p.dev/parts/your-installation/)

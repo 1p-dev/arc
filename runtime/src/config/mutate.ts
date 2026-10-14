@@ -140,7 +140,7 @@ export function composeAgentsIntoConfig<T extends Record<string, any> | null>(co
  * lock acquisition is a chain of file operations, at boot each of them waits
  * its turn on a loop the other boot steps are holding, and the boot's writers
  * queue behind one another for the lock (`tools-denied` spent 7 to 11 s of
- * wall on ai.host.example.com from 0.3.258 to 0.3.266 and wrote nothing). A false, or
+ * wall on tenant-1a2b3c4e from 0.3.258 to 0.3.266 and wrote nothing). A false, or
  * any failure of the unlocked read, takes the locked path as before, and the
  * mutator decides on the fresh locked read.
  *

@@ -18,7 +18,7 @@
 // from runtime/ to rewrite revision-lock.jsonc; a test and the publish gate fail on changed content under an unchanged
 // revision. Comments are not published, so a comment-only edit needs neither.
 //
-// Published to https://models.host.example.com/ by the models-publish workflow (a manual run): the index is signed, and each
+// Published to https://models.1p.dev/ by the models-publish workflow (a manual run): the index is signed, and each
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,

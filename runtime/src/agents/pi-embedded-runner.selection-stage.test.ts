@@ -26,7 +26,7 @@ import {
  * is a temp file, and the OAuth refresh gate answers from stored evidence
  * without touching a token endpoint.
  *
- * Fixture = ai.host.example.com's dead codex account (5eed0004): an oauth profile whose
+ * Fixture = tenant-1a2b3c4e's dead codex account (5eed0004): an oauth profile whose
  * stored refresh-failure evidence matches its current credential hash.
  * Two shapes of dead chain, both answered terminal_suppressed by the gate:
  * - "terminal": standing evidence -> B1 keeps it out of SELECTION entirely
@@ -183,7 +183,7 @@ describe("ruling 27 at account selection (unit-collected)", () => {
       expect(usageStats["openai:p2"]?.lastUsed).not.toBe(2);
       expect(usageStats["openai:p1"]?.lastUsed).toBe(1);
       // The quiet path is not silent: the exclusion is a decision line, once
-      // per run, naming only the dead account (a staged drill on ai.host.example.com
+      // per run, naming only the dead account (a staged drill on tenant-1a2b3c4e
       // read as "never seen" without it, 2026-08-21).
       expect(terminalExclusionLines()).toEqual([
         'excluded auth profile "openai:p1" for openai/mock-1: terminal refresh evidence, reconnect to re-admit',

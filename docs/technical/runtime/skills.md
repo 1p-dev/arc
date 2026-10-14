@@ -1,6 +1,6 @@
 # Skills mechanism
 
-This page explains how [Skills](https://docs.host.example.com/parts/skills/) works.
+This page explains how [Skills](https://docs.1p.dev/parts/skills/) works.
 
 A skill is a folder holding a `SKILL.md` file: instructions for doing one thing well, written for an agent rather than a person. Nothing in a skill executes. The mechanism decides which skills an agent knows exist, which arrive as text in its prompt, which body wins when two folders share a name, and what accumulated corrections travel with it.
 
@@ -111,4 +111,4 @@ Working down the chain: the name must match the folder exactly; a higher-precede
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Memory overview](../memory/README.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- Customer page: [Skills](https://docs.host.example.com/parts/skills/)
+- Customer page: [Skills](https://docs.1p.dev/parts/skills/)

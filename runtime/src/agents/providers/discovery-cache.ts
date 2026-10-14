@@ -59,7 +59,7 @@ const UNCACHED_RETRY_MS = 30_000;
  * Without it the cold-cache window above is a permanent 30-second retry loop for
  * any provider that can never populate the cache: the refresh only caches when
  * `models.length > 0`, so a provider whose credential is refused stays uncached
- * for ever and re-fetches on every dispatch-path registry build. On ai.host.example.com
+ * for ever and re-fetches on every dispatch-path registry build. On tenant-1a2b3c4e
  * that was `moonshot-kimi-api` answering 401 every 30-40 seconds for a whole
  * shakedown -- an unauthenticated retry loop pointed at an external vendor from
  * the tenant's datacentre IP (shakedown F4).

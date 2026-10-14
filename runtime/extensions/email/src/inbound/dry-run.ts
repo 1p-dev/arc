@@ -53,8 +53,8 @@ export function buildDryRunMessage(input: DryRunMessageInput, accountId: string)
   }
   const body = input.body ?? "";
   return {
-    messageId: `<dry-run-${Date.now()}@easy.local>`,
-    threadRoot: `<dry-run-${Date.now()}@easy.local>`,
+    messageId: `<dry-run-${Date.now()}@1p.local>`,
+    threadRoot: `<dry-run-${Date.now()}@1p.local>`,
     inReplyTo: null,
     references: [],
     from: { address: from, name: input.fromName?.trim() || null },

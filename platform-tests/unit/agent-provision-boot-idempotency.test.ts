@@ -293,7 +293,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // `prompt-mode:enforce` was a boot step of its own until provisioning's
     // pass took it over: one read per agent instead of four, and no boot-task
     // slot for provisioning to queue behind (3.6 s, then 12.1 s of
-    // provisioning, on ai.host.example.com at 0.3.269).
+    // provisioning, on tenant-1a2b3c4e at 0.3.269).
     await ensureCoreAgents(makeLogger());
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const coordinator = config.agents.list.find((a: { id: string }) => a.id === "coordinator");

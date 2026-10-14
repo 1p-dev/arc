@@ -941,7 +941,7 @@ export async function attachFoldToDiscoveredMemorySystems(slugs: string[]): Prom
  * every registered system's title / summary / categories / audience from its
  * contract files (Fold bindings are preserved — registerMemorySystem keeps
  * absent binding fields), then optionally discovers unregistered systems
- * across all known workspaces. Added after the 0.3.53 live run on ai.host.example.com,
+ * across all known workspaces. Added after the 0.3.53 live run on tenant-1a2b3c4e,
  * where the update note said "rescan" and no tool existed to do it.
  */
 export function createMemorySystemRescanTool() {

@@ -1,6 +1,6 @@
 # Triggers and providers
 
-This page explains how a [flow](https://docs.host.example.com/parts/flows/) starts when nobody presses Run. Flows are early access, and triggers are the part still settling: provider artefacts, for one, start on demand rather than being supervised back up after a restart.
+This page explains how a [flow](https://docs.1p.dev/parts/flows/) starts when nobody presses Run. Flows are early access, and triggers are the part still settling: provider artefacts, for one, start on demand rather than being supervised back up after a restart.
 
 One word does two jobs on this tree. An AI provider is a model vendor, described on [Models, providers and routing](../subsystems/models.md). A trigger provider, which this page means throughout, is a configured connection to one outside event source: one bot, one mailbox, one service's webhook endpoint.
 
@@ -93,5 +93,5 @@ Dashboard > Scheduled (`/cron`) carries a read-only Flow triggers panel: active 
 - [Flow tools and runtime methods](tools.md)
 - [Scheduling and webhooks](../subsystems/scheduling.md)
 - [Channels and communication](../subsystems/channels.md)
-- [Flows](https://docs.host.example.com/parts/flows/), the customer page this explains
-- [Set up a trigger](https://docs.host.example.com/guides/triggers/), the customer how-to
+- [Flows](https://docs.1p.dev/parts/flows/), the customer page this explains
+- [Set up a trigger](https://docs.1p.dev/guides/triggers/), the customer how-to

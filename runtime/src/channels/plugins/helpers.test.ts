@@ -124,7 +124,7 @@ describe("resolveChannelDefaultAccountId", () => {
   });
 
   it("treats a throw from defaultAccountId as 'no default' instead of propagating", () => {
-    // Regression for the runtime restart loop on ai.host.example.com (runtime 0.2.89):
+    // Regression for the runtime restart loop on tenant-1a2b3c4e (runtime 0.2.89):
     // the email plugin throws "no email accounts configured" instead of
     // returning undefined when there are no accounts. Periodic
     // channel-health-monitor snapshots fired this on a timer and the unhandled

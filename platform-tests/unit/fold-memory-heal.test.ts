@@ -1026,7 +1026,7 @@ describe("pendingFoldProjectForMemorySystem", () => {
 // ---------------------------------------------------------------------------
 // deleteFoldProjectForMemorySystem: the catalogue row goes with the project
 //
-// F11, ai.host.example.com 2026-09-04. Deleting a Memory Space with
+// F11, tenant-1a2b3c4e 2026-09-04. Deleting a Memory Space with
 // `delete_fold_project: true` removed the Fold project and left the
 // `fold_sources` row pointing at it. The row is protected from the
 // availability sweep only while the Space exists, so the delete manufactured a

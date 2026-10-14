@@ -1,6 +1,6 @@
 # Flowdown language reference
 
-This page lists every section, heading, field and construct a `FLOW.md` may contain, for the feature described in [Flows](https://docs.host.example.com/parts/flows/).
+This page lists every section, heading, field and construct a `FLOW.md` may contain, for the feature described in [Flows](https://docs.1p.dev/parts/flows/).
 
 Flows are early access. What follows is what the parser reads (`runtime/src/flowdown/lib/parser.ts`) and what the structural pass of the linter enforces (`runtime/src/flowdown/lib/pass1.ts`, driven by `flowdown/lint.ts` and by the runtime lint tool). Rule codes are given so you can look up the failure; the rules themselves are listed on [Flowdown lint rules](../reference/flowdown-lint-rules.md).
 
@@ -373,4 +373,4 @@ Tell the operator the status check failed and needs looking at by hand.
 - [Triggers and providers](triggers.md)
 - [Flow tools and runtime methods](tools.md)
 - [Flowdown lint rules](../reference/flowdown-lint-rules.md)
-- [Flows](https://docs.host.example.com/parts/flows/)
+- [Flows](https://docs.1p.dev/parts/flows/)

@@ -1035,7 +1035,7 @@ describe("createImageGenerateTool", () => {
     // The openai-codex shape: edit-capable, no resolution support. Before the
     // planRequest fix the pinned pre-flight validated the inferred resolution
     // as if the caller had requested it and threw "does not support resolution
-    // overrides." on calls that never passed one (ai.host.example.com, 2026-08-14).
+    // overrides." on calls that never passed one (tenant-1a2b3c4e, 2026-08-14).
     const pluginRegistry = createEmptyPluginRegistry();
     const editGenerate = vi.fn(async () => ({
       images: [{ buffer: Buffer.from("png-out"), mimeType: "image/png" }],

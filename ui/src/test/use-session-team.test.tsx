@@ -64,7 +64,7 @@ describe("useSessionTeam reads the gateway's answer", () => {
   it("asks for every helper on a bounded page, under its own cache key, for the strip", async () => {
     // The strip retires a day-old face to its "+N" list rather than dropping
     // it, so its read must reach past the gateway's same-day window; on
-    // ai.host.example.com at 0.3.246 the default read left the strip empty above a
+    // tenant-1a2b3c4e at 0.3.246 the default read left the strip empty above a
     // chat with twenty-seven helpers, none of them from that day.
     const request = vi.fn(async () => ({ ok: true, payload: { team } }));
     const { wrapper } = harness(request);

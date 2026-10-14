@@ -103,7 +103,7 @@ const loadLog = createSubsystemLogger("tools-load");
 /**
  * The one line that names the owner-only gate's inputs when it refuses a load.
  *
- * The 0.3.208 shakedown of ai.host.example.com watched `oc_cron` load and serve three
+ * The 0.3.208 shakedown of tenant-1a2b3c4e watched `oc_cron` load and serve three
  * calls at 08:51-08:53 and then answer `owner_only` at 08:57 -- same session,
  * same sender, no restart (abnormality 1). Neither log sink named what the gate
  * had been given, so the flip could not be attributed from the chair: the

@@ -106,7 +106,7 @@ describe("lexical resolution clamps every input into the root", () => {
 
   it("reads a backslash as a separator only where the OS does, and an empty path as the root", async () => {
     // This case used to pin the opposite: `a\b` folded to `a/b` on every
-    // platform. The 0.3.210 shakedown of ai.host.example.com (abnormality 4) found what
+    // platform. The 0.3.210 shakedown of tenant-1a2b3c4e (abnormality 4) found what
     // that costs on POSIX -- the fold renames the caller's file behind their
     // back, and the ACL in access.ts, which resolves the caller's spelling with
     // `path.resolve` and never folded, was left checking a different path from

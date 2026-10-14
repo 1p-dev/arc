@@ -610,7 +610,7 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   // There is no index report here any more (operator, 2026-09-04). It read
   // every fold-bound project's status and stats on EVERY boot to log one
   // line, and since #681 removed its reindex that line was all it produced —
-  // 54.4s of wall in the first minute after a roll on ai.host.example.com 0.3.188,
+  // 54.4s of wall in the first minute after a roll on tenant-1a2b3c4e 0.3.188,
   // read by nobody. The index state is answered on demand instead: the
   // Memories page's Rescan and the Fold health surfaces.
   // Delayed 10s so core-agent memory provisioning (500ms) and the fold

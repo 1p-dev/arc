@@ -139,7 +139,7 @@ export async function listPersistedAgentProfiles(env: NodeJS.ProcessEnv = proces
   // Several at a time, in directory order: one after another these were an
   // await per agent at boot, each waiting its turn on a loop the rest of the
   // boot was holding (agent-profile-hydration, 19 to 27 s of wall on
-  // ai.host.example.com, #878's boot).
+  // tenant-1a2b3c4e, #878's boot).
   const reads = await runTasksWithConcurrency({
     tasks: dirs.map((dir) => async (): Promise<AgentProfileRecord | null> => {
       try {

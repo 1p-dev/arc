@@ -90,7 +90,7 @@ V.10 is that invariant seen from the other side, and it is why the lane has no c
 | S.8 | A transcript that diverges from its agent record | surfaced as an error rather than swallowed |
 | S.9 | A probe chat with five short turns, then a manual `/compact` from the composer | the new `compaction` entry in the transcript has `fromHook: true` and `details.operationId`; `chat.reports.list` for the session holds a row whose `operationId` equals the completion marker's; the divider in the chat renders that summary, not "No compaction history is recorded" |
 
-S.9 is the one context-window reading a shakedown does take, because the manual path is a single turn and the fault it catches is silent (2026-09-13: every compaction on ai.host.example.com had been pi's own compactor, `fromHook: false`, because the safeguard default never reached the pinned runtime config). Automatic compaction and overflow stay out of scope.
+S.9 is the one context-window reading a shakedown does take, because the manual path is a single turn and the fault it catches is silent (2026-09-13: every compaction on tenant-1a2b3c4e had been pi's own compactor, `fromHook: false`, because the safeguard default never reached the pinned runtime config). Automatic compaction and overflow stay out of scope.
 
 Reading a whole transcript is expensive and privacy-sensitive. These probes stay on the bounded summary and targeted expansion; a full read needs the operator's explicit say-so for that read.
 

@@ -1,6 +1,6 @@
 # Coding harness
 
-This page explains the coding-agent half of [Build with it](https://docs.host.example.com/can-do/build-with-it/).
+This page explains the coding-agent half of [Build with it](https://docs.1p.dev/can-do/build-with-it/).
 
 Player One runs code work in one of three places. An ordinary agent turn runs in process on the embedded Pi runtime. A specialised external coding CLI runs as its own operating-system process, spoken to over the Agent Client Protocol (ACP). The bundled `claw` binary runs as a mirrored child process with no protocol at all. The word harness covers the second and third: a coding agent Player One drives rather than one it is.
 
@@ -86,4 +86,4 @@ Three limits matter on the outbound path. Attachments are not supported for `run
 - [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)
 - [Sessions and chat history](../runtime/sessions.md)
 - [The LLM endpoint](../reference/llm-endpoint.md)
-- Customer page: [Build with it](https://docs.host.example.com/can-do/build-with-it/)
+- Customer page: [Build with it](https://docs.1p.dev/can-do/build-with-it/)

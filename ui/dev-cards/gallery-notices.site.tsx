@@ -341,7 +341,7 @@ export const SITE_CASES: NoticeCase[] = [
             direction: "import",
             granteePeerId: "peer-1",
             publicationId: "",
-            askedOrigin: "https://studio-north.host.example.com",
+            askedOrigin: "https://studio-north.1p.dev",
             attempts: 1,
             maxAttempts: 5,
             createdAtMs: T,
@@ -351,7 +351,7 @@ export const SITE_CASES: NoticeCase[] = [
           hostName="Studio North"
           publication={LEDGER}
           now={T}
-          askedUrl="https://studio-north.host.example.com/a2a/agents/ledger"
+          askedUrl="https://studio-north.1p.dev/a2a/agents/ledger"
           shown={undefined}
           warning={undefined}
           busy={false}

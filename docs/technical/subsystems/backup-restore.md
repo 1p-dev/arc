@@ -1,6 +1,6 @@
 # Backup and restore
 
-This page explains how [Back up and move your data](https://docs.host.example.com/guides/backups/) works, and how the Backups page fits into [your installation](https://docs.host.example.com/parts/your-installation/).
+This page explains how [Back up and move your data](https://docs.1p.dev/guides/backups/) works, and how the Backups page fits into [your installation](https://docs.1p.dev/parts/your-installation/).
 
 Backups are page-first by design: the operator drives every export, move, import and Go live at Admin > Backups (`/admin/backups`), behind their password. Agents explain, diagnose and link, through the `backup-router` skill and the read-only `backup_status` tool (Agent skills and the status tool, below).
 
@@ -200,4 +200,4 @@ One searchable router and three children carry what an agent needs, and none of 
 - [Skills mechanism](../runtime/skills.md)
 - [Sessions and chat history](../runtime/sessions.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- [Back up and move your data](https://docs.host.example.com/guides/backups/)
+- [Back up and move your data](https://docs.1p.dev/guides/backups/)

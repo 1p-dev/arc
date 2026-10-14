@@ -1,6 +1,6 @@
 # Tools and tool policy
 
-This page explains the tool machinery behind [Agents](https://docs.host.example.com/parts/agents/): how a tool is defined, how the runtime decides which tools one agent can see and call in one session, and what `exec` may run once it is called.
+This page explains the tool machinery behind [Agents](https://docs.1p.dev/parts/agents/): how a tool is defined, how the runtime decides which tools one agent can see and call in one session, and what `exec` may run once it is called.
 
 ## What a tool is
 
@@ -138,4 +138,4 @@ An agent that needs more access asks instead. `permission_request` (`runtime/src
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Tools and toolsets reference](../reference/tools.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
-- Customer page: [Agents](https://docs.host.example.com/parts/agents/)
+- Customer page: [Agents](https://docs.1p.dev/parts/agents/)

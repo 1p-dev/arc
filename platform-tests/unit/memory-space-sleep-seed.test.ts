@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
  *
  * That procedure left a trigger on the registry that pins every
  * `memory_systems.sleep_enabled` to 0. Easy seeded a new Space's coordinator
- * row from that mirror, so on ai.host.example.com every new Space started with sleep
+ * row from that mirror, so on tenant-1a2b3c4e every new Space started with sleep
  * off although `memory_system_create` wrote `enabled: true` (the v0.3.280 and
  * v0.3.282 shakedowns). Real registry, real easy.db, the trigger exactly as
  * it is installed on the tenant.

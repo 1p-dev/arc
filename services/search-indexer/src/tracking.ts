@@ -708,7 +708,7 @@ function pruneOldRuns(db: Database, keepLatest: number): void {
   // replace runs that completes around it, so retention-by-recency would delete its row
   // mid-run: status stops showing the sweep, and its eventual completeRun updates a row
   // that no longer exists -- the run (and any failure it records) vanishes without trace.
-  // Observed live on ai.host.example.com 2026-08-17: full run 60c85088 was invisible to two
+  // Observed live on tenant-1a2b3c4e 2026-08-17: full run 60c85088 was invisible to two
   // separate status observers and its "socket hang up" failure left no record.
   //
   // The keep-set is built from FINISHED rows only. Retention is a budget for the runs a

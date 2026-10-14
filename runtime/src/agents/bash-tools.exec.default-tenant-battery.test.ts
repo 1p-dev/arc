@@ -2,7 +2,7 @@
  * The battery: a provisioned tenant, three entry points, and what a command
  * actually meets on each of the two exec routes that tenant has.
  *
- * The 2026-09-07 incident on ai.host.example.com (chat `agent:main:aa:27d393f1`) spent
+ * The 2026-09-07 incident on tenant-1a2b3c4e (chat `agent:main:aa:27d393f1`) spent
  * about a fifth of its tool calls on the environment. Thirteen exec approval
  * cards were raised in front of an operator who had asked for none; ten expired
  * at 120 s and their commands were dropped unrun. Nothing had been configured

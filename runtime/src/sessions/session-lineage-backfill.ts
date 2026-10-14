@@ -34,7 +34,7 @@ function teamLeadKeyOf(sessionKey: string, entry: Parameters<typeof leadKeyOf>[0
  * earlier sweep got wrong.
  *
  * New chats are stamped at spawn, so this exists only for the rows already in a
- * tenant's store. ai.host.example.com alone holds thousands of job and passthrough
+ * tenant's store. tenant-1a2b3c4e alone holds thousands of job and passthrough
  * chats, so the shape of this matters more than its speed: it runs in bounded
  * chunks with a yield between them, off the boot path, and keeps a restart-safe
  * cursor, so a tenant restarting mid-backfill resumes rather than starting over
@@ -54,7 +54,7 @@ const log = createSubsystemLogger("session-lineage-backfill");
 // v2: the sweep walks every namespace of the shared store, one cursor per
 // namespace. v1 (0.3.238) walked the default agent's namespace only and wrote
 // its done marker, so on a multi-agent install every helper spawned by another
-// agent stayed a depth-0 chat and the strip showed no team (ai.host.example.com: 26 of
+// agent stayed a depth-0 chat and the strip showed no team (tenant-1a2b3c4e: 26 of
 // a chat's 27 helpers, across 9 namespaces).
 // v3: a lead is looked up across the whole store, not only in the chunk in
 // hand, and a filled row the chain disproves is corrected. v2 rooted a chat at
@@ -398,7 +398,7 @@ export function backfillChatKindsChunk(params: {
  * Reclassify every row's kind, in chunks, yielding between them.
  *
  * It was one statement over the whole table, on the argument that string
- * functions over a column already in memory are milliseconds. On ai.host.example.com it
+ * functions over a column already in memory are milliseconds. On tenant-1a2b3c4e it
  * reclassified 1,345 rows in 612 ms and the event loop was measured blocked for
  * 821 ms across it: one statement is one synchronous step whatever it is doing
  * inside, and a tenant's boot felt every millisecond of it. It now yields on the

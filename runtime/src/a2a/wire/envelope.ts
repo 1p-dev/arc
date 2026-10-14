@@ -57,7 +57,7 @@ export const A2A_EASY_WIRE_MIN_READABLE_VERSION = 1;
  * on a later dialect advertises a URI this build simply does not recognise and
  * the exchange falls back to plain A2A rather than to a half-shared vocabulary.
  */
-export const A2A_EASY_CARD_EXTENSION_URI = "https://host.example.com/a2a/ext/conversation/v1";
+export const A2A_EASY_CARD_EXTENSION_URI = "https://1p.dev/a2a/ext/conversation/v1";
 
 /**
  * The causal chain, so a remote loop is bounded like a local one.

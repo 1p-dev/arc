@@ -17,7 +17,7 @@ vi.mock("../../runtime/src/sessions/session-files.js", async (importOriginal) =>
 import { getSessionContextUsage, recordSessionCompactionPolicy } from "../../runtime/src/sessions/context-usage.js";
 
 /**
- * Operator's confirmed bug on ai.host.example.com (session eecaa2c6, 2026-08-21): the
+ * Operator's confirmed bug on tenant-1a2b3c4e (session eecaa2c6, 2026-08-21): the
  * context-usage dialog showed 621k / 372k = 100%. The count (637,601) was
  * measured on anthropic/claude-opus-5 (`usageModel`, contextTokens 1,000,000
  * recorded with it) but the denominator was the OVERRIDE model's window

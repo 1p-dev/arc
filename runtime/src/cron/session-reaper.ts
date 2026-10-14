@@ -226,7 +226,7 @@ export async function sweepCronRunSessions(params: {
     const batch = expired.slice(0, MAX_PRUNE_PER_SWEEP);
 
     // Dry run is the DEFAULT until the coordinator has read these lines off mai
-    // and ai.host.example.com. `force` does not override it; only the config knob does.
+    // and tenant-1a2b3c4e. `force` does not override it; only the config knob does.
     const apply = params.cronConfig?.sessionRetentionApply === true;
     if (params.dryRun || !apply) {
       const summary =

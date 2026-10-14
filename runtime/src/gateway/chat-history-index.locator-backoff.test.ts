@@ -15,7 +15,7 @@ import { resetCompactionReportsStoreForTest } from "./compaction-reports-store.j
 /**
  * #679. The locator catch-up loop fired every second for ever, and each firing
  * pays for picking a candidate: a scan of `session_locator_state`, two joins and
- * a temp-b-tree sort. On the ai.host.example.com tenant (7.4k sessions, no traffic) the
+ * a temp-b-tree sort. On the tenant-1a2b3c4e tenant (7.4k sessions, no traffic) the
  * two lanes were 68% of the whole gateway's non-idle CPU, and the promotion they
  * look for was already complete, so every one of those scans found nothing.
  *

@@ -819,7 +819,7 @@ CHECKERS.C3 = (flow) => {
 // (`operator_notify`) requires an explicit `channel` field when the
 // runtime has more than one channel adapter configured, and otherwise
 // fails dispatch with "Channel is required when multiple channels are
-// configured". Real failure mode caught on ai.host.example.com 2026-05-31 —
+// configured". Real failure mode caught on tenant-1a2b3c4e 2026-05-31 —
 // every hourly run of zendesk-draft-replies died on this for ~6 days.
 const NOTIFY_OPERATOR_RE = /\b(?:notify|warn|ping|alert)\s+(?:the\s+)?operator\b|\boperator[\s_-]?notification\b/i;
 

@@ -231,7 +231,7 @@ export interface SessionContextUsage {
    * its recorded runner policy when it matches that pair, else the session's
    * recorded `contextTokens` (written with the same snapshot). Only entries
    * without provenance fall back to the dispatch model's window (operator's
-   * ai.host.example.com bug, 2026-08-21: a count measured on Opus 5 was divided by the
+   * tenant-1a2b3c4e bug, 2026-08-21: a count measured on Opus 5 was divided by the
    * override model's window and showed 100%).
    */
   contextWindow: number | null;

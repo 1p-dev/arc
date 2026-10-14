@@ -15,7 +15,7 @@ import { clearRuns, createRun } from "../../runtime/src/flowdown/store/runs.js";
 /**
  * A build has to be removable by a supported path.
  *
- * The full shakedown of ai.host.example.com (2026-09-04, finding F2) proved the trap end
+ * The full shakedown of tenant-1a2b3c4e (2026-09-04, finding F2) proved the trap end
  * to end: with the run history present `flow.builds.cleanup` skips the probe's
  * build `referenced_by_run`; after `flow.runs.clear` it skips
  * `retained_latest_build`; and `keepLatestPerFlow: 0` cannot help because the

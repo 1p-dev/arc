@@ -382,7 +382,7 @@ describe("the summary tells overlapping spans from sequential ones", () => {
  * The `[core-boot]` marks ride in the summary (restoring them after they went
  * silent in 0.3.253). They print as lines only with EASY_BOOT_MARKS=1, and
  * nothing else carried them, so no boot said where the window between process
- * start and the first plugin went: ~11 s unattributed on ai.host.example.com at
+ * start and the first plugin went: ~11 s unattributed on tenant-1a2b3c4e at
  * 0.3.258. They are recorded on every boot and the summary prints them as ONE
  * line, which keeps the one-record summary of #824, under the `[core-boot]`
  * prefix: 0.3.259 printed them as `[boot] core marks`, and a reader counting
@@ -704,7 +704,7 @@ describe("the steps that are open right now", () => {
 
 describe("readiness waits for the boot steps to close (#878)", () => {
   // The gateway wrote its readiness marker when the model catalogue loaded,
-  // and on ai.host.example.com at 0.3.258 the boot's own steps ran on for 27 s after
+  // and on tenant-1a2b3c4e at 0.3.258 the boot's own steps ran on for 27 s after
   // that, with the loop blocked for 200 to 1700 ms at a time. Kubernetes
   // routed on the marker and both WebSocket connects in that window timed out
   // at 10 s. The warm-up now waits here before it writes the marker.
@@ -815,7 +815,7 @@ describe("after boot winds down", () => {
   // The profiler stops 30s after gateway-warmup reports ready. Everything the
   // runtime does from then on runs through the same wrappers, so stopping is
   // what keeps them free -- and it is also what made a delayed boot step
-  // invisible. On ai.host.example.com 0.3.187 the `[boot] start` lines stopped at
+  // invisible. On tenant-1a2b3c4e 0.3.187 the `[boot] start` lines stopped at
   // 16:17:54, the report was last written at 16:18:01, and the
   // fold-heal:source-availability sweep ran at 16:18:11: it marked six rows in
   // the database with no start line, no done line and no span in the JSON.

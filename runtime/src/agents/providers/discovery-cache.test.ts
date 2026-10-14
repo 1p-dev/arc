@@ -153,7 +153,7 @@ describe("provider discovery cache", () => {
   });
 
   // ── Refused-credential back-off (shakedown F4) ────────────────────────────
-  // On ai.host.example.com `moonshot-kimi-api` answered 401 to a discovery fetch every
+  // On tenant-1a2b3c4e `moonshot-kimi-api` answered 401 to a discovery fetch every
   // 30-40 seconds for a whole run: the refresh caches only a non-empty result,
   // so a refused provider stayed permanently "uncached" and the short cold-cache
   // window re-fetched it for ever. These pin the bound, not the log line.

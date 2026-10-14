@@ -1319,7 +1319,7 @@ export type PromptConfigBootOutcome = {
  * It was two boot steps and four reads per agent. `prompt-mode:enforce` read
  * every file for the mode, in one of the two boot-task slots, and core agent
  * provisioning waited behind it for that slot and then read every file three
- * more times, one strip at a time and one agent after another: on ai.host.example.com
+ * more times, one strip at a time and one agent after another: on tenant-1a2b3c4e
  * at 0.3.269, 3.6 s of enforcement and then 12.1 s of provisioning, the last
  * boot step to close before readiness. The rules are the ones the separate
  * steps applied; `stripDeprecated*FromConfig` below apply them one at a time.

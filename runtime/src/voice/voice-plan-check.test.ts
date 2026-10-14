@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Whether an ElevenLabs plan lets a voice speak through the API, read from the
  * plan's tier and the voice's category. The shapes are the ones ElevenLabs
- * answered ai.host.example.com's free account with on 2026-10-03: the agent's voice
+ * answered tenant-1a2b3c4e's free account with on 2026-10-03: the agent's voice
  * "Nina" (a Voice Library voice) reads as category `professional`, Alice as
  * `premade`, and the subscription as tier `free`.
  */

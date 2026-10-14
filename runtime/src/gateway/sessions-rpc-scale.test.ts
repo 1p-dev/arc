@@ -34,7 +34,7 @@ import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
  * The three readers used to materialise every row of `sessions.db`, JSON-parse
  * it and canonicalise it per agent, synchronously on the event loop, to answer
  * requests that return a page or one row (about 600 ms at 7,000 sessions on
- * ai.host.example.com). These tests seed 10,000 sessions across three agents and assert
+ * tenant-1a2b3c4e). These tests seed 10,000 sessions across three agents and assert
  * three things per RPC: the answer is the same as the pre-change implementation
  * on the same fixture, the call is under the wall-time budget, and no whole-map
  * read is observed.
@@ -750,7 +750,7 @@ describe("the key point filter", () => {
  * #735: the callers the three RPCs left behind, on the same 10,002-row fixture.
  *
  * #727 took the whole store away from `sessions.list`, `sessions.resolve` and
- * `sessions.usage`, and the burst that remained on ai.host.example.com -- eight to nine
+ * `sessions.usage`, and the burst that remained on tenant-1a2b3c4e -- eight to nine
  * `read-all:main` holds of 140 to 370 ms, arriving together five minutes after
  * every boot -- belonged to everything else: a cron sweep, a tool-policy lookup,
  * a transcript-path walk, a legacy-key resolution.

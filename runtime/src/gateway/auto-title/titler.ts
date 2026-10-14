@@ -6,7 +6,7 @@
  * key and listened to the global `agent` websocket stream for that run's text.
  * The 2026-08-21 broadcast-leak fix stopped publishing passthrough runs to
  * operator sockets, so from that day the hook heard nothing, timed out after
- * fifteen seconds and saved nothing. On ai.host.example.com, of the last two hundred
+ * fifteen seconds and saved nothing. On tenant-1a2b3c4e, of the last two hundred
  * chats not one operator chat carried an `auto` title.
  *
  * It was fragile before it was broken, and that is the part worth not
@@ -98,7 +98,7 @@ const MAX_TOKENS = 512;
  *
  * The "Chat titles" rule is a list because its first model may not be able to
  * serve this install, and a title that only ever asked the first one failed the
- * same way on every attempt until the ceiling, in silence (ai.host.example.com at
+ * same way on every attempt until the ceiling, in silence (tenant-1a2b3c4e at
  * 0.3.248: the rule led with a model that produced nothing, its second would
  * have served). Three, so a broken rule costs three small calls and not the
  * whole catalogue.

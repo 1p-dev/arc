@@ -68,11 +68,11 @@ describe("message hook mappers", () => {
     function makeEmailCtx(overrides: Partial<FinalizedMsgContext> = {}): FinalizedMsgContext {
       return makeInboundCtx({
         From: "alice@example.com",
-        To: "support@host.example.com",
+        To: "support@1p.dev",
         Provider: "email",
         Surface: "email",
         OriginatingChannel: "email",
-        OriginatingTo: "support@host.example.com",
+        OriginatingTo: "support@1p.dev",
         SenderId: "alice@example.com",
         GroupSubject: undefined,
         GroupChannel: undefined,
@@ -84,7 +84,7 @@ describe("message hook mappers", () => {
       const canonical = deriveInboundMessageHookContext(makeEmailCtx());
 
       expect(canonical.conversationId).toBe("alice@example.com");
-      expect(canonical.conversationId).not.toBe("support@host.example.com");
+      expect(canonical.conversationId).not.toBe("support@1p.dev");
     });
 
     it("keeps the raw origin target on the payload so nothing is lost", () => {
@@ -92,8 +92,8 @@ describe("message hook mappers", () => {
       // conversation binding changes.
       const canonical = deriveInboundMessageHookContext(makeEmailCtx());
 
-      expect(canonical.originatingTo).toBe("support@host.example.com");
-      expect(canonical.to).toBe("support@host.example.com");
+      expect(canonical.originatingTo).toBe("support@1p.dev");
+      expect(canonical.to).toBe("support@1p.dev");
     });
 
     it("scopes the conversation per correspondent rather than per mailbox", () => {

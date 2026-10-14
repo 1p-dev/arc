@@ -1,6 +1,6 @@
 # Channels and communication
 
-This page explains how [Channels and communication](https://docs.host.example.com/parts/channels/) works.
+This page explains how [Channels and communication](https://docs.1p.dev/parts/channels/) works.
 
 A channel moves messages in two directions and the two are different machinery. Inbound, a message arriving on Telegram or in a mailbox becomes a turn of an agent session. Outbound, the operator channel reaches someone who is not watching a chat window and matches their reply back to whatever asked.
 
@@ -91,4 +91,4 @@ Everything the gateway delivers to Slack goes through the Slack plugin's outboun
 - [Site Assist](site-assist.md)
 - [UI cards](ui-cards.md), for how a card is projected to Telegram with buttons
 - [Triggers and providers](../flowdown/triggers.md)
-- Customer page: [Channels and communication](https://docs.host.example.com/parts/channels/)
+- Customer page: [Channels and communication](https://docs.1p.dev/parts/channels/)

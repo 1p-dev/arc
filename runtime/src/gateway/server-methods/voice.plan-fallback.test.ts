@@ -1,7 +1,7 @@
 /**
  * A live call whose ElevenLabs voice the account's plan refuses.
  *
- * On ai.host.example.com (v0.3.285, a free ElevenLabs plan) agent main's voice was a
+ * On tenant-1a2b3c4e (v0.3.285, a free ElevenLabs plan) agent main's voice was a
  * Voice Library voice. ElevenLabs' streaming socket answered every reply with
  * no audio and no error, so the call was silent and nothing told the caller
  * or the operator. The call now starts on the house voice (a premade voice

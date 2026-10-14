@@ -1,7 +1,7 @@
 /**
  * What a concurrent burst HOLDS, as a lane.
  *
- * On 2026-09-06 the 0.3.195 shakedown of ai.host.example.com took the tenant pod out
+ * On 2026-09-06 the 0.3.195 shakedown of tenant-1a2b3c4e took the tenant pod out
  * for five minutes: the kubelet evicted it for node memory pressure with
  * `Container agency-agent was using 4426160Ki, request is 1536Mi`. The
  * container's own cgroup limit is 6 GiB and the node's allocatable memory is

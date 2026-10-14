@@ -410,7 +410,7 @@ describe("POST /tools/invoke", () => {
   });
 
   it("refuses a body that carries the input as `arguments` instead of `args`", async () => {
-    // [BEHAVIOUR, ai.host.example.com 0.3.219 shakedown A11] The wrong key ran the
+    // [BEHAVIOUR, tenant-1a2b3c4e 0.3.219 shakedown A11] The wrong key ran the
     // tool with an empty input and said nothing.
     allowAgentsListForMain();
     const res = await postToolsInvoke({

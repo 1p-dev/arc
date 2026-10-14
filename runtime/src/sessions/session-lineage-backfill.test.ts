@@ -443,7 +443,7 @@ describe("lineage backfill", () => {
 
   it("reclassifies the 10k fixture a chunk at a time, never the whole table in one step", async () => {
     // This was one UPDATE over the whole table, defended as "milliseconds on a
-    // tenant-sized store". On ai.host.example.com it reclassified 1,345 rows in 612 ms
+    // tenant-sized store". On tenant-1a2b3c4e it reclassified 1,345 rows in 612 ms
     // and the gateway logged `[event-loop] blocked for 821ms` across it: one
     // statement is one synchronous step whatever it does inside.
     //
@@ -611,7 +611,7 @@ describe("every namespace of the shared store", () => {
     return path.join(stateDir, "agents", OTHER_AGENT, "sessions", "sessions.json");
   }
 
-  it("projects a helper another agent owns, whose lead lives in the main namespace (ai.host.example.com, 0.3.238)", async () => {
+  it("projects a helper another agent owns, whose lead lives in the main namespace (tenant-1a2b3c4e, 0.3.238)", async () => {
     seed({ [LEAD_KEY]: entry() });
     fs.mkdirSync(path.dirname(otherStorePath()), { recursive: true });
     fs.writeFileSync(otherStorePath(), JSON.stringify({ [OTHER_HELPER_KEY]: entry({ spawnedBy: LEAD_KEY }) }), "utf8");

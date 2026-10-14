@@ -234,7 +234,7 @@ describe("startEventLoopMonitor", () => {
   });
 
   it("names the periodic timer whose synchronous tick held the loop", () => {
-    // The reading this lane exists for. ai.host.example.com on 0.3.213 blocked for
+    // The reading this lane exists for. tenant-1a2b3c4e on 0.3.213 blocked for
     // 205-453 ms on a strict 30 second cadence at 32 and 2 seconds past each
     // minute, at 46-96 per cent CPU, and every one of those lines named nothing:
     // `recordLoopHolder` had two call sites in the whole runtime and neither was
@@ -319,7 +319,7 @@ describe("startEventLoopMonitor", () => {
 
   it("separates a block that burned CPU from one that was merely waited through", () => {
     // The reason this clause exists. Across the 0.3.210 shakedown of
-    // ai.host.example.com and the mai int-4..int-8 probes, 219 of 222 blocked lines on
+    // tenant-1a2b3c4e and the mai int-4..int-8 probes, 219 of 222 blocked lines on
     // the tenant and 78 of 78 on mai named neither a lane nor a section, and
     // three investigations could not say whether the process had been busy or
     // idle through them -- a distinction that decides whether the next reader

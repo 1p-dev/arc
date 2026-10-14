@@ -17,7 +17,7 @@ import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.
 import { installToolResultContextGuard } from "./tool-result-context-guard.js";
 
 /**
- * The 0.3.193 shakedown of ai.host.example.com reported team-chat messages "delivered
+ * The 0.3.193 shakedown of tenant-1a2b3c4e reported team-chat messages "delivered
  * with an empty body", five times in five sessions (N5). Nothing was delivered
  * empty: the driver's own transcript holds NO record at either of the two
  * moments it reported one. What the model was handed was the runtime's own

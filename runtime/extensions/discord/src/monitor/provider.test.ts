@@ -665,7 +665,7 @@ describe("monitorDiscordProvider", () => {
 
 describe("Discord skill commands are decided off the start path (#882)", () => {
   // The start path listed every agent's skills synchronously: 2.3 s holding
-  // the loop during ai.host.example.com's boot, for 197 commands against Discord's
+  // the loop during tenant-1a2b3c4e's boot, for 197 commands against Discord's
   // 100, and the skill commands were then thrown away. It now registers the
   // set the last boot decided and never reads the skills.
   let stateDir: string;

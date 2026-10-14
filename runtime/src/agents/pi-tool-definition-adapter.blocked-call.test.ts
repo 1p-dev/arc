@@ -5,7 +5,7 @@
  * that outcome used to be thrown as a plain Error. The tool boundary reads a
  * plain Error as a fault: it logs the line at error, builds an unmarked failure
  * envelope, and the save_memory nudge renders on it. The 0.3.244 shakedown of
- * ai.host.example.com watched that on every call the breaker blocked after a
+ * tenant-1a2b3c4e watched that on every call the breaker blocked after a
  * `tools_load` loop (abnormality 4): "distil the failure ... call
  * save_memory({ skill, lesson })" on each result, and the MANDATORY save
  * warning re-armed in the next prompt -- an instruction to write a durable

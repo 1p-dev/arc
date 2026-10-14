@@ -1,6 +1,6 @@
 # Memory overview
 
-This page explains how [Memory](https://docs.host.example.com/parts/memory/) works, and is the technical counterpart to [Memory, explained](https://docs.host.example.com/working/memory/).
+This page explains how [Memory](https://docs.1p.dev/parts/memory/) works, and is the technical counterpart to [Memory, explained](https://docs.1p.dev/working/memory/).
 
 It answers one question: why does an agent recall a fact from three weeks ago when the model retains nothing between turns? Nothing is stored in the model. A note is written to a file, indexed for meaning, found by a later search and put back into a prompt:
 
@@ -86,5 +86,5 @@ Spaces are created and connected by asking the assistant, whose `memory_system_*
 - [Skills mechanism](../runtime/skills.md)
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Models, providers and routing](../subsystems/models.md)
-- [Memory, explained](https://docs.host.example.com/working/memory/)
-- [Memory](https://docs.host.example.com/parts/memory/)
+- [Memory, explained](https://docs.1p.dev/working/memory/)
+- [Memory](https://docs.1p.dev/parts/memory/)

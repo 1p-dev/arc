@@ -16,7 +16,7 @@ import {
   riderWorkspaceFileUrl,
 } from "@/lib/rider-preview";
 
-const BASE = "https://mai.host.example.com";
+const BASE = "https://mai.1p.dev";
 
 function workspaceFile(path: string, mimeType?: string) {
   return { kind: "workspace" as const, workspaceId: "ws-1", path, mimeType };

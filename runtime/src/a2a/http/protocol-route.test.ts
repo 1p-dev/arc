@@ -613,7 +613,7 @@ describe("the agent card", () => {
     };
     expect(card.capabilities?.streaming).toBe(true);
     expect(card.capabilities?.pushNotifications).toBe(true);
-    expect(card.capabilities?.extensions?.[0]?.uri).toBe("https://host.example.com/a2a/ext/conversation/v1");
+    expect(card.capabilities?.extensions?.[0]?.uri).toBe("https://1p.dev/a2a/ext/conversation/v1");
     expect(card.supportedInterfaces?.[0]?.protocolBinding).toBe("JSONRPC");
     expect(card.supportedInterfaces?.[0]?.url).toBe(harness.agentUrl());
     // ONE skill, on the wire as well as in the builder. A2A 1.0 section 5.7

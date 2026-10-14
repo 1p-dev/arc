@@ -198,7 +198,7 @@ describe("model switch attribution (#331)", () => {
 });
 
 describe("dropThinkingLevelDisplacedByPromotion", () => {
-  // ai.host.example.com 0.3.238, shakedown item 12: the level was typed into the same
+  // tenant-1a2b3c4e 0.3.238, shakedown item 12: the level was typed into the same
   // sessions.patch that set the pin (so it reads back with source "session"),
   // the pinned provider was not connected, and after the promotion wrote the
   // substitute into the selection the level stayed put -- every later turn ran

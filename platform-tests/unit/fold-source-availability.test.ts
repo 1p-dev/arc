@@ -4,7 +4,7 @@
  *
  * The reproduction is the issue's own fixture: two discovered sources on one
  * endpoint, one of which vanishes from the endpoint between two sweeps. On
- * ai.host.example.com nine of 55 rows were in that state, and linking one of them put
+ * tenant-1a2b3c4e nine of 55 rows were in that state, and linking one of them put
  * `[fold:roll-check-probe] error: Fold API POST /projects/e1e9b993-.../search
  * failed (404)` on every context_search the project ran.
  *

@@ -1,6 +1,6 @@
 # Managed browser
 
-This page explains the machinery behind [Log in for it once, let it work from then on](https://docs.host.example.com/recipes/browser-login/) and the secure browser window described in [The preview pane](https://docs.host.example.com/parts/preview-pane/).
+This page explains the machinery behind [Log in for it once, let it work from then on](https://docs.1p.dev/recipes/browser-login/) and the secure browser window described in [The preview pane](https://docs.1p.dev/parts/preview-pane/).
 
 ## The idea the rest follows from
 
@@ -98,4 +98,4 @@ The page is monitoring, not control: the tool's `sessions` and `stop` actions re
 - [Projects](projects.md), which own the bindings and the default, and [Sandboxed agents](sandbox.md), for the host-browser policy gate.
 - [Resource awareness](resources.md), for the governor postures the pressure tier reads.
 - [Vault](vault.md), [Tools and tool policy](../runtime/tools.md) and [Sessions and chat history](../runtime/sessions.md).
-- [Log in for it once, let it work from then on](https://docs.host.example.com/recipes/browser-login/) and [The preview pane](https://docs.host.example.com/parts/preview-pane/), the customer pages this explains.
+- [Log in for it once, let it work from then on](https://docs.1p.dev/recipes/browser-login/) and [The preview pane](https://docs.1p.dev/parts/preview-pane/), the customer pages this explains.

@@ -1,6 +1,6 @@
 # Auth, devices and API keys
 
-This page explains how [Your installation](https://docs.host.example.com/parts/your-installation/) works out who is calling.
+This page explains how [Your installation](https://docs.1p.dev/parts/your-installation/) works out who is calling.
 
 Three very different callers reach the same runtime: a browser with the web UI open, a paired device such as a companion app or the command line, and an external application calling the LLM endpoint over plain HTTP. Each proves itself differently, is stored and revoked elsewhere, and ends up entitled to a different set of calls. This page answers what the proof is in each case, and what it buys.
 
@@ -147,4 +147,4 @@ Role sits above scope. A short list of methods is node-only and refused to opera
 - [Vault](../subsystems/vault.md)
 - [Self-hosting](../operate/self-hosting.md)
 - [Providers](../operate/providers.md), for signing in to a model provider's account
-- Customer page: [Your installation](https://docs.host.example.com/parts/your-installation/)
+- Customer page: [Your installation](https://docs.1p.dev/parts/your-installation/)

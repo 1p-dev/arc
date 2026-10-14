@@ -27,7 +27,7 @@ import type { QueuedSessionInput } from "./types.js";
  *
  * `759067168` made a teammate reply steer-eligible and chained the interrupt
  * workers for one session so two replies could not reach the model out of rowid
- * order. On ai.host.example.com the case under test was FOUR teammate messages into one
+ * order. On tenant-1a2b3c4e the case under test was FOUR teammate messages into one
  * receiver -- three tasks, then the marker -- and the receiver reported that ALL
  * of them arrived as mid-turn injections, "turn 4 by reply count, one run by
  * execution". So the marker was never behind a queue of TURNS: it was behind

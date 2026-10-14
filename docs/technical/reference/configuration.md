@@ -1272,4 +1272,4 @@ Generated from `runtime/src/config/schema.base.generated.ts` at commit `d5072acf
 - [Vault](../subsystems/vault.md)
 - [Channels and communication](../subsystems/channels.md)
 - [Self-hosting](../operate/self-hosting.md)
-- [Your installation](https://docs.host.example.com/parts/your-installation/)
+- [Your installation](https://docs.1p.dev/parts/your-installation/)

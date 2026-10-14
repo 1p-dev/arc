@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * A paging bound the caller can trust, and ONE contract for every caller.
  *
- * The 0.3.210 shakedown of ai.host.example.com (abnormality 5) called
+ * The 0.3.210 shakedown of tenant-1a2b3c4e (abnormality 5) called
  * `flow_runs_list({limit: -5})` and got `ok`. The store folds a non-positive
  * limit to 1 (`Math.min(Math.max(limit ?? 50, 1), 500)`), so the call served a
  * single row and said nothing about the number it had been handed: the caller

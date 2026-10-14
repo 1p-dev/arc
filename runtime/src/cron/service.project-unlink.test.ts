@@ -1,7 +1,7 @@
 /**
  * A schedule that goes takes its Project membership with it.
  *
- * Abnormality 3 of the 0.3.208 shakedown of ai.host.example.com: Testing's
+ * Abnormality 3 of the 0.3.208 shakedown of tenant-1a2b3c4e: Testing's
  * `counts.scheduled_task` went 0 -> 3 in one run and stayed there. Three jobs
  * were gone from `cron.list` and three membership rows still named them --
  * two of them self-deleted one-shots, one removed through the RPC. Only the

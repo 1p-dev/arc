@@ -215,7 +215,7 @@ describe("the shipped boot order (source pin)", () => {
  * existing the moment the husk was removed. Every boot since prints
  * "Invalid config ... plugin path not found".
  *
- * The repair is a RENAME, not a drop. The 2026-09-01 ai.host.example.com post-mortem
+ * The repair is a RENAME, not a drop. The 2026-09-01 tenant-1a2b3c4e post-mortem
  * is explicit that dropping a load path merely because it fails to resolve
  * would silently delete a customer's plugin registration, so the reconcile
  * repoints only an entry that is gone AND carries an `easyclaw` segment AND

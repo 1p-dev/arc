@@ -544,7 +544,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           throw signal.reason instanceof Error ? signal.reason : new Error("session input service stopped");
         }
         // From here the turn exists but is invisible: `runFromStoredAuthority`
-        // spends its prepare (100-500 ms on ai.host.example.com) before anything reaches
+        // spends its prepare (100-500 ms on tenant-1a2b3c4e) before anything reaches
         // the session lane or the run registry. The service hands this session's
         // ordering slot back at `onDispatchStart`, so without this mark the next
         // row would read a quiet lane, refuse to arm and race a competing turn

@@ -55,7 +55,7 @@ British English across the repository, with one exception: code, comments and do
 
 Player One is growing a maintainer team slowly and deliberately. Being a maintainer is a responsibility, not a title: it means triaging issues, reviewing pull requests and keeping the project moving, consistently.
 
-If you have landed pull requests here and want to do more, email hello@host.example.com with links to your pull requests on Player One, links to other open-source work you maintain or contribute to, your GitHub handle, a short introduction covering your background and the areas you care about, and how much time you can realistically give. Engineering, documentation and community work all count. Allow a few weeks for a reply.
+If you have landed pull requests here and want to do more, email hello@1p.dev with links to your pull requests on Player One, links to other open-source work you maintain or contribute to, your GitHub handle, a short introduction covering your background and the areas you care about, and how much time you can realistically give. Engineering, documentation and community work all count. Allow a few weeks for a reply.
 
 ## Licence
 

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 /**
  * Guard for the gateway's EAGER module graph: everything `import("../gateway-cli.js")`
  * (the `cli-subcli(gateway)` boot step, `cli/program/register.subclis.ts`) loads and
- * evaluates before the gateway can log, listen or become ready. On ai.host.example.com
+ * evaluates before the gateway can log, listen or become ready. On tenant-1a2b3c4e
  * (v0.3.270, a contended Kubernetes node) that step took 11.3 s of a 32 s boot; on a dev
  * box it is about 3 s, and the tenant multiplies it by about four.
  *

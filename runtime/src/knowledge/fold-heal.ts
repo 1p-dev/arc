@@ -24,7 +24,7 @@
  * `runFoldIndexReport` used to, on every boot: it read each fold-bound
  * project's status and stats and logged a line for each reading that had
  * changed. Once #681 (below) took away its reindex, that line was its whole
- * output and nothing consumed it, while on ai.host.example.com 0.3.188 the step spent
+ * output and nothing consumed it, while on tenant-1a2b3c4e 0.3.188 the step spent
  * 54.4s of wall in the first minute after a roll earning it. Removed. The
  * index state is read ON DEMAND, by whoever is asking: the Memories page's
  * Rescan (`memory_systems.scan`, the `memory_system_rescan` tool), the Fold
@@ -57,7 +57,7 @@ type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
 /** Bump to ship a new one-time heal pass to every instance on the next roll.
  *  v2: re-run after the listProjects pagination fix — v1's orphan sweep only
- *  saw fold's first page (20 of 39 on ai.host.example.com) and missed duplicate
+ *  saw fold's first page (20 of 39 on tenant-1a2b3c4e) and missed duplicate
  *  projects beyond it (old `main-mem`/`general-mem` twins).
  *  v3: workspace-corpus dead-binding heal (stale `workspaces.foldProjectId`
  *  rows 404 on every boot probe and fool the auto-attach into thinking the

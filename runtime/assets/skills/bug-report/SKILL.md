@@ -36,7 +36,7 @@ If the boundary, report type or safe level of detail is unclear, load `bug-repor
 
 ## Update gate for fault reports
 
-Once the scope gate confirms a possible Player One fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.host.example.com/updates**, and check whether a Player One update is available. Explain that the support team can only support faults on the latest version offered there because Player One changes quickly. You cannot tell what the latest Player One version is from the running component version, memory or release notes.
+Once the scope gate confirms a possible Player One fault, make the operator's confirmation that their installation is current the first reporting step. Unless they have already confirmed it, ask them to open their Admin panel, usually at **https://my.1p.dev/updates**, and check whether a Player One update is available. Explain that the support team can only support faults on the latest version offered there because Player One changes quickly. You cannot tell what the latest Player One version is from the running component version, memory or release notes.
 
 Ask the operator to confirm one of these outcomes: the Admin panel offers no update; they installed the offered update and the fault still occurs after retrying the failing action; or an offered update cannot be completed. An inability to update is itself worthy of a support report. In that case, continue the workflow but report the update failure as the fault, with the original problem only as brief context. Do not submit the original fault while an offered update remains unapplied. This gate does not apply to feature requests.
 
@@ -103,7 +103,7 @@ Gather these pieces over small turns. Wait for each answer before asking for the
 
 - **Name and email -- the user supplies these.** Ask with a `form` card (a name field and an email field). These become the private support ticket's requester fields, so they must be *their* details, never Easy/support/system. Keep the email out of the subject, message, screenshots and public issues. Use their name in the message only if it independently explains the fault and they approve that use in the final privacy check.
   - If they give no name, use **"Easy customer"**.
-  - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@host.example.com**, or see **https://host.example.com/help**."*
+  - **Email is required.** If they won't or can't give one, do **not** submit -- there's nowhere for the team to reply. Tell them: *"I can't send this without an email for the team to get back to you on. You can email it yourself to **hello@1p.dev**, or see **https://1p.dev/help**."*
 - **The clear overall goal.** State whether the operator or agent was acting and what they were trying to accomplish in one sentence. Preserve enough volunteered context to make the fault understandable. Generalise anything private that does not help support.
 - **Relevant private context.** Do not ask the user to disclose private information. If they have already volunteered an ordinary private detail that materially explains the fault, keep only the minimum needed in the draft and flag it for the final privacy check. Never collect or retain a prohibited category from the privacy rule.
 - **The page where it happened.** Use the current marker's safe static path when present. Otherwise ask for a generic screen name. Remove query strings, fragments, IDs, and account-specific values. On Telegram, voice or email, record only the channel type.
@@ -219,13 +219,13 @@ If there is no ordinary private information in the report body or attachments, s
 
 ### The request
 
-`POST https://host.example.com/api/support/report` (private central intake; it creates a private Zendesk ticket. Never put Zendesk credentials in the request, and never treat the private ticket as permission to publish its requester details).
+`POST https://1p.dev/api/support/report` (private central intake; it creates a private Zendesk ticket. Never put Zendesk credentials in the request, and never treat the private ticket as permission to publish its requester details).
 
 Headers:
 
 ```
 Content-Type: application/json
-X-Easy-Report-Source: easy-agent
+X-Player-One-Report-Source: player-one-agent
 ```
 
 JSON body -- required fields plus whatever optional ones you actually have:
@@ -249,9 +249,9 @@ The `name` and `email` fields are private requester fields. Omit any optional fi
 Write the payload to a private temporary file outside every shared or tracked workspace, then post it through your shell/exec tool and read the HTTP status back. Delete the temporary file as soon as each request finishes, whether it succeeds or fails. Create and remove a fresh temporary file for every retry; never leave the payload in a workspace or memory note.
 
 ```
-curl -sS -X POST "https://host.example.com/api/support/report" \
+curl -sS -X POST "https://1p.dev/api/support/report" \
   -H "Content-Type: application/json" \
-  -H "X-Easy-Report-Source: easy-agent" \
+  -H "X-Player-One-Report-Source: player-one-agent" \
   --data "@<temporary-payload-file>" \
   -w '\n%{http_code}' --max-time 30
 ```
@@ -269,7 +269,7 @@ curl -sS -X POST "https://host.example.com/api/support/report" \
   - It's a safety net, not a guarantee -- don't promise it'll get through.
 - **It genuinely can't send** -- a permanent error (a `400` / `401` / `403` that isn't about the images), the user declines temporary scheduled-task retention, or the 10 scheduled tries are used up. Now it's down to them:
 
-  > "I couldn't get this through to the team automatically. Please send it yourself: email it to **hello@host.example.com**, or take a look at the help page at **https://host.example.com/help**. Your report is in the box above -- just copy it into the email."
+  > "I couldn't get this through to the team automatically. Please send it yourself: email it to **hello@1p.dev**, or take a look at the help page at **https://1p.dev/help**. Your report is in the box above -- just copy it into the email."
 
 ## Required closing disclosure
 

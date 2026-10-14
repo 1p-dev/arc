@@ -5,7 +5,7 @@
 // tenants that variable holds the public URL for the UI and the auth client, so
 // a client that read it opened a WebSocket through Cloudflare, got an HTTP 200
 // instead of a 101 upgrade, and every RPC failed with "gateway_error: Unexpected
-// server response: 200" (v0.2.15 recovery on ai.host.example.com).
+// server response: 200" (v0.2.15 recovery on tenant-1a2b3c4e).
 //
 // The two entry points also disagree about token precedence on purpose, which
 // is invisible until a tenant sets both, so both orders are pinned.
@@ -84,7 +84,7 @@ afterEach(() => {
 describe("withLoopbackGateway", () => {
   it("always dials loopback, whatever OPENCLAW_GATEWAY_URL says", async () => {
     process.env.EASY_GATEWAY_TOKEN = "t";
-    process.env.OPENCLAW_GATEWAY_URL = "https://ai.host.example.com";
+    process.env.OPENCLAW_GATEWAY_URL = "https://ai.example.com";
     await withLoopbackGateway(async () => undefined);
     expect(constructed[0].url).toBe("ws://127.0.0.1:18789");
   });

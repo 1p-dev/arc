@@ -1,6 +1,6 @@
 # Operating Player One
 
-How to run an installation of Player One yourself and keep it healthy. The pages here are for whoever operates the machine: connecting the AI providers the runtime needs, deploying the search stack, reading the health endpoints and knowing what to do when a check fails. For what a customer sees and does inside an installation, start with [Your installation](https://docs.host.example.com/parts/your-installation/).
+How to run an installation of Player One yourself and keep it healthy. The pages here are for whoever operates the machine: connecting the AI providers the runtime needs, deploying the search stack, reading the health endpoints and knowing what to do when a check fails. For what a customer sees and does inside an installation, start with [Your installation](https://docs.1p.dev/parts/your-installation/).
 
 Most day-to-day operation happens by asking the main assistant: it repairs a stale model list, cleans a full disk, reconnects a channel and reports what it found. These pages cover the layer underneath, where a person with shell access is needed.
 

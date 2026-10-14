@@ -565,7 +565,7 @@ export const FOLD_SOURCE_UNREACHABLE_TRUST_MS = 60 * 60 * 1000;
  * Why this source is not worth asking, from the state the availability sweep
  * persisted (#700).
  *
- * Reading the column rather than probing is the point: on ai.host.example.com one
+ * Reading the column rather than probing is the point: on tenant-1a2b3c4e one
  * dangling row put a raw `Fold API POST /projects/<id>/search failed (404)`
  * strand on EVERY context_search the project ran. One named line, decided from
  * a column, costs nothing and says what to do about it.

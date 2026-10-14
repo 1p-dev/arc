@@ -143,7 +143,7 @@ Each image workflow produces the same tag set from `docker/metadata-action`: the
 In outline, and without the private half:
 
 1. A commit on `main` is tagged, and the workflows above build and publish the images for that commit.
-2. The new version is offered on the customer's own account, outside the installation, as an upgrade on the installation's card. See [Your account](https://docs.host.example.com/account/).
+2. The new version is offered on the customer's own account, outside the installation, as an upgrade on the installation's card. See [Your account](https://docs.1p.dev/account/).
 3. Taking the upgrade moves the installation onto the new images. The runtime restarts, so there is a short window where the installation is unavailable and any work in progress stops.
 4. On boot the runtime publishes its build information, and the update gate compares the running version with the last version this installation was walked through, recorded in `update-db.json`.
 5. If release notes shipped between those two versions, the installation shows the update banner and the main assistant walks the operator through what changed in plain language, repairs whatever the new version needs, and records the outcome. See [Update gate and release notes](../subsystems/update-gate.md).
@@ -159,4 +159,4 @@ Release notes ride with the build. They live at `runtime/assets/version-updates/
 - [Skills mechanism](../runtime/skills.md)
 - [Sandboxed agents](../subsystems/sandbox.md)
 - [Self-hosting](../operate/self-hosting.md)
-- [Your account](https://docs.host.example.com/account/)
+- [Your account](https://docs.1p.dev/account/)

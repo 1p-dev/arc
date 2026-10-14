@@ -163,18 +163,18 @@ describe("describeVaultShapeRefusal", () => {
     const refusal = refuse(
       [
         "cat > /tmp/probe-easy-one.sh <<'SH'",
-        "curl -sS https://host.example.com/",
+        "curl -sS https://1p.dev/",
         "SH",
         `easy-vault env SRV_PASS='vault:{${SRV}}' /tmp/probe-easy-one.sh`,
       ].join("\n"),
     );
 
     expect(refusal.construct).toBe("heredoc");
-    expect(refusal.unmediated).toBe("cat > /tmp/probe-easy-one.sh <<'SH'\ncurl -sS https://host.example.com/\nSH");
+    expect(refusal.unmediated).toBe("cat > /tmp/probe-easy-one.sh <<'SH'\ncurl -sS https://1p.dev/\nSH");
     expect(refusal.mediated).toBe(`easy-vault env SRV_PASS='vault:{${SRV}}' /tmp/probe-easy-one.sh`);
     expect(refusal.message).toBe(
       "exec denied: the Vault reference shares this command with a heredoc. " +
-        "Run the heredoc first: `cat > /tmp/probe-easy-one.sh <<'SH'\ncurl -sS https://host.example.com/\nSH`, " +
+        "Run the heredoc first: `cat > /tmp/probe-easy-one.sh <<'SH'\ncurl -sS https://1p.dev/\nSH`, " +
         "then run the easy-vault segment on its own: " +
         `\`easy-vault env SRV_PASS='vault:{${SRV}}' /tmp/probe-easy-one.sh\`.`,
     );

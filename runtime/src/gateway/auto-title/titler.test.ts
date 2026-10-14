@@ -172,7 +172,7 @@ describe("scheduleAutoTitle", () => {
     });
   });
 
-  // ai.host.example.com at 0.3.248: the rule led with a model that produced no title,
+  // tenant-1a2b3c4e at 0.3.248: the rule led with a model that produced no title,
   // its second would have served, and only the first was ever asked.
   describe("a rule with more than one model", () => {
     beforeEach(() => {

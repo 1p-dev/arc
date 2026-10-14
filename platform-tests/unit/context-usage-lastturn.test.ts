@@ -116,7 +116,7 @@ function insertRow(params: {
 }
 
 describe("getSessionContextUsage over-window guard", () => {
-  // The live ai.host.example.com bug: a multi-call turn stored a cache-summed
+  // The live tenant-1a2b3c4e bug: a multi-call turn stored a cache-summed
   // lastTurnPromptTokens (1,068,381) that exceeds the 1M window. The gauge must
   // NOT fall back to min(cumulative, window) = 100% ("1M/1M"); it must report
   // "unknown" and let the next turn self-heal the row.

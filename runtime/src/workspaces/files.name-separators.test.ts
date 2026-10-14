@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * A backslash in a file name is not a path separator on POSIX.
  *
- * The 0.3.210 shakedown of ai.host.example.com (abnormality 4) wrote a file whose name
+ * The 0.3.210 shakedown of tenant-1a2b3c4e (abnormality 4) wrote a file whose name
  * contained a backslash and found the write, the listing and the returned
  * `workspace://` link disagreeing about what it was called. The cause was one
  * line in the workspace path resolver: it folded every backslash to a slash on

@@ -823,7 +823,7 @@ describe("an agent's pin is strict about the catalogue; the operator's is not", 
   ];
 
   test("refuses an agent's pin on a catalogue row whose provider has no account connected", async () => {
-    // [BEHAVIOUR, ai.host.example.com 0.3.219 shakedown A3] The row was in the
+    // [BEHAVIOUR, tenant-1a2b3c4e 0.3.219 shakedown A3] The row was in the
     // catalogue, so the pin was written, and every run after it walked the
     // chain. An instance with accounts (here: one, for anthropic) refuses the
     // agent's pin to a provider with none; the operator's pin is untouched.

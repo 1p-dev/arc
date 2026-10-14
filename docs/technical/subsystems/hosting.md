@@ -1,6 +1,6 @@
 # Hosting and interactive pages
 
-This page explains how [The preview pane](https://docs.host.example.com/parts/preview-pane/) shows a running site, and what happens underneath [A website built beside you](https://docs.host.example.com/recipes/website/).
+This page explains how [The preview pane](https://docs.1p.dev/parts/preview-pane/) shows a running site, and what happens underneath [A website built beside you](https://docs.1p.dev/recipes/website/).
 
 Four tools put something in front of the operator, and they are not interchangeable.
 
@@ -44,7 +44,7 @@ Entries written before permanent hosting existed carry no `kind`. The first `lis
 
 Supervision is capped so a broken site cannot occupy the machine: five rapid crashes in a ten-minute window, jittered backoff from one second to thirty, and a counter that a minute of uptime resets and that persists across restarts. An app that exhausts the cap is marked `failed`, its owner is told, and it stays down until someone restarts it. On boot, `reconcileHostApps` relaunches every permanent app that is neither stopped nor failed.
 
-Omitting `port` registers a background service: supervised and autostarted like a server, but with no HTTP surface and so no address. `public: true` requires a port and asks the platform for a stable address that re-points at the new port on each boot. It needs the installation configured against the platform API; without that the app still runs on the runtime host port and the result says why no address was minted. A failed re-bind keeps the address and flags it `notRouting`, which `list` reports rather than showing a working URL. A custom domain is not a runtime operation at all: it is arranged from the customer's account on host.example.com, and the shipped skill hands that step back.
+Omitting `port` registers a background service: supervised and autostarted like a server, but with no HTTP surface and so no address. `public: true` requires a port and asks the platform for a stable address that re-points at the new port on each boot. It needs the installation configured against the platform API; without that the app still runs on the runtime host port and the result says why no address was minted. A failed re-bind keeps the address and flags it `notRouting`, which `list` reports rather than showing a working URL. A custom domain is not a runtime operation at all: it is arranged from the customer's account on 1p.dev, and the shipped skill hands that step back.
 
 ## Pages that post back
 
@@ -85,5 +85,5 @@ Neither is enforced by the route, which serves whatever the agent wrote into the
 - [Sessions and chat history](../runtime/sessions.md)
 - [Skills mechanism](../runtime/skills.md)
 - [Resource awareness](resources.md)
-- [The preview pane](https://docs.host.example.com/parts/preview-pane/), the customer page this explains
-- [A website built beside you](https://docs.host.example.com/recipes/website/), the recipe it comes from
+- [The preview pane](https://docs.1p.dev/parts/preview-pane/), the customer page this explains
+- [A website built beside you](https://docs.1p.dev/recipes/website/), the recipe it comes from

@@ -51,7 +51,7 @@ describe("run visibility", () => {
     beginRun({ db, runId: "long-sweep", runType: "full", source: "all" });
 
     // The live failure mode: a long full sweep while scope/replace runs churn past the
-    // 50-row retention (ai.host.example.com 2026-08-17, run 60c85088 vanished mid-run).
+    // 50-row retention (tenant-1a2b3c4e 2026-08-17, run 60c85088 vanished mid-run).
     for (let i = 0; i < 55; i++) {
       beginRun({ db, runId: `churn-${i}`, runType: "scope", source: "session" });
       completeRun({ db, runId: `churn-${i}`, status: "done", stats });

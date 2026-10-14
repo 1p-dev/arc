@@ -6,7 +6,7 @@ import { recordPluginTool, searchTools } from "./catalog.js";
  * "job", so the request's verbs and the tool's name segments must decide the
  * order, or "make a new job" hands the win to whichever job tool sorts first
  * (debug_job_trace) and the agent loads the whole job-admin bundle instead
- * (ai.host.example.com chat, 2026-09-16).
+ * (tenant-1a2b3c4e chat, 2026-09-16).
  */
 describe("searchTools", () => {
   beforeEach(() => {

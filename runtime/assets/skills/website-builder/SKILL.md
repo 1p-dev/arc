@@ -381,7 +381,7 @@ When the operator says the site is done, do not just agree. Check every item bel
 - [ ] The customer's own domain is connected, the site loads there over HTTPS with no mixed-content warnings, and everything above was checked on that address.
 - [ ] Analytics is installed, if the customer wants it.
 
-Search engines only ever find the site on the customer's **own domain**. The platform's temporary `*.my.host.example.com` address is deliberately kept out of search (it sends `X-Robots-Tag: noindex`), so a site with no custom domain will not appear in Google however good its tags are. Say so if the operator expects search traffic and has not connected a domain yet.
+Search engines only ever find the site on the customer's **own domain**. The platform's temporary `*.my.1p.dev` address is deliberately kept out of search (it sends `X-Robots-Tag: noindex`), so a site with no custom domain will not appear in Google however good its tags are. Say so if the operator expects search traffic and has not connected a domain yet.
 
 ## Design quality
 

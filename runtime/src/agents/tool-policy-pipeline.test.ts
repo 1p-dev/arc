@@ -114,7 +114,7 @@ describe("tool-policy-pipeline", () => {
   });
 
   // ---------------------------------------------------------------------
-  // The three verdicts (ai.host.example.com shakedown, F10, 2026-09-04).
+  // The three verdicts (tenant-1a2b3c4e shakedown, F10, 2026-09-04).
   //
   // `agents.main.tools.allow allowlist contains unknown entries
   // (channel_pairing, connections, fold_indexing)` fired for three REGISTERED

@@ -32,10 +32,10 @@ Four public addresses, no credential needed. When someone wants to read for them
 
 | For | Address |
 | --- | --- |
-| What Player One is, and something to show a colleague | **https://host.example.com** |
-| Submitting a help ticket themselves, when you have not filed it for them | **https://host.example.com/help** |
-| The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.host.example.com** |
-| The Sidekick download | **https://rider.host.example.com** |
+| What Player One is, and something to show a colleague | **https://1p.dev** |
+| Submitting a help ticket themselves, when you have not filed it for them | **https://1p.dev/help** |
+| The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.1p.dev** |
+| The Sidekick download | **https://sidekick.1p.dev** |
 
 Read a docs page yourself when you need the wording a customer will have seen.
 
@@ -216,7 +216,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Sidekick
 
-> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **rider.host.example.com**. Route through `rider-router`.
+> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `rider-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *easy rider, screen capture, window list, observe only*
@@ -227,7 +227,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
   Keywords: *easy rider, files, folder grants, fs read write*
 - **Get Sidekick installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Easy Rider", "my PC isn't showing".
-  Keywords: *easy rider setup, install, pair, sign in with browser, rider.host.example.com*
+  Keywords: *easy rider setup, install, pair, sign in with browser, sidekick.1p.dev*
 
 ### Generate images, capture web content
 

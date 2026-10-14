@@ -1,6 +1,6 @@
 # Models, providers and routing
 
-This page explains how [Models and providers](https://docs.host.example.com/parts/models/) works.
+This page explains how [Models and providers](https://docs.1p.dev/parts/models/) works.
 
 Nothing in the runtime hard-codes which model answers a turn: the operator connects provider accounts, a catalogue grades what they offer, and a router resolves one ordered chain of candidates per turn.
 
@@ -38,7 +38,7 @@ The one Included provider is Player One Provider (`easy-voice`, `runtime/src/can
 
 ## The catalogue
 
-The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one JSONC file per provider. The index carries the provider order and a whole-number `revision` that rises with every change, and `revision-lock.jsonc` fails a test and the publish gate when content changes under an unchanged revision. The catalogue is published, signed, at models.host.example.com, so an installation refreshes it without a deploy: `runtime/src/catalog/catalogue-refresh.ts` checks the index at boot and every 30 minutes, verifies its signature against the key the build ships, fetches only the provider files whose hash changed, all or nothing, and swaps the catalogue in hand without a restart when the revision is higher than the one it holds. A compiled-in copy (`bundled-catalogue.generated.ts`) serves until a newer one verifies. Revision 177, published on 2026-09-29, is the current one at the time of writing. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
+The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one JSONC file per provider. The index carries the provider order and a whole-number `revision` that rises with every change, and `revision-lock.jsonc` fails a test and the publish gate when content changes under an unchanged revision. The catalogue is published, signed, at models.1p.dev, so an installation refreshes it without a deploy: `runtime/src/catalog/catalogue-refresh.ts` checks the index at boot and every 30 minutes, verifies its signature against the key the build ships, fetches only the provider files whose hash changed, all or nothing, and swaps the catalogue in hand without a restart when the revision is higher than the one it holds. A compiled-in copy (`bundled-catalogue.generated.ts`) serves until a newer one verifies. Revision 177, published on 2026-09-29, is the current one at the time of writing. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
 
 `agentic` is the load-bearing grade: whether a model can drive an autonomous, tool-using loop. The router never picks a `limited` model as an implicit default, and pickers mark a chain containing one.
 
@@ -142,4 +142,4 @@ A catalogue revision can carry news for customers, which the catalogue keeps as 
 - [The LLM endpoint](../reference/llm-endpoint.md)
 - [Runtime RPC methods](../reference/rpc-methods.md)
 - [Providers](../operate/providers.md)
-- [Models and providers](https://docs.host.example.com/parts/models/), the customer page this explains
+- [Models and providers](https://docs.1p.dev/parts/models/), the customer page this explains

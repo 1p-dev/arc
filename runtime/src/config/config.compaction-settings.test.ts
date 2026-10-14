@@ -107,7 +107,7 @@ describe("config compaction settings", () => {
     );
   });
 
-  // ai.host.example.com 2026-09-13: the on-disk config had agents.defaults but no
+  // tenant-1a2b3c4e 2026-09-13: the on-disk config had agents.defaults but no
   // compaction block. loadConfig() said "safeguard"; the snapshot the gateway
   // pins after a config write did not, so every compaction on the tenant ran
   // through pi's own compactor (37 of 37 entries fromHook=false) and the

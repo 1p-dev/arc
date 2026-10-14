@@ -4,12 +4,12 @@
  *
  * ALWAYS uses loopback. These callers run in the same process and pod as the
  * runtime, so the right address for this client is 127.0.0.1, period. On k8s
- * tenants OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.host.example.com)
+ * tenants OPENCLAW_GATEWAY_URL is set to the public URL (e.g. https://ai.example.com)
  * for the UI and Easy auth client to read. If we honour it here, the client tries to
  * open a WebSocket through Cloudflare which returns HTTP 200 instead of a
  * 101 upgrade and every RPC fails with
  * "gateway_error: Unexpected server response: 200". Caught when v0.2.15
- * recovery ran on tenant-1a2b3c4e (ai.host.example.com) and the 0853 update report
+ * recovery ran on tenant-1a2b3c4e (tenant-1a2b3c4e) and the 0853 update report
  * showed every oc_sessions_* call blocked at the WS handshake.
  *
  * Single-shot per call: open, run, close. Acceptable for tool workloads

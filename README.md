@@ -10,7 +10,7 @@
 [![Release](https://img.shields.io/github/v/tag/agency-agent/agency-agent?filter=v*&label=release&color=0f766e)](https://github.com/agency-agent/agency-agent/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.host.example.com/)
+[![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.1p.dev/)
 
 > Player One is a UI-first self-hosted agentic platform based on proto-holographic memory. Its self-healing, self-learning runtime turns language models into a working team of agents with durable memory, tools, skills, channels and scheduled work. It also runs flows: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs.
 
@@ -24,21 +24,21 @@ And then there was memory. An assistant that forgets everything between conversa
 
 ## What it does
 
-- **Memory**: advanced context retrieval through Fold and Engram, a novel memory system that adapts to how your memory is used and recalls from a proto-holographic space. Agents use it natively, and can recall any job, discussion, note, reminder or document from any angle. [Memory](https://docs.host.example.com/parts/memory/), [Fold](https://docs.host.example.com/parts/fold/), [Engram](https://docs.host.example.com/parts/engram/)
-- **Any AI provider, several at once**: connect as many accounts and providers as you like, subscription sign-ins or API keys, and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](https://docs.host.example.com/parts/models/)
-- **Advanced routing**: send particular kinds of work to particular models and providers, from named scenarios such as coordination, job workers, coding, research and voice calls, with effort levels per model and a simulator that answers "which model would take this?" before anything is sent. [Models](https://docs.host.example.com/parts/models/)
-- **Flows**: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](https://docs.host.example.com/parts/flows/)
-- **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](https://docs.host.example.com/parts/agents/), [Jobs](https://docs.host.example.com/parts/jobs/)
-- **The Forge**: a catalogue of 77 ready-made specialists ready to activate. Customise them, create entirely new ones, and sandbox the ones that face your customers. [The Forge](https://docs.host.example.com/parts/forge/)
-- **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](https://docs.host.example.com/parts/browser/)
-- **Scheduled work, watchers and webhooks**, so things happen while nobody is at the desk. [Scheduled tasks and watchers](https://docs.host.example.com/parts/scheduled-tasks-and-watchers/)
-- **A vault** that holds every secret out of the agents' sight, and sandboxes for agents that face the public. [Vault and sandboxing](https://docs.host.example.com/parts/vault/)
-- **Machines and networks**: over SSH an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](https://docs.host.example.com/can-do/let-it-see-and-act/)
-- **A preview pane beside the chat**, where documents, web pages and the browser appear as they are made. [The preview pane](https://docs.host.example.com/parts/preview-pane/)
-- **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](https://docs.host.example.com/can-do/make-things/)
-- **Channels**: Telegram, WhatsApp, Slack, Discord, email and others, reaching the same agents with the same memory. [Channels](https://docs.host.example.com/parts/channels/)
-- **Voice and telephony**: voice messages, spoken replies and live calls in the browser, and a real telephone number for any agent. It answers inbound calls and places outbound ones through a telephony provider, with every call transcribed into the chat as it happens. [Voice](https://docs.host.example.com/parts/voice/)
-- **Skills and tools**: a catalogue of ready-made skills for the services you already use, tools agents install for themselves, and MCP servers. [Skills](https://docs.host.example.com/parts/skills/)
+- **Memory**: advanced context retrieval through Fold and Engram, a novel memory system that adapts to how your memory is used and recalls from a proto-holographic space. Agents use it natively, and can recall any job, discussion, note, reminder or document from any angle. [Memory](https://docs.1p.dev/parts/memory/), [Fold](https://docs.1p.dev/parts/fold/), [Engram](https://docs.1p.dev/parts/engram/)
+- **Any AI provider, several at once**: connect as many accounts and providers as you like, subscription sign-ins or API keys, and every turn is routed across them with failover between accounts and models. Nothing is tied to one vendor. [Models](https://docs.1p.dev/parts/models/)
+- **Advanced routing**: send particular kinds of work to particular models and providers, from named scenarios such as coordination, job workers, coding, research and voice calls, with effort levels per model and a simulator that answers "which model would take this?" before anything is sent. [Models](https://docs.1p.dev/parts/models/)
+- **Flows**: processes you write in plain English that compile into a new class of hybrid programme, where deterministic code runs as one with a language model and has access to your agents and LLMs. A flow runs the same way every time and pauses for your approval where you ask. [Flows](https://docs.1p.dev/parts/flows/)
+- **A team of agents**, not one chatbot: a main assistant, a general worker, a coordinator and a gallery of specialists, with jobs that put several of them on one piece of work. [Agents](https://docs.1p.dev/parts/agents/), [Jobs](https://docs.1p.dev/parts/jobs/)
+- **The Forge**: a catalogue of 77 ready-made specialists ready to activate. Customise them, create entirely new ones, and sandbox the ones that face your customers. [The Forge](https://docs.1p.dev/parts/forge/)
+- **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](https://docs.1p.dev/parts/browser/)
+- **Scheduled work, watchers and webhooks**, so things happen while nobody is at the desk. [Scheduled tasks and watchers](https://docs.1p.dev/parts/scheduled-tasks-and-watchers/)
+- **A vault** that holds every secret out of the agents' sight, and sandboxes for agents that face the public. [Vault and sandboxing](https://docs.1p.dev/parts/vault/)
+- **Machines and networks**: over SSH an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](https://docs.1p.dev/can-do/let-it-see-and-act/)
+- **A preview pane beside the chat**, where documents, web pages and the browser appear as they are made. [The preview pane](https://docs.1p.dev/parts/preview-pane/)
+- **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](https://docs.1p.dev/can-do/make-things/)
+- **Channels**: Telegram, WhatsApp, Slack, Discord, email and others, reaching the same agents with the same memory. [Channels](https://docs.1p.dev/parts/channels/)
+- **Voice and telephony**: voice messages, spoken replies and live calls in the browser, and a real telephone number for any agent. It answers inbound calls and places outbound ones through a telephony provider, with every call transcribed into the chat as it happens. [Voice](https://docs.1p.dev/parts/voice/)
+- **Skills and tools**: a catalogue of ready-made skills for the services you already use, tools agents install for themselves, and MCP servers. [Skills](https://docs.1p.dev/parts/skills/)
 
 Each installation is a customer's own, with its own state, its own connected AI accounts and its own data.
 
@@ -66,7 +66,7 @@ A complete installation runs all of these. The runtime and the web UI ship as tw
 
 ## Documentation
 
-- [Using Player One](https://docs.host.example.com/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/host.example.com` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
+- [Using Player One](https://docs.1p.dev/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/1p.dev` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
 - [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
 Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).

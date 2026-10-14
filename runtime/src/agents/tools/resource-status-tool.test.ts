@@ -442,7 +442,7 @@ function readDisk(nowMs: number): { disk: DiskPayload; diskRecommendation?: stri
 
 describe("resource status disk attribution (#918)", () => {
   it("states the unmeasured remainder and never calls a truncated row the largest consumer", () => {
-    // The ai.host.example.com reading: 21 GB used, rows totalling 12.5 GB, two of them
+    // The tenant-1a2b3c4e reading: 21 GB used, rows totalling 12.5 GB, two of them
     // cut short by the bounded walk, 8.5 GB that no row accounts for.
     const nowMs = Date.now();
     setResourceMonitorSnapshotForTests(

@@ -183,7 +183,7 @@ INLINE, but with one heavy slice sent to another agent chat so it does not bloat
 
 The work has several parts and the operator is in the conversation, or they have asked you in so many words to orchestrate it. **You are the orchestrator.** You plan, you hand the pieces to helpers, you hold the roster, you integrate what comes back, and the operator steers all of it through this chat.
 
-**Do not pass the orchestrating itself to anyone else.** That is the mistake this tier exists to stop (ai.host.example.com, 2026-09-17: asked to orchestrate, an agent created a job, which put a background coordinator in charge, and the operator found themselves addressing "your subagents" through a middleman).
+**Do not pass the orchestrating itself to anyone else.** That is the mistake this tier exists to stop (tenant-1a2b3c4e, 2026-09-17: asked to orchestrate, an agent created a job, which put a background coordinator in charge, and the operator found themselves addressing "your subagents" through a middleman).
 
 - Not a job. `job_create` starts a coordinator, a different agent in a session the operator is not in. It is right for unattended work (JOB below) and wrong as an answer to "orchestrate this".
 - Not a helper whose task is to coordinate other helpers. Helpers do pieces; the coordination stays with you.

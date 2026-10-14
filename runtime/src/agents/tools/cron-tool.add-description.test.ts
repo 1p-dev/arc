@@ -1,7 +1,7 @@
 /**
  * The `add` action's shape has to be derivable from the tool's own description.
  *
- * On the 0.3.206 ai.host.example.com shakedown the driver needed three attempts to
+ * On the 0.3.206 tenant-1a2b3c4e shakedown the driver needed three attempts to
  * create one scheduled task, and every refusal was correct: `schedule.value`
  * should have been `everyMs`, `payload.text` should have been `message` (the
  * `kind` decides which field carries the text), and `agentId` belongs at job

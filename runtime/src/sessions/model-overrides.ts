@@ -142,7 +142,7 @@ export function applyModelOverrideToSessionEntry(params: {
  * When a fallback candidate is PROMOTED into the session's own selection, the
  * level sitting on the entry was chosen against the model the chat is leaving:
  * on the mai thread of 2026-09-15 it was that model's configured default, and
- * on the ai.host.example.com read of 0.3.238 it was typed into the very
+ * on the tenant-1a2b3c4e read of 0.3.238 it was typed into the very
  * `sessions.patch` that set the pin, which is why it reads back with source
  * `session`. Providers do not share an effort vocabulary (operator,
  * 2026-09-15), so carrying it onto the substitute makes every later turn run

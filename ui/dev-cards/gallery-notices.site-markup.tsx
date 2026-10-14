@@ -1117,7 +1117,7 @@ export function FreshLinkMarkup() {
         <NoticeTitle>
           The address for Ledger. It is not shown again.
         </NoticeTitle>
-        <ShareLink url="https://studio-north.host.example.com/a2a/open/7f3c2a91e04b/card.json" label="Address" className="mt-1.5" />
+        <ShareLink url="https://studio-north.1p.dev/a2a/open/7f3c2a91e04b/card.json" label="Address" className="mt-1.5" />
         <NoticeText className="mt-1.5">
           For whoever builds the client: this address is itself the agent card URL. Give it to an A2A client as the
           card URL, not as a base to add a well-known path to.
@@ -1167,7 +1167,7 @@ export function IncomingRequestMarkup() {
           {" · 4 tries left"}
         </p>
         <p className="text-[11px] text-muted-foreground">
-          Approving also lets this installation send later messages in those conversations back to https://studio-north.host.example.com.
+          Approving also lets this installation send later messages in those conversations back to https://studio-north.1p.dev.
         </p>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="min-w-0 flex-1 space-y-1">

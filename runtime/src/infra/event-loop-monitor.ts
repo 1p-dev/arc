@@ -89,7 +89,7 @@ function describeHolder(holder: LoopHolderActivity | null): string {
  * 96 per cent CPU is the suspect for a block on its cadence, and the same name
  * on a window that burned 3 per cent was waiting on something.
  *
- * The reason it is here at all: ai.host.example.com on 0.3.213 blocked for 205-453 ms on
+ * The reason it is here at all: tenant-1a2b3c4e on 0.3.213 blocked for 205-453 ms on
  * a strict 30 second cadence, at 32 and 2 seconds past each minute, at 46-96 per
  * cent CPU, and not one of those lines named anything. A cadence that exact is a
  * timer, and nothing in the shipped build could say which.
@@ -105,7 +105,7 @@ function describePeriodic(names: string[]): string {
  * How much CPU this process actually burned in the window it blocked in.
  *
  * The two maps above are recorded at exactly two turn-time call sites, so most
- * lines name nobody: across the 0.3.210 shakedown of ai.host.example.com and the mai
+ * lines name nobody: across the 0.3.210 shakedown of tenant-1a2b3c4e and the mai
  * int-4..int-8 probes, 219 of 222 blocked lines on the tenant and 78 of 78 on
  * mai carried neither a lane nor a section. When that happens the first
  * question is not WHICH code ran, it is whether any code ran at all, and

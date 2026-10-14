@@ -292,7 +292,7 @@ export function importLegacySessionStoreJsonFile(storePath: string): Record<stri
  *
  * `caller` is REQUIRED and has no default. Until #735 the read-all loop-holder
  * marker carried only the namespace, so a burst of eight holds five minutes
- * after boot on ai.host.example.com could not be attributed to a job from the log at
+ * after boot on tenant-1a2b3c4e could not be attributed to a job from the log at
  * all. The tag is a short stable string (`cron-reaper:sweep`,
  * `gateway:session-lookup`, ...) and is threaded into the marker and into the
  * slow-read warning. A parameter with a default would have been omitted

@@ -1045,7 +1045,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   if (!minimalTestGateway) {
     // The boot CPU window opens HERE, where core-before-plugin ends and the
     // boot spans begin -- not at the CLI entry, where it used to. At 0.3.205 on
-    // ai.host.example.com the entry-armed profiler put 17 s onto core-before-plugin
+    // tenant-1a2b3c4e the entry-armed profiler put 17 s onto core-before-plugin
     // (22.5 s -> 39.2 s) for 2.8 s of extra CPU: the cost is compiling
     // thousands of ESM modules with a sampler attached, and every block it
     // named was in this phase anyway. It also arms its profile only after a

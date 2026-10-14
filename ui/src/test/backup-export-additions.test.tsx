@@ -2,7 +2,7 @@
 
 // A chosen-items export carries a project's home Workspace with anything from
 // that project, because a project the restore creates needs its home. On
-// ai.host.example.com (v0.3.282 shakedown) one ticked Workspace brought the home and
+// tenant-1a2b3c4e (v0.3.282 shakedown) one ticked Workspace brought the home and
 // its 1,151 files while the row said "1 Workspace". Operator ruling
 // (2026-10-02): an unticked home travels as its record only, empty, and the
 // picker, the row and info.txt all say so.

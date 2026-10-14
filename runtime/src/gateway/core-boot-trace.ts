@@ -70,7 +70,7 @@ export function coreBootMark(phase: string): void {
  *
  * `pre-main` closes at `cli-entry`: process start to the gateway command
  * running, the stretch in which nothing logs (about 13 s on a fresh
- * ai.host.example.com pod at 0.3.269, 11.8 s of it `cli-subcli(gateway)`, the gateway's
+ * tenant-1a2b3c4e pod at 0.3.269, 11.8 s of it `cli-subcli(gateway)`, the gateway's
  * module graph loading). `core` closes at `before-plugins`: config, vault,
  * secrets, auth and migrations. Two lines per boot, not one per mark, and
  * written as the window closes, so a boot that stalls before its summary

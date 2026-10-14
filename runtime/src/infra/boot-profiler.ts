@@ -466,7 +466,7 @@ function sleepUnref(ms: number): Promise<void> {
  * Wait, up to a cap, until no boot step is open (#878).
  *
  * The gateway wrote its readiness marker as soon as the model catalogue
- * loaded, and on ai.host.example.com at 0.3.258 that was 27 s before the boot's own
+ * loaded, and on tenant-1a2b3c4e at 0.3.258 that was 27 s before the boot's own
  * steps finished: skills sync and prune, prompt-mode enforcement, profile
  * hydration, the routing check and agent provisioning kept the loop blocked
  * for 200 to 1700 ms at a time. Kubernetes routed traffic on the marker, and
@@ -593,7 +593,7 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
  * delayed boot step -- the fold-heal block waits 10s and then for the fold
  * container, routinely 20-30s behind -- lands on the far side of that line,
  * and then it has no `[boot] start` line, no `[boot] done` line and no span in
- * the JSON report. On ai.host.example.com 0.3.187 the source-availability sweep ran,
+ * the JSON report. On tenant-1a2b3c4e 0.3.187 the source-availability sweep ran,
  * marked six rows in the database and left no trace in either place, so a
  * sweep that had silently stopped running read exactly like a healthy one.
  *
@@ -608,7 +608,7 @@ export async function bootTime<T>(name: string, fn: () => Promise<T>): Promise<T
  * its steps one at a time. A late step runs detached, alongside everything
  * else the runtime is doing, so a long window of network waiting harvests all
  * of it: `fold-heal:index-report` read as 46.9s of CPU and +285MB of heap on
- * ai.host.example.com 0.3.188 while its own cost, measured against a fixture serving
+ * tenant-1a2b3c4e 0.3.188 while its own cost, measured against a fixture serving
  * 200KB bodies, was ~0.2s of CPU and ~6MB (F1). That step has since been
  * removed, but the reading it produced is the worked example: on a late span
  * the honest number is the wall time.
