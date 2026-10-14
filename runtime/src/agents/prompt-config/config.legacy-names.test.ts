@@ -20,9 +20,9 @@ describe("a prompt-config.json an older build wrote", () => {
       }),
     );
     const config = await readPromptConfig(workspace);
-    expect(config?.skills.forceLoaded).toEqual(["player-one-system"]);
+    expect(config?.skills?.forceLoaded).toEqual(["player-one-system"]);
     // The old and new ids name one skill, so it is listed once; the
     // operator's own skill is left as it is.
-    expect(config?.skills.hinted).toEqual(["player-one-system", "my-own-skill"]);
+    expect(config?.skills?.hinted).toEqual(["player-one-system", "my-own-skill"]);
   });
 });
