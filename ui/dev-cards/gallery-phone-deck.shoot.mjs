@@ -276,8 +276,9 @@ try {
           await sleep(1600);
           at.home = await read(page);
         } else {
-          // The fan's second card lies under the third at its centre: opened from the keyboard.
-          await page.getByRole("button", { name: /^Card 2 of / }).focus();
+          // The fan's second card lies under the third at its centre: opened from the keyboard. A card with a title is
+          // named by it, not "Card 2 of n", so the second card's open control is found by its place.
+          await page.locator(".uc-rcard-open").nth(1).focus();
           await page.keyboard.press("Enter");
           await sleep(900);
           await page.screenshot({ path: path.join(dir, `card-${id}.png`) });
