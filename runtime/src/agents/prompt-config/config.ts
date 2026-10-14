@@ -22,6 +22,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { normalizeLegacySkillIds } from "../../canon/legacy-names.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
@@ -855,7 +856,27 @@ function migrateConfig(config: any): PromptConfig {
   if (config && config.version === 1 && !config.skills) {
     return { ...config, version: 2, skills: { forceLoaded: [], hinted: [] } };
   }
-  return config;
+  return withCurrentSkillIds(config);
+}
+
+/**
+ * The persisted skill lists with a shipped skill an older build named under
+ * its old id read as the id it ships under now (`canon/legacy-names.ts`,
+ * ruling 45). Without it an agent silently loses a hinted or force-loaded
+ * skill after the rename. Anything that is not a list is left for the caller
+ * to refuse.
+ */
+function withCurrentSkillIds(config: any): PromptConfig {
+  const skills = config?.skills;
+  if (!skills || !Array.isArray(skills.forceLoaded) || !Array.isArray(skills.hinted)) {
+    return config;
+  }
+  const forceLoaded = normalizeLegacySkillIds(skills.forceLoaded);
+  const hinted = normalizeLegacySkillIds(skills.hinted);
+  if (forceLoaded === skills.forceLoaded && hinted === skills.hinted) {
+    return config;
+  }
+  return { ...config, skills: { ...skills, forceLoaded, hinted } };
 }
 
 /**
