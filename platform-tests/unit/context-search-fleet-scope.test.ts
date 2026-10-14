@@ -264,7 +264,8 @@ const FLEET_AGENTS: FleetAgent[] = [
   {
     agent: "main",
     note: "three own Spaces of three different shapes: a legacy engram, an owned non-legacy Space, and the public KB it owns",
-    automatic: ["player-one-support-kb", "engram", "main-mem", "player-one-docs", "player-one-internal"],
+    // Own Spaces tie on priority and then sort by id, so the KB's slug places it.
+    automatic: ["engram", "main-mem", "player-one-support-kb", "player-one-docs", "player-one-internal"],
     pin: "sam-general",
     pinOutcome: "searched",
   },

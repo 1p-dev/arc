@@ -43,12 +43,12 @@ import {
   createWorkspaceEditFileTool,
   createWorkspaceDeleteFileTool,
   createWorkspaceListTool,
-  createWorkspacePreviewTool,
   createWorkspaceReadFileTool,
   createWorkspaceMoveFileTool,
   createWorkspaceWriteFileTool,
 } from "../../runtime/src/workspaces/tools.js";
 import { createWorkspaceCreateTool } from "../../runtime/src/workspaces/create-tool.js";
+import { resolvePanelSource } from "../../runtime/src/panels/sources.js";
 import {
   workspaceCreate,
   workspaceDelete,
@@ -684,14 +684,17 @@ describe("Workspace project access", () => {
       }),
     );
     expect(read.content).toBe("project knowledge");
-    expect(
-      payload(
-        await createWorkspacePreviewTool(context).execute("call", {
-          workspaceId: readable.id,
-          path: "note.txt",
-        }),
-      ),
-    ).toMatchObject({ action: "preview_file", workspaceId: readable.id });
+    // The preview boundary: `panels` replaced workspace_preview, and a file tab
+    // resolves its source through the same project-scoped access check.
+    const opener = { actor: "agent" as const, workspace: context };
+    expect(await resolvePanelSource("file", { workspaceId: readable.id, path: "note.txt" }, opener)).toMatchObject({
+      ok: true,
+      source: { workspaceId: readable.id, path: "note.txt" },
+    });
+    expect(await resolvePanelSource("file", { workspaceId: unrelated.id, path: "secret.txt" }, opener)).toMatchObject({
+      ok: false,
+      code: "workspace_access_refused",
+    });
 
     expect(
       payload(

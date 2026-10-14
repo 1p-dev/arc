@@ -1,14 +1,15 @@
 /**
  * Keys that transcripts written before the rename to Player One carry, read
  * beside the current ones and never written (operator ruling 45,
- * planning/rename-player-one/PLAN.md). The runtime owns them in
- * runtime/src/canon/legacy-names.ts (`LEGACY_TRANSCRIPT_KEYS`); the UI cannot
- * import it, so this copy is pinned to it by
- * runtime/src/canon/legacy-names.ui-parity.test.ts.
+ * planning/rename-player-one/PLAN.md). The UI reads two of them on messages
+ * that reach it raw. They come from runtime/src/canon/legacy-names.ts, which
+ * imports nothing, so the UI image copies that one file (Dockerfile.ui).
  */
+import { LEGACY_TRANSCRIPT_KEYS as CANON_LEGACY_TRANSCRIPT_KEYS } from "../../../runtime/src/canon/legacy-names.js";
+
 export const LEGACY_TRANSCRIPT_KEYS = {
   /** A typed system entry's metadata, read beside `playerOneSystem`. */
-  system: "openclawSystem",
+  system: CANON_LEGACY_TRANSCRIPT_KEYS.system,
   /** The mark on a persisted abort partial, read beside `playerOneAbort`. */
-  abort: "openclawAbort",
+  abort: CANON_LEGACY_TRANSCRIPT_KEYS.abort,
 } as const;

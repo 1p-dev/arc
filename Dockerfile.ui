@@ -60,6 +60,12 @@ COPY flowdown/runtime/js/entry-point-schema.mjs /build/flowdown/runtime/js/
 # declarations are enough; without them `npm run build` fails with TS2307.
 COPY runtime/src/canon/a2ui-chat-catalogue.mjs runtime/src/canon/a2ui-chat-catalogue.d.mts /build/runtime/src/canon/
 
+# And the old product spellings a reader still accepts (operator ruling 45),
+# which ui/src/lib/internal-context-marker.ts imports by a relative path out of
+# ui/ and tsconfig.app.json includes. It imports nothing, so the one file is
+# enough; if it ever gains an import, its imports must be copied beside it.
+COPY runtime/src/canon/legacy-names.ts /build/runtime/src/canon/
+
 ARG VITE_API_URL=""
 ARG VITE_AUTH_MODE=""
 ARG VITE_SITE_URL=""

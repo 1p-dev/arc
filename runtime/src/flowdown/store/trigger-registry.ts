@@ -1,13 +1,22 @@
 import { createHash } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { Cron } from "croner";
+import { PLAYER_ONE_STATE_DIRNAME } from "../../canon/config-path.js";
+import { FLOW_TRIGGER_ID_STATE_DIRNAME, LEGACY_STATE_DIRNAMES } from "../../canon/legacy-names.js";
 import { isSamePath } from "../../canon/paths.js";
-import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
+import { getOrchestrationDb as getDb } from "../../player-one-db/orchestration-store.js";
 import { computeFlowSourceHash, type FlowBuild, getLatestSuccessfulFlowBuild } from "../builds/registry.js";
 import { inferTriggerType } from "../lib/triggerInference.js";
 import type { TriggerDeclaration } from "../lib/types.js";
 import { parseFlowInboundRouting, readRawInboundRouting } from "./inbound-routing.js";
+
+/**
+ * A held stored format (ruling 45): the config-home name a trigger id hashes
+ * its path under (`heldIdPathSpelling`). Declared in `canon/legacy-names.ts`;
+ * pinned by `canon/held-stored-formats.test.ts`.
+ */
+export { FLOW_TRIGGER_ID_STATE_DIRNAME };
 
 export type FlowTriggerRuntimeState = "active" | "draft" | "disabled" | "unregistered";
 
@@ -948,20 +957,66 @@ function legacyBuildMatchesCurrentFlow(
  * the two ids are equal and nothing is read or written.
  */
 function makeSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
-  const id = hashSubscriptionId(workspaceId, flowName, resolvePathViaExistingAncestorSync(flowPath), key);
+  const realPath = resolvePathViaExistingAncestorSync(flowPath);
+  const id = hashSubscriptionId(workspaceId, flowName, realPath, key);
   const asSpelled = hashSubscriptionId(workspaceId, flowName, flowPath, key);
   if (asSpelled !== id) {
     adoptFlowTriggerState(asSpelled, id);
   }
+  // A row an older build stored under the digest of the path as it really was
+  // then: the config home under whichever old name was the real directory on
+  // that host. The held spelling covers `.openclaw`; this covers the rest.
+  for (const legacyPath of legacyStateDirSpellings(realPath)) {
+    const legacyId = rawSubscriptionId(workspaceId, flowName, legacyPath, key);
+    if (legacyId !== id) {
+      adoptFlowTriggerState(legacyId, id);
+    }
+  }
   return id;
 }
 
+/**
+ * `flowPath` with each `.1p` segment spelt as each old config-home name in
+ * turn. Exported for its test.
+ */
+export function legacyStateDirSpellings(flowPath: string): string[] {
+  const segments = flowPath.split(/([\\/])/u);
+  if (!segments.includes(PLAYER_ONE_STATE_DIRNAME)) {
+    return [];
+  }
+  return LEGACY_STATE_DIRNAMES.map((legacy) =>
+    segments.map((segment) => (segment === PLAYER_ONE_STATE_DIRNAME ? legacy : segment)).join(""),
+  );
+}
+
 function hashSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
+  return rawSubscriptionId(workspaceId, flowName, heldIdPathSpelling(flowPath), key);
+}
+
+/** The digest itself, over the path exactly as given. */
+function rawSubscriptionId(workspaceId: string, flowName: string, flowPath: string, key: string): string {
   const hash = createHash("sha256")
     .update(`${workspaceId}\u0000${flowName}\u0000${flowPath}\u0000${key}`, "utf8")
     .digest("hex")
     .slice(0, 32);
   return `flow_trigger_${hash}`;
+}
+
+/**
+ * The path as the id hashes it: each `.1p` segment spelt as the old config
+ * home's name, a held stored format (ruling 45, `FLOW_TRIGGER_ID_STATE_DIRNAME`).
+ * Every id stored before the rename is a digest of a path under that old name
+ * (the config home, or a Workspace's own state dir), and the host step moves
+ * both to `.1p`. Hashed as written, every trigger would come back under a new
+ * id with its state row left behind, and a schedule the operator had disabled
+ * would register as new. New installs hash the same way, so an id never
+ * depends on which build created the tree.
+ */
+function heldIdPathSpelling(flowPath: string): string {
+  return flowPath
+    .split(/([\\/])/u)
+    .map((segment) => (segment === PLAYER_ONE_STATE_DIRNAME ? FLOW_TRIGGER_ID_STATE_DIRNAME : segment))
+    .join("");
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

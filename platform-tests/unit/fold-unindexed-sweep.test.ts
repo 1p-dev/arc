@@ -608,7 +608,7 @@ describe("one notice per pass, not one per source", () => {
     await runFoldUnindexedSweep(harness.deps);
 
     expect(harness.delivered).toHaveLength(1);
-    expect(harness.state().sources["rt-Player-One"].count).toBe(1_171);
+    expect(harness.state().sources["rt-Player One"].count).toBe(1_171);
     expect(harness.state().sources["rt-Suki"].count).toBe(1);
   });
 
@@ -624,7 +624,7 @@ describe("one notice per pass, not one per source", () => {
     await runFoldUnindexedSweep(harness.deps);
 
     expect(harness.delivered).toHaveLength(2);
-    expect(harness.delivered[1].runtimeIds).toEqual(["rt-Player-One"]);
+    expect(harness.delivered[1].runtimeIds).toEqual(["rt-Player One"]);
     expect(harness.delivered[1].text).not.toContain("Suki");
   });
 
@@ -652,7 +652,7 @@ describe("one notice per pass, not one per source", () => {
 
     fail = false;
     await runFoldUnindexedSweep(deps);
-    expect(delivered).toEqual([["rt-Player-One", "rt-Suki"]]);
+    expect(delivered).toEqual([["rt-Player One", "rt-Suki"]]);
   });
 });
 

@@ -264,7 +264,7 @@ const READ_ONLY_JOB_TOOLS = {
  * the object it printed. The agent tools answer `{content:[{type:"text",
  * text:<JSON>}]}`; a flow wants the JSON.
  */
-export async function runReadOnlyJobTool(
+async function runReadOnlyJobTool(
   name: keyof typeof READ_ONLY_JOB_TOOLS,
   input: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {

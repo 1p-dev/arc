@@ -10,6 +10,7 @@ import {
   hashOAuthRefreshCredential,
 } from "../agents/auth-profiles/oauth-refresh-failure.js";
 import { MOVE_SIGNATURE_LABEL, MOVE_SIGNING_KEY_LABEL, moveSigningKey } from "../backup/move/auth.js";
+import { FLOW_TRIGGER_ID_STATE_DIRNAME, legacyCompiledSubscriptionId } from "../flowdown/store/trigger-registry.js";
 import { APNS_RELAY_SEND_SIGNATURE_LABEL } from "../infra/push-apns.relay.js";
 import { VAULT_RECORD_CONTEXT_LABEL, decryptVaultRecord } from "../vault/crypto.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
@@ -71,6 +72,7 @@ const HELD: ReadonlyArray<readonly [owner: string, actual: string, expected: str
   ["canon/wire-headers.ts APNS_RELAY_SIGNATURE_HEADER", APNS_RELAY_SIGNATURE_HEADER, "x-openclaw-gateway-signature"],
   ["canon/wire-headers.ts APNS_RELAY_SIGNED_AT_HEADER", APNS_RELAY_SIGNED_AT_HEADER, "x-openclaw-gateway-signed-at-ms"],
   ["vault/managed-items.ts LEGACY_MANAGED_GROQ_PROFILE_ID", LEGACY_MANAGED_GROQ_PROFILE_ID, "groq:easy-infrastructure"],
+  ["flowdown/store/trigger-registry.ts FLOW_TRIGGER_ID_STATE_DIRNAME", FLOW_TRIGGER_ID_STATE_DIRNAME, ".openclaw"],
 ];
 
 const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
@@ -137,6 +139,25 @@ describe("what each held name protects still reads", () => {
   it("derives the move signing key an older instance stored", () => {
     const expected = createHmac("sha256", Buffer.from("code-secret", "utf8")).update("easy-move-1 request signing");
     expect(moveSigningKey("code-secret").equals(expected.digest())).toBe(true);
+  });
+
+  it("gives a flow moved into ~/.1p the trigger id its state row was stored under", () => {
+    const stored = (home: string) =>
+      `flow_trigger_${createHash("sha256")
+        .update(
+          `ws-a\0renewal\0/held-test-root/${home}/workspaces/main/flows/renewal/FLOW.md\0compiled:0:{"type":"event","source":"compiled-build"}`,
+          "utf8",
+        )
+        .digest("hex")
+        .slice(0, 32)}`;
+    const id = legacyCompiledSubscriptionId({
+      workspaceId: "ws-a",
+      flowName: "renewal",
+      flowPath: "/held-test-root/.1p/workspaces/main/flows/renewal/FLOW.md",
+      index: 0,
+      contract: {},
+    });
+    expect(id).toBe(stored(".openclaw"));
   });
 
   it("keeps the relay's own header names out of our header family", () => {

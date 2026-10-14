@@ -985,3 +985,45 @@ export const PROVIDER_ATTRIBUTION_PRODUCT = "OpenClaw";
 export const PROVIDER_ATTRIBUTION_ORIGINATOR = "openclaw";
 export const OPENROUTER_ATTRIBUTION_REFERER = "https://openclaw.ai";
 export const XAI_OAUTH_REFERRER = "openclaw";
+
+/**
+ * The config-home directory name a flow trigger's id hashes its FLOW.md path
+ * under (`flowdown/store/trigger-registry.ts`). Every stored
+ * `flow_trigger_state.id` is a digest of a path in `~/.openclaw`; the host
+ * step moves that tree to `~/.1p`, so a `.1p` segment is hashed as this one and
+ * a moved flow keeps the id its state, fire count and on or off are filed under.
+ */
+export const FLOW_TRIGGER_ID_STATE_DIRNAME = ".openclaw";
+
+/**
+ * Platform credentials under the names an older build set them by
+ * (`vault/platform-credential-env.ts`). A host or container that still sets
+ * one must not hand it to an agent's child process, so the deny-list keeps
+ * them beside the new names.
+ */
+export const LEGACY_PLATFORM_CREDENTIAL_ENV_NAMES: readonly string[] = [
+  "CLAWDBOT_GATEWAY_PASSWORD",
+  "CLAWDBOT_GATEWAY_TOKEN",
+  "EASY_ADMIN_INSTANCE_TOKEN",
+  "EASY_GATEWAY_PASSWORD",
+  "EASY_GATEWAY_TOKEN",
+  "EASY_INTERNAL_SECRET",
+  "EASY_RUNTIME_GATEWAY_CAPABILITY",
+  "EASY_RUNTIME_GATEWAY_TOKEN",
+  "EASY_SEED_PASSWORD",
+  "OPENCLAW_GATEWAY_PASSWORD",
+  "OPENCLAW_GATEWAY_TOKEN",
+];
+
+/** The vault capability prefixes an older build set (`vault/platform-credential-env.ts`). */
+export const LEGACY_PLATFORM_CREDENTIAL_ENV_PREFIXES: readonly string[] = ["EASY_VAULT_", "OPENCLAW_VAULT_"];
+
+/**
+ * The config-home directory names an older build used, either of which was
+ * the real directory on a given host (mai's was `.easy`, host.example.com's `.openclaw`).
+ * A flow trigger registered after the 2026-09-02 resolver flip hashed its
+ * FLOW.md's real path, so its stored id may be a digest under either name;
+ * `flowdown/store/trigger-registry.ts` adopts a row stored under each onto the
+ * held id once.
+ */
+export const LEGACY_STATE_DIRNAMES: readonly string[] = [".easy", ".openclaw"];

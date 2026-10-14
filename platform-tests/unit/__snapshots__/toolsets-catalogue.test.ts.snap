@@ -30,7 +30,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Player One-agent chats use teammate instead.",
+    "description": "Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Player One agent chats use teammate instead.",
     "id": "coding-harness",
     "label": "ACP coding harness",
     "tools": [
@@ -325,14 +325,14 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Search the web, fetch pages, drive a browser, and open browser handoffs in the preview pane.",
+    "description": "Search the web, fetch pages, drive a browser, and show pages and browser handoffs in a tab beside the chat.",
     "id": "web",
     "label": "Web access",
     "tools": [
       "web_search",
       "web_fetch",
       "oc_browser",
-      "preview_url",
+      "panels",
     ],
   },
   {
@@ -376,8 +376,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "workspace_move_file",
       "workspace_delete_file",
       "workspace_search",
-      "workspace_show",
-      "workspace_preview",
+      "panels",
     ],
   },
 ]

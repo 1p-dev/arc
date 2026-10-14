@@ -265,7 +265,7 @@ export const TOOLS_PROVISIONING = [
 export const TOOLS_SESSIONS: string[] = [];
 
 /**
- * ACP coding-harness launcher. This is deliberately separate from Player One-agent
+ * ACP coding-harness launcher. This is deliberately separate from Player One agent
  * messaging: `runtime="acp"` is current, while `runtime="subagent"` remains a
  * warning-emitting compatibility path inside the runtime tool.
  */

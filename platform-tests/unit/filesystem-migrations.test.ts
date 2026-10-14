@@ -838,7 +838,7 @@ describe("state config reconciliation", () => {
       expect(fs.readFileSync(path.join(backupDir, "home-1p.json"), "utf8")).toBe(
         JSON.stringify({ home: 1 }),
       );
-      expect(fs.readFileSync(path.join(backupDir, "home-player-one.recovered-2.json"), "utf8")).toBe(
+      expect(fs.readFileSync(path.join(backupDir, "home-1p.recovered-2.json"), "utf8")).toBe(
         JSON.stringify({ home: 2 }),
       );
     },

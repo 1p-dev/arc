@@ -27,8 +27,9 @@ import { recordSyncBaseline } from "../../runtime/src/workspaces/sync-baselines.
 
 describe("bisyncSessionName (#556)", () => {
   it("names a local/remote pair the way rclone does", () => {
+    // rclone replaces only [\s\\/:?*], so the hyphen in `player-one` stays.
     expect(bisyncSessionName("/player-one/workspaces/main/knowledge", "gdrive:Knowledge"))
-      .toBe("player_one_workspaces_main_knowledge..gdrive_Knowledge");
+      .toBe("player-one_workspaces_main_knowledge..gdrive_Knowledge");
   });
 
   it("does not care whether the caller passed a trailing slash", () => {

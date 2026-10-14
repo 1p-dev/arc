@@ -185,7 +185,7 @@ describe("player-one-vault packaging contract", () => {
     // literal: pinning the exact list meant adding one variable (PLAYER_ONE_SUPERVISED,
     // #416) failed this test while the contract it guards was untouched.
     const ENV_ASSIGNMENTS = String.raw`(?:[A-Z_][A-Z0-9_]*=\S+ )*`;
-    const GATEWAY_CMD = String.raw`node /app/player-one\.mjs gateway --bind lan --port 18789`;
+    const GATEWAY_CMD = String.raw`node /app/1p\.mjs gateway --bind lan --port 18789`;
     expect(start).toMatch(
       new RegExp(String.raw`su -s /bin/sh node -c "exec env ${ENV_ASSIGNMENTS}${GATEWAY_CMD}" &`, "u"),
     );

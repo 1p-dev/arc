@@ -82,9 +82,12 @@ function servesPath(c: Copy, landsAt: string): boolean {
   const destDir = c.dest.endsWith("/") ? c.dest.slice(0, -1) : c.dest;
   // A FILE source produces exactly one path, and the remainder-append below
   // would look for `<file>/<basename>`. Docker accepts both `COPY f d/` (into
-  // the directory) and `COPY f d` (as that name), so accept either.
+  // the directory) and `COPY f d` (as that name), so accept either. The import
+  // may name the emitted file (`legacy-names.js` for `legacy-names.ts`), so
+  // compare every source spelling of it, as the directory case does below.
   if (!isDirectory(path.join(REPO, c.src))) {
-    return landsAt === destDir || landsAt === path.posix.join(destDir, path.basename(c.src));
+    const placed = [destDir, path.posix.join(destDir, path.basename(c.src))];
+    return sourceCandidates(landsAt).some((candidate) => placed.includes(candidate));
   }
   let remainder: string;
   if (landsAt === destDir) remainder = "";
@@ -108,6 +111,19 @@ function isDirectory(p: string): boolean {
  * correct. So try the literal, then the sources that produce it.
  */
 function existsAsSource(candidate: string): boolean {
+  for (const t of sourceCandidates(candidate)) {
+    try {
+      statSync(t);
+      return true;
+    } catch {
+      /* next */
+    }
+  }
+  return false;
+}
+
+/** The import path itself, then every source file that emits it. */
+function sourceCandidates(candidate: string): string[] {
   const swaps: [RegExp, string[]][] = [
     [/\.js$/, [".ts", ".tsx"]],
     [/\.mjs$/, [".mts"]],
@@ -121,15 +137,7 @@ function existsAsSource(candidate: string): boolean {
     for (const ext of [".ts", ".tsx", ".js", ".mjs"]) tries.push(candidate + ext);
     tries.push(path.join(candidate, "index.ts"), path.join(candidate, "index.js"));
   }
-  for (const t of tries) {
-    try {
-      statSync(t);
-      return true;
-    } catch {
-      /* next */
-    }
-  }
-  return false;
+  return tries;
 }
 
 function sourceFiles(dir: string, includeTests: boolean): string[] {

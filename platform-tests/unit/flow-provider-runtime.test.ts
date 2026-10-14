@@ -641,20 +641,24 @@ describe("flow provider runtime", () => {
     });
 
     const run = await waitForProviderRun(api, sampled.payload.run.id, "completed");
+    // The gateway's own provider key stays out of the provider's environment:
+    // no credential name reaches a child on any installation profile since the
+    // operator's local-ai #7 ruling of 2026-10-11 (27d5eea8fc,
+    // `infra/agent-runtime-env.ts`). A provider that needs one binds it from the vault.
     expect(JSON.parse(run.stdout)).toMatchObject({
       dryRun: true,
       providerId: provider.id,
       providerGrant: true,
       runtimeCapability: true,
       broadGatewayToken: false,
-      providerApiKey: true,
+      providerApiKey: false,
     });
     const prepared = preparedProviderLaunches.at(-1);
     expect(prepared).toMatchObject({
       argv: [process.execPath, expect.stringMatching(/provider\.mjs$/u), "--dry-run"],
     });
     expect(prepared?.env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
-    expect(prepared?.env.OPENAI_API_KEY).toBe("provider-secret");
+    expect(prepared?.env.OPENAI_API_KEY).toBeUndefined();
     expect(issuedProviderCapabilities.at(-1)).toMatchObject({
       agentId: `flow-provider:ws_test:${provider.id}`,
       projectId: DEFAULT_PROJECT_ID,

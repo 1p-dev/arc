@@ -1,3 +1,8 @@
+import {
+  LEGACY_PLATFORM_CREDENTIAL_ENV_NAMES,
+  LEGACY_PLATFORM_CREDENTIAL_ENV_PREFIXES,
+} from "../canon/legacy-names.js";
+
 const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
   "PLAYER_ONE_GATEWAY_PASSWORD",
@@ -16,6 +21,9 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   // store, or `GEMINI_API_KEY`.
   "GOOGLE_API_KEY",
   "GROQ_API_KEY",
+  // An older build's spellings: a host that still sets one keeps it out of a
+  // child process the same way (ruling 45).
+  ...LEGACY_PLATFORM_CREDENTIAL_ENV_NAMES,
   "SIDECAR_ADMIN_INSTANCE_TOKEN",
   "SIDECAR_INSTANCE_TOKEN",
   "SIDECAR_INTERNAL_SECRET",
@@ -31,7 +39,10 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
 // a model provider it runs itself. One of them was printed into a transcript
 // by an environment listing whose name-based filter knew only TOKEN, PASSWORD
 // and SECRET (local-ai #7).
-const PLATFORM_CREDENTIAL_ENV_PREFIX = /^(?:PLAYER_ONE_VAULT_|PLAYER_ONE_VAULT_|LLM_PROVIDER_)/u;
+const PLATFORM_CREDENTIAL_ENV_PREFIX = new RegExp(
+  `^(?:${["PLAYER_ONE_VAULT_", ...LEGACY_PLATFORM_CREDENTIAL_ENV_PREFIXES, "LLM_PROVIDER_"].join("|")})`,
+  "u",
+);
 
 /**
  * A variable whose NAME says it holds a credential: `*_API_KEY`, `*_SECRET`,

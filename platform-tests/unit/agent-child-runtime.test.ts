@@ -32,12 +32,11 @@ describe("agent child runtime boundary", () => {
   });
 
   // `child-runtime.ts` sorts the blocked keys into the refusal, so the order
-  // below is derived from the spellings: renaming the runtime token's legacy
-  // spelling to PLAYER_ONE_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the read sites
-  // -- PLAYER_ONE_* is canonical, tool-applied") moved that name ahead of
-  // FLOW_PROVIDER_GRANT. The
-  // rename tool rewrote the identifier inside this regex and could not know the
-  // literal encoded a sort.
+  // below is derived from the spellings, not from the request: the runtime
+  // token's name has moved twice (to EASY_GATEWAY_TOKEN in 2cfc08147, then to
+  // PLAYER_ONE_GATEWAY_TOKEN in the Player One rename), and each move changed
+  // where it sorts against FLOW_PROVIDER_GRANT. A rename tool rewrites the
+  // identifier inside this regex without knowing the literal encodes a sort.
   it("rejects requested credentials and capabilities", () => {
     expect(() =>
       buildCleanAgentChildEnvironment({
@@ -47,15 +46,20 @@ describe("agent child runtime boundary", () => {
           FLOW_PROVIDER_GRANT: "grant-secret", // pragma: allowlist secret
         },
       }),
-    ).toThrow(/PLAYER_ONE_GATEWAY_TOKEN, FLOW_PROVIDER_GRANT/u);
+    ).toThrow(/FLOW_PROVIDER_GRANT, PLAYER_ONE_GATEWAY_TOKEN/u);
   });
 
-  it("keeps legacy source and requested credentials on compatibility installations", () => {
+  // Until local-ai #7 a compatibility installation also passed the host's own
+  // credentials (GOG_KEYRING_PASSWORD here) to the child; the operator ended
+  // that on 2026-10-11 (27d5eea8fc, `infra/agent-runtime-env.ts`). What the
+  // caller requests explicitly is still admitted on that profile.
+  it("withholds source credentials but keeps requested ones on compatibility installations", () => {
     const env = buildCleanAgentChildEnvironment({
       installationProfile: "legacy-compatible",
       platform: "linux",
       sourceEnv: {
         PATH: "/usr/bin",
+        CUSTOMER_SETTING: "kept",
         GOG_KEYRING_PASSWORD: "legacy-keyring-password", // secret-scan-ok
         PLAYER_ONE_VAULT_CAPABILITY: "blocked-vault-control", // secret-scan-ok
       },
@@ -64,7 +68,7 @@ describe("agent child runtime boundary", () => {
 
     expect(env).toEqual({
       PATH: "/usr/bin",
-      GOG_KEYRING_PASSWORD: "legacy-keyring-password", // secret-scan-ok
+      CUSTOMER_SETTING: "kept",
       SERVICE_API_KEY: "legacy-service-key", // secret-scan-ok
     });
   });

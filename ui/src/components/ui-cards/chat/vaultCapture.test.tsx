@@ -258,7 +258,9 @@ describe("the chat mount with a vault field", () => {
     expect(container.innerHTML).not.toContain(SECRET);
     // The field says it through its own region, and draws it for the eye.
     expect(await screen.findByText(/Stored in the vault/, { selector: '[role="status"]' })).toBeInTheDocument();
-    expect(screen.getByText(/Stored in the vault/, { selector: ".uc-vault-saved" })).toBeInTheDocument();
+    // The drawn line enters only after the input's exit animation (AnimatePresence
+    // mode="wait"), which can trail the status region on a slow runner.
+    expect(await screen.findByText(/Stored in the vault/, { selector: ".uc-vault-saved" }, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it("keeps the card open with the server's reason when staging fails, and sends nothing", async () => {

@@ -478,11 +478,18 @@ describe("flow artifact runner", () => {
     }
   });
 
+  // Until local-ai #7 a compatibility installation also passed the gateway's
+  // own credentials (any `*_API_KEY`, `*_TOKEN`, ...) to a flow; the operator
+  // ended that on 2026-10-11 (27d5eea8fc, `infra/agent-runtime-env.ts`), on
+  // every profile. The rest of the legacy environment still reaches the flow.
   it("preserves a legacy flow environment until that flow is converted", async () => {
-    const sentinelName = "LEGACY_FLOW_API_KEY";
+    const sentinelName = "LEGACY_FLOW_SETTING";
+    const credentialName = "LEGACY_FLOW_API_KEY";
     const previous = process.env[sentinelName];
+    const previousCredential = process.env[credentialName];
     const previousGatewayToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
     process.env[sentinelName] = "legacy-flow-value";
+    process.env[credentialName] = "legacy-flow-credential"; // secret-scan-ok
     process.env.PLAYER_ONE_GATEWAY_TOKEN = "platform-control-value"; // secret-scan-ok
     setFlowArtifactRuntimeDependenciesForTests({
       ...localLinuxFlowRuntimeOverrides(),
@@ -491,7 +498,7 @@ describe("flow artifact runner", () => {
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
     nodeFs.writeFileSync(
       scriptPath,
-      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN) }));`,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, credential: Boolean(process.env.${credentialName}), gateway: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN) }));`,
     );
 
     try {
@@ -514,11 +521,13 @@ describe("flow artifact runner", () => {
         .map((event) => String(payloadOf(event).text ?? ""))
         .join("");
       expect(output).toContain(
-        JSON.stringify({ legacy: "legacy-flow-value", gateway: false }),
+        JSON.stringify({ legacy: "legacy-flow-value", credential: false, gateway: false }),
       );
     } finally {
       if (previous == null) delete process.env[sentinelName];
       else process.env[sentinelName] = previous;
+      if (previousCredential == null) delete process.env[credentialName];
+      else process.env[credentialName] = previousCredential; // secret-scan-ok
       if (previousGatewayToken == null) delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
       else process.env.PLAYER_ONE_GATEWAY_TOKEN = previousGatewayToken; // secret-scan-ok
     }

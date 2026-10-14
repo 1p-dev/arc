@@ -33,6 +33,10 @@ beforeEach(() => {
   process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
   process.env.PLAYER_ONE_STATE_DIR = root;
   fs.mkdirSync(path.dirname(agentPath), { recursive: true });
+  // The existing agent's folder is on disk, so applying over it touches only
+  // its roster entry: the one undo the first two cases run. A folder the apply
+  // has to create registers an undo of its own (the newcomer case below).
+  fs.mkdirSync(path.join(root, "workspace-work"), { recursive: true });
   fs.mkdirSync(path.join(stagingDir, "agents", "work"), { recursive: true });
   fs.writeFileSync(configPath, '{"logging":{"level":"info"}}\n', "utf8");
   fs.writeFileSync(
@@ -181,11 +185,19 @@ describe("backup config rollback", () => {
     });
     const newAgentPath = path.join(root, "agents", id, "agent.json");
     expect(fs.existsSync(newAgentPath)).toBe(true);
-    expect(fsUndo).toHaveLength(1);
+    const newWorkspace = (JSON.parse(fs.readFileSync(newAgentPath, "utf8")) as { agent: { workspace: string } })
+      .agent.workspace;
+    expect(fs.statSync(newWorkspace).isDirectory()).toBe(true);
+    // The roster entry, then the empty folder the archive carried no files for
+    // (9e8118c0de); the import unwinds them in reverse, as import-run.ts does.
+    expect(fsUndo).toHaveLength(2);
 
-    await fsUndo[0]!();
+    for (const undo of fsUndo.toReversed()) {
+      await undo();
+    }
 
     expect(fs.existsSync(newAgentPath)).toBe(false);
+    expect(fs.existsSync(newWorkspace)).toBe(false);
     expect(fs.readFileSync(path.join(root, "agents", id, ".deleted"), "utf8")).toMatch(
       /^\d{4}-\d{2}-\d{2}T/u,
     );

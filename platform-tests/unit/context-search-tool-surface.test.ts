@@ -54,7 +54,9 @@ describe("the context_search tool surface", () => {
     // 3486 from 2026-09-29: ranked mode takes `limit` as a cap on its rows, so
     // `limit` says what it caps in each mode, and each raw-only parameter says
     // "(raw only; ranked ignores it)" itself rather than `raw` listing them.
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3486);
+    // 3484 from the rename to Player One: the `sources` example names
+    // `fold:player-one`, two bytes shorter than the old repository slug.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3484);
   });
 
   it("pins the parameter names and their order", () => {
@@ -112,7 +114,7 @@ describe("the context_search tool surface", () => {
       keywords: 115,
       after: 121,
       before: 43,
-      sources: 106,
+      sources: 104,
       providers: 90,
       raw: 127,
       limit: 103,
